@@ -155,7 +155,7 @@ const ATTEMPT_PHASES = ["running", "applying", "done", "failed", "parked"];
 const JOB_KEYS = ["schema", "jobKey", "mapId", "authorityHash", "decisionContextHash", "mode", "configWs", "slot", "phase", "startedAt", "finishedAt", "parkedReason", "sourceFp", "retryFrom", "resumes", "attempts", "rotationPartial"]; // rotationPartial: [§B2 (3)] 교체 부분 상태(선택·null 허용)
 // failureStage/failureCode/failureFile: 실패를 사람이 읽을 수 있게 '구조'로도 남긴다(2026-07-29 설계 상의 결론).
 // failReason 자유 문자열만 남기면 화면이 내부 표현을 그대로 노출하거나, 호출 실패와 결과 거부를 구분하지 못한다.
-const ATTEMPT_KEYS = ["attemptId", "provider", "consentGen", "phase", "startedAt", "excerptBase", "excerptCfg", "priorAttached", "sourceFp", "results", "cursor", "resolutions", "citation", "failReason", "failureStage", "failureCode", "failureFile", "failureDetail", "droppedItems", "sourceIdx", "parkedReason", "finishedAt"]; // sourceIdx: results.items[k] 가 담당 응답의 몇 번째 항목이었는지(관문 제외로 압축된 배열의 원래 색인) // droppedItems: 1단계 관문에서 항목 단위로 제외된 항목(결정 D-2026-09-18-enrich-item-gate)
+const ATTEMPT_KEYS = ["attemptId", "provider", "consentGen", "phase", "startedAt", "excerptBase", "excerptCfg", "priorAttached", "sourceFp", "results", "cursor", "resolutions", "citation", "failReason", "failureStage", "failureCode", "failureFile", "failureDetail", "droppedItems", "sourceIdx", "parkedReason", "finishedAt", "excerptSent"]; // sourceIdx: results.items[k] 가 담당 응답의 몇 번째 항목이었는지(관문 제외로 압축된 배열의 원래 색인) // droppedItems: 1단계 관문에서 항목 단위로 제외된 항목(결정 D-2026-09-18-enrich-item-gate)
 // 단계와 코드는 닫힌 열거다(화면이 이 값만 보고 문구를 고른다 — 모르는 값은 화면이 '알 수 없음'으로 표시).
 const FAILURE_STAGES = ["call", "response", "validation", "conversion"];
 const FAILURE_CODES = ["process-failed", "empty-output", "parse-invalid", "schema-invalid", "evidence-mismatch", "evidence-unreadable", "evidence-outside-excerpt", "convert-invalid"]; // evidence-outside-excerpt=보낸 발췌 밖(또는 보내지 않은 파일) 인용(묶음 2 · D1)
@@ -259,7 +259,11 @@ function validateJob(d) {
     if (a.sourceFp !== undefined && !FP_RE.test(String(a.sourceFp))) return "attempt sourceFp"; // 호출 시점 소비 지문(5차 — 재개 done이 사후 지문을 도장으로 쓰는 오염 차단)
     if (a.excerptBase !== undefined && a.excerptBase !== null && !(typeof a.excerptBase === "string" && OID_RE.test(a.excerptBase))) return "attempt excerptBase"; // 발송 시점 발췌 기준 커밋(선택 — 옛 기록 부재 허용 · null=첫머리 판독 · 별칭 "HEAD" 금지)
     if (a.excerptCfg !== undefined && !EXC.validExcerptCfg(a.excerptCfg)) return "attempt excerptCfg"; // 발송 시점 발췌 범위(묶음 3 · 선택 — 옛 기록 부재 허용 · 정확히 {files, charsPerFile} 정수·범위 안)
-    if (a.priorAttached !== undefined && a.priorAttached !== true) return "attempt priorAttached"; // 묶음 4: 이 시도의 호출에 지난 답의 제외 이유를 붙였다는 표식(선택 — true 만 · 부재=붙이지 않음/옛 기록)
+    if (a.priorAttached !== undefined && a.priorAttached !== true) return "attempt priorAttached";
+    if (a.excerptSent !== undefined) { // 묶음 2(§3-4): 이번 시도가 실제로 보낸 발췌 파일과 호출 직전 지문(선택 — 옛 기록 부재 허용) · 발췌 하드 상한 20 이하
+      if (!Array.isArray(a.excerptSent) || a.excerptSent.length > 20) return "attempt excerptSent";
+      for (const e of a.excerptSent) { if (!e || typeof e !== "object" || Array.isArray(e) || unknownKey(e, ["path", "fp"]) || typeof e.path !== "string" || !e.path || e.path.length > 1000 || typeof e.fp !== "string" || !CARRY_FP_RE.test(e.fp)) return "attempt excerptSent 항목"; }
+    } // 묶음 4: 이 시도의 호출에 지난 답의 제외 이유를 붙였다는 표식(선택 — true 만 · 부재=붙이지 않음/옛 기록)
     if (a.failReason !== undefined && typeof a.failReason !== "string") return "attempt failReason";
     if (a.citation !== undefined) { // 인용 측정(선택·관찰 전용): 정수 5개·inExcerpt+outside=total
       const c = a.citation;
@@ -1150,6 +1154,71 @@ function makeEnrichScreen(repo, opts) {
     },
   };
 }
+// ── 처리 기록·이월(묶음 2 — docs/ENRICH-INPUT-UPKEEP-2026-10-25.md §3) ─────────────────────────────────────
+// map-enrich/<키>.carry.json — pending(미처리: 보낼 자격 있는 후보로 관측됐으나 '보냄' 미확정) · processed(보냄: 끝까지 성공한 시도가 실제로 보낸
+// 발췌 파일과 그 순간 지문) · waiting(미처리가 남았는데 지난 판정에서 호출 자격 없음). 쓰는 주체=실행기(실행 잠금 안)뿐 · 내용 무저장 · 개수 상한 없음
+// (축출하면 같은 내용이 다시 후보가 되어 무변경 반복 호출 — 설계 확인 2판) · 결정적 정리만(바뀐 파일·pending·지도 앵커 어디에도 없는 processed).
+const carryFileFor = (repo) => path.join(ENRICH_DIR, repoKeyFor(repo) + ".carry.json");
+const CARRY_KEYS = ["schema", "mapId", "updatedAt", "waiting", "processed", "pending"];
+const CARRY_FP_RE = /^([0-9a-f]{40}|gone)$/;
+function validCarry(d) {
+  if (!d || typeof d !== "object" || Array.isArray(d) || d.schema !== "enrich-carry-v1") return false;
+  if (unknownKey(d, CARRY_KEYS) || typeof d.mapId !== "string" || typeof d.updatedAt !== "string" || typeof d.waiting !== "boolean") return false;
+  for (const k of ["processed", "pending"]) { if (!d[k] || typeof d[k] !== "object" || Array.isArray(d[k])) return false; }
+  for (const [p, e] of Object.entries(d.processed)) { if (!p || !e || typeof e !== "object" || unknownKey(e, ["fp", "at"]) || typeof e.fp !== "string" || !CARRY_FP_RE.test(e.fp) || typeof e.at !== "string") return false; }
+  for (const [p, e] of Object.entries(d.pending)) { if (!p || !e || typeof e !== "object" || unknownKey(e, ["fp", "rounds", "since"]) || typeof e.fp !== "string" || !CARRY_FP_RE.test(e.fp) || !Number.isInteger(e.rounds) || e.rounds < 0 || typeof e.since !== "string") return false; }
+  return true;
+}
+function readEnrichCarry(repo) {
+  const r = readJson3(carryFileFor(repo));
+  if (r.st === "absent") return { st: "absent" };
+  if (r.st !== "ok" || !validCarry(r.data)) return { st: "damaged" };
+  return { st: "ok", data: r.data };
+}
+const emptyCarry = (mapId) => ({ schema: "enrich-carry-v1", mapId: String(mapId || ""), updatedAt: new Date().toISOString(), waiting: false, processed: {}, pending: {} });
+// 이 지도 세대의 기록(다른 세대·없음=빈 기록). 손상=지우지 않고 .broken-<시각> 으로 보존한 뒤 빈 기록(ab-5) — 실행 잠금 안에서만 부른다.
+function carryForRun(repo, mapId, log) {
+  const r = readEnrichCarry(repo);
+  if (r.st === "damaged") {
+    const to = carryFileFor(repo) + ".broken-" + new Date().toISOString().replace(/[:.]/g, "-");
+    try { fs.renameSync(carryFileFor(repo), to); if (log) log({ route: "quarantine", reason: "carry-damaged", outcome: "quarantined", detail: path.basename(to) }); }
+    catch (e) { if (log) log({ route: "quarantine", reason: "carry-damaged", outcome: "error", detail: String((e && e.code) || e).slice(0, 40) }); return { data: emptyCarry(mapId), writable: false }; }
+    return { data: emptyCarry(mapId), writable: true };
+  }
+  if (r.st === "ok" && r.data.mapId === String(mapId || "")) return { data: JSON.parse(JSON.stringify(r.data)), writable: true };
+  return { data: emptyCarry(mapId), writable: true };
+}
+function writeEnrichCarry(repo, data) {
+  try { fs.mkdirSync(ENRICH_DIR, { recursive: true }); return CL.atomicWrite(carryFileFor(repo), JSON.stringify({ ...data, updatedAt: new Date().toISOString() })); } catch { return false; }
+}
+// 파일 내용 지문(sha1) — 없거나 못 읽으면 "gone"(지운 파일 대조)
+function carryFpOf(repo, rel) {
+  try { return crypto.createHash("sha1").update(fs.readFileSync(path.join(repo, rel))).digest("hex"); } catch { return "gone"; }
+}
+// 대시보드 표시용(읽기 전용 · 이 지도 세대 것만): 미처리 수·예시 2개·대기 여부
+function carryViewFor(repo, mapId) {
+  const r = readEnrichCarry(repo);
+  if (r.st !== "ok" || (mapId && r.data.mapId !== String(mapId))) return null;
+  const keys = Object.keys(r.data.pending).sort((a, b) => (r.data.pending[b].rounds - r.data.pending[a].rounds) || (a < b ? -1 : a > b ? 1 : 0));
+  return { pending: keys.length, sample: keys.slice(0, 2), waiting: r.data.waiting === true };
+}
+// 끝까지 성공한 시도의 보낸 목록을 '보냄'으로 확정(완료 기록 직전 — §3-4). 집합 연산이라 반복해도 같다(rounds 만 한 번 더 오를 수 있음).
+function commitCarry(repo, mapId, sent, log) {
+  if (!Array.isArray(sent)) return { ok: true, skipped: true }; // 옛 기록(보낸 목록 없음)=확정하지 않음
+  const c = carryForRun(repo, mapId, log);
+  if (!c.writable) return { ok: false };
+  const d = c.data, now = new Date().toISOString();
+  for (const e of sent) {
+    if (!e || typeof e.path !== "string") continue;
+    d.processed[e.path] = { fp: e.fp, at: now };
+    if (d.pending[e.path] && d.pending[e.path].fp === e.fp) delete d.pending[e.path];
+  }
+  for (const k of Object.keys(d.pending)) d.pending[k].rounds += 1;
+  d.waiting = false;
+  const ok = writeEnrichCarry(repo, d);
+  if (!ok && log) log({ route: "carry", reason: "commit-write-failed", outcome: "error" }); // 실패=보낸 파일이 pending 에 남아 한 번 더 보내질 뿐(비용 쪽)
+  return { ok };
+}
 // 지도의 살아 있는 칸(상태 미기재 또는 active)이 가리키는 앵커 경로 — 설정 파일 호출 자격(사용자 결정 U-1)
 function liveAnchorPathsOf(topo) {
   const out = new Set();
@@ -1211,7 +1280,7 @@ function p10Reason(result) {
   if (r === "consent-damaged" || r === "no-consent") return "consent-missing";
   if (r === "consent-stale") return "consent-stale";
   if (r === "invalid-mode") return "mode-invalid";
-  if (r === "already-enriched") return "already-enriched";
+  if (r === "already-enriched" || r === "already-processed") return "already-enriched"; // 묶음 2: '이미 보낸 그대로의 내용'도 입력이 이미 처리된 경우(새 어휘를 늘리지 않음)
   if (/^(job|attempt|results|cursor|done)-write/.test(r)) return "state-write-failed";
   if (r === "adapter-missing" || r.startsWith("adapter-missing:")) return "adapter-missing";
   // 실행기가 실패 종류를 이미 판정했으면 그 값을 쓴다(2026-07-29: 재개 경로에서 결과 거부가
@@ -1669,8 +1738,9 @@ function runEnrichLocked(repo, o, env) {
   // 모두 걸러진 목록과 같은 판정기(sel9)를 본다. '바뀐 것이 있었지만 전부 걸러짐'은 noFallback(앵커로 되돌아가지 않음 — 1판 blocker).
   const screen9 = makeEnrichScreen(repo);
   let sel9 = { screen: screen9.excluded, noFallback: false };
+  const anchors9 = ((topo && topo.nodes) || []).flatMap((n) => ((n && n.anchors) || []).map((a) => a && a.path)).filter(Boolean); // 앵커 되돌아감 후보(상태 무관 — 표시 조각 기준)를 미리 한 번에 판정 · 묶음 2 정리 보호 집합
+  const rawLen9 = Array.isArray(changed) ? changed.length : -1; // 거르기 전 바뀐 파일 수(-1=산출 실패)
   try {
-    const anchors9 = ((topo && topo.nodes) || []).flatMap((n) => ((n && n.anchors) || []).map((a) => a && a.path)).filter(Boolean); // 앵커 되돌아감 후보(상태 무관 — 표시 조각 기준)를 미리 한 번에 판정
     if (Array.isArray(changed)) {
       screen9.prime([...changed, ...anchors9]);
       const sp9 = screen9.split(changed);
@@ -1679,26 +1749,68 @@ function runEnrichLocked(repo, o, env) {
       changed = sp9.kept;
     } else screen9.prime(anchors9);
   } catch { /* 거르기 실패=종전 목록 그대로(판정기는 개별 판정으로 동작) */ }
+  // 입력 지문은 '걸러진 바뀐 파일'로 먼저(소스 상태 지문 — 묶음 2 후보 축소와 섞지 않는다 · 설계 §3-2 ①)
+  const srcFp = computeSourceFp(repo, queue, changed, MR, screen9);
+  // ── 묶음 2(설계 §3-2): 후보 = 바뀐 파일 ∪ 살아 있는 미처리 − '이미 보낸 그대로의 내용' · 미처리 선기록(보내기 전) · 결정적 정리 ──
+  const carry9 = carryForRun(repo, topo.mapId, log);
+  const fpMemo9 = new Map();
+  const fpOf9 = (p) => { if (!fpMemo9.has(p)) fpMemo9.set(p, carryFpOf(repo, p)); return fpMemo9.get(p); };
+  const processedSame9 = (p) => { const pr = carry9.data.processed[p]; return !!pr && pr.fp === fpOf9(p); };
+  const EPc = require(path.join(__dirname, "enrich-providers.js"));
+  let livePending9 = 0;
+  const changedScreened9 = Array.isArray(changed) ? changed.slice() : null;
+  if (Array.isArray(changed)) {
+    const oldPend = carry9.data.pending;
+    const livePend = Object.keys(oldPend).filter((p) => { try { if (!fs.existsSync(path.join(repo, p))) return false; } catch { return false; } return !screen9.excluded(p) && EPc.isExcerptEligiblePath(p) && !processedSame9(p); });
+    const merged = [...new Set([...changed, ...livePend])];
+    // 지운 파일(지금 없음)은 발송 후보·미처리에서 뺀다 — 읽을 본문이 없어 보내도 쓸모없고, 미처리로 남으면 밀린 회차를 이어받아 발췌 칸 앞을 차지해
+    // 새 코드를 계속 막았다(구현 검증 1판 blocker: 사진에 있던 미처리 파일 삭제 → 바뀐 목록으로 재유입). 삭제 사실은 입력 지문·지도 칸 내리기 재료에 그대로 남는다.
+    const exists9 = (p) => { try { return fs.existsSync(path.join(repo, p)); } catch { return false; } };
+    const cand = merged.filter((p) => exists9(p) && !processedSame9(p))
+      .map((p, i) => ({ p, i, r: oldPend[p] ? oldPend[p].rounds : 0 }))
+      .sort((a, b) => (b.r - a.r) || (a.i - b.i)).map((x) => x.p); // 공정 순서: 오래 밀린 것 먼저(안정 정렬) — 앵커 먼저 분할은 발췌 선정이 그 위에서
+    // 미처리 선기록: 발췌 자격 경로만(민감·초장 경로는 보낼 수 없으므로 남기지 않는다). 지문은 지금 내용 · rounds/since 는 이어받음.
+    const nowIso9 = new Date().toISOString();
+    const newPend = {};
+    for (const p of cand) { if (!EPc.isExcerptEligiblePath(p)) continue; const o = oldPend[p]; newPend[p] = { fp: fpOf9(p), rounds: o ? o.rounds : 0, since: o ? o.since : nowIso9 }; }
+    // 결정적 정리: 걸러진 바뀐 파일·미처리·지도 앵커(상태 무관) 어디에도 없는 processed 만 지운다(후보가 될 수 없는 파일 — 재전송 없음)
+    const keep9 = new Set([...changedScreened9, ...Object.keys(newPend), ...anchors9.map((a) => fileNodePathKey(a))]);
+    const newProc = {};
+    for (const [p, e] of Object.entries(carry9.data.processed)) if (keep9.has(p)) newProc[p] = e;
+    const changedCarry = JSON.stringify(newPend) !== JSON.stringify(oldPend) || Object.keys(newProc).length !== Object.keys(carry9.data.processed).length || carry9.data.mapId !== topo.mapId;
+    carry9.data.pending = newPend; carry9.data.processed = newProc; carry9.data.mapId = topo.mapId;
+    if (changedCarry) {
+      if (!carry9.writable || !writeEnrichCarry(repo, carry9.data)) { // 선기록 실패=이번 실행은 호출하지 않는다(미처리 손실 방지 — 다음 점검이 다시 시도)
+        log({ route: "carry", reason: "stage-write-failed", outcome: "noop" });
+        return { outcome: "noop", reason: "carry-write" };
+      }
+    }
+    livePending9 = Object.keys(newPend).length;
+    sel9 = { screen: (p) => screen9.excluded(p) || processedSame9(p), noFallback: rawLen9 > 0 && cand.length === 0 }; // 앵커 되돌아감에도 '이미 보낸 그대로' 제외 · 원래 바뀐 것이 있었는데 후보 0=되돌아가지 않음
+    changed = cand;
+  } else { sel9 = { screen: (p) => screen9.excluded(p) || processedSame9(p), noFallback: false }; livePending9 = Object.keys(carry9.data.pending).length; } // 산출 실패=미처리를 판정할 수 없으니 기록된 수를 살아 있는 것으로(이미 보강됨 건너뛰기 금지 — 보수)
   const proj = { ok: true, source: "v2", nodes: topo.nodes || [] }; // corridor 판정 입력(node 소속만 — 같은 캡처 세트)
   const corridor = MRt.corridorOf(proj, changed);
-  const srcFp = computeSourceFp(repo, queue, changed, MR, screen9);
   // ⑥ 멱등·복구 우선(수렴은 ⑦b — 설계 v11: authority 단독 결속은 자기 재보강/외부 억제 양쪽 실패라 폐기)
   if (jr.st === "ok") {
     const j = jr.job;
     if (j.phase === "open") { if (env.p10) env.p10.touch(j.jobKey, jobRunIdOf(j)); return resumeJob(repo, o, env, j, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 }); } // 미완 복구가 신규보다 항상 우선
-    if (j.jobKey === jobKey && j.phase === "parked") {
-      // 3차 blocker⑤: consent-stale park는 '새 grant 세대'가 생기면 같은 job의 새 attempt로 자동 재개(v10 P8-2)
-      if (j.parkedReason === "consent-stale") {
-        const cR = readEnrichConsent(repo);
-        const gR = findGrant(cR, j.configWs, j.slot); // 동결 주체 기준(ab-1)
-        const lastGen = j.attempts.length ? j.attempts[j.attempts.length - 1].consentGen : 0;
-        const eligible = j.mode === "self" ? !!(gR && gR.selfAuto) : !!(gR && gR.paidMode === j.mode);
-        if (cR.st === "ok" && eligible && gR.gen > lastGen) {
-          const wRe = fencedUpdateEnrichJob(repo, env.fence, (jj) => { if (!jj || jj.phase !== "parked") return null; const nx = { ...jj, phase: "open" }; delete nx.finishedAt; delete nx.parkedReason; return nx; });
-          if (wRe.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
-          if (wRe.ok && !wRe.unchanged) { if (env.p10) env.p10.touch(wRe.job.jobKey, jobRunIdOf(wRe.job)); return resumeJob(repo, o, env, wRe.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 }); }
-        }
+    // 3차 blocker⑤: consent-stale park는 '새 grant 세대'가 생기면 같은 job의 새 attempt로 자동 재개(v10 P8-2).
+    // 묶음 2(2026-10-26): 작업 열쇠가 달라도(지도가 바뀐 뒤 멈춘 작업) 같은 규칙으로 다시 연다 — 예전에는 새 회차가 같은 파일을 다시 보내며 새 작업으로
+    // 덮어 이 경우가 가려졌지만, 이제 '이미 보낸 그대로의 내용'은 다시 보내지 않아 새 회차가 호출 없이 끝나면 멈춘 작업이 '동의 대기'로 남았다.
+    // 진행 중 작업 복구(open → resumeJob)가 이미 작업 열쇠를 따지지 않으므로 같은 수준. 다시 열지 못하면 종전 흐름 그대로(같은 열쇠=아래 보류 처리 · 다른 열쇠=새 회차).
+    if (j.phase === "parked" && j.parkedReason === "consent-stale") {
+      const cR = readEnrichConsent(repo);
+      const gR = findGrant(cR, j.configWs, j.slot); // 동결 주체 기준(ab-1)
+      const lastGen = j.attempts.length ? j.attempts[j.attempts.length - 1].consentGen : 0;
+      const eligible = j.mode === "self" ? !!(gR && gR.selfAuto) : !!(gR && gR.paidMode === j.mode);
+      if (cR.st === "ok" && eligible && gR.gen > lastGen) {
+        const wRe = fencedUpdateEnrichJob(repo, env.fence, (jj) => { if (!jj || jj.phase !== "parked") return null; const nx = { ...jj, phase: "open" }; delete nx.finishedAt; delete nx.parkedReason; return nx; });
+        if (wRe.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
+        if (wRe.ok && !wRe.unchanged) { if (env.p10) env.p10.touch(wRe.job.jobKey, jobRunIdOf(wRe.job)); return resumeJob(repo, o, env, wRe.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 }); }
       }
+    }
+    if (j.jobKey === jobKey && j.phase === "parked") {
       // 입력 자기치유(2026-08-04 보류 반복 봉합 — consent-stale 자기 재개와 같은 관용구):
       // ⓐ '문서·산출물뿐' 사유로 멈춘 job은 코드 변경이 생기면 사람 없이 재개하고, 여전히 불가능하면
       //    조용히 대기한다(같은 사유 재경보 없음). ⓑ 답 거부로 멈췄는데 지금 입력이 원천 불가능해졌다면
@@ -1804,11 +1916,26 @@ function runEnrichLocked(repo, o, env) {
   // 자기 산물 noop. 소스가 바뀌면(파일 내용·집합) 지문이 달라져 재보강 — authority 무관(입력 결속).
   // 설계 v11: done 멱등=(jobKey AND sourceFp) 복합 — 같은 jobKey여도 소스가 바뀌면 재보강·jobKey가 달라도
   // 소스 지문이 같으면(자기 적용 산물) noop. sourceFp 산출 불가(null)=수렴 생략(재실행 허용 쪽 보수).
-  if (jr.st === "ok" && jr.job.phase === "done" && srcFp !== null && jr.job.sourceFp === srcFp) return { outcome: "noop", reason: "already-enriched" };
-  if (jr.st === "ok" && jr.job.phase === "done" && jr.job.jobKey === jobKey && srcFp === null && jr.job.sourceFp === undefined) return { outcome: "noop", reason: "already-enriched" }; // 폴백은 '둘 다' 산출 불가·기록 부재일 때만(AND — 6차: 한쪽이라도 지문이 있으면 대조 불가=보수적으로 재실행 허용)
+  if (jr.st === "ok" && jr.job.phase === "done" && srcFp !== null && jr.job.sourceFp === srcFp && livePending9 === 0) return { outcome: "noop", reason: "already-enriched" }; // 묶음 2: 미처리가 남아 있으면 같은 지문이어도 이어서(§3-3)
+  if (jr.st === "ok" && jr.job.phase === "done" && jr.job.jobKey === jobKey && srcFp === null && jr.job.sourceFp === undefined && livePending9 === 0) return { outcome: "noop", reason: "already-enriched" }; // 폴백은 '둘 다' 산출 불가·기록 부재일 때만(AND — 6차: 한쪽이라도 지문이 있으면 대조 불가=보수적으로 재실행 허용)
   // 답이 원천 불가능한 신규 라운드는 job조차 만들지 않는다(호출 0·park 0·경보 0 — 코드 변경이 오면
   // 다음 tick의 새 라운드가 자연 진행. 위 parked/resume 경로보다 뒤라 기존 job 복구는 방해하지 않음).
-  if (!answerableInput(repo, topo, changed, { baseRef: excerptBaseRefFor(repo, queue, { head: srcHead }), cfg: excerptCfgFor(o.ws, o.slot), sel: sel9 })) { // 신규 라운드 관문도 같은 창 판독(새 작업=호출자 계약의 발췌 범위)(검증 1판 blocker — 첫머리만 보면 깊은 변경을 건너뛴다)
+  // 묶음 2(설계 §3-3): 원래 바뀐 파일이 있었는데 전부 '이미 보낸 그대로의 내용'이었거나, 바뀐 것이 없어 지도 앵커로 되돌아갔는데 그 앵커가 전부
+  // 이미 보낸 그대로의 내용이면 호출 0·작업 생성 0(already-processed). 미처리가 남아 있으면 이 판정을 타지 않는다.
+  if (Array.isArray(changed) && livePending9 === 0) {
+    const cfgN9 = excerptCfgFor(o.ws, o.slot);
+    const EPn9 = require(path.join(__dirname, "enrich-providers.js"));
+    const withSkip9 = EPn9.excerptFilesFor(topo, changed, cfgN9, sel9);
+    const noSkip9 = EPn9.excerptFilesFor(topo, changed, cfgN9, { screen: screen9.excluded, noFallback: sel9.noFallback });
+    const allSentChanged9 = changedScreened9 && changedScreened9.length > 0 && changed.length === 0 && changedScreened9.every((p) => processedSame9(p));
+    const allSentAnchors9 = changed.length === 0 && rawLen9 === 0 && withSkip9.length === 0 && noSkip9.length > 0 && noSkip9.every((p) => processedSame9(p));
+    if (allSentChanged9 || allSentAnchors9) {
+      log({ route: "skip", reason: "already-processed", outcome: "noop", changedCount: changedScreened9 ? changedScreened9.length : null });
+      return { outcome: "noop", reason: "already-processed" };
+    }
+  }
+  if (!answerableInput(repo, topo, changed, { baseRef: excerptBaseRefFor(repo, queue, { head: srcHead }), cfg: excerptCfgFor(o.ws, o.slot), sel: sel9 })) {
+    if (livePending9 > 0 && !carry9.data.waiting && carry9.writable) { carry9.data.waiting = true; writeEnrichCarry(repo, carry9.data); } // 미처리가 남았는데 호출 자격 없음=화면 '기다리는 중'(실패해도 표시만 늦을 뿐) // 신규 라운드 관문도 같은 창 판독(새 작업=호출자 계약의 발췌 범위)(검증 1판 blocker — 첫머리만 보면 깊은 변경을 건너뛴다)
     log({ route: "skip", reason: "input-doc-only", outcome: "noop", changedCount: Array.isArray(changed) ? changed.length : null });
     return { outcome: "noop", reason: "input-doc-only" };
   }
@@ -2012,7 +2139,7 @@ function runAttempt(repo, o, env, st, provider) {
   // results 영속(수신 즉시 — 이후 재개는 provider 재호출 0) — 정상 항목만·제외 항목은 사유와 함께 별도 기록
   const citation9 = citationSummaryFor(acceptedItems, [...preSha.keys()], (f) => (preBody.has(f) ? preBody.get(f) : null)); // 관찰 전용(묶음 1) — 발송 시점 스냅샷 대조
   const wR = fencedUpdateEnrichJob(repo, env.fence, (j) => {
-    return j && { ...j, attempts: j.attempts.map((a) => a.attemptId === attemptId ? { ...a, phase: "applying", results: { schema: "enrich-result-v1", items: acceptedItems }, sourceIdx: acceptedSrc, citation: citation9, ...(drops.length ? { droppedItems: drops } : {}), ...(st.srcFp ? { sourceFp: st.srcFp } : {}), cursor: { nextIndex: 0, rev: 0, appliedPatchIds: [] } } : a) };
+    return j && { ...j, attempts: j.attempts.map((a) => a.attemptId === attemptId ? { ...a, phase: "applying", results: { schema: "enrich-result-v1", items: acceptedItems }, sourceIdx: acceptedSrc, citation: citation9, ...(drops.length ? { droppedItems: drops } : {}), ...(st.srcFp ? { sourceFp: st.srcFp } : {}), excerptSent: [...preSha.entries()].slice(0, 20).map(([p9, h9]) => ({ path: String(p9), fp: h9 || "gone" })), cursor: { nextIndex: 0, rev: 0, appliedPatchIds: [] } } : a) };
   }); // 호출 시점 지문 영속(5차 blocker — 재개 done의 도장 정본)
   if (wR.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
   if (!wR.ok) return park(null, "results-write:" + wR.reason, { provider, jobKey: st.jobKey });
@@ -2056,6 +2183,8 @@ function applyItems(repo, o, env, st, attemptId) {
       const awaitingVerification = ds9.st === "ok" ? ds9.records.filter((x) => x.jobKey === j.jobKey && runId9 && x.jobRunId === runId9).length : null;
       const rejected = (a.resolutions || []).filter((x) => x.verdict === "reject").length;
       const investigationPending = awaitingVerification === null ? null : Math.max(0, skipped - awaitingVerification - rejected);
+      // 묶음 2(설계 §3-4): 끝까지 성공한 시도의 보낸 목록을 '보냄'으로 확정 — 완료 기록 '직전'(실패 시도는 여기 닿지 않음 · 반복 안전 · 실패해도 완료는 진행: 보낸 파일이 미처리에 남아 한 번 더 보내질 뿐)
+      try { commitCarry(repo, j.mapId, a.excerptSent, log); } catch { /* 비용 쪽 — 완료 진행 */ }
       const wD = fencedUpdateEnrichJob(repo, env.fence, (jj) => jj && { ...jj, phase: "done", finishedAt: nowIso(), ...(srcFp ? { sourceFp: srcFp } : {}), attempts: jj.attempts.map((x) => x.attemptId === attemptId ? { ...x, phase: "done", finishedAt: nowIso(), cursor: { nextIndex: x.cursor.nextIndex, rev: 0, appliedPatchIds: x.cursor.appliedPatchIds } } : x) });
       if (!wD.ok) return park(null, "done-write:" + wD.reason);
       // 소화 기준점 갱신(기준점 교체 — done 도장과 함께): 이 완주가 소화한 커밋을 기록해 다음 라운드가
@@ -2618,6 +2747,6 @@ function cliMain(argv) {
   return r.outcome === "applied" || r.outcome === "settled" || r.outcome === "noop" ? 0 : r.outcome === "busy" ? 3 : 1;
 }
 
-module.exports = { makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
+module.exports = { carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
 
 if (require.main === module) process.exit(cliMain(process.argv));

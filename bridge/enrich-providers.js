@@ -75,6 +75,8 @@ function capLines(lines, budget) {
 // 5차 blocker①(f-d1ff694e): 초장 anchor 경로가 발췌 제목("### <경로>")으로 총량 상한을 우회 —
 // 경로 자체가 이 길이를 넘는 파일은 발췌 대상에서 제외(제목 절단은 모델의 file 인용과 어긋나므로 금지)+고지.
 const EXCERPT_PATH_MAX = 200;
+// 발췌 자격 경로(민감 경로 아님·경로 길이 상한 안) — 발췌 선정과 묶음 2 미처리 선기록(map-enrich)이 같은 판정을 쓴다(갈라지면 보낼 수 없는 파일이 미처리로 영원히 남는다).
+function isExcerptEligiblePath(f) { return !isSensitiveEnrichPath(f) && String(f).length <= EXCERPT_PATH_MAX; }
 // 발췌 파일 선정(단일 경로 — 검증 blocker 2026-08-04(2)): 발동 관문(answerable 판정)이 '원시 변경
 // 목록'을 보면 실제 발송 발췌(민감·초장 경로 필터+상한 20+slice 앵커 우선 정렬)와 갈라져, 상한 밖
 // 코드·민감 경로 코드·앵커 폴백 같은 반례에서 답 불가능한 호출이 그대로 나간다. 그래서 선정 로직을
@@ -108,7 +110,7 @@ function excerptSelectionFor(topo, changed, cfg, sel) {
   const screen9 = sel && typeof sel.screen === "function" ? sel.screen : null;
   const ordered = screen9 ? ordered0.filter((f) => { try { return !screen9(f); } catch { return true; } }) : ordered0; // 판정 실패=거르지 않음(종전 동작 쪽)
   const screenedOut = ordered0.length - ordered.length;
-  const okPath = (f) => !isSensitiveEnrichPath(f) && String(f).length <= EXCERPT_PATH_MAX; // 민감 경로+초장 경로=목록에서부터 제외(ab-7·f-d1ff694e)
+  const okPath = isExcerptEligiblePath; // 민감 경로+초장 경로=목록에서부터 제외(ab-7·f-d1ff694e) — 판정은 공개 함수 하나(묶음 2 미처리 선기록이 같은 판정을 쓴다)
   const eligible = ordered.filter(okPath);
   const files = eligible.slice(0, Math.min(FILES_MAX, cfgE.files)); // 파일 수=옵션(하드 상한 20 안)
   const cappedOut = eligible.length - files.length; // 옵션 상한에 밀려 안 실린 후보 수(침묵 상한 금지 — 프롬프트 자료 줄)
@@ -373,4 +375,4 @@ function askVerifierResolution(req) {
   } finally { try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch { /* 무해 */ } }
 }
 
-module.exports = { parseHunkRanges, changedRangesFor, windowedBody, EXCERPT_PAD_LINES, isSensitiveEnrichPath, ENRICH_ADAPTERS, buildEnrichPrompt, excerptFilesFor, excerptBodyFor, parseResult, askVerifierResolution, sliceTopology, SELF_DENY, FILE_EXCERPT_MAX, FILES_MAX, SLICE_NODES_MAX, SLICE_EDGES_MAX, NODE_ANCHORS_MAX, TOPO_CHARS_MAX, EXCERPT_PATH_MAX };
+module.exports = { isExcerptEligiblePath, excerptSelectionFor, parseHunkRanges, changedRangesFor, windowedBody, EXCERPT_PAD_LINES, isSensitiveEnrichPath, ENRICH_ADAPTERS, buildEnrichPrompt, excerptFilesFor, excerptBodyFor, parseResult, askVerifierResolution, sliceTopology, SELF_DENY, FILE_EXCERPT_MAX, FILES_MAX, SLICE_NODES_MAX, SLICE_EDGES_MAX, NODE_ANCHORS_MAX, TOPO_CHARS_MAX, EXCERPT_PATH_MAX };

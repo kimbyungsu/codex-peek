@@ -788,6 +788,9 @@ function maybeSpawnEnrichExt(ws: string | null, trigger: string): void {
       if (!shouldSpawnWhenParked(String(jr9.job.mapId || ""), qMapId, parkedRecheckAt.get(repo9), Date.now())) return;
       parkedRecheckAt.set(repo9, Date.now());
     }
+    // 묶음 2(설계 §3-5): 칸이 모자라 못 보낸 파일(미처리)이 남아 있으면 지도 준비 갱신도 건다 — 보강이 지도를 바꾼 직후 대기표가 낡아 실행기가 건너뛰는 동안
+    // 대화 입력(훅)이 없어도 다음 점검들에서 이어지게. 갱신 함수 자체가 2트랙·실행 중·무동의·대기표 신선이면 아무것도 하지 않는다.
+    try { const cv9 = typeof ME9.carryViewFor === "function" ? ME9.carryViewFor(repo9, jr9.st === "ok" ? jr9.job.mapId : null) : null; if (cv9 && cv9.pending > 0 && typeof MB9.maybeSpawnBootstrap === "function") MB9.maybeSpawnBootstrap(ws); } catch { /* 표시·실행과 무관 */ }
     enrichSpawnBusy = true; enrichSpawnLastAt = Date.now();
     const cli = path.join(BRIDGE_DIR, "map-enrich.js");
     const child = spawn(process.execPath, [cli, "run", repo9, "--ws", ws, "--slot", lang, "--trigger", trigger], { stdio: "ignore", detached: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
@@ -3180,6 +3183,8 @@ function computeState(turnsN: number): BridgeState {
           unattributedDeferred: counts9.unattributed || 0,
           deferredSt: ds9.st,
           queuePending: (() => { try { const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js")); return fs.existsSync(MB9.queueFileFor(repo9)); } catch { return false; } })(),
+          // 묶음 2(설계 §3-6): 칸이 모자라 아직 못 보낸 파일(미처리) — 수·예시 2개(화면 표시 안전 규칙)·'자격 없어 기다리는 중' 여부
+          carry: (() => { try { const v9 = typeof ME9.carryViewFor === "function" ? ME9.carryViewFor(repo9, job9 && job9.mapId ? job9.mapId : null) : null; return v9 ? { pending: v9.pending, sample: (v9.sample || []).map((p9: string) => safeShowFile(p9)).filter(Boolean), waiting: v9.waiting === true } : null; } catch { return null; } })(),
         };
       } catch { return null; }
     })(),
@@ -8748,6 +8753,12 @@ class Dashboard {
             if(en9.job&&(en9.job.dropped||0)>0) msg+=T(" · 답 중 결함 항목 "," · defective items dropped ")+String(en9.job.dropped)+T("건은 사유와 함께 버리고 나머지만 썼어요"," (the rest were used)");
             if((en9.previousRunAwaiting||0)>0) msg+=T(" · 이전 실행 확인 대기 "," · previous-run awaiting ")+String(en9.previousRunAwaiting)+T("건"," items");
             if((en9.unattributedDeferred||0)>0) msg+=T(" · 구형 기록 귀속 확인 필요 "," · legacy records need attribution ")+String(en9.unattributedDeferred)+T("건"," items");
+            // 묶음 2(설계 §3-6): 칸이 모자라 아직 못 보낸 파일
+            if(en9.carry&&(en9.carry.pending||0)>0){
+              const ex9=(en9.carry.sample||[]).length?T("(예: ","(e.g. ")+en9.carry.sample.join(", ")+")":"";
+              msg+=T(" · 칸이 모자라 아직 못 보낸 파일 "," · files not sent yet for lack of room: ")+String(en9.carry.pending)+T("개","")+ex9
+                +(en9.carry.waiting?T(" — 지도에 없는 설정·결과 파일만 남아, 코드 변경이 오면 함께 보냅니다"," — only settings/result files not on the map remain; they go out with the next code change"):T(" — 다음 정기 점검 때 이어서 보냅니다"," — they go out at the next periodic check"));
+            }
             // 묶음 1(관찰 전용): 이번 작업의 호출 횟수·재시도 이력 + 마지막 답의 인용 측정(작업 장부 재료 · 요금·상한 표기 없음)
             if(en9.job&&en9.job.calls&&(jp==="parked"||jp==="done"||jp==="open")){
               if(en9.job.calls.line) msg+=" · "+en9.job.calls.line;

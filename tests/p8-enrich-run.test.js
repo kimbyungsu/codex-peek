@@ -450,6 +450,8 @@ console.log("[6] historylessChanges — invSnap 대조(삭제·신규·메타 �
   try {
     MR.collectInventory = () => ({ files: complete.files, cov: { ...complete.cov, scanComplete: false, entryCapped: true } });
     ok(ME.computeSourceFp(ws, q, null, MR) === null, "불완전 현재 스캔은 sourceFp를 만들지 않음(부분 지문 완료 도장 금지)");
+    // 묶음 2(2026-10-26): 이미 보낸 그대로의 지도 앵커는 다시 보내지 않으므로, '조기 종료 없이 호출까지 감'을 보려면 앵커 내용이 바뀌어 있어야 한다
+    fs.writeFileSync(path.join(ws, "src", "a.js"), "// a changed for partial-scan probe\n");
     const r = ME.runEnrich(ws, base(ws, { adapters: { self: () => { calls++; return { ok: false, detail: "partial-scan-probe" }; } } }));
     ok(r.reason !== "already-enriched" && calls === 1, "부분 스캔은 기존 완료 도장으로 조기 종료하지 않음(corridor unknown이 실행 흐름에 생존)");
   } finally { MR.collectInventory = origCollect; }
@@ -526,9 +528,10 @@ console.log("[8c] sourceFp 폴백=AND(6~7차 — 같은 jobKey에서 기록 부�
   const ahA = MP.authorityOf(PM.mapHashOf(MR.readTopoExFor(ws).topo), idxA).ah;
   ok(jA.jobKey === ME.jobKeyOf(jA.mapId, ahA, null), "(전제) done jobKey==현재 재계산 jobKey(topology 불변 확인)");
   // 구 형식 장부 시뮬: job·attempt 지문 전부 제거
-  const stripped = { ...jA, attempts: jA.attempts.map((a) => { const b = { ...a }; delete b.sourceFp; return b; }) };
+  const stripped = { ...jA, attempts: jA.attempts.map((a) => { const b = { ...a }; delete b.sourceFp; delete b.excerptSent; return b; }) };
   delete stripped.sourceFp;
   fs.writeFileSync(ME.jobFileFor(ws), JSON.stringify(stripped, null, 1));
+  fs.rmSync(ME.carryFileFor(ws), { force: true }); // 묶음 2(2026-10-26): 구 형식 시절에는 보냄·미처리 기록(carry)도 없었다 — 함께 지워야 같은 시뮬
   let re = 0;
   const r2 = ME.runEnrich(ws, base(ws, { adapters: { self: (c) => { re++; return rlA(c); } }, askVerifier: () => ({ verdict: "reject" }) }));
   ok(re === 1 && r2.reason !== "already-enriched", "같은 jobKey+지문 부재 done+현재 지문 산출 가능=재보강 실행(AND 폴백 — OR였다면 already-enriched로 억제)");
@@ -1607,7 +1610,9 @@ console.log("[10] 진행 장부 자기치유 — 깨진 작업·동의·확인 �
     ok(ME.runEnrich(ws, base(ws, { adapters: { self: goodAdapter(nodeId) } })).outcome === "applied", "(전제) 1차 보강 완료");
     ok(MB.ensureQueue(ws, PM) === true, "(전제) 적용 뒤 큐 재작성(bootstrap 소관)");
     const jS = ME.readEnrichJob(ws).job;
-    const rewound = { ...jS, phase: "open", attempts: jS.attempts.map((a) => { const b = { ...a, phase: "applying", cursor: { nextIndex: 0, rev: 0, appliedPatchIds: [] } }; delete b.finishedAt; return b; }) };
+    // 강제 종료 창=마지막 항목까지 반영했고 '완료' 기록만 못 한 순간(진행 위치는 끝난 그대로 · 2026-10-26 정정: 진행 위치를 0으로 되돌리면 이미 지도에
+    // 반영된 결과를 처음부터 다시 반영하는 모순 상태가 된다 — 예전에는 새 회차가 이미 보낸 파일을 다시 보내며 이 작업을 덮어 가려졌다)
+    const rewound = { ...jS, phase: "open", attempts: jS.attempts.map((a) => { const b = { ...a, phase: "applying" }; delete b.finishedAt; return b; }) };
     delete rewound.sourceFp; delete rewound.finishedAt;
     fs.writeFileSync(ME.jobFileFor(ws), JSON.stringify(rewound, null, 1));
     const jA = ME.readEnrichJob(ws);
