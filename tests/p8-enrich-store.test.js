@@ -103,7 +103,8 @@ console.log("[2] 작업 장부 — strict 판독·RMW·자기 산출 strict·손
   ok(put({ ...okJob, attempts: [{ ...okJob.attempts[0], results: RES1, cursor: { nextIndex: 0, rev: 0, appliedPatchIds: [], currentPatch: { schema: "x" } }, phase: "applying" }] }) === "damaged", "currentPatch가 MapPatchV2 위반=damaged");
   ok(put({ ...okJob, attempts: [{ ...okJob.attempts[0], unknownField: true }] }) === "damaged", "attempt 미지 필드=damaged");
   // 2차 프로브 재현(중첩 strict): 빈 items·이형 claims·범위 밖 nextIndex·중복 UUID·중복 attemptId=damaged
-  ok(put({ ...okJob, attempts: [{ ...okJob.attempts[0], results: { schema: "enrich-result-v1", items: [] } }] }) === "damaged", "results 빈 items=damaged(실 validator와 동형)");
+  ok(put({ ...okJob, attempts: [{ ...okJob.attempts[0], results: { schema: "enrich-result-v1", items: [] }, cursor: { nextIndex: 0, rev: 0, appliedPatchIds: [] } }] }) === "ok", "results 빈 items=유효(2026-10-25 빈 답=이번 호출 제안 없음 — 실 validator와 동형)");
+  ok(put({ ...okJob, attempts: [{ ...okJob.attempts[0], results: { schema: "enrich-result-v1", items: Array.from({ length: 201 }, () => RES1.items[0]) }, cursor: { nextIndex: 0, rev: 0, appliedPatchIds: [] } }] }) === "damaged", "results 201건=damaged(상한 유지)");
   ok(put({ ...okJob, attempts: [{ ...okJob.attempts[0], resolutions: [{ patchId: U(1), opHash: sha("o"), baseDecisionContextHash: sha("c"), verdict: "support", claims: [null] }] }] }) === "damaged", "resolution claims null=damaged");
   ok(put({ ...okJob, attempts: [{ ...okJob.attempts[0], resolutions: [{ patchId: U(1), opHash: sha("o"), baseDecisionContextHash: sha("c"), verdict: "support", claims: [{ anything: true }] }] }] }) === "damaged", "resolution claim 미지 필드=damaged");
   ok(put({ ...okJob, attempts: [{ ...okJob.attempts[0], results: RES1, cursor: { nextIndex: 999, rev: 0, appliedPatchIds: [] } }] }) === "damaged", "nextIndex>items 수=damaged(오재개 차단)");
@@ -159,7 +160,10 @@ console.log("[3] enrich-result-v1 validator — op별 합타입·실패 분류(s
   ok(R([{ op: "rewrite_label", targetId: U(1), payload: { to: {}, expect: {} }, evidence: EV }]).kind === "schema", "rewrite_label claims 누락=스키마 실패");
   ok(R([{ op: "supersede", targetId: U(1), payload: {}, evidence: EV }]).kind === "schema", "허용 밖 op=스키마 실패(격하 op는 보강 산출 금지 — 충돌은 P8-4 감지)");
   ok(ME.validateEnrichResult({ schema: "x", items: [] }, topo).ok === false, "스키마 표지 위반");
-  ok(R([]).ok === false, "빈 items 거부");
+  ok(R([]).ok === true && Array.isArray(R([]).items) && R([]).items.length === 0, "처음부터 빈 items=정상(이번 호출 제안 없음 — 2026-10-25 설계 §2-1)");
+  { const pi = ME.validateEnrichResult({ schema: "enrich-result-v1", items: [] }, topo, null, { perItem: true }); ok(pi.ok === true && pi.items.length === 0 && (pi.dropped || []).length === 0, "항목 단위 모드도 처음부터 빈 items=정상(제외 0)"); }
+  { const pd = ME.validateEnrichResult({ schema: "enrich-result-v1", items: [{ op: "supersede", targetId: U(1), payload: {}, evidence: EV }] }, topo, null, { perItem: true }); ok(pd.ok === false, "항목이 있었는데 전부 제외=실패 유지(제안 없음과 구분)"); }
+  ok(ME.validateEnrichResult({ schema: "enrich-result-v1", items: Array.from({ length: 201 }, () => ({ op: "add_evidence", targetId: U(1), payload: { evidence: {} }, evidence: EV })) }, topo).ok === false, "201개=실패 유지(상한)");
   // 3a 검증 1차 blocker②: strict 합타입 — 미지·잉여 필드 거부
   ok(R([{ op: "add_edge", from: U(1), to: U(2), payload: { edge: { from: U(1), to: U(2) } }, evidence: EV }]).kind === "schema", "add_edge top-level from/to=미지 필드 거부(payload.edge 단일 출처)");
   ok(R([{ op: "add_evidence", targetId: U(1), payload: {}, evidence: EV, bonus: 1 }]).kind === "schema", "item 미지 필드=거부(조용한 재해석 금지)");

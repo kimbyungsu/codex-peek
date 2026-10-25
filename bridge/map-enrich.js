@@ -289,7 +289,7 @@ function validateJob(d) {
       const rs9 = a.results;
       if (!rs9 || typeof rs9 !== "object" || Array.isArray(rs9) || rs9.schema !== "enrich-result-v1" || !Array.isArray(rs9.items)) return "attempt results";
       { const u = unknownKey(rs9, ["schema", "items"]); if (u) return "results 미지 필드:" + u; }
-      if (rs9.items.length < 1 || rs9.items.length > RESULT_MAX_ITEMS) return "results items 수 상한(1~" + RESULT_MAX_ITEMS + ")"; // 4차: 실 validator와 동형 상한
+      if (rs9.items.length > RESULT_MAX_ITEMS) return "results items 수 상한(0~" + RESULT_MAX_ITEMS + ")"; // 4차: 실 validator와 동형 상한 · 2026-10-25: 0건=빈 답(이번 호출 제안 없음)도 유효(설계 §2-1)
       try { if (JSON.stringify(rs9).length > RESULT_MAX_CHARS) return "results 크기 상한"; } catch { return "results 직렬화 불가"; }
       for (let k9 = 0; k9 < rs9.items.length; k9++) { const se = itemShapeError(rs9.items[k9]); if (se) return "results.items[" + k9 + "] " + se; }
     }
@@ -875,11 +875,12 @@ function validateEnrichResult(obj, topo, ctx, opts) {
   const pendingNodeIds = new Set(); // §2-2a 가상 topology — 이번 결과에서 '앞서' 생성된 임시 id만 순차 합류
   const existingFilePaths = new Set(((topo && topo.nodes) || []).filter((n) => n && n.entityType === "file")
     .flatMap((n) => (n.anchors || []).map((a) => fileNodePathKey(a && a.path))));
-  const excerptSet = ctx ? (() => { try { return new Set(require(path.join(__dirname, "enrich-providers.js")).excerptFilesFor(topo, ctx.changed, ctx.excerptCfg).map(fileNodePathKey)); } catch { return null; } })() : null; // 발췌 파일 집합=발송과 같은 cfg(묶음 3)
+  const excerptSet = ctx ? (() => { try { return new Set(require(path.join(__dirname, "enrich-providers.js")).excerptFilesFor(topo, ctx.changed, ctx.excerptCfg, ctx.excerptSel).map(fileNodePathKey)); } catch { return null; } })() : null; // 발췌 파일 집합=발송과 같은 cfg(묶음 3)·같은 입력 거르기(2026-10-25 excerptSel)
   try { if (JSON.stringify(obj).length > RESULT_MAX_CHARS) return { ok: false, kind: "schema", errors: ["크기 상한 초과"] }; } catch { return { ok: false, kind: "schema", errors: ["직렬화 불가"] }; }
   if (!obj || typeof obj !== "object" || Array.isArray(obj) || obj.schema !== "enrich-result-v1" || !Array.isArray(obj.items)) return { ok: false, kind: "schema", errors: ["enrich-result-v1 형식 위반"] };
   { const u = Object.keys(obj).find((k) => !["schema", "items"].includes(k)); if (u) return { ok: false, kind: "schema", errors: ["root 미지 필드(" + u + ")"] }; } // 2차: root strict
-  if (obj.items.length === 0 || obj.items.length > RESULT_MAX_ITEMS) return { ok: false, kind: "schema", errors: ["items 수 위반(1~" + RESULT_MAX_ITEMS + ")"] };
+  // 2026-10-25(설계 §2-1): 처음부터 빈 목록=이번 호출 제안 없음(정상). 항목이 있었는데 전부 제외된 답은 아래 항목 단위 끝에서 종전처럼 실패.
+  if (obj.items.length > RESULT_MAX_ITEMS) return { ok: false, kind: "schema", errors: ["items 수 위반(0~" + RESULT_MAX_ITEMS + ")"] };
   // 4차 보완: 형태 규칙은 itemShapeError '단일 경로'(장부 판독과 공용 — 규칙 이탈 차단). 여기서는 형태 통과
   // 후 ID 실존 검사만 추가한다.
   let idErr = false;
@@ -955,7 +956,7 @@ function validateEnrichResult(obj, topo, ctx, opts) {
     return { ok: true, items: obj.items };
   }
   const accepted = acceptedIdx.map((i) => obj.items[i]);
-  if (!accepted.length) { // 전부 제외=답 전체 거부(종전과 같은 분류 — 담당 실패)
+  if (!accepted.length && obj.items.length > 0) { // 전부 제외=답 전체 거부(종전과 같은 분류 — 담당 실패) · 처음부터 빈 목록은 정상(설계 §2-1)
     const allId = drops.length > 0 && drops.every((d) => d.stage === "id");
     return { ok: false, kind: allId ? "id" : "schema", errors: drops.map((d) => "items[" + d.index + "] " + d.reason), dropped: drops, ...(capDetail ? { detail: capDetail } : {}) };
   }
@@ -1044,18 +1045,138 @@ function excerptBaseRefFor(repo, queue, opts) {
 function excerptCfgFor(ws, slot) {
   try { return EXC.mapExcerptView(ws, slot === "en" ? "en" : "ko", CL.contractFileFor).eff; } catch { return EXC.effectiveExcerptCfg(null); } // 예외=기본값(권장)
 }
+// ── 입력 거르기(2026-10-25 — docs/ENRICH-INPUT-UPKEEP-2026-10-25.md §2-2) ─────────────────────────────
+// 사람이 쓴 파일이 아닌 것(프로젝트 무시 규칙에 해당·도구가 남긴 캐시 표식 아래·이진)을 자동 보강 입력에서 뺀다. 도구 이름 목록이 아니라
+// 범주 신호만 쓴다: ① git 무시 판정(.git 있으면 그 저장소로 · 없고 .gitignore 가 있으면 하네스 홈의 빈 판정용 git 폴더를 빌려 같은 규칙으로 —
+// 규칙 해석기를 새로 만들지 않는다) ② 캐시 표준 서명(CACHEDIR.TAG) 또는 폴더 자체의 '전부 무시' .gitignore(예외 규칙 없을 때만)
+// ③ 앞 8,000바이트의 0번 바이트(이진). 읽을 수 없는 경로(지워진 파일)는 이진이 아니다. git 실행 불가·시간 초과=①만 생략.
+// 반환: { prime(paths), reason(p)→"ignored"|"tool-cache"|"binary"|null, excluded(p)→bool, split(list)→{kept, counts} } — 실행 안 메모.
+const CACHEDIR_SIG = "Signature: 8a477f597d28d172789f06886806bc55";
+const IGNORE_PROBE_DIR = path.join(BRIDGE_DIR, "ignore-probe");
+function ignoreProbeGitDir() {
+  const gd = path.join(IGNORE_PROBE_DIR, ".git");
+  if (fs.existsSync(gd)) return gd;
+  try {
+    fs.mkdirSync(IGNORE_PROBE_DIR, { recursive: true });
+    const { spawnSync } = require("child_process");
+    const r = spawnSync("git", ["init", "-q", IGNORE_PROBE_DIR], { encoding: "utf8", timeout: 5000, windowsHide: true });
+    return r.status === 0 && fs.existsSync(gd) ? gd : null;
+  } catch { return null; }
+}
+function makeEnrichScreen(repo, opts) {
+  const o9 = opts || {};
+  const norm = (p) => String(p || "").replace(/\\/g, "/").replace(/^\.\//, "");
+  const memo = new Map(); // 경로 → 사유|null
+  const ignoredSet = new Set(); // ① git 무시 판정 결과(판정한 경로 중 무시 대상)
+  const checked = new Set(); // ① 을 이미 물어본 경로
+  const dirMark = new Map(); // 폴더 → 표식 사유|null
+  const hasGitDir = (() => { try { return fs.existsSync(path.join(repo, ".git")); } catch { return false; } })();
+  const gitBin = o9.gitBin || "git";
+  // .git 이 없을 때 무시 규칙이 존재하는가 — 규칙은 그 폴더 아래 경로에만 걸리므로 '물어볼 경로들의 상위 폴더'만 보면 된다.
+  const ancestorHasGitignore = (rel) => {
+    const parts = norm(rel).split("/"); parts.pop();
+    for (let i = parts.length; i >= 0; i--) { try { if (fs.existsSync(path.join(repo, ...parts.slice(0, i), ".gitignore"))) return true; } catch { /* 무시 */ } }
+    return false;
+  };
+  const gitIgnoreBatch = (rels) => {
+    const ask = rels.filter((r) => !checked.has(r));
+    if (!ask.length) return;
+    for (const r of ask) checked.add(r);
+    let args;
+    if (hasGitDir) args = ["-c", "safe.directory=*", "-C", repo, "check-ignore", "--no-index", "--stdin", "-z"];
+    else {
+      if (!ask.some(ancestorHasGitignore)) return; // 규칙 없음=① 생략
+      const gd = o9.probeGitDir || ignoreProbeGitDir();
+      if (!gd) return; // 판정용 폴더를 못 만들면 ① 생략
+      args = ["-c", "safe.directory=*", "--git-dir=" + gd, "--work-tree=" + repo, "check-ignore", "--no-index", "--stdin", "-z"];
+    }
+    try {
+      const { spawnSync } = require("child_process");
+      const r = spawnSync(gitBin, args, { input: ask.join("\0") + "\0", encoding: "utf8", timeout: 5000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+      if (r.error || (r.status !== 0 && r.status !== 1)) return; // 실행 불가·오류=① 생략(종료 코드 1=해당 없음 — 정상)
+      for (const p of String(r.stdout || "").split("\0")) if (p) ignoredSet.add(norm(p));
+    } catch { /* ① 생략 */ }
+  };
+  const markOfDir = (relDir) => {
+    if (dirMark.has(relDir)) return dirMark.get(relDir);
+    let m = null;
+    const abs = path.join(repo, ...(relDir ? relDir.split("/") : []));
+    try { const tag = fs.readFileSync(path.join(abs, "CACHEDIR.TAG"), "utf8"); if (tag.startsWith(CACHEDIR_SIG)) m = "tool-cache"; } catch { /* 없음 */ }
+    if (!m && relDir) { // 저장소 맨 위의 '전부 무시'는 폴더 표식이 아니다(그건 ① 의 몫)
+      try {
+        const rules = fs.readFileSync(path.join(abs, ".gitignore"), "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+        if (rules.length === 1 && (rules[0] === "*" || rules[0] === "**")) m = "tool-cache"; // 예외(!) 규칙이 하나라도 있으면 표식으로 보지 않는다(① 이 해석)
+      } catch { /* 없음 */ }
+    }
+    dirMark.set(relDir, m);
+    return m;
+  };
+  const toolMark = (rel) => {
+    const parts = rel.split("/"); parts.pop();
+    for (let i = parts.length; i >= 0; i--) { const m = markOfDir(parts.slice(0, i).join("/")); if (m) return m; }
+    return null;
+  };
+  const isBinary = (rel) => {
+    let fd = null;
+    try {
+      fd = fs.openSync(path.join(repo, rel), "r");
+      const buf = Buffer.alloc(8000);
+      const n = fs.readSync(fd, buf, 0, 8000, 0);
+      return buf.subarray(0, n).includes(0);
+    } catch { return false; } // 지워진 파일·판독 불가=이진 아님(삭제 사실은 바뀐 파일로 남는다)
+    finally { if (fd !== null) { try { fs.closeSync(fd); } catch { /* 무해 */ } } }
+  };
+  const reason = (p) => {
+    const rel = norm(p);
+    if (!rel) return null;
+    if (memo.has(rel)) return memo.get(rel);
+    gitIgnoreBatch([rel]);
+    const r = ignoredSet.has(rel) ? "ignored" : (toolMark(rel) || (isBinary(rel) ? "binary" : null));
+    memo.set(rel, r);
+    return r;
+  };
+  return {
+    prime(paths) { gitIgnoreBatch([...new Set((paths || []).map(norm).filter(Boolean))]); },
+    reason,
+    excluded: (p) => reason(p) !== null,
+    split(list) {
+      const kept = [], counts = { ignored: 0, toolCache: 0, binary: 0 };
+      this.prime(list);
+      for (const p of list || []) {
+        const r = reason(p);
+        if (r === "ignored") counts.ignored++; else if (r === "tool-cache") counts.toolCache++; else if (r === "binary") counts.binary++; else kept.push(p);
+      }
+      return { kept, counts, excluded: counts.ignored + counts.toolCache + counts.binary };
+    },
+  };
+}
+// 지도의 살아 있는 칸(상태 미기재 또는 active)이 가리키는 앵커 경로 — 설정 파일 호출 자격(사용자 결정 U-1)
+function liveAnchorPathsOf(topo) {
+  const out = new Set();
+  for (const n of (topo && topo.nodes) || []) {
+    const lc = n && n.state ? n.state.lifecycle : undefined;
+    if (lc && lc !== "active") continue;
+    for (const a of (n && n.anchors) || []) if (a && a.path) out.add(fileNodePathKey(a.path));
+  }
+  return out;
+}
 function answerableInput(repo, topo, changed, opts) {
   try {
     const EP = require(path.join(__dirname, "enrich-providers.js"));
     const cfgA = EXC.cfgOrLegacy(opts && opts.cfg); // 발췌 범위(묶음 3) — 프롬프트와 같은 값(실행기 관문은 항상 cfg 를 넘긴다 · 없으면 하드 상한)
-    const files = EP.excerptFilesFor(topo, changed, cfgA);
+    const files = EP.excerptFilesFor(topo, changed, cfgA, opts && opts.sel); // sel=실행기의 입력 거르기(2026-10-25 — 발송·응답 검사와 같은 값)
     if (!Array.isArray(files) || !files.length) return false;
     const kinds = require(path.join(__dirname, "project-map.js")).CODE_EVIDENCE_KINDS;
+    const live9 = liveAnchorPathsOf(topo);
     // 이름(확장자)만으로는 부족(확인 검증 blocker): 삭제된 코드 파일은 발췌 본문이 "(판독 불가)"라
     // 인용할 원문이 없다 — 프롬프트와 같은 판독 규칙(excerptBodyFor)으로 '실제 인용 가능한' 코드
     // 계열 발췌가 최소 1개일 때만 답 가능. 빈 본문(0바이트)도 인용 불가라 제외.
+    // 사용자 결정 U-1(2026-10-25): 설정 종류는 지도의 살아 있는 칸이 가리키는 파일일 때만 호출 자격(결과·임시 설정만 바뀐 경우 대기).
+    // 담당 답의 근거 규칙(코드·시험·설정 근거 최소 1개)은 그대로 — 호출 자격과 근거 자격은 다른 질문이다.
     return files.some((f) => {
-      if (!kinds.includes(evidenceKindOf(f))) return false;
+      const kind9 = evidenceKindOf(f);
+      if (!kinds.includes(kind9)) return false;
+      if (kind9 === "config" && !live9.has(fileNodePathKey(f))) return false;
       const r = EP.excerptBodyFor(repo, f, { baseRef: opts && opts.baseRef ? opts.baseRef : null, charsMax: cfgA.charsPerFile }); // 프롬프트와 같은 판독(창·글자 상한 포함)
       return r.ok && r.body.trim().length > 0;
     });
@@ -1544,13 +1665,27 @@ function runEnrichLocked(repo, o, env) {
       changed = expandChangedWithConsumedDelta(repo, changed, srcHead); // 기준점 교체(2026-08-04): 소화 기준점 이후~srcHead까지의 커밋 변경 합류(끝점 고정)
     } else changed = historylessChanges(repo, queue.invSnap, MR);
   } catch { changed = null; }
+  // 입력 거르기(2026-10-25 · 설계 §2-2): 바뀐 파일 목록 산출 직후 한 곳 — 지도 연결 판정·입력 지문·발췌·호출 기준·프롬프트·응답 검사가
+  // 모두 걸러진 목록과 같은 판정기(sel9)를 본다. '바뀐 것이 있었지만 전부 걸러짐'은 noFallback(앵커로 되돌아가지 않음 — 1판 blocker).
+  const screen9 = makeEnrichScreen(repo);
+  let sel9 = { screen: screen9.excluded, noFallback: false };
+  try {
+    const anchors9 = ((topo && topo.nodes) || []).flatMap((n) => ((n && n.anchors) || []).map((a) => a && a.path)).filter(Boolean); // 앵커 되돌아감 후보(상태 무관 — 표시 조각 기준)를 미리 한 번에 판정
+    if (Array.isArray(changed)) {
+      screen9.prime([...changed, ...anchors9]);
+      const sp9 = screen9.split(changed);
+      if (sp9.excluded > 0) log({ route: "input-screen", reason: "screened", outcome: "filtered", detail: JSON.stringify(sp9.counts), changedCount: changed.length });
+      sel9 = { screen: screen9.excluded, noFallback: changed.length > 0 && sp9.kept.length === 0 };
+      changed = sp9.kept;
+    } else screen9.prime(anchors9);
+  } catch { /* 거르기 실패=종전 목록 그대로(판정기는 개별 판정으로 동작) */ }
   const proj = { ok: true, source: "v2", nodes: topo.nodes || [] }; // corridor 판정 입력(node 소속만 — 같은 캡처 세트)
   const corridor = MRt.corridorOf(proj, changed);
-  const srcFp = computeSourceFp(repo, queue, changed, MR);
+  const srcFp = computeSourceFp(repo, queue, changed, MR, screen9);
   // ⑥ 멱등·복구 우선(수렴은 ⑦b — 설계 v11: authority 단독 결속은 자기 재보강/외부 억제 양쪽 실패라 폐기)
   if (jr.st === "ok") {
     const j = jr.job;
-    if (j.phase === "open") { if (env.p10) env.p10.touch(j.jobKey, jobRunIdOf(j)); return resumeJob(repo, o, env, j, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0 }); } // 미완 복구가 신규보다 항상 우선
+    if (j.phase === "open") { if (env.p10) env.p10.touch(j.jobKey, jobRunIdOf(j)); return resumeJob(repo, o, env, j, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 }); } // 미완 복구가 신규보다 항상 우선
     if (j.jobKey === jobKey && j.phase === "parked") {
       // 3차 blocker⑤: consent-stale park는 '새 grant 세대'가 생기면 같은 job의 새 attempt로 자동 재개(v10 P8-2)
       if (j.parkedReason === "consent-stale") {
@@ -1561,7 +1696,7 @@ function runEnrichLocked(repo, o, env) {
         if (cR.st === "ok" && eligible && gR.gen > lastGen) {
           const wRe = fencedUpdateEnrichJob(repo, env.fence, (jj) => { if (!jj || jj.phase !== "parked") return null; const nx = { ...jj, phase: "open" }; delete nx.finishedAt; delete nx.parkedReason; return nx; });
           if (wRe.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
-          if (wRe.ok && !wRe.unchanged) { if (env.p10) env.p10.touch(wRe.job.jobKey, jobRunIdOf(wRe.job)); return resumeJob(repo, o, env, wRe.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0 }); }
+          if (wRe.ok && !wRe.unchanged) { if (env.p10) env.p10.touch(wRe.job.jobKey, jobRunIdOf(wRe.job)); return resumeJob(repo, o, env, wRe.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 }); }
         }
       }
       // 입력 자기치유(2026-08-04 보류 반복 봉합 — consent-stale 자기 재개와 같은 관용구):
@@ -1569,7 +1704,7 @@ function runEnrichLocked(repo, o, env) {
       //    조용히 대기한다(같은 사유 재경보 없음). ⓑ 답 거부로 멈췄는데 지금 입력이 원천 불가능해졌다면
       //    사유를 정확한 것으로 바꿔 단다(재시도·자동재시도가 과금만 하고 또 실패할 상태 — 알림도 교체).
       if (j.parkedReason === "input-doc-only") {
-        if (answerableInput(repo, topo, changed, { baseRef: excerptBaseRefFor(repo, queue, { head: srcHead }), cfg: excerptCfgFor(j.configWs, j.slot) })) { // 재개 작업=동결 주체의 발췌 범위(ab-1)
+        if (answerableInput(repo, topo, changed, { baseRef: excerptBaseRefFor(repo, queue, { head: srcHead }), cfg: excerptCfgFor(j.configWs, j.slot), sel: sel9 })) { // 재개 작업=동결 주체의 발췌 범위(ab-1)
           // retryFrom 이동=수동 '다시 시도' 버튼과 같은 규칙 — 과거 실패 플래그가 재개 즉시 같은 park로
           // 되돌리는 것 방지(입력이 바뀌었으니 이전 거부는 이 재개의 근거가 아니다).
           const wIn = fencedUpdateEnrichJob(repo, env.fence, (jj) => { if (!jj || jj.phase !== "parked" || jj.parkedReason !== "input-doc-only") return null; return reopenForRetry(jj, "input-doc-only"); });
@@ -1577,7 +1712,7 @@ function runEnrichLocked(repo, o, env) {
           if (wIn.ok && !wIn.unchanged) {
             log({ route: "input-heal", reason: "code-changes-arrived", outcome: "resumed", jobKey: j.jobKey });
             if (env.p10) env.p10.touch(wIn.job.jobKey, jobRunIdOf(wIn.job));
-            return resumeJob(repo, o, env, wIn.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0 });
+            return resumeJob(repo, o, env, wIn.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
           }
         }
         return { outcome: "noop", reason: "parked", parkedReason: "input-doc-only" };
@@ -1596,7 +1731,7 @@ function runEnrichLocked(repo, o, env) {
           if (wRd.ok && !wRd.unchanged) {
             log({ route: "ready-heal", reason: "readiness-recovered", outcome: "resumed", jobKey: j.jobKey, parkedReason: j.parkedReason || "" });
             if (env.p10) env.p10.touch(wRd.job.jobKey, jobRunIdOf(wRd.job));
-            return resumeJob(repo, o, env, wRd.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0 });
+            return resumeJob(repo, o, env, wRd.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
           }
         }
         return { outcome: "noop", reason: "parked", parkedReason: j.parkedReason || "" };
@@ -1610,12 +1745,12 @@ function runEnrichLocked(repo, o, env) {
         if (wSc.ok && !wSc.unchanged) {
           log({ route: "source-heal", reason: "edit-settled", outcome: "resumed", jobKey: j.jobKey });
           if (env.p10) env.p10.touch(wSc.job.jobKey, jobRunIdOf(wSc.job));
-          return resumeJob(repo, o, env, wSc.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0 });
+          return resumeJob(repo, o, env, wSc.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
         }
         return { outcome: "noop", reason: "parked", parkedReason: "source-changed" };
       }
       const ANSWER_REJECTED_REASONS = ["precision-failed", "economy-failed", "both-failed", "self-failed"];
-      if (ANSWER_REJECTED_REASONS.includes(String(j.parkedReason || "")) && !answerableInput(repo, topo, changed, { baseRef: excerptBaseRefFor(repo, queue, { head: srcHead }), cfg: excerptCfgFor(j.configWs, j.slot) })) { // 재진단도 호출 직전 관문과 같은 창 판독(검증 1판 blocker)
+      if (ANSWER_REJECTED_REASONS.includes(String(j.parkedReason || "")) && !answerableInput(repo, topo, changed, { baseRef: excerptBaseRefFor(repo, queue, { head: srcHead }), cfg: excerptCfgFor(j.configWs, j.slot), sel: sel9 })) { // 재진단도 호출 직전 관문과 같은 창 판독(검증 1판 blocker)
         const wTr = fencedUpdateEnrichJob(repo, env.fence, (jj) => { if (!jj || jj.phase !== "parked" || jj.parkedReason === "input-doc-only") return null; return { ...jj, parkedReason: "input-doc-only" }; });
         if (wTr.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
         if (wTr.ok && !wTr.unchanged) {
@@ -1646,7 +1781,7 @@ function runEnrichLocked(repo, o, env) {
         if (wAr.ok && !wAr.unchanged) {
           log({ route: "auto-retry", reason: "parked-once", outcome: "resumed", jobKey: j.jobKey, parkedReason: j.parkedReason || "" });
           if (env.p10) env.p10.touch(wAr.job.jobKey, jobRunIdOf(wAr.job));
-          return resumeJob(repo, o, env, wAr.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0 });
+          return resumeJob(repo, o, env, wAr.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
         }
       }
       return { outcome: "noop", reason: "parked", parkedReason: j.parkedReason || "" }; // 그 외=명시 재시도 버튼이 해제
@@ -1673,7 +1808,7 @@ function runEnrichLocked(repo, o, env) {
   if (jr.st === "ok" && jr.job.phase === "done" && jr.job.jobKey === jobKey && srcFp === null && jr.job.sourceFp === undefined) return { outcome: "noop", reason: "already-enriched" }; // 폴백은 '둘 다' 산출 불가·기록 부재일 때만(AND — 6차: 한쪽이라도 지문이 있으면 대조 불가=보수적으로 재실행 허용)
   // 답이 원천 불가능한 신규 라운드는 job조차 만들지 않는다(호출 0·park 0·경보 0 — 코드 변경이 오면
   // 다음 tick의 새 라운드가 자연 진행. 위 parked/resume 경로보다 뒤라 기존 job 복구는 방해하지 않음).
-  if (!answerableInput(repo, topo, changed, { baseRef: excerptBaseRefFor(repo, queue, { head: srcHead }), cfg: excerptCfgFor(o.ws, o.slot) })) { // 신규 라운드 관문도 같은 창 판독(새 작업=호출자 계약의 발췌 범위)(검증 1판 blocker — 첫머리만 보면 깊은 변경을 건너뛴다)
+  if (!answerableInput(repo, topo, changed, { baseRef: excerptBaseRefFor(repo, queue, { head: srcHead }), cfg: excerptCfgFor(o.ws, o.slot), sel: sel9 })) { // 신규 라운드 관문도 같은 창 판독(새 작업=호출자 계약의 발췌 범위)(검증 1판 blocker — 첫머리만 보면 깊은 변경을 건너뛴다)
     log({ route: "skip", reason: "input-doc-only", outcome: "noop", changedCount: Array.isArray(changed) ? changed.length : null });
     return { outcome: "noop", reason: "input-doc-only" };
   }
@@ -1685,12 +1820,12 @@ function runEnrichLocked(repo, o, env) {
   });
   if (!mk.ok) return park(null, "job-write:" + mk.reason);
   if (env.p10 && mk.job) env.p10.touch(mk.job.jobKey, jobRunIdOf(mk.job));
-  return driveAttempts(repo, o, env, { topo, idx, pol, ah, jobKey, corridor, changed, srcFp, srcHead, factsOk: factsOk0, grant, consent });
+  return driveAttempts(repo, o, env, { topo, idx, pol, ah, jobKey, corridor, changed, srcFp, srcHead, factsOk: factsOk0, grant, consent, sel: sel9 });
 }
 
 // 소스 상태 지문(blocker⑤ — 수렴 입력): git=head+변경 파일 현재 내용 sha1 / historyless=inventory 전체
 // {path, 내용 sha1}. 산출 불가=null(수렴 판정 생략 — 보수: noop이 아니라 재실행 허용 쪽).
-function computeSourceFp(repo, queue, changed, MR) {
+function computeSourceFp(repo, queue, changed, MR, screen) { // screen(2026-10-25): 커밋 기록 없는 프로젝트의 전수 목록도 바뀐 파일 목록과 같은 거르기(갈라지면 걸러진 생성물이 지문을 바꿔 재호출)
   try {
     if (queue.basis && queue.basis.kind === "git") {
       const { spawnSync } = require("child_process");
@@ -1704,7 +1839,8 @@ function computeSourceFp(repo, queue, changed, MR) {
       if (!Array.isArray(list)) return null;
       // 3차 blocker③: 자체 MAP 산출물(project-map/)은 소스가 아니다 — 포함하면 적용 자체가 지문을 바꿔
       // 수렴이 깨진다(historyless는 collectInventory가 이미 project-map 제외 — 대칭 필터).
-      const src = list.filter((f) => !String(f).replace(/\\/g, "/").startsWith("project-map/"));
+      let src = list.filter((f) => !String(f).replace(/\\/g, "/").startsWith("project-map/"));
+      if (screen && typeof screen.split === "function") { try { src = screen.split(src).kept; } catch { /* 종전 목록 */ } } // 2026-10-25: 재산출 목록도 같은 거르기(이미 걸러진 목록이면 그대로)
       const parts = src.map((f) => { try { return f + ":" + crypto.createHash("sha1").update(fs.readFileSync(path.join(repo, f))).digest("hex"); } catch { return f + ":gone"; } });
       return sha1("git|" + head + "|" + parts.join(","));
     }
@@ -1712,7 +1848,9 @@ function computeSourceFp(repo, queue, changed, MR) {
     // historyless 지문도 전수 스캔만 권위가 있다. 부분 목록을 지문으로 만들면 보이지 않는
     // 꼬리 변경이 기존 done 지문과 같아져 corridor=unknown보다 먼저 already-enriched로 끝난다.
     if (!inv || !Array.isArray(inv.files) || !inv.cov || inv.cov.scanComplete !== true) return null;
-    const parts = inv.files.map((f) => { try { return f.rel + ":" + crypto.createHash("sha1").update(fs.readFileSync(path.join(repo, f.rel))).digest("hex"); } catch { return f.rel + ":unreadable"; } }).sort();
+    let invFiles = inv.files;
+    if (screen && typeof screen.split === "function") { try { const keep9 = new Set(screen.split(inv.files.map((f) => f.rel)).kept); invFiles = inv.files.filter((f) => keep9.has(f.rel)); } catch { invFiles = inv.files; } }
+    const parts = invFiles.map((f) => { try { return f.rel + ":" + crypto.createHash("sha1").update(fs.readFileSync(path.join(repo, f.rel))).digest("hex"); } catch { return f.rel + ":unreadable"; } }).sort();
     return sha1("hist|" + parts.join(","));
   } catch { return null; }
 }
@@ -1763,7 +1901,7 @@ function runAttempt(repo, o, env, st, provider) {
   // 호출 없이 정확한 사유로 세워 둔다 — 코드 변경이 오면 위 parked 자기치유가 사람 없이 재개한다.
   const baseRef9 = excerptBaseRefFor(repo, env.queue, { head: st.srcHead }); // 묶음 2: 발췌 창 기준점(관문·스냅샷·프롬프트·재검사·변환이 같은 커밋 id — 별칭 없음·시도에 영속)
   const cfg9 = excerptCfgFor(o.ws, o.slot); // 묶음 3: 발췌 범위 옵션 — o 는 새 작업이면 호출자, 재개면 작업에 동결된 주체(resumeJob 이 o.ws/o.slot 을 configWs/slot 으로 바꿔 넘긴다 · ab-1)
-  if (!answerableInput(repo, st.topo, st.changed, { baseRef: baseRef9, cfg: cfg9 })) return park((j) => j && { ...j, phase: "parked", parkedReason: "input-doc-only", finishedAt: nowIso() }, "input-doc-only", { provider, jobKey: st.jobKey });
+  if (!answerableInput(repo, st.topo, st.changed, { baseRef: baseRef9, cfg: cfg9, sel: st.sel })) return park((j) => j && { ...j, phase: "parked", parkedReason: "input-doc-only", finishedAt: nowIso() }, "input-doc-only", { provider, jobKey: st.jobKey });
   // attempt 생성(phase running — 호출 '전' 기록: uncertain-call 감사 재료)
   let attemptId = -1;
   // 묶음 4(사용자 결정 D4 B · D4-2 ㄱ): 새 시도 바로 앞 시도(attempts 의 마지막 원소)가 답 거부 단계로 실패했으면 그 기계 분류 요약을 이번 호출에
@@ -1784,12 +1922,12 @@ function runAttempt(repo, o, env, st, provider) {
   const preBody = new Map(); // 호출 직전의 발송 발췌 본문(같은 판독 규칙) — 인용 결속·인용 측정은 응답 뒤 파일이 아니라 이 스냅샷과 대조한다(검증 1판 blocker: 호출 중 편집이 경계를 옮기면 발송 당시와 반대로 기록됐다)
   const preLabel = new Map(); // 발췌 위치 표기(묶음 2 — 프롬프트 제목·제외 사유에 같이 실림)
   let EPx = null;
-  try { EPx = require(path.join(__dirname, "enrich-providers.js")); for (const f of EPx.excerptFilesFor(st.topo, st.changed, cfg9)) { try { preSha.set(f, crypto.createHash("sha1").update(fs.readFileSync(path.join(repo, f))).digest("hex")); } catch { preSha.set(f, null); } try { const rb = EPx.excerptBodyFor(repo, f, { baseRef: baseRef9, charsMax: cfg9.charsPerFile }); preBody.set(f, rb && rb.ok ? rb.body : null); preLabel.set(f, rb && rb.ok ? String(rb.label || "") : ""); } catch { preBody.set(f, null); preLabel.set(f, ""); } } } catch { /* 지문 없음=fileChanged 판정 불가(false) */ }
+  try { EPx = require(path.join(__dirname, "enrich-providers.js")); for (const f of EPx.excerptFilesFor(st.topo, st.changed, cfg9, st.sel)) { try { preSha.set(f, crypto.createHash("sha1").update(fs.readFileSync(path.join(repo, f))).digest("hex")); } catch { preSha.set(f, null); } try { const rb = EPx.excerptBodyFor(repo, f, { baseRef: baseRef9, charsMax: cfg9.charsPerFile }); preBody.set(f, rb && rb.ok ? rb.body : null); preLabel.set(f, rb && rb.ok ? String(rb.label || "") : ""); } catch { preBody.set(f, null); preLabel.set(f, ""); } } } catch { /* 지문 없음=fileChanged 판정 불가(false) */ }
   let call;
   const jobForUsage = mk.job || (readEnrichJob(repo).job || null);
   const usageContext = env.p10 ? env.p10.usage(st.jobKey, jobRunIdOf(jobForUsage)) : null;
   // excerptBodies: 호출 직전 스냅샷 — 프롬프트 조립과 인용 측정이 '같은' 발췌 본문을 소비한다(확인 검증 blocker: 두 판독 사이의 저장이 측정을 뒤집었다)
-  try { call = adapter({ repo, ws: (jobForUsage && typeof jobForUsage.configWs === "string" && jobForUsage.configWs) || null, topo: st.topo, changed: st.changed, provider, usageContext, excerptBodies: preBody, excerptLabels: preLabel, excerptBaseRef: baseRef9, excerptCfg: cfg9, priorRejection: prior9 }); } // priorRejection: 지난 답 거부 요약(묶음 4 · null=없음)
+  try { call = adapter({ repo, ws: (jobForUsage && typeof jobForUsage.configWs === "string" && jobForUsage.configWs) || null, topo: st.topo, changed: st.changed, provider, usageContext, excerptBodies: preBody, excerptLabels: preLabel, excerptBaseRef: baseRef9, excerptCfg: cfg9, excerptSel: st.sel, priorRejection: prior9 }); } // priorRejection: 지난 답 거부 요약(묶음 4 · null=없음)
   catch (e) { call = { ok: false, detail: "adapter-threw: " + String(e && e.message) }; }
   // provider 반환 직후 소유 재검증(7차 ab-6 변형): 호출 동안 오탈취가 일어나 새 소유자가 이 running
   // 시도를 uncertain-call로 park했다면, 아래 실패·결과 기록이 그 장부를 덮어써 '자동 재시도 대상 밖의
@@ -1818,7 +1956,7 @@ function runAttempt(repo, o, env, st, provider) {
   // 1단계 관문 — 항목 단위(결정 D-2026-09-18-enrich-item-gate): 결함 항목만 사유와 함께 제외하고 정상 항목은 적용 단계로.
   // 근거 실증(3b 1차 blocker④ ab-3: quote 가 실제 파일 내용에 존재하는지 대조)은 항목마다 그대로다 — 허위 인용 항목은
   // 반드시 제외된다. 전부 제외됐을 때만 종전처럼 시도 실패(담당 실패)로 기록한다.
-  let vr = validateEnrichResult(call.result, st.topo, { repo, changed: st.changed, baseRef: baseRef9, excerptCfg: cfg9 }, { perItem: true }); // add_node 앵커 재검사·발췌 집합도 같은 창·범위 판독
+  let vr = validateEnrichResult(call.result, st.topo, { repo, changed: st.changed, baseRef: baseRef9, excerptCfg: cfg9, excerptSel: st.sel }, { perItem: true }); // add_node 앵커 재검사·발췌 집합도 같은 창·범위 판독
   const drops = Array.isArray(vr.dropped) ? vr.dropped.slice() : [];
   const acceptedItems = [];
   const acceptedSrc = []; // acceptedItems[k] 의 원래 응답 색인(변환 단계 제외 기록이 이 색인을 쓴다)
@@ -1850,7 +1988,8 @@ function runAttempt(repo, o, env, st, provider) {
       if (bad) { drops.push({ index, op: String(it.op || "?").slice(0, 40), stage: "evidence", reason: bad.reason.slice(0, 200), ...(bad.detail ? { detail: bad.detail } : {}) }); if (!firstEv) firstEv = bad; return; }
       acceptedItems.push(fillExpectFromSnapshot(it, st.topo)); acceptedSrc.push(index);
     });
-    if (!acceptedItems.length) vr = { ok: false, kind: "evidence", code: firstEv ? firstEv.code : "evidence-mismatch", file: firstEv ? firstEv.file : undefined, ...(firstEv && firstEv.detail ? { detail: firstEv.detail } : {}), errors: ["근거 실패: 모든 항목 제외(" + drops.length + "건)"] };
+    const origN9 = call && call.result && Array.isArray(call.result.items) ? call.result.items.length : 0; // 2026-10-25(§2-1): 처음부터 빈 답=제안 없음(정상 — 결과 0건으로 완료 경로) · 항목이 있었는데 전부 제외=종전처럼 실패
+    if (!acceptedItems.length && origN9 > 0) vr = { ok: false, kind: "evidence", code: firstEv ? firstEv.code : "evidence-mismatch", file: firstEv ? firstEv.file : undefined, ...(firstEv && firstEv.detail ? { detail: firstEv.detail } : {}), errors: ["근거 실패: 모든 항목 제외(" + drops.length + "건)"] };
   }
   // 검증 대조(파일 판독) 동안에도 같은 창이 열린다 — 실패 기록(w1)·결과 영속(wR) 직전 재검증(7차 ab-6 변형).
   if (env.fence && !env.fence()) return { outcome: "busy", reason: "run-lock-lost" };
@@ -1868,6 +2007,7 @@ function runAttempt(repo, o, env, st, provider) {
     log({ route: provider, reason: "result-" + vr.kind, outcome: "error", provider, jobKey: st.jobKey, consentGen: g2.gen, dropped: drops.length, prior: !!prior9 });
     return { outcome: "provider-failed", provider, _p10Reason: "provider-result-invalid", _sourceChanged: drops.some((d) => d.detail && d.detail.kind === "evidence-mismatch" && d.detail.fileChanged === true) };
   }
+  if (!acceptedItems.length) log({ route: provider, reason: "no-proposal", outcome: "settled", provider, jobKey: st.jobKey, consentGen: g2.gen, prior: !!prior9 }); // 빈 답=이번 호출 제안 없음(§2-1) — 결과 0건으로 완료 경로
   if (drops.length) log({ route: provider, reason: "items-screened", outcome: "partial", provider, jobKey: st.jobKey, consentGen: g2.gen, accepted: acceptedItems.length, dropped: drops.length, prior: !!prior9 });
   // results 영속(수신 즉시 — 이후 재개는 provider 재호출 0) — 정상 항목만·제외 항목은 사유와 함께 별도 기록
   const citation9 = citationSummaryFor(acceptedItems, [...preSha.keys()], (f) => (preBody.has(f) ? preBody.get(f) : null)); // 관찰 전용(묶음 1) — 발송 시점 스냅샷 대조
@@ -2376,7 +2516,7 @@ function resumeJob(repo, oIn, env, j, st2) {
   if (!a) { // 4차 blocker③: attempt 생성 전 park(consent-stale 등)에서 복원된 open — 신규 attempt 경로로
     const d0 = env.MRt.decideRoute({ mode: j.mode, ready: o.readiness, corridor: st2 && st2.corridor ? st2.corridor : "unknown", economyFailed: false, precisionFailed: false, conflict: false });
     if (d0.route === "park" || d0.route === "adjudicate") return park((jj) => jj && { ...jj, phase: "parked", parkedReason: d0.reason, finishedAt: nowIso() }, d0.reason, { jobKey: j.jobKey });
-    return scPark(runAttempt(repo, o, env, { topo: st2.topo, idx: st2.idx, pol: st2.pol, ah: st2.ah, jobKey: j.jobKey, corridor: st2 ? st2.corridor : "unknown", changed: st2 ? st2.changed : null, srcFp: st2 ? st2.srcFp : null, srcHead: st2 ? st2.srcHead : null, factsOk: st2 ? st2.factsOk : null }, d0.route), d0.route);
+    return scPark(runAttempt(repo, o, env, { topo: st2.topo, idx: st2.idx, pol: st2.pol, ah: st2.ah, jobKey: j.jobKey, corridor: st2 ? st2.corridor : "unknown", changed: st2 ? st2.changed : null, srcFp: st2 ? st2.srcFp : null, srcHead: st2 ? st2.srcHead : null, factsOk: st2 ? st2.factsOk : null, sel: st2 ? st2.sel : null }, d0.route), d0.route);
   }
   if (a.phase === "running") {
     if (a.provider !== "self") { // 유료=자동 재호출 금지(호출 여부 확인 불가)
@@ -2387,7 +2527,9 @@ function resumeJob(repo, oIn, env, j, st2) {
     const wF = fencedUpdateEnrichJob(repo, env.fence, (jj) => jj && { ...jj, attempts: jj.attempts.map((x) => x.attemptId === a.attemptId ? { ...x, phase: "failed", failReason: "interrupted(self — 재실행 허용)", finishedAt: nowIso() } : x) });
     if (!wF.ok) return park(null, "attempt-write:" + wF.reason);
     log({ route: "self", reason: "self-interrupted-rerun", outcome: "routed", jobKey: j.jobKey });
-    return scPark(runAttempt(repo, o, env, { topo: st2.topo, idx: st2.idx, pol: st2.pol, ah: st2.ah, jobKey: j.jobKey, corridor: "mapped", changed: null }, "self"), "self");
+    // 2026-10-25 구현 검증 1판 blocker: 이 실행이 방금 판독한 바뀐 파일·입력 거르기(전부 걸러짐 표지 포함)·호출 입력 지문을 그대로 쓴다 —
+    // 종전처럼 changed 를 비우면 '전부 걸러짐' 변경에도 앵커로 되돌아가 호출되고, 완료 기록에 입력 지문이 남지 않았다(중단 복구 sup-5 경로).
+    return scPark(runAttempt(repo, o, env, { topo: st2.topo, idx: st2.idx, pol: st2.pol, ah: st2.ah, jobKey: j.jobKey, corridor: st2 && st2.corridor ? st2.corridor : "mapped", changed: st2 ? st2.changed : null, srcFp: st2 ? st2.srcFp : null, srcHead: st2 ? st2.srcHead : null, factsOk: st2 ? st2.factsOk : null, sel: st2 ? st2.sel : null }, "self"), "self");
   }
   if (a.phase === "applying") {
     // super 전이 재개=applyItems 위임(3차 blocker① — 여기서 rev만 전진 기록하면 currentPatch·super 부재의
@@ -2418,7 +2560,7 @@ function resumeJob(repo, oIn, env, j, st2) {
     //  · 그렇다고 곧바로 park하면 자동형의 '경제형 실패 → 정밀형 승격'이 막힌다(4차 blocker①).
     // 그래서 driveAttempts와 같은 규칙으로 다음 담당을 정하고, park일 때만 멈춘다.
     let eF2 = eF, pF2 = pF, route2 = d.route, lastP10R = null;
-    const stR = { topo: st2.topo, idx: st2.idx, pol: st2.pol, ah: st2.ah, jobKey: j.jobKey, corridor: cor, changed: st2 ? st2.changed : null, srcFp: st2 ? st2.srcFp : null, srcHead: st2 ? st2.srcHead : null, factsOk: st2 ? st2.factsOk : null };
+    const stR = { topo: st2.topo, idx: st2.idx, pol: st2.pol, ah: st2.ah, jobKey: j.jobKey, corridor: cor, changed: st2 ? st2.changed : null, srcFp: st2 ? st2.srcFp : null, srcHead: st2 ? st2.srcHead : null, factsOk: st2 ? st2.factsOk : null, sel: st2 ? st2.sel : null };
     const parkR = (rn, prov) => {
       if (env.p10 && lastP10R) env.p10.reasonCode = lastP10R; // 성공하면 실패 사유를 남기지 않는다(5차 blocker①)
       return park((jj) => jj && { ...jj, phase: "parked", parkedReason: rn, finishedAt: nowIso() }, rn, { jobKey: j.jobKey, provider: prov });
@@ -2476,6 +2618,6 @@ function cliMain(argv) {
   return r.outcome === "applied" || r.outcome === "settled" || r.outcome === "noop" ? 0 : r.outcome === "busy" ? 3 : 1;
 }
 
-module.exports = { quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
+module.exports = { makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
 
 if (require.main === module) process.exit(cliMain(process.argv));

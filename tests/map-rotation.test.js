@@ -287,7 +287,7 @@ console.log("[12] 확인 검증 1판 — 표식 정산(순수)·부분 적용 �
   const src = fs.readFileSync(path.join(__dirname, "..", "bridge", "map-enrich.js"), "utf8");
   ok(src.includes("const OID_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/i;") && src.includes("OID_RE.test(String(o.head || \"\"))") && src.includes("if (!OID_RE.test(String(head || \"\"))) return false;") && src.includes("if (!OID_RE.test(String(endHead || \"\"))) return changed;") && src.includes("if (OID_RE.test(hH)) srcHead = hH;") && src.includes('if (!srcHead && queue.basis && queue.basis.kind === "git") {'), "map-enrich: 기준점 판독·기록·끝점·srcHead 캡처가 40|64자 OID");
   ok(src.includes("let srcHead = factHead0 || null;") && src.includes("factHead0 = fp0 && fp0.head ? fp0.head : null;"), "사실 전이 통과의 HEAD 가 소화 기준점 끝점(srcHead)에 결속");
-  ok(src.includes("if (st && st.srcHead && st.factsOk === true) writeConsumedBaseline(repo, st.srcHead, j.mapId);") && (src.match(/srcFp, srcHead, factsOk: factsOk0/g) || []).length >= 5 && (src.match(/factsOk: st2 \? st2\.factsOk : null/g) || []).length === 2, "사실 전이가 다 붙은 실행에서만 기준점 전진(st.factsOk===true · 복구 경로 2곳도 전달 · 값 없음=전진 금지)");
+  ok(src.includes("if (st && st.srcHead && st.factsOk === true) writeConsumedBaseline(repo, st.srcHead, j.mapId);") && (src.match(/srcFp, srcHead, factsOk: factsOk0/g) || []).length >= 5 && (src.match(/factsOk: st2 \? st2\.factsOk : null/g) || []).length === 3, "사실 전이가 다 붙은 실행에서만 기준점 전진(st.factsOk===true · 담당을 부르는 복구 경로 3곳도 전달 — 2026-10-25 self 중단 복구 추가 · 값 없음=전진 금지)");
   ok(src.includes("const pendingRot9 = rot9.rotated ?") && src.includes("const act9 = MRotP.settleRotation(step, pendingRot9);"), "적용 루프 정산=작업에 남은 표식 기준(settleRotation)"); }
 console.log("[13] 확인 검증 2판 — 정본 set_state 상한(잠금 안 권위)·강등 소유 결속·HEAD 없음=전진 금지·중간 재판독 실패=실패 기록·복구 경로 factsOk");
 { // (1) 순증분·정본 검사: 내려간 file 노드를 active 로 올리는 set_state=+1 → 활성 60 이면 거부 / 활성 노드를 내리는 set_state=0
@@ -340,7 +340,7 @@ console.log("[13] 확인 검증 2판 — 정본 set_state 상한(잠금 안 권�
   ok(rsrc.includes('failed.push({ id: null, path: null, stage: "topology", error: "topology-unreadable (remaining transitions skipped)" }); break;') && rsrc.includes('failed.push({ id: n.id, path: p, stage: "topology", error: "topology-unreadable (remaining revivals skipped)" }); break;'), "사실 전이·복귀 중간 재판독 실패=failed 기록(ok:true·failed:[] 로 성공 위장 금지)");
   ok(rsrc.includes('if (!head) { out.ok = false; return out; }'), "factPass: HEAD 없음=ok:false");
   const esrc = fs.readFileSync(path.join(__dirname, "..", "bridge", "map-enrich.js"), "utf8");
-  ok((esrc.match(/factsOk: st2 \? st2\.factsOk : null/g) || []).length === 2 && esrc.includes("if (st && st.srcHead && st.factsOk === true) writeConsumedBaseline(repo, st.srcHead, j.mapId);"), "resumeJob 복구 경로 2곳 factsOk 전달 · 완료 관문은 === true(값 없음=전진 금지)");
+  ok((esrc.match(/factsOk: st2 \? st2\.factsOk : null/g) || []).length === 3 && esrc.includes("if (st && st.srcHead && st.factsOk === true) writeConsumedBaseline(repo, st.srcHead, j.mapId);"), "resumeJob 담당을 부르는 복구 경로 3곳 factsOk 전달(신규 시도·실패 재개·self 중단 복구 — 2026-10-25) · 완료 관문은 === true(값 없음=전진 금지)");
   const pmsrc = fs.readFileSync(path.join(__dirname, "..", "bridge", "project-map.js"), "utf8");
   ok(pmsrc.includes('if (operation === "set_state") {') && /set_state: file 노드 전체 상한/.test(pmsrc), "bridge 사본(project-map.js)에 set_state 상한 검사 동기"); }
 console.log("[14] 확인 검증 3판 — 강등 결정 조회는 provenance 덮어쓰기에 견딤·기준점 없는 통과의 복귀 실패=전진 금지·HEAD 재조회 없음");

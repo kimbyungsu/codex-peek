@@ -79,7 +79,12 @@ const EXCERPT_PATH_MAX = 200;
 // 목록'을 보면 실제 발송 발췌(민감·초장 경로 필터+상한 20+slice 앵커 우선 정렬)와 갈라져, 상한 밖
 // 코드·민감 경로 코드·앵커 폴백 같은 반례에서 답 불가능한 호출이 그대로 나간다. 그래서 선정 로직을
 // 이 한 함수로 추출해 프롬프트 조립과 관문이 '같은 함수'를 쓴다(복제 금지 — 정렬·어휘 드리프트와 동형).
-function excerptSelectionFor(topo, changed, cfg) {
+// sel(선택 · 2026-10-25 입력 거르기 — docs/ENRICH-INPUT-UPKEEP-2026-10-25.md §2-2): 실행기가 실행마다 만든 {screen, noFallback}.
+// screen(path)=true 면 그 경로는 도구 산출물·무시 규칙·이진이라 후보에서 뺀다 — 바뀐 파일에서 온 후보든 지도 앵커로 되돌아간 후보든
+// '최종 후보 전체'에 같은 판정을 건다(설계 검증 1판 blocker: 거른 뒤 빈 목록이면 앵커 되돌아감이 거른 파일을 다시 뽑았다).
+// noFallback=true 는 '바뀐 것이 있었지만 전부 걸러짐' — 앵커로 되돌아가지 않고 후보 0(원래 바뀐 것이 없는 첫 보강은 종전대로 되돌아간다).
+// sel 없는 호출(시험의 직접 호출·옛 기록 재검사)=종전 동작. 실행기 경로의 네 지점은 같은 sel 을 넘긴다.
+function excerptSelectionFor(topo, changed, cfg, sel) {
   const cfgE = excerptCfgOf(cfg);
   const t = sliceTopology(topo || {}, changed);
   const anchorsOf = (n) => {
@@ -96,18 +101,22 @@ function excerptSelectionFor(topo, changed, cfg) {
   const eCap = capLines(edgeLines, TOPO_CHARS_MAX - Math.min(TOPO_CHARS_MAX * 0.8, nCap.text.length));
   const sliceAnchored = new Set(shownNodes.flatMap((n) => (n.anchors || []).map((a) => a.path)));
   const changed9 = Array.isArray(changed) && changed.length ? changed : null;
-  const ordered = changed9
+  const noFallback9 = !!(sel && sel.noFallback === true);
+  const ordered0 = changed9
     ? [...changed9.filter((f) => sliceAnchored.has(f)), ...changed9.filter((f) => !sliceAnchored.has(f))]
-    : [...sliceAnchored];
+    : (noFallback9 ? [] : [...sliceAnchored]);
+  const screen9 = sel && typeof sel.screen === "function" ? sel.screen : null;
+  const ordered = screen9 ? ordered0.filter((f) => { try { return !screen9(f); } catch { return true; } }) : ordered0; // 판정 실패=거르지 않음(종전 동작 쪽)
+  const screenedOut = ordered0.length - ordered.length;
   const okPath = (f) => !isSensitiveEnrichPath(f) && String(f).length <= EXCERPT_PATH_MAX; // 민감 경로+초장 경로=목록에서부터 제외(ab-7·f-d1ff694e)
   const eligible = ordered.filter(okPath);
   const files = eligible.slice(0, Math.min(FILES_MAX, cfgE.files)); // 파일 수=옵션(하드 상한 20 안)
   const cappedOut = eligible.length - files.length; // 옵션 상한에 밀려 안 실린 후보 수(침묵 상한 금지 — 프롬프트 자료 줄)
   const longExcluded = ordered.filter((f) => !isSensitiveEnrichPath(f) && String(f).length > EXCERPT_PATH_MAX).length;
-  return { t, nCap, eCap, nodeLines, edgeLines, files, longExcluded, cappedOut, cfg: cfgE };
+  return { t, nCap, eCap, nodeLines, edgeLines, files, longExcluded, cappedOut, screenedOut, cfg: cfgE };
 }
-// 관문용 공개 API: 이 topo·변경 목록으로 '실제로 발송될' 발췌 파일 목록(프롬프트와 같은 계산 · cfg=발췌 범위 옵션).
-function excerptFilesFor(topo, changed, cfg) { return excerptSelectionFor(topo, changed, cfg).files; }
+// 관문용 공개 API: 이 topo·변경 목록으로 '실제로 발송될' 발췌 파일 목록(프롬프트와 같은 계산 · cfg=발췌 범위 옵션 · sel=입력 거르기).
+function excerptFilesFor(topo, changed, cfg, sel) { return excerptSelectionFor(topo, changed, cfg, sel).files; }
 // 발췌 본문 판독(단일 경로 확장 — 확인 검증 blocker: 삭제된 코드 파일은 이름은 코드지만 본문이
 // "(판독 불가)"라 인용이 원천 불가능한데, 이름만 본 관문이 호출을 허용했다). 프롬프트 조립과 관문이
 // 같은 판독 규칙(utf8·FILE_EXCERPT_MAX 절단)을 쓴다.
@@ -183,7 +192,7 @@ function excerptBodyFor(repo, f, opts) {
 }
 
 function buildEnrichPrompt(ctx) {
-  const sel = excerptSelectionFor(ctx.topo, ctx.changed, ctx.excerptCfg); // 발췌 범위=실행기가 넘긴 시도 스냅샷 cfg(묶음 3) — 관문과 같은 값
+  const sel = excerptSelectionFor(ctx.topo, ctx.changed, ctx.excerptCfg, ctx.excerptSel); // 발췌 범위=실행기가 넘긴 시도 스냅샷 cfg(묶음 3) — 관문과 같은 값 · excerptSel=실행기의 입력 거르기(2026-10-25 · 관문·스냅샷·응답 검사와 같은 값)
   const t = sel.t;
   // 직렬화·발췌 선정은 전부 excerptSelectionFor 한 곳(위 주석 계보: ab-7 민감 경로·6차 표시 노드
   // 자기완결·4~5차 slice 결속 — 관문과의 단일 경로 계약이 추가됨).
@@ -234,7 +243,7 @@ function buildEnrichPrompt(ctx) {
     '- {"op":"rewrite_label","targetId":"<실존 id>","payload":{"to":{"label":"<개선 라벨>"},"expect":{"label":"<현재 라벨>"}},"evidence":[...],"claims":[{"file":"<파일>","quote":"<원문>","stance":"support"}]}',
     // 해상도 설계 v3 §2-4 — file 노드 견본·조건 고지(상한·유형은 정본 상수에서 생성: 복제 드리프트 금지)
     ...(mapFull ? [mapFullLine] : [    '- {"op":"add_node","payload":{"node":{"id":"<임시 UUID — 변환기가 결정론 id로 교체>","label":"<파일 역할 한 줄(경로 반복 금지)>","entityType":"file","roles":[],"state":{"lifecycle":"active","implementation":"runtime","confidence":"candidate"},"anchors":[{"kind":"<실제 분류: code|test|config>","path":"<발췌에 실린 판독 가능한 코드 계열 파일>"}]}},"evidence":[...]} — targetId 금지·라운드당 최대 ' + require(path.join(BR, "project-map.js")).ENRICH_ADD_NODE_PER_ROUND + '개·anchors 정확히 1개·문서 파일 금지·confidence는 candidate만. 만든 file 노드의 소속 모듈 owns 엣지를 같은 결과에서 add_node "뒤" 순서로 제안 권장(edge from/to에 그 임시 id 사용 가능).']),
-    "확실한 근거가 있는 항목만(1~10개 권장). 근거 없는 추측·발췌 밖 인용 금지.",
+    "확실한 근거가 있는 항목만(0~10개 권장). 근거 없는 추측·발췌 밖 인용 금지. 근거 있는 제안이 없으면 items 를 빈 배열로.", // 2026-10-25: 빈 답=이번 호출 제안 없음(정상 완료 — 형식 위반 아님 · 설계 §2-1)
     "expect(현재 값)는 실행기가 현재 지도에서 다시 채우므로 위 목록의 잘린 값을 그대로 옮겨도 된다 — 다만 키는 to 와 같게 둔다. 결함 항목은 항목 단위로만 버려지고 나머지는 반영된다.",
     // 관문 규칙 고지(2026-08-04 실사고 — 어휘 드리프트와 같은 병: 기계가 강제하는 규칙을 답하는 쪽이
     // 몰라 정답이 불가능했다). 계열 목록은 정본 상수에서 생성 — 문서 파일만 인용한 항목은 전부 거부된다.
