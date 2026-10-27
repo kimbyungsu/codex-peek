@@ -205,11 +205,16 @@ function buildEnrichPrompt(ctx) {
   const truncNote = (t.totalNodes > shownN || t.totalEdges > shownE)
     ? `(지도 일부만 표시: node ${shownN}/${t.totalNodes} · edge ${shownE}/${t.totalEdges} — 이번 변경과 연결된 항목 우선)` : "";
   // [HARNESS-STRUCTURE-2026-09-11 §B2 (4)] 요청 계획 — 활성 file 노드가 상한이면 add_node 견본을 목록에서 빼고 상태 자료 한 줄만 둔다
-  // (지시문이 아니라 자료 · 정본 상수에서 계산). 회전(§B2 (3))이 켜지면 add_node 를 유지한다 — 회전 미구현 동안은 꺼진 것으로 본다(ctx.rotation).
+  // (지시문이 아니라 자료 · 정본 상수에서 계산). 교체(§B2 (3))로 비울 수 있는 칸이 있으면 add_node 를 유지한다(ctx.rotation — 실행기 판독 · 묶음 3-가).
   const PMc = require(path.join(BR, "project-map.js"));
   const activeN = typeof PMc.activeFileNodeCount === "function" ? PMc.activeFileNodeCount(ctx.topo || { nodes: [] }) : ((ctx.topo && ctx.topo.nodes) || []).filter((n) => n && n.entityType === "file").length;
-  const mapFull = Math.max(0, PMc.MAX_FILE_NODES - activeN) === 0 && !(ctx.rotation && ctx.rotation.enabled);
+  // [묶음 3-가] ctx.rotation={enabled, room} — 실행기가 판독한 '교체로 비울 수 있는 칸 수'(정책 켜짐만이 아니라 실제 방출 후보 수 · 0 이면 꺼진 것과 같다)
+  const rotRoomP = ctx.rotation && ctx.rotation.enabled && Number.isInteger(ctx.rotation.room) ? Math.max(0, ctx.rotation.room) : (ctx.rotation && ctx.rotation.enabled ? null : 0); // null=수 미상(옛 호출 — 켜짐만)
+  const noFree = Math.max(0, PMc.MAX_FILE_NODES - activeN) === 0;
+  const mapFull = noFree && !(ctx.rotation && ctx.rotation.enabled && rotRoomP !== 0);
   const mapFullLine = "(지도 상태: 활성 file 노드 " + activeN + "/" + PMc.MAX_FILE_NODES + " · 빈 칸 0 — add_node 는 이번 라운드 출력 계약에 없음)"; // 상태 자료만(지시문 아님 — 구현 검증 1판 보완)
+  const rotLine = noFree && !mapFull && Number.isInteger(rotRoomP) && rotRoomP > 0
+    ? "(지도 상태: 활성 file 노드 " + activeN + "/" + PMc.MAX_FILE_NODES + " · 빈 칸 0 · 교체로 비울 수 있는 칸 " + rotRoomP + " — add_node 1개마다 오래된 칸 1개가 내려감)" : ""; // 상태 자료만(지시문 아님)
   // 실행기가 호출 직전 스냅샷(ctx.excerptBodies: Map file→body|null)을 넘기면 그 본문을 그대로 싣는다 — 인용 측정과 발송문이 같은 판독을 공유
   // (묶음 1 확인 검증 blocker: 스냅샷과 프롬프트가 따로 읽으면 그 사이의 저장이 측정을 뒤집는다). 없으면(관문·직접 호출) 같은 판독 규칙으로 읽는다.
   const snap = ctx.excerptBodies instanceof Map ? ctx.excerptBodies : null;
@@ -244,7 +249,7 @@ function buildEnrichPrompt(ctx) {
     '- {"op":"add_edge","payload":{"edge":{"id":"<새 UUID>","from":"<실존 node id>","to":"<실존 node id>","relation":"' + require(path.join(BR, "project-map.js")).RELATIONS.join("|") + '","state":{"lifecycle":"active","implementation":"runtime","confidence":"candidate"}}},"evidence":[...]} — targetId 금지(relation은 이 목록 값만 허용)',
     '- {"op":"rewrite_label","targetId":"<실존 id>","payload":{"to":{"label":"<개선 라벨>"},"expect":{"label":"<현재 라벨>"}},"evidence":[...],"claims":[{"file":"<파일>","quote":"<원문>","stance":"support"}]}',
     // 해상도 설계 v3 §2-4 — file 노드 견본·조건 고지(상한·유형은 정본 상수에서 생성: 복제 드리프트 금지)
-    ...(mapFull ? [mapFullLine] : [    '- {"op":"add_node","payload":{"node":{"id":"<임시 UUID — 변환기가 결정론 id로 교체>","label":"<파일 역할 한 줄(경로 반복 금지)>","entityType":"file","roles":[],"state":{"lifecycle":"active","implementation":"runtime","confidence":"candidate"},"anchors":[{"kind":"<실제 분류: code|test|config>","path":"<발췌에 실린 판독 가능한 코드 계열 파일>"}]}},"evidence":[...]} — targetId 금지·라운드당 최대 ' + require(path.join(BR, "project-map.js")).ENRICH_ADD_NODE_PER_ROUND + '개·anchors 정확히 1개·문서 파일 금지·confidence는 candidate만. 만든 file 노드의 소속 모듈 owns 엣지를 같은 결과에서 add_node "뒤" 순서로 제안 권장(edge from/to에 그 임시 id 사용 가능).']),
+    ...(mapFull ? [mapFullLine] : [    '- {"op":"add_node","payload":{"node":{"id":"<임시 UUID — 변환기가 결정론 id로 교체>","label":"<파일 역할 한 줄(경로 반복 금지)>","entityType":"file","roles":[],"state":{"lifecycle":"active","implementation":"runtime","confidence":"candidate"},"anchors":[{"kind":"<실제 분류: code|test|config>","path":"<발췌에 실린 판독 가능한 코드 계열 파일>"}]}},"evidence":[...]} — targetId 금지·라운드당 최대 ' + require(path.join(BR, "project-map.js")).ENRICH_ADD_NODE_PER_ROUND + '개·anchors 정확히 1개·문서 파일 금지·confidence는 candidate만. 만든 file 노드의 소속 모듈 owns 엣지를 같은 결과에서 add_node "뒤" 순서로 제안 권장(edge from/to에 그 임시 id 사용 가능).', ...(rotLine ? [rotLine] : [])]),
     "확실한 근거가 있는 항목만(0~10개 권장). 근거 없는 추측·발췌 밖 인용 금지. 근거 있는 제안이 없으면 items 를 빈 배열로.", // 2026-10-25: 빈 답=이번 호출 제안 없음(정상 완료 — 형식 위반 아님 · 설계 §2-1)
     "expect(현재 값)는 실행기가 현재 지도에서 다시 채우므로 위 목록의 잘린 값을 그대로 옮겨도 된다 — 다만 키는 to 와 같게 둔다. 결함 항목은 항목 단위로만 버려지고 나머지는 반영된다.",
     // 관문 규칙 고지(2026-08-04 실사고 — 어휘 드리프트와 같은 병: 기계가 강제하는 규칙을 답하는 쪽이

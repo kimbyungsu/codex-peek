@@ -260,17 +260,21 @@ function gitLastCommitEpochs(repo, paths, budgetMs) {
   }
   return out;
 }
-// 순수 함수: 방출 후보 1개 — 보호(확정 허브·최근 변경·시각 미상) 제외 후 점수 오름차순(오래됨 → candidate 우선 → 간선 적음 → 근거 적음 → id).
-function rotateCandidate(topo, ages, policy, nowSec) {
+// 순수 함수: 방출 후보 전체 — 보호(확정 허브·최근 변경·시각 미상·추가 보호) 제외 후 점수 오름차순(오래됨 → candidate 우선 → 간선 적음 → 근거 적음 → id).
+// protect(선택)={ids:Set, paths:Set} — 호출자가 더하는 보호(이번 라운드의 바뀐 파일·같은 답이 가리키는 칸 · 묶음 3-가).
+function rotateCandidates(topo, ages, policy, nowSec, protect) {
   const pm = PM();
   const pol = Object.assign({}, DEFAULT_POLICY, policy || {});
   const edges = (topo && topo.edges) || [];
   const degree = (id) => edges.filter((e) => e && (e.from === id || e.to === id)).length;
   const rank = { candidate: 0, unknown: 1, confirmed: 2 };
+  const pIds = protect && protect.ids instanceof Set ? protect.ids : null;
+  const pPaths = protect && protect.paths instanceof Set ? protect.paths : null;
   const cands = [];
   for (const n of (topo && topo.nodes) || []) {
     if (!pm.isActiveFileNode(n)) continue;
     const p = anchorPathOf(n);
+    if ((pIds && pIds.has(n.id)) || (pPaths && pPaths.has(p))) continue; // 추가 보호
     const age = ages && ages.has(p) ? ages.get(p) : null;
     if (age === null) continue; // 시각 미상=보호
     const deg = degree(n.id);
@@ -280,16 +284,64 @@ function rotateCandidate(topo, ages, policy, nowSec) {
     cands.push({ id: n.id, path: p, age, conf: rank[conf] === undefined ? 1 : rank[conf], deg, ev: Array.isArray(n.evidence) ? n.evidence.length : 0 });
   }
   cands.sort((a, b) => (a.age - b.age) || (a.conf - b.conf) || (a.deg - b.deg) || (a.ev - b.ev) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return cands;
+}
+// 방출 후보 1개(점수 첫 번째) — 종전 호출·결과 그대로
+function rotateCandidate(topo, ages, policy, nowSec, protect) {
+  const cands = rotateCandidates(topo, ages, policy, nowSec, protect);
   return cands.length ? cands[0] : null;
+}
+// 커밋 안 된 수정(추적 파일) 경로 — '지금 고치는 중'=최근 변경으로 보호(묶음 3-가). 판독 실패=null(추가 보호 없음 — 종전 동작).
+function workingTreeModified(repo) {
+  const out = git(repo, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no"], 3000);
+  if (out === null) return null;
+  const s = new Set();
+  for (const tok of out.split("\0")) { if (tok.length > 3) s.add(normP(tok.slice(3))); }
+  return s;
+}
+const normProtect = (protect) => ({
+  ids: protect && protect.ids ? new Set([...protect.ids].map(String)) : new Set(),
+  paths: protect && protect.paths ? new Set([...protect.paths].map((p) => normP(p))) : new Set(),
+});
+// 방출 판독 재료(시각·정책·현재 시각) — 같은 판독으로 보호 집합만 바꿔 다시 셀 수 있게(rotationRoomWith)
+// wt=null: 커밋 안 된 수정 판독 실패 — '수정 없음'과 구분한다(구현 검증 1판 blocker: 빈 목록으로 바꾸면 고치는 중인 파일이 방출됐다).
+function rotationProbe(repo, topo, policy) {
+  const pm = PM();
+  const ages = gitLastCommitEpochs(repo, (topo.nodes || []).filter((n) => pm.isActiveFileNode(n)).map(anchorPathOf).filter(Boolean), 5000);
+  const wt = workingTreeModified(repo);
+  return { ages, policy, nowSec: Math.floor(Date.now() / 1000), wt: wt ? [...wt] : null };
+}
+// 같은 판독(probe)으로 보호를 더해 방출 후보 수를 센다(순수). 수정 판독을 모르면(wt 가 목록이 아님) 0 — 교체를 미룬다(보수).
+function rotationRoomWith(topo, probe, protect) {
+  if (!probe || !Array.isArray(probe.wt)) return 0;
+  const pr = normProtect(protect);
+  for (const p of probe.wt || []) pr.paths.add(p);
+  return rotateCandidates(topo, probe.ages, probe.policy, probe.nowSec, pr).length;
+}
+// 교체로 비울 수 있는 칸 수(묶음 3-가 — 교체 연결 빈틈): 정책 꺼짐=0 · git 머리 없음(커밋 기록 없는 프로젝트 포함)=0 · 그 밖=보호를 뺀 방출 후보 수.
+// '교체가 켜져 있다'만으로 새 칸을 허용하면 후보가 없는 지도에서 적용 단계가 rotation-failed:no-candidate 로 멈춘다.
+// opts={protect:{ids,paths}, head?} · 반환 {room, reason: disabled|no-git|worktree-unknown|ok, probe|null}
+function rotationRoomFor(repo, ws, topo, opts) {
+  const o = opts || {};
+  const policy = rotationPolicyFor(ws);
+  if (!policy.enabled) return { room: 0, reason: "disabled", probe: null };
+  const head = OID_RE.test(String(o.head || "")) ? o.head : headOf(repo);
+  if (!head) return { room: 0, reason: "no-git", probe: null };
+  const probe = rotationProbe(repo, topo || { nodes: [] }, policy);
+  if (!Array.isArray(probe.wt)) return { room: 0, reason: "worktree-unknown", probe: null }; // 커밋 안 된 수정을 못 읽음=교체 가능 0(보수)
+  return { room: rotationRoomWith(topo || { nodes: [] }, probe, o.protect), reason: "ok", probe };
 }
 // add_node 직전 교체 — 활성 칸이 상한이고 들어오는 노드가 활성 file 이면 후보 1개를 정규 패치로 내린다.
 // 반환: {rotated:false} | {rotated:true, victimId, head, objectFormat} | {parkReason:"rotation-failed:<단계>"}
 // ctx: { patch, topo, head?, updateJob(mut)->{ok}, log }
 // 현재 topology 에서 방출 후보 1개(git 마지막 커밋 시각 판독 포함) — rotateBeforeAdd·evictForSlot 공용
-function pickVictim(repo, topo, policy) {
-  const pm = PM();
-  const ages = gitLastCommitEpochs(repo, (topo.nodes || []).filter((n) => pm.isActiveFileNode(n)).map(anchorPathOf).filter(Boolean), 5000);
-  return rotateCandidate(topo, ages, policy, Math.floor(Date.now() / 1000));
+// protect(선택)={ids,paths} — 커밋 안 된 수정 경로는 항상 더한다(최근 변경 보호의 연장 · 묶음 3-가)
+function pickVictim(repo, topo, policy, protect) {
+  const probe = rotationProbe(repo, topo, policy);
+  if (!Array.isArray(probe.wt)) return null; // 수정 판독 실패=고치는 중인 파일을 가릴 수 없음 → 후보 없음으로(교체 미룸 — 호출자 규약: 되살리기=미룸·보강 추가=그 항목 제외)
+  const pr = normProtect(protect);
+  for (const p of probe.wt) pr.paths.add(p);
+  return rotateCandidate(topo, probe.ages, policy, probe.nowSec, pr);
 }
 // 자리 하나 비우기(되살리기용): 후보 1개를 정규 패치로 내린다 — 표식 없음(되살리기 실패 시 호출자가 즉시 되돌림).
 // 반환 {ok:true, victimId, victimPath, decisionId} | {ok:false, reason: disabled|no-candidate|build|<apply stage>, error?}
@@ -316,7 +368,7 @@ function rotateBeforeAdd(repo, ws, ctx) {
   if (!topo || pm.activeFileNodeCount(topo) < pm.MAX_FILE_NODES) return { rotated: false };
   const head = OID_RE.test(String(ctx.head || "")) ? ctx.head : headOf(repo);
   if (!head) return { parkReason: "rotation-failed:no-git" };
-  const victim = pickVictim(repo, topo, policy);
+  const victim = pickVictim(repo, topo, policy, ctx.protect); // ctx.protect=실행기가 넘긴 보호(이번 라운드의 바뀐 파일·같은 답이 가리키는 칸 — 칸 수 판독과 같은 집합)
   if (!victim) { if (ctx.log) ctx.log({ route: "rotation", reason: "no-candidate", outcome: "parked" }); return { parkReason: "rotation-failed:no-candidate" }; }
   const node = (topo.nodes || []).find((n) => n && n.id === victim.id);
   const newPath = anchorPathOf(patch.payload.node);
@@ -408,4 +460,4 @@ function factPass(repo, ws, ctx) {
   } catch (e) { out.ok = false; if (ctx && ctx.log) ctx.log({ route: "fact-transition", reason: "exception:" + String(e && e.message).slice(0, 60), outcome: "skipped" }); }
   return out;
 }
-module.exports = { HARNESS_PROVIDER, RATIONALE, DEFAULT_POLICY, OID_RE, settleRotation, evictForSlot, pickVictim, rotationOwns, demotionDecisionOf, orderByChain, gitFactsSince, headOf, objectFormatOf, buildHarnessPatch, applyHarnessPatch, harnessDeprecationOf, applyFactTransitions, applyRevivals, rotationPolicyFor, gitLastCommitEpochs, rotateCandidate, rotateBeforeAdd, rotationCompensate, factPass };
+module.exports = { HARNESS_PROVIDER, RATIONALE, DEFAULT_POLICY, OID_RE, settleRotation, evictForSlot, pickVictim, rotationOwns, demotionDecisionOf, orderByChain, gitFactsSince, headOf, objectFormatOf, buildHarnessPatch, applyHarnessPatch, harnessDeprecationOf, applyFactTransitions, applyRevivals, rotationPolicyFor, gitLastCommitEpochs, rotateCandidate, rotateCandidates, workingTreeModified, rotationProbe, rotationRoomWith, rotationRoomFor, rotateBeforeAdd, rotationCompensate, factPass };

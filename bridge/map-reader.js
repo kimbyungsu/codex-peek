@@ -285,8 +285,18 @@ function renderV2Slice(ws, c, lang, proj, reqText) {
   // 경로는 식별자다 → 상한을 넘는 경로는 '항목 제외'로 처리하고 생략 수에 더한다.
   const clip = (s, n) => { const v = String(s || ""); return v.length > n ? v.slice(0, n) + "…" : v; };
   let overflow = 0; // 상한에 걸려 빠진 node 수 — 조용히 버리지 않고 아래에서 고지한다
+  // [묶음 3-가 — 보관함 592bbfcaad4b9a2d] 내려간 칸(deprecated·superseded·tombstoned)은 후보에서 뺀다 — 지운·교체된·대체된 파일이
+  // '참고 지도'로 검증 요청에 섞이지 않게. 간선도 자신이 내려갔거나 한쪽 끝이 내려간 칸이면 뺀다. 뺀 수는 아래에서 고지(조용한 생략 금지).
+  const isRetired = (ent) => !!(ent && ent.state && ent.state.lifecycle && ent.state.lifecycle !== "active");
+  const retiredIds = new Set(proj.nodes.filter(isRetired).map((nd) => nd.id));
+  const liveNodes = proj.nodes.filter((nd) => !retiredIds.has(nd.id));
+  const liveEdges = proj.edges.filter((e) => !isRetired(e) && !retiredIds.has(e.from) && !retiredIds.has(e.to));
+  const retiredEdgeN = proj.edges.length - liveEdges.length;
+  const retiredNote = (retiredIds.size || retiredEdgeN) ? [en
+    ? `(retired entries left out of the candidates: ${retiredIds.size} node(s), ${retiredEdgeN} edge(s) — deleted, rotated-out or superseded files)`
+    : `(내려간 칸은 후보에서 뺌: node ${retiredIds.size}개 · edge ${retiredEdgeN}개 — 지운·교체된·대체된 파일)`] : []; // 모든 반환 경로(정상·의도 축 0 생략·빈 조각 위임)에 합류
   const eligible = []; // 적격 후보(경로 상한 통과) — 선별은 아래 두 갈래 중 하나
-  for (const nd of proj.nodes) {
+  for (const nd of liveNodes) {
     const all = (nd.anchors || []).map((a) => a && a.path).filter(Boolean);
     const paths = all.filter((p) => p.length <= PATH_MAX);
     if (!paths.length) { if (all.length) overflow++; continue; } // 쓸 수 있는 경로가 없으면 그 node는 제외
@@ -318,7 +328,7 @@ function renderV2Slice(ws, c, lang, proj, reqText) {
           for (const s of MR.extractSeeds(String((cp && cp.text) || "")).seeds) if (s.shape === "path") ledgerPaths.add(s.value);
         }
       } catch { /* 장부 축 실패=빈 축(다른 축은 산다) */ }
-      const sel = MR.selectCandidates({ nodes: eligible.map((e) => ({ id: e.id, paths: e.paths })), seedScores, changedPaths: changed, ledgerPaths, edges: proj.edges, cap: 8 });
+      const sel = MR.selectCandidates({ nodes: eligible.map((e) => ({ id: e.id, paths: e.paths })), seedScores, changedPaths: changed, ledgerPaths, edges: liveEdges, cap: 8 });
       retrieval = { sel, seedScores, truncated: !!search.truncated };
     } catch { retrieval = null; } // 선별 실패=기존 동작(지도 동봉 자체를 잃지 않는다)
   }
@@ -336,6 +346,7 @@ function renderV2Slice(ws, c, lang, proj, reqText) {
     if (retrieval.truncated) gateNotes.push(en
       ? "(seed search truncated by caps — selection is best-effort; this round's exposure metrics are unknown)"
       : "(씨앗 검색이 상한에 걸려 잘렸다 — 선별은 최선 노력이며 이 회차 노출 지표는 unknown)"); // 잘림 사실은 게이트에서도 불소실
+    gateNotes.push(...retiredNote); // 묶음 3-가(구현 검증 1판 보완): 요청과 맞는 칸이 모두 내려간 칸이라 생략된 경우도 뺀 수를 알린다
     return withParts({ text: gateNotes.join("\n"), mapItems: [], couplings: [] }, { map: gateNotes.join("\n") });
   }
   const items = [];
@@ -377,6 +388,7 @@ function renderV2Slice(ws, c, lang, proj, reqText) {
     if (retrieval && retrieval.truncated) rNotes.push(en
       ? "(seed search truncated by caps — selection is best-effort; this round's exposure metrics are unknown)"
       : "(씨앗 검색이 상한에 걸려 잘렸다 — 선별은 최선 노력이며 이 회차 노출 지표는 unknown)");
+    rNotes.push(...retiredNote); // 묶음 3-가: 내려간 칸을 뺀 사실도 기존 동봉 위임 텍스트에 합류(조용한 생략 금지)
     if (!overflow && rNotes.length) {
       if (fb && typeof fb === "object") return { ...fb, text: [fb.text, ...rNotes].filter(Boolean).join("\n") };
       return { text: [typeof fb === "string" ? fb : "", ...rNotes].filter(Boolean).join("\n"), mapItems: [], couplings: [] };
@@ -405,9 +417,9 @@ function renderV2Slice(ws, c, lang, proj, reqText) {
   // 경로 계산 그대로(무회귀 축).
   const shownIds = retrieval && !retrieval.sel.fallback
     ? new Set(items.slice(0, 8).map((i) => i._id))
-    : new Set(proj.nodes.filter((nd) => (nd.anchors || []).some((a) => a && top.some((t) => t.path === a.path))).map((nd) => nd.id));
+    : new Set(liveNodes.filter((nd) => (nd.anchors || []).some((a) => a && top.some((t) => t.path === a.path))).map((nd) => nd.id));
   const labelOf = new Map(proj.nodes.map((nd) => [nd.id, clip(nd.label || nd.id.slice(0, 8), NOTE_MAX)]));
-  const edgeAll = proj.edges.filter((e) => shownIds.has(e.from) || shownIds.has(e.to));
+  const edgeAll = liveEdges.filter((e) => shownIds.has(e.from) || shownIds.has(e.to));
   const edgeOver = Math.max(0, edgeAll.length - 6); // 상한에 걸려 빠진 edge 수 — 아래에서 고지
   const edgeLines = edgeAll
     .slice(0, 6)
@@ -437,7 +449,7 @@ function renderV2Slice(ws, c, lang, proj, reqText) {
         ? `(omitted by caps: ${overflow} node(s), ${edgeOver} edge(s) — this slice is not the whole map)`
         : `(상한으로 생략: node ${overflow}개 · edge ${edgeOver}개 — 이 조각은 지도 전체가 아니다)`]
     : [];
-  const mapText = [head, ...top.map((i) => `- ${i.path}${i.note ? ` — ${i.note}` : ""}`), ...edgeLines, ...omitted, ...retrievalNotes].join("\n");
+  const mapText = [head, ...top.map((i) => `- ${i.path}${i.note ? ` — ${i.note}` : ""}`), ...edgeLines, ...omitted, ...retrievalNotes, ...retiredNote].join("\n");
   const text = [mapText, ...(coupling.text ? [coupling.text] : []), ...(health ? [health] : [])].join("\n"); // 종전 바이트 그대로
   // [개선 4 (c)] 조각별 예산 적용용 분리(text는 무회귀 — 예산은 withContract가 parts로만 적용)
   return withParts({ text, mapItems: top, couplings }, { map: mapText, coupling: coupling.text || "", scout: health || "" });

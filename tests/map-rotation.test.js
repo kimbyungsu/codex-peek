@@ -477,5 +477,61 @@ console.log("[17] 3차 확인 — 내보낸 뒤 되살리기 실패 → 즉시 �
   const evictedNode = t.nodes.find((x) => x.anchors && x.anchors[0] && x.anchors[0].path === evictedPath);
   ok(!!evictedNode && PM.isActiveFileNode(evictedNode) && ids.includes(evictedNode.id), "내보냈던 칸(" + evictedPath + ")이 active 로 되돌아옴");
   ok(fs.readdirSync(path.join(ws, "project-map", "decisions")).filter((f) => f.endsWith(".json")).length >= 2, "결정 기록은 지워지지 않고 남는다"); }
+console.log("[18] 묶음 3-가 — 꽉 찬 지도 전체 흐름: 새 파일 → 자동 보강 → 교체로 새 칸 적용(활성 60 유지) · 커밋 기록 없음=새 칸 견본 없음");
+{ const READY = { selfReady: true, economyReady: true, precisionReady: true, autoReady: true };
+  const { ws, ids } = fullRepo("e2e");
+  ME.grantEnrichConsent(ws, { ws, slot: "ko", selfAuto: true, paidMode: null });
+  fs.writeFileSync(path.join(ws, "src", "fresh.js"), "// fresh\nexport const FRESH = 1;\n");
+  const seen = [];
+  const answer = { schema: "enrich-result-v1", items: [{ op: "add_node", payload: { node: { id: U(9100), label: "fresh entry", entityType: "file", roles: [], state: ST("active"), anchors: [{ kind: "code", path: "src/fresh.js" }] } }, evidence: [{ file: "src/fresh.js", quote: "export const FRESH = 1;" }] }] };
+  const adapter = (ctx) => { seen.push({ rotation: ctx.rotation, prompt: EP.buildEnrichPrompt(ctx) }); return { ok: true, result: answer }; };
+  const r = ME.runEnrich(ws, { ws, slot: "ko", mode: "self", readiness: READY, adapters: { self: adapter }, trigger: "test" });
+  // 교체 가능 수는 1~60 — 전부 오래된 커밋이지만 마지막 커밋 시각 판독에 시간 상한(5초)이 있어 못 읽은 칸은 '시각 미상=보호'로 적게 센다(안전 방향 · 실측 이 PC 33~47)
+  const room18 = seen[0] && seen[0].rotation ? seen[0].rotation.room : -1;
+  ok(seen.length === 1 && seen[0].rotation.enabled === true && Number.isInteger(room18) && room18 >= 1 && room18 <= CAP, "담당 호출에 교체 정보 전달(교체 가능 1~60): " + JSON.stringify(seen[0] && seen[0].rotation));
+  ok(seen[0] && seen[0].prompt.includes('"op":"add_node"') && seen[0].prompt.includes("교체로 비울 수 있는 칸 " + room18 + " —"), "요청문: 새 칸 견본 유지+교체 자료 줄(같은 수)");
+  const t = MR.readTopoExFor(ws).topo;
+  const fresh = (t.nodes || []).find((n) => n.anchors && n.anchors[0] && n.anchors[0].path === "src/fresh.js");
+  ok(r.outcome === "applied" && fresh && PM.isActiveFileNode(fresh), "새 파일 칸 적용(active): " + JSON.stringify({ outcome: r.outcome, reason: r.reason, applied: r.applied }));
+  ok(PM.activeFileNodeCount(t) === CAP, "활성 칸 수는 상한 그대로(60)");
+  const gone = ids.filter((id) => { const n = (t.nodes || []).find((x) => x.id === id); return n && n.state && n.state.lifecycle === "deprecated"; });
+  ok(gone.length === 1, "오래된 칸 정확히 1개가 내려감: " + gone.length);
+  const dec = gone.length ? JSON.parse(fs.readFileSync(path.join(ws, "project-map", "decisions", nodeOf(ws, gone[0]).provenance.decisionId + ".json"), "utf8")) : null;
+  ok(dec && dec.patch.detectedBy === "rotation" && dec.patch.rationale.startsWith("rotated-out@") && dec.patch.rationale.includes("src/fresh.js"), "내림 결정: 교체(rotated-out@ … for src/fresh.js)");
+  const j = ME.readEnrichJob(ws).job;
+  ok(j && j.phase === "done" && !j.rotationPartial, "작업 완료·부분 상태 표식 없음: " + JSON.stringify(j && { phase: j.phase, rp: j.rotationPartial }));
+  // 커밋 기록 없는 꽉 찬 지도: 교체 가능 0 → 새 칸 견본 없음(멈춤 없음)
+  const { ws: wsH } = fullRepo("e2e-nogit");
+  fs.rmSync(path.join(wsH, ".git"), { recursive: true, force: true });
+  ME.grantEnrichConsent(wsH, { ws: wsH, slot: "ko", selfAuto: true, paidMode: null });
+  fs.writeFileSync(path.join(wsH, "src", "fresh.js"), "// fresh\nexport const FRESH = 1;\n");
+  const seenH = [];
+  const rH = ME.runEnrich(wsH, { ws: wsH, slot: "ko", mode: "self", readiness: READY, adapters: { self: (ctx) => { seenH.push({ rotation: ctx.rotation, prompt: EP.buildEnrichPrompt(ctx) }); return { ok: true, result: { schema: "enrich-result-v1", items: [] } }; } }, trigger: "test" });
+  ok(seenH.length === 1 && seenH[0].rotation && seenH[0].rotation.enabled === false && seenH[0].rotation.room === 0, "커밋 기록 없음 → 교체 가능 0: " + JSON.stringify(seenH[0] && seenH[0].rotation) + " " + JSON.stringify({ outcome: rH.outcome, reason: rH.reason }));
+  ok(seenH[0] && !seenH[0].prompt.includes('"op":"add_node"') && seenH[0].prompt.includes("빈 칸 0 — add_node 는 이번 라운드 출력 계약에 없음"), "요청문: 새 칸 견본 없음+'빈 칸 0' 자료 줄(교체 실패로 멈추는 길을 열지 않음)");
+  ok(rH.outcome === "settled", "빈 답=정상 완료(멈춤 없음): " + rH.outcome);
+  // 응답 검사 뒤 적용 전에 후보가 사라지면(담당이 답하는 사이 지도 칸 파일 60개가 모두 '고치는 중'이 됨) — 이 새 칸 항목만 제외하고 작업은 끝까지(보류 없음)
+  const { ws: wsR, names: namesR, ids: idsR } = fullRepo("e2e-race");
+  ME.grantEnrichConsent(wsR, { ws: wsR, slot: "ko", selfAuto: true, paidMode: null });
+  fs.writeFileSync(path.join(wsR, "src", "fresh.js"), "// fresh\nexport const FRESH = 1;\n");
+  const lbl = { op: "rewrite_label", targetId: idsR[0], payload: { to: { label: "f0 renamed" } }, evidence: [{ file: "src/fresh.js", quote: "export const FRESH = 1;" }], claims: [{ file: "src/fresh.js", quote: "export const FRESH = 1;", stance: "support" }] };
+  const seenR = [];
+  const rR = ME.runEnrich(wsR, { ws: wsR, slot: "ko", mode: "self", readiness: READY, adapters: { self: (ctx) => {
+    seenR.push(ctx.rotation);
+    for (const n of namesR) fs.writeFileSync(path.join(wsR, n), "// " + n + " editing\n");
+    return { ok: true, result: { schema: "enrich-result-v1", items: [answer.items[0], lbl] } };
+  } }, trigger: "test" });
+  const jR = ME.readEnrichJob(wsR).job;
+  const aR = jR && jR.attempts[jR.attempts.length - 1];
+  const capDrops = ((aR && aR.droppedItems) || []).filter((d) => d.stage === "cap");
+  const tR = MR.readTopoExFor(wsR).topo;
+  ok(seenR.length === 1 && seenR[0] && seenR[0].room >= 1, "(전제) 호출 때는 교체 가능 ≥1: " + JSON.stringify(seenR[0]));
+  ok(jR && jR.phase === "done" && !jR.rotationPartial && !(tR.nodes || []).some((n) => n.anchors && n.anchors[0] && n.anchors[0].path === "src/fresh.js"), "적용 시점 후보 없음 → 새 칸만 빠지고 작업 완료(보류 아님): " + JSON.stringify({ outcome: rR.outcome, reason: rR.reason, phase: jR && jR.phase, parked: jR && jR.parkedReason }));
+  ok(capDrops.length === 1 && capDrops[0].op === "add_node" && capDrops[0].reason === "file 노드 전체 상한 초과(교체 후보 없음 — 적용 시점 재판독)", "제외 기록=상한 단계·응답 검사와 같은 문구 머리: " + JSON.stringify(capDrops));
+  ok(PM.activeFileNodeCount(tR) === CAP && idsR.every((id) => { const n = (tR.nodes || []).find((x) => x.id === id); return n && n.state.lifecycle === "active"; }), "내려간 칸 없음(활성 60 그대로)");
+  // 같은 답의 다음 항목(라벨 고침)은 멈추지 않고 기존 흐름으로 처리된다 — 라벨 고침은 기존 정책상 검증 확인 대기 장부로 간다(시험 환경=검증 담당 없음)
+  const dsR = ME.deferredSummary(wsR, jR.mapId);
+  ok(aR && aR.cursor && aR.cursor.nextIndex === 2 && dsR.st === "ok" && dsR.records.some((x) => x.jobKey === jR.jobKey && x.itemIndex === 1), "같은 답의 다음 항목(라벨 고침)도 처리됨(기존 정책대로 확인 대기 장부 1건): " + JSON.stringify({ next: aR && aR.cursor && aR.cursor.nextIndex, deferred: dsR.st === "ok" ? dsR.records.map((x) => x.itemIndex) : dsR.st })); }
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

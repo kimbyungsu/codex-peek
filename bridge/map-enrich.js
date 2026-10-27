@@ -938,12 +938,24 @@ function validateEnrichResult(obj, topo, ctx, opts) {
     // [구현 검증 1판 blocker] 상한 합산도 '활성 file 노드가 될' add_node 만(정본 activeFileDelta 와 동형) — 내려간 상태로 들어오는 노드는 자리를 차지하지 않는다.
     const isActive9 = (it) => PM9 && typeof PM9.isActiveFileNode === "function" ? PM9.isActiveFileNode(it.payload.node) : true;
     const addActive = addIdx.filter((i) => isActive9(obj.items[i])).length;
+    // [묶음 3-가 — 교체 연결 빈틈] 교체로 비울 수 있는 칸: 실행기가 호출 전에 판독한 재료(ctx.rotationProbe={probe, protectPaths})로
+    // '이 답의 다른 항목이 가리키는 칸'(targetId·간선 양 끝)을 보호에 더해 다시 센다 — 같은 답이 손보는 칸을 새 칸이 밀어내지 않게.
+    // 재료 없음(교체 꺼짐·git 없음·직접 호출)=0(종전 동작). 최종 권위는 적용 직전 교체(rotateBeforeAdd)와 정본 적용 잠금 안 상한.
+    const rotRoom = (() => {
+      const rp = ctx && ctx.rotationProbe;
+      if (!rp || !rp.probe || !addActive) return 0;
+      try {
+        const refIds = itemRefIds((perItem ? acceptedIdx : obj.items.map((_, k) => k)).map((i) => obj.items[i]));
+        const n9 = require(path.join(__dirname, "map-rotation.js")).rotationRoomWith(topo || { nodes: [] }, rp.probe, { ids: refIds, paths: Array.isArray(rp.protectPaths) ? rp.protectPaths : [] });
+        return Number.isInteger(n9) && n9 > 0 ? n9 : 0;
+      } catch { return 0; }
+    })();
     if (!perItem) {
       if (PM9 && addN > PM9.ENRICH_ADD_NODE_PER_ROUND) errs.push("add_node 라운드 상한 초과(" + addN + ">" + PM9.ENRICH_ADD_NODE_PER_ROUND + ")");
-      if (PM9 && addActive && existN + addActive > PM9.MAX_FILE_NODES) { capDetail = { kind: "file-cap", have: existN + addActive, cap: PM9.MAX_FILE_NODES, active: existN }; errs.push("file 노드 전체 상한 초과 예정(" + (existN + addActive) + ">" + PM9.MAX_FILE_NODES + " — 활성 기준 · 조기 진단·권위는 적용 잠금 안)"); }
+      if (PM9 && addActive && existN + addActive > PM9.MAX_FILE_NODES + rotRoom) { capDetail = { kind: "file-cap", have: existN + addActive, cap: PM9.MAX_FILE_NODES, active: existN }; errs.push("file 노드 전체 상한 초과 예정(" + (existN + addActive) + ">" + PM9.MAX_FILE_NODES + " — 활성 기준 · 조기 진단·권위는 적용 잠금 안)"); }
     } else if (PM9) {
       // 항목 단위: 라운드 상한을 넘는 add_node 와 자리가 없는 활성 add_node 만 제외(앞선 항목 우선) — 나머지는 살린다
-      let roundLeft = PM9.ENRICH_ADD_NODE_PER_ROUND, slotsLeft = Math.max(0, PM9.MAX_FILE_NODES - existN);
+      let roundLeft = PM9.ENRICH_ADD_NODE_PER_ROUND, slotsLeft = Math.max(0, PM9.MAX_FILE_NODES - existN) + rotRoom; // 빈 칸 + 교체로 비울 수 있는 칸(묶음 3-가)
       const dropIdx = (i, msg) => { const k = acceptedIdx.indexOf(i); if (k >= 0) acceptedIdx.splice(k, 1); drops.push({ index: i, op: "add_node", stage: "cap", reason: String(msg).slice(0, 200) }); };
       for (const i of addIdx) {
         if (roundLeft <= 0) { dropIdx(i, "add_node 라운드 상한 초과(" + PM9.ENRICH_ADD_NODE_PER_ROUND + ")"); continue; }
@@ -1756,6 +1768,10 @@ function runEnrichLocked(repo, o, env) {
   const fpMemo9 = new Map();
   const fpOf9 = (p) => { if (!fpMemo9.has(p)) fpMemo9.set(p, carryFpOf(repo, p)); return fpMemo9.get(p); };
   const processedSame9 = (p) => { const pr = carry9.data.processed[p]; return !!pr && pr.fp === fpOf9(p); };
+  // [묶음 3-가 — 보관함 8766cad23dfebe8c] 지금 없는 파일 — 앵커 되돌아감(바뀐 것 없음)에서 지운 앵커가 발췌 칸을 차지하지 않게 판정기에 합친다
+  // (발췌·호출 기준·응답 검사 발췌 집합이 같은 판정 · 묶음 2 후보 제외와 같은 규칙). 판정 실패=있는 것으로(거르지 않음 — 종전 쪽).
+  const goneMemo9 = new Map();
+  const goneNow9 = (p) => { if (!goneMemo9.has(p)) { let g9 = false; try { g9 = !fs.existsSync(path.join(repo, p)); } catch { g9 = false; } goneMemo9.set(p, g9); } return goneMemo9.get(p); };
   const EPc = require(path.join(__dirname, "enrich-providers.js"));
   let livePending9 = 0;
   const changedScreened9 = Array.isArray(changed) ? changed.slice() : null;
@@ -1786,9 +1802,9 @@ function runEnrichLocked(repo, o, env) {
       }
     }
     livePending9 = Object.keys(newPend).length;
-    sel9 = { screen: (p) => screen9.excluded(p) || processedSame9(p), noFallback: rawLen9 > 0 && cand.length === 0 }; // 앵커 되돌아감에도 '이미 보낸 그대로' 제외 · 원래 바뀐 것이 있었는데 후보 0=되돌아가지 않음
+    sel9 = { screen: (p) => screen9.excluded(p) || goneNow9(p) || processedSame9(p), noFallback: rawLen9 > 0 && cand.length === 0 }; // 앵커 되돌아감에도 '이미 보낸 그대로'·'지금 없는 파일' 제외 · 원래 바뀐 것이 있었는데 후보 0=되돌아가지 않음
     changed = cand;
-  } else { sel9 = { screen: (p) => screen9.excluded(p) || processedSame9(p), noFallback: false }; livePending9 = Object.keys(carry9.data.pending).length; } // 산출 실패=미처리를 판정할 수 없으니 기록된 수를 살아 있는 것으로(이미 보강됨 건너뛰기 금지 — 보수)
+  } else { sel9 = { screen: (p) => screen9.excluded(p) || goneNow9(p) || processedSame9(p), noFallback: false }; livePending9 = Object.keys(carry9.data.pending).length; } // 산출 실패=미처리를 판정할 수 없으니 기록된 수를 살아 있는 것으로(이미 보강됨 건너뛰기 금지 — 보수)
   const proj = { ok: true, source: "v2", nodes: topo.nodes || [] }; // corridor 판정 입력(node 소속만 — 같은 캡처 세트)
   const corridor = MRt.corridorOf(proj, changed);
   // ⑥ 멱등·복구 우선(수렴은 ⑦b — 설계 v11: authority 단독 결속은 자기 재보강/외부 억제 양쪽 실패라 폐기)
@@ -2014,6 +2030,45 @@ function driveAttempts(repo, o, env, st) {
   return park((j) => j && { ...j, phase: "parked", parkedReason: "route-loop-guard", finishedAt: new Date().toISOString() }, "route-loop-guard");
 }
 
+// [묶음 3-가 — 교체 연결 빈틈] 교체로 비울 수 있는 칸 수를 호출 전에 한 번 판독한다. 빈 칸이 라운드 상한 이상이면 판독하지 않는다(빈 칸으로 충분 — git 판독 생략).
+// 보호 경로=이번 라운드의 바뀐 파일(새 칸 앵커는 발췌=바뀐 파일에만 있으므로 막 넣은 칸이 같은 라운드의 다음 새 칸에 밀려나지 않는다).
+// 반환 {room, reason, probe|null, protectPaths} — 요청문(rotation)·응답 검사(rotationProbe)·적용(rotateBeforeAdd protect)이 같은 재료를 쓴다.
+// sentPaths=이번에 보낼 발췌 파일(호출 전 스냅샷과 같은 목록) — 적용 쪽 보호(applyProtectPaths: 시도 기록의 excerptSent·새 칸 앵커)가 이 집합의 부분집합이 되게
+// (구현 검증 1판 blocker: 재개 적용은 바뀐 파일을 모르므로 보호를 시도 기록에서 만든다 → 적용 보호 ⊆ 검사 보호라 검사 때 센 수 ≤ 적용 때 후보 수가 되도록 검사 쪽도 같은 파일을 보호 — 보호가 적을수록 후보가 많다).
+function rotationRoomForAttempt(repo, o, st, sentPaths) {
+  const protectPaths = [...new Set([...(st && Array.isArray(st.changed) ? st.changed : []), ...(Array.isArray(sentPaths) ? sentPaths : [])].map(fileNodePathKey))];
+  try {
+    const PMr = require(path.join(__dirname, "project-map.js"));
+    const free = Math.max(0, PMr.MAX_FILE_NODES - PMr.activeFileNodeCount((st && st.topo) || { nodes: [] }));
+    if (free >= PMr.ENRICH_ADD_NODE_PER_ROUND) return { room: 0, reason: "not-needed", probe: null, protectPaths };
+    const r = require(path.join(__dirname, "map-rotation.js")).rotationRoomFor(repo, o.ws || repo, st.topo, { protect: { paths: protectPaths }, head: st && st.srcHead ? st.srcHead : null });
+    return { room: r.room, reason: r.reason, probe: r.probe, protectPaths };
+  } catch { return { room: 0, reason: "error", probe: null, protectPaths }; }
+}
+// 적용 직전 교체의 보호 경로 — 이번 실행의 바뀐 파일(있으면) ∪ 이 시도가 실제로 보낸 발췌 파일(excerptSent — 재개에도 남는 시도 기록) ∪ 같은 답의 새 칸 앵커.
+// 재개(applying 이어받기)는 바뀐 파일을 넘겨받지 않으므로 시도 기록만으로도 '같은 답에서 막 넣은 칸'이 보호된다(구현 검증 1판 blocker).
+function applyProtectPaths(st, a, items) {
+  const s = new Set();
+  if (st && Array.isArray(st.changed)) for (const p of st.changed) s.add(fileNodePathKey(p));
+  for (const e of (a && Array.isArray(a.excerptSent) ? a.excerptSent : [])) if (e && typeof e.path === "string") s.add(fileNodePathKey(e.path));
+  for (const it of items || []) {
+    if (!it || it.op !== "add_node") continue;
+    const an = it.payload && it.payload.node && Array.isArray(it.payload.node.anchors) ? it.payload.node.anchors : [];
+    for (const x of an) if (x && typeof x.path === "string") s.add(fileNodePathKey(x.path));
+  }
+  return [...s];
+}
+// 같은 답이 가리키는 칸(targetId·간선 양 끝) — 적용 직전 교체가 이 칸들을 내보내지 않게(응답 검사의 칸 수 판독과 같은 규칙)
+function itemRefIds(items) {
+  const s = new Set();
+  for (const it of items || []) {
+    if (!it) continue;
+    if (typeof it.targetId === "string") s.add(it.targetId);
+    const e9 = it.payload && it.payload.edge;
+    if (e9) { if (typeof e9.from === "string") s.add(e9.from); if (typeof e9.to === "string") s.add(e9.to); }
+  }
+  return s;
+}
 function runAttempt(repo, o, env, st, provider) {
   const { log, park } = env;
   const nowIso = () => new Date().toISOString();
@@ -2053,8 +2108,9 @@ function runAttempt(repo, o, env, st, provider) {
   let call;
   const jobForUsage = mk.job || (readEnrichJob(repo).job || null);
   const usageContext = env.p10 ? env.p10.usage(st.jobKey, jobRunIdOf(jobForUsage)) : null;
+  const room9 = rotationRoomForAttempt(repo, o, st, [...preSha.keys()]); // 묶음 3-가: 교체로 비울 수 있는 칸(요청문·응답 검사 같은 재료 · 보낼 발췌 파일도 보호)
   // excerptBodies: 호출 직전 스냅샷 — 프롬프트 조립과 인용 측정이 '같은' 발췌 본문을 소비한다(확인 검증 blocker: 두 판독 사이의 저장이 측정을 뒤집었다)
-  try { call = adapter({ repo, ws: (jobForUsage && typeof jobForUsage.configWs === "string" && jobForUsage.configWs) || null, topo: st.topo, changed: st.changed, provider, usageContext, excerptBodies: preBody, excerptLabels: preLabel, excerptBaseRef: baseRef9, excerptCfg: cfg9, excerptSel: st.sel, priorRejection: prior9 }); } // priorRejection: 지난 답 거부 요약(묶음 4 · null=없음)
+  try { call = adapter({ repo, ws: (jobForUsage && typeof jobForUsage.configWs === "string" && jobForUsage.configWs) || null, topo: st.topo, changed: st.changed, provider, usageContext, excerptBodies: preBody, excerptLabels: preLabel, excerptBaseRef: baseRef9, excerptCfg: cfg9, excerptSel: st.sel, rotation: { enabled: room9.room > 0, room: room9.room }, priorRejection: prior9 }); } // priorRejection: 지난 답 거부 요약(묶음 4 · null=없음) · rotation: 교체로 비울 수 있는 칸(묶음 3-가)
   catch (e) { call = { ok: false, detail: "adapter-threw: " + String(e && e.message) }; }
   // provider 반환 직후 소유 재검증(7차 ab-6 변형): 호출 동안 오탈취가 일어나 새 소유자가 이 running
   // 시도를 uncertain-call로 park했다면, 아래 실패·결과 기록이 그 장부를 덮어써 '자동 재시도 대상 밖의
@@ -2083,7 +2139,7 @@ function runAttempt(repo, o, env, st, provider) {
   // 1단계 관문 — 항목 단위(결정 D-2026-09-18-enrich-item-gate): 결함 항목만 사유와 함께 제외하고 정상 항목은 적용 단계로.
   // 근거 실증(3b 1차 blocker④ ab-3: quote 가 실제 파일 내용에 존재하는지 대조)은 항목마다 그대로다 — 허위 인용 항목은
   // 반드시 제외된다. 전부 제외됐을 때만 종전처럼 시도 실패(담당 실패)로 기록한다.
-  let vr = validateEnrichResult(call.result, st.topo, { repo, changed: st.changed, baseRef: baseRef9, excerptCfg: cfg9, excerptSel: st.sel }, { perItem: true }); // add_node 앵커 재검사·발췌 집합도 같은 창·범위 판독
+  let vr = validateEnrichResult(call.result, st.topo, { repo, changed: st.changed, baseRef: baseRef9, excerptCfg: cfg9, excerptSel: st.sel, rotationProbe: room9.probe ? { probe: room9.probe, protectPaths: room9.protectPaths } : null }, { perItem: true }); // add_node 앵커 재검사·발췌 집합도 같은 창·범위 판독
   const drops = Array.isArray(vr.dropped) ? vr.dropped.slice() : [];
   const acceptedItems = [];
   const acceptedSrc = []; // acceptedItems[k] 의 원래 응답 색인(변환 단계 제외 기록이 이 색인을 쓴다)
@@ -2240,8 +2296,13 @@ function applyItems(repo, o, env, st, attemptId) {
     let rot9 = { rotated: false };
     try {
       const MRot9 = require(path.join(__dirname, "map-rotation.js"));
-      rot9 = MRot9.rotateBeforeAdd(repo, o.ws || repo, { patch, topo: topoNow.topo, head: st && st.srcHead ? st.srcHead : null, updateJob: (mut) => fencedUpdateEnrichJob(repo, env.fence, mut), log });
+      rot9 = MRot9.rotateBeforeAdd(repo, o.ws || repo, { patch, topo: topoNow.topo, head: st && st.srcHead ? st.srcHead : null, updateJob: (mut) => fencedUpdateEnrichJob(repo, env.fence, mut), log, protect: { ids: itemRefIds(items), paths: applyProtectPaths(st, a, items) } }); // protect: 같은 답이 가리키는 칸·바뀐 파일·이 시도가 보낸 발췌·같은 답의 새 칸 앵커(재개에도 시도 기록으로 유지 — 묶음 3-가)
     } catch (e) { rot9 = { parkReason: "rotation-failed:exception" }; log({ route: "rotation", reason: "exception:" + String(e && e.message || e).slice(0, 60), outcome: "parked" }); }
+    if (rot9.parkReason === "rotation-failed:no-candidate") { // 묶음 3-가: 응답 검사 때 센 교체 후보가 적용 시점엔 없음(판독 이후 변화) — 이 새 칸 항목만 상한 단계로 제외하고 계속
+      const drR = dropItemAtConvert(repo, env, attemptId, i, item, { ok: false, kind: "cap", errors: ["file 노드 전체 상한 초과(교체 후보 없음 — 적용 시점 재판독)"] }, { job: j, attempt: a, stage: "cap" });
+      if (drR) return drR;
+      retries = 0; continue;
+    }
     if (rot9.parkReason) return park((jj) => jj && { ...jj, phase: "parked", parkedReason: rot9.parkReason, finishedAt: nowIso() }, rot9.parkReason, { jobKey: j.jobKey });
     if (rot9.rotated) { topoNow = require(path.join(__dirname, "map-runtime.js")).readTopoExFor(repo); if (topoNow.st !== "ok") return park(null, "topology-" + topoNow.st); }
     const step = applyOnePatch(repo, o, env, { job: j, attempt: a, attemptId, item, patch, topoNow: topoNow.topo });
@@ -2339,8 +2400,11 @@ function convertItem(repo, env, j, a, item, index, rev) {
 // 반환 null=계속, 그 외=호출자가 그대로 돌려줄 결과(busy/park).
 function dropItemAtConvert(repo, env, attemptId, i, item, conv, ctx) {
   const j = ctx && ctx.job, a = ctx && ctx.attempt;
-  const code = conv && conv.kind === "evidence" ? (conv.code || "evidence-mismatch") : "convert-invalid";
-  const reason = (code + ": " + ((conv && conv.errors && conv.errors[0]) || "")).slice(0, 200);
+  // [묶음 3-가] ctx.stage==="cap": 적용 직전 교체에서 내보낼 후보가 없어(응답 검사 판독 이후 변화) 이 새 칸 항목만 상한 단계로 제외한다 —
+  // 답의 결함이 아니므로 작업 전체를 보류하지 않는다(보류하면 지도가 그대로인 동안 같은 작업이 다음 변경까지 막는다). 사유 문구는 응답 검사의 상한 문구와 같은 머리.
+  const capDrop = !!(ctx && ctx.stage === "cap");
+  const code = capDrop ? "rotation-no-candidate" : (conv && conv.kind === "evidence" ? (conv.code || "evidence-mismatch") : "convert-invalid");
+  const reason = capDrop ? String((conv && conv.errors && conv.errors[0]) || "").slice(0, 200) : (code + ": " + ((conv && conv.errors && conv.errors[0]) || "")).slice(0, 200);
   // 원래 응답 색인(확인 검증 blocker): results.items 는 관문에서 압축된 배열이라 cursor 색인 i 를 그대로 적으면 앞서 제외된 항목과 겹친다.
   const orig = a && Array.isArray(a.sourceIdx) && Number.isInteger(a.sourceIdx[i]) ? a.sourceIdx[i] : i;
   // 교체 표식 보상(확인 검증 blocker): 이 항목(add_node)을 위해 방출해 둔 피해 노드가 있으면(job.rotationPartial) 되돌린 뒤에 넘어간다 —
@@ -2358,11 +2422,11 @@ function dropItemAtConvert(repo, env, attemptId, i, item, conv, ctx) {
     env.log({ route: "rotation", reason: comp.noop ? "settled" : "reverted", outcome: "reverted", detail: rp.victimId });
   }
   const w = fencedUpdateEnrichJob(repo, env.fence, (jj) => jj && { ...jj, ...(clearRot ? { rotationPartial: null } : {}), attempts: jj.attempts.map((x) => x.attemptId === attemptId
-    ? { ...x, droppedItems: [...(x.droppedItems || []), { index: orig, op: String((item && item.op) || "?").slice(0, 40), stage: "convert", reason }], cursor: { nextIndex: x.cursor.nextIndex + 1, rev: 0, appliedPatchIds: x.cursor.appliedPatchIds } }
+    ? { ...x, droppedItems: [...(x.droppedItems || []), { index: orig, op: String((item && item.op) || "?").slice(0, 40), stage: capDrop ? "cap" : "convert", reason }], cursor: { nextIndex: x.cursor.nextIndex + 1, rev: 0, appliedPatchIds: x.cursor.appliedPatchIds } }
     : x) });
   if (w.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
   if (!w.ok) return env.park(null, "cursor-write:" + w.reason);
-  env.log({ route: "convert", reason: "item-dropped", outcome: "partial", index: orig, code });
+  env.log({ route: capDrop ? "rotation" : "convert", reason: "item-dropped", outcome: "partial", index: orig, code });
   return null;
 }
 function failAttempt(repo, env, attemptId, conv, provider) {
@@ -2747,6 +2811,6 @@ function cliMain(argv) {
   return r.outcome === "applied" || r.outcome === "settled" || r.outcome === "noop" ? 0 : r.outcome === "busy" ? 3 : 1;
 }
 
-module.exports = { carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
+module.exports = { applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
 
 if (require.main === module) process.exit(cliMain(process.argv));
