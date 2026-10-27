@@ -15,6 +15,7 @@ const MP = () => require(path.join(BR, "map-pipeline.js"));
 const MR = () => require(path.join(BR, "map-runtime.js"));
 
 const HARNESS_PROVIDER = "harness-git";
+const SCAN_PROVIDER = "harness-scan"; // [묶음 3-나 U-3] 커밋 기록 없는 프로젝트의 전수 스캔 사실 통로(detectedBy file-scan · 근거 kind scan)
 const RATIONALE = { gone: "file-gone@", renamed: "renamed-to:", rotated: "rotated-out@", revived: "revived@", reverted: "rotation-reverted@" };
 const DEFAULT_POLICY = { enabled: true, protectDays: 14, hubMinDegree: 3 }; // 사용자 설정(계약 mapRotation)이 덮어씀 — 기본값 고지 대상
 const OID_RE = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/i;
@@ -66,7 +67,7 @@ function buildHarnessPatch(repo, topo, spec) {
     basis: mp.patchBasisFor(repo, topo), baseMapHash: pm.mapHashOf(topo),
     baseAuthorityHash: ah, baseDecisionContextHash: pm.decisionContextHashOf(ah, pol.pfh),
     baseDirtyFp: "", operation: spec.operation, payload: spec.payload, readSet: {},
-    rationale: spec.rationale, evidence: spec.evidence, provider: HARNESS_PROVIDER, detectedBy: spec.detectedBy,
+    rationale: spec.rationale, evidence: spec.evidence, provider: spec.provider || HARNESS_PROVIDER, detectedBy: spec.detectedBy,
     ...(spec.targetId ? { targetId: spec.targetId } : {}),
   };
   b.readSet = mp.buildReadSetFor(topo, b, { idx, pol, repoRoot: repo, fileHashOf: (ref) => { try { return crypto.createHash("sha1").update(fs.readFileSync(path.join(repo, ref))).digest("hex"); } catch { return null; } } });
@@ -460,4 +461,84 @@ function factPass(repo, ws, ctx) {
   } catch (e) { out.ok = false; if (ctx && ctx.log) ctx.log({ route: "fact-transition", reason: "exception:" + String(e && e.message).slice(0, 60), outcome: "skipped" }); }
   return out;
 }
-module.exports = { HARNESS_PROVIDER, RATIONALE, DEFAULT_POLICY, OID_RE, settleRotation, evictForSlot, pickVictim, rotationOwns, demotionDecisionOf, orderByChain, gitFactsSince, headOf, objectFormatOf, buildHarnessPatch, applyHarnessPatch, harnessDeprecationOf, applyFactTransitions, applyRevivals, rotationPolicyFor, gitLastCommitEpochs, rotateCandidate, rotateCandidates, workingTreeModified, rotationProbe, rotationRoomWith, rotationRoomFor, rotateBeforeAdd, rotationCompensate, factPass };
+// ── [묶음 3-나 U-3] 커밋 기록 없는 프로젝트(큐 기준 historyless)의 사실 처리 — 하네스 전수 스캔 ──
+// 내림: 스캔 완료 ∧ 스캔 목록에 경로 없음 ∧ 파일 시스템이 직접 '없음'(ENOENT)인 활성 file 칸 → deprecated(scan 근거 · file-scan 표식).
+// 되살림: 하네스가 file-gone@·renamed-to: 로 내린 칸(git·스캔 출처 무관)의 파일이 지금 일반 파일이면 active. 꽉 찬 지도=교체 후보가 git 커밋 시각을
+// 요구하므로 후보 0 → 미룸(실패 아님 · 다음 통과에서 다시). 모든 전이는 정규 패치(propose→classify→apply) — 적용기가 같은 사실을 잠금 안에서 다시 확인한다.
+const SCAN_NOTE = "harness full scan";
+function scanLifecyclePatch(repo, topo, node, to, expect, rationale, rel, note) {
+  return buildHarnessPatch(repo, topo, {
+    operation: "set_state", targetId: node.id,
+    payload: { to: { lifecycle: to }, expect: { lifecycle: expect } },
+    rationale, detectedBy: "file-scan", provider: SCAN_PROVIDER, evidence: [{ kind: "scan", ref: rel, note }],
+  });
+}
+function applyScanRetire(repo, seen, log) {
+  const pm = PM(), mp = MP();
+  let topo = readTopo(repo);
+  if (!topo) return { ok: false, error: "topology-unreadable", applied: [], failed: [] };
+  const applied = [], failed = [];
+  const targets = (topo.nodes || []).filter((n) => pm.isActiveFileNode(n)).map((n) => ({ id: n.id, p: anchorPathOf(n) }))
+    .filter((x) => x.p && !seen.has(x.p) && mp.scanFactOf(repo, x.p) === "absent");
+  for (const t of targets) {
+    const n = (topo.nodes || []).find((x) => x && x.id === t.id);
+    if (!n || !pm.isActiveFileNode(n)) continue; // 그새 내려감 — 멱등
+    const b = scanLifecyclePatch(repo, topo, n, "deprecated", "active", RATIONALE.gone + "scan", t.p, SCAN_NOTE + ": absent " + t.p);
+    if (!b.ok) { failed.push({ id: n.id, path: t.p, stage: "build", error: b.error }); continue; }
+    const r = applyHarnessPatch(repo, b.patch);
+    if (!r.ok) { failed.push({ id: n.id, path: t.p, stage: r.stage, error: r.error }); continue; }
+    applied.push({ id: n.id, path: t.p, decisionId: r.decisionId });
+    if (typeof log === "function") log({ route: "fact-transition", reason: "file-gone-scan", outcome: "applied", detail: t.p });
+    const t2 = readTopo(repo); if (!t2) { failed.push({ id: null, path: null, stage: "topology", error: "topology-unreadable (remaining transitions skipped)" }); break; } topo = t2;
+  }
+  return { ok: true, applied, failed };
+}
+function applyScanRevivals(repo, log) {
+  const pm = PM(), mp = MP();
+  let topo = readTopo(repo);
+  if (!topo) return { ok: false, error: "topology-unreadable", applied: [], failed: [], deferred: [] };
+  const applied = [], failed = [], deferred = [];
+  const cands = (topo.nodes || []).filter((n) => n && n.entityType === "file" && n.state && n.state.lifecycle === "deprecated");
+  for (const c of cands) {
+    const info = harnessDeprecationOf(repo, c, topo);
+    if (!info || !(info.rationale.startsWith(RATIONALE.gone) || info.rationale.startsWith(RATIONALE.renamed))) continue; // 교체로 내려간 칸은 교체 규칙 소관(커밋 기록 없는 프로젝트엔 없음)
+    const p = anchorPathOf(c);
+    if (!p || mp.scanFactOf(repo, p) !== "file") continue;
+    const cur = readTopo(repo); if (!cur) { failed.push({ id: c.id, path: p, stage: "topology", error: "topology-unreadable (remaining revivals skipped)" }); break; }
+    const now = (cur.nodes || []).find((x) => x && x.id === c.id);
+    if (!now || !now.state || now.state.lifecycle !== "deprecated") continue;
+    if (pm.activeFileNodeCount(cur) >= pm.MAX_FILE_NODES) { // 자리 없음 — 교체 후보(커밋 시각)가 없으므로 미룸
+      deferred.push({ id: c.id, path: p, reason: "no-candidate" });
+      if (typeof log === "function") log({ route: "fact-transition", reason: "revive-deferred", outcome: "deferred", detail: p + " (no-candidate)" });
+      continue;
+    }
+    const b = scanLifecyclePatch(repo, cur, now, "active", "deprecated", RATIONALE.revived + "scan", p, SCAN_NOTE + ": present " + p);
+    const r = b.ok ? applyHarnessPatch(repo, b.patch) : { ok: false, stage: "build", error: b.error };
+    if (!r.ok) { failed.push({ id: c.id, path: p, stage: r.stage, error: r.error }); continue; }
+    applied.push({ id: c.id, path: p, decisionId: r.decisionId });
+    if (typeof log === "function") log({ route: "fact-transition", reason: "revived-scan", outcome: "applied", detail: p });
+  }
+  return { ok: true, applied, failed, deferred };
+}
+// 실행 시작 통과(historyless): 스캔이 끝까지 완료되지 않았으면 아무것도 하지 않는다(모름 — 일부 목록으로 '없음'을 주장하지 않음). 실패는 기록만.
+// ctx: { log, collect?(repo)->inventory(시험 주입) } · 반환 { ok, scan: "complete"|"incomplete", retired, revived }
+function scanFactPass(repo, ctx) {
+  const log = ctx && ctx.log;
+  const out = { ok: true, scan: null, retired: null, revived: null };
+  let inv = null;
+  try { inv = (ctx && typeof ctx.collect === "function" ? ctx.collect : MR().collectInventory)(repo); } catch { inv = null; }
+  if (!inv || !Array.isArray(inv.files) || !inv.cov || inv.cov.scanComplete !== true) {
+    out.ok = false; out.scan = "incomplete";
+    if (typeof log === "function") log({ route: "fact-transition", reason: "scan-incomplete", outcome: "skipped" });
+    return out;
+  }
+  out.scan = "complete";
+  const seen = new Set(inv.files.map((f) => normP(f && f.rel)));
+  try {
+    out.retired = applyScanRetire(repo, seen, log);
+    out.revived = applyScanRevivals(repo, log);
+    if (!out.retired.ok || out.retired.failed.length || !out.revived.ok || out.revived.failed.length) out.ok = false;
+  } catch (e) { out.ok = false; if (typeof log === "function") log({ route: "fact-transition", reason: "exception:" + String(e && e.message).slice(0, 60), outcome: "skipped" }); }
+  return out;
+}
+module.exports = { SCAN_PROVIDER, scanFactPass, applyScanRetire, applyScanRevivals, HARNESS_PROVIDER, RATIONALE, DEFAULT_POLICY, OID_RE, settleRotation, evictForSlot, pickVictim, rotationOwns, demotionDecisionOf, orderByChain, gitFactsSince, headOf, objectFormatOf, buildHarnessPatch, applyHarnessPatch, harnessDeprecationOf, applyFactTransitions, applyRevivals, rotationPolicyFor, gitLastCommitEpochs, rotateCandidate, rotateCandidates, workingTreeModified, rotationProbe, rotationRoomWith, rotationRoomFor, rotateBeforeAdd, rotationCompensate, factPass };

@@ -1646,6 +1646,13 @@ function runEnrichLocked(repo, o, env) {
       factsOk0 = !(fp0 && fp0.ok === false);
       if (!factsOk0) log({ route: "fact-transition", reason: "incomplete", outcome: "kept-baseline", detail: JSON.stringify({ facts: fp0.facts && fp0.facts.failed, revived: fp0.revived && fp0.revived.failed, comp: fp0.compensated && !fp0.compensated.ok ? fp0.compensated.error : null }).slice(0, 200) });
     } catch (e) { factsOk0 = false; log({ route: "fact-transition", reason: "exception:" + String(e && e.message || e).slice(0, 60), outcome: "skipped" }); }
+  } else if (queue.basis && queue.basis.kind === "historyless") {
+    // [묶음 3-나 U-3] 커밋 기록 없는 프로젝트: 하네스 전수 스캔(끝까지 완료된 것만)으로 '파일 없음'을 직접 확인한 칸을 내리고, 다시 생기면 되살린다.
+    // 실패·스캔 미완료는 기록만(실행을 막지 않음 — historyless 는 소화 기준점이 없어 전진 규칙과 무관).
+    try {
+      const sp0 = require(path.join(__dirname, "map-rotation.js")).scanFactPass(repo, { log });
+      if (sp0 && sp0.ok === false && sp0.scan === "complete") log({ route: "fact-transition", reason: "incomplete", outcome: "kept", detail: JSON.stringify({ retired: sp0.retired && sp0.retired.failed, revived: sp0.revived && sp0.revived.failed }).slice(0, 200) });
+    } catch (e) { log({ route: "fact-transition", reason: "exception:" + String(e && e.message || e).slice(0, 60), outcome: "skipped" }); }
   }
   const lk = MR.withMapLock(repo, () => {
     try { return { raw: fs.readFileSync(path.join(repo, "project-map", "topology.json"), "utf8") }; }
@@ -1748,6 +1755,9 @@ function runEnrichLocked(repo, o, env) {
   } catch { changed = null; }
   // 입력 거르기(2026-10-25 · 설계 §2-2): 바뀐 파일 목록 산출 직후 한 곳 — 지도 연결 판정·입력 지문·발췌·호출 기준·프롬프트·응답 검사가
   // 모두 걸러진 목록과 같은 판정기(sel9)를 본다. '바뀐 것이 있었지만 전부 걸러짐'은 noFallback(앵커로 되돌아가지 않음 — 1판 blocker).
+  // [묶음 3-나 U-4] 낡은 활성 칸 id — 실행마다 1회 판독(지도 판독기와 같은 신선도 판정). 발췌 판정기(sel.stale)에 실어 순서(낡은 칸 파일 먼저)와
+  // 요청문 표시('상태=낡음')를 관문·요청문·응답 검사가 같은 집합으로 본다. 판독 실패=빈 집합(종전 동작).
+  const stale9 = staleNodeIdsFor(repo, topo);
   const screen9 = makeEnrichScreen(repo);
   let sel9 = { screen: screen9.excluded, noFallback: false };
   const anchors9 = ((topo && topo.nodes) || []).flatMap((n) => ((n && n.anchors) || []).map((a) => a && a.path)).filter(Boolean); // 앵커 되돌아감 후보(상태 무관 — 표시 조각 기준)를 미리 한 번에 판정 · 묶음 2 정리 보호 집합
@@ -1802,9 +1812,9 @@ function runEnrichLocked(repo, o, env) {
       }
     }
     livePending9 = Object.keys(newPend).length;
-    sel9 = { screen: (p) => screen9.excluded(p) || goneNow9(p) || processedSame9(p), noFallback: rawLen9 > 0 && cand.length === 0 }; // 앵커 되돌아감에도 '이미 보낸 그대로'·'지금 없는 파일' 제외 · 원래 바뀐 것이 있었는데 후보 0=되돌아가지 않음
+    sel9 = { screen: (p) => screen9.excluded(p) || goneNow9(p) || processedSame9(p), noFallback: rawLen9 > 0 && cand.length === 0, stale: stale9 }; // 앵커 되돌아감에도 '이미 보낸 그대로'·'지금 없는 파일' 제외 · 원래 바뀐 것이 있었는데 후보 0=되돌아가지 않음
     changed = cand;
-  } else { sel9 = { screen: (p) => screen9.excluded(p) || goneNow9(p) || processedSame9(p), noFallback: false }; livePending9 = Object.keys(carry9.data.pending).length; } // 산출 실패=미처리를 판정할 수 없으니 기록된 수를 살아 있는 것으로(이미 보강됨 건너뛰기 금지 — 보수)
+  } else { sel9 = { screen: (p) => screen9.excluded(p) || goneNow9(p) || processedSame9(p), noFallback: false, stale: stale9 }; livePending9 = Object.keys(carry9.data.pending).length; } // 산출 실패=미처리를 판정할 수 없으니 기록된 수를 살아 있는 것으로(이미 보강됨 건너뛰기 금지 — 보수)
   const proj = { ok: true, source: "v2", nodes: topo.nodes || [] }; // corridor 판정 입력(node 소속만 — 같은 캡처 세트)
   const corridor = MRt.corridorOf(proj, changed);
   // ⑥ 멱등·복구 우선(수렴은 ⑦b — 설계 v11: authority 단독 결속은 자기 재보강/외부 억제 양쪽 실패라 폐기)
@@ -1942,7 +1952,7 @@ function runEnrichLocked(repo, o, env) {
     const cfgN9 = excerptCfgFor(o.ws, o.slot);
     const EPn9 = require(path.join(__dirname, "enrich-providers.js"));
     const withSkip9 = EPn9.excerptFilesFor(topo, changed, cfgN9, sel9);
-    const noSkip9 = EPn9.excerptFilesFor(topo, changed, cfgN9, { screen: screen9.excluded, noFallback: sel9.noFallback });
+    const noSkip9 = EPn9.excerptFilesFor(topo, changed, cfgN9, { screen: screen9.excluded, noFallback: sel9.noFallback, stale: sel9.stale });
     const allSentChanged9 = changedScreened9 && changedScreened9.length > 0 && changed.length === 0 && changedScreened9.every((p) => processedSame9(p));
     const allSentAnchors9 = changed.length === 0 && rawLen9 === 0 && withSkip9.length === 0 && noSkip9.length > 0 && noSkip9.every((p) => processedSame9(p));
     if (allSentChanged9 || allSentAnchors9) {
@@ -2030,6 +2040,16 @@ function driveAttempts(repo, o, env, st) {
   return park((j) => j && { ...j, phase: "parked", parkedReason: "route-loop-guard", finishedAt: new Date().toISOString() }, "route-loop-guard");
 }
 
+// [묶음 3-나 U-4] 낡은 활성 칸 id 집합 — 지도 판독기(readMapProjection+deriveFreshness)와 같은 판정. 같은 지도 세대(mapId)의 v2 투영일 때만 · 실패=빈 집합.
+function staleNodeIdsFor(repo, topo) {
+  try {
+    const RDs = require(path.join(__dirname, "map-reader.js"));
+    const proj = RDs.readMapProjection(repo);
+    if (!proj || proj.ok !== true || proj.source !== "v2" || !topo || proj.mapId !== topo.mapId) return new Set();
+    const live = new Set(((topo && topo.nodes) || []).filter((n) => n && (!n.state || !n.state.lifecycle || n.state.lifecycle === "active")).map((n) => n.id));
+    return new Set(RDs.deriveFreshness(repo, proj).filter((x) => x && x.kind === "node" && x.state === "stale" && live.has(x.id)).map((x) => x.id));
+  } catch { return new Set(); }
+}
 // [묶음 3-가 — 교체 연결 빈틈] 교체로 비울 수 있는 칸 수를 호출 전에 한 번 판독한다. 빈 칸이 라운드 상한 이상이면 판독하지 않는다(빈 칸으로 충분 — git 판독 생략).
 // 보호 경로=이번 라운드의 바뀐 파일(새 칸 앵커는 발췌=바뀐 파일에만 있으므로 막 넣은 칸이 같은 라운드의 다음 새 칸에 밀려나지 않는다).
 // 반환 {room, reason, probe|null, protectPaths} — 요청문(rotation)·응답 검사(rotationProbe)·적용(rotateBeforeAdd protect)이 같은 재료를 쓴다.
@@ -2811,6 +2831,6 @@ function cliMain(argv) {
   return r.outcome === "applied" || r.outcome === "settled" || r.outcome === "noop" ? 0 : r.outcome === "busy" ? 3 : 1;
 }
 
-module.exports = { applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
+module.exports = { staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
 
 if (require.main === module) process.exit(cliMain(process.argv));

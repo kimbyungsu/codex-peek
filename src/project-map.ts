@@ -30,10 +30,18 @@ export const ROLES = ["producer", "consumer", "gate", "authority", "storage"] as
 // 확장 규칙: 추가만 허용(제거·의미 변경은 schemaVersion 상향과 마이그레이션 동반).
 export const RELATIONS = ["produces", "consumes", "stores", "filters", "calls", "validates", "mutates", "promotes", "mirrors", "owns", "supersedes", "imports"] as const;
 export const ANCHOR_KINDS = ["code", "test", "config", "doc"] as const;
-export const EVIDENCE_KINDS = ["ledger", "ask", "test", "code", "config", "doc", "git"] as const; // git: 하네스 사실 판독(커밋 실존 검사 · §B2 (2)) — 어휘 확장=추가만
-// [HARNESS-STRUCTURE-2026-09-11 §B2 (2)] 하네스 사실 판독 표식 — patch.detectedBy 가 이 값이면 git 근거가 코드 계열 근거 대신 관문을 만족한다.
+export const EVIDENCE_KINDS = ["ledger", "ask", "test", "code", "config", "doc", "git", "scan"] as const; // git: 하네스 사실 판독(커밋 실존 검사 · §B2 (2)) · scan: 하네스 전수 스캔 사실(커밋 기록 없는 프로젝트의 파일 없음/있음 — 적용기가 적용 시점에 다시 확인 · 묶음 3-나 U-3) — 어휘 확장=추가만
+// [HARNESS-STRUCTURE-2026-09-11 §B2 (2)] 하네스 사실 판독 표식 — patch.detectedBy 가 이 값이면 결속된 사실 근거(FACT_EVIDENCE_KIND)가 코드 계열 근거 대신 관문을 만족한다.
 // 보강 변환기(map-enrich.js convertItem→toPatchV2)는 detectedBy 를 만들지 않으므로 모델 출력이 이 규칙을 탈 수 없다(시험 고정).
-export const FACT_DETECTED_BY: readonly string[] = ["git-name-status", "rotation", "rotation-revert"];
+export const FACT_DETECTED_BY: readonly string[] = ["git-name-status", "rotation", "rotation-revert", "file-scan"];
+// 사실 표식 ↔ 근거 종류 결속(묶음 3-나): file-scan 은 scan 근거로만, 그 밖 사실 표식은 git 근거로만 코드 계열 근거를 대신한다.
+export const FACT_EVIDENCE_KIND: Readonly<Record<string, string>> = { "git-name-status": "git", rotation: "git", "rotation-revert": "git", "file-scan": "scan" };
+// scan 근거 ref=저장소 상대 파일 경로(정규형): 절대 경로·드라이브·역슬래시·콜론·NUL·빈/./.. 마디·지도 폴더 금지 · 길이 상한
+export function isScanEvidenceRef(r: unknown): boolean {
+  if (typeof r !== "string" || !r || r.length > 1000) return false;
+  if (r.startsWith("/") || /[\\:\0]/.test(r) || r === "project-map" || r.startsWith("project-map/")) return false;
+  return r.split("/").every((s) => s !== "" && s !== "." && s !== "..");
+}
 // '자기확인 고리 차단' 관문이 요구하는 실증 계열(2026-08-04 단일 출처화): validator 두 곳이 이 목록을
 // 하드코딩하고 있었고, 보강 요청문·발동 판정은 이 규칙을 모른 채 갈라져 있었다 — 넷이 같은 정본을 본다.
 export const CODE_EVIDENCE_KINDS: readonly string[] = ["code", "test", "config"];
@@ -366,6 +374,7 @@ function validateEvidence(e: EvidenceRef | null | undefined, who: string): strin
   const errs: string[] = [];
   if (!EVIDENCE_KINDS.includes(e.kind) || typeof e.ref !== "string" || !e.ref) errs.push(`${who}: evidence 불량`);
   else if (e.kind === "git" && !/^[0-9a-f]{40}$|^[0-9a-f]{64}$/i.test(e.ref)) errs.push(`${who}: git evidence ref 는 커밋 OID(40|64hex)여야`);
+  else if (e.kind === "scan" && !isScanEvidenceRef(e.ref)) errs.push(`${who}: scan evidence ref 는 저장소 상대 파일 경로여야(절대·..·역슬래시·콜론·project-map/ 금지)`);
   if (e.note !== undefined && typeof e.note !== "string") errs.push(`${who}: evidence.note는 문자열이어야`);
   unknownKeys(e, EVIDENCE_KEYS, who, errs);
   return errs;
@@ -982,9 +991,19 @@ export function validatePatchV2(p: MapPatchV2): string[] {
     if (!Array.isArray(p.evidence) || !p.evidence.length) errs.push("evidence 최소 1개 필요");
     else {
       for (const e of p.evidence) if (validateEvidence(e, "x").length) { errs.push("evidence 항목 불량"); break; }
-      // [§B2 (2)] 사실 근거 규칙: 하네스 사실 판독 표식(detectedBy)이면 git 근거(커밋 실존은 적용기가 검사)가 코드 계열 근거를 대신한다 — 보강 항목의 자기확인 고리 차단은 그대로.
-      const factOk = FACT_DETECTED_BY.includes(String(p.detectedBy || "")) && p.evidence.some((e) => e && typeof e === "object" && (e as EvidenceRef).kind === "git");
+      // [§B2 (2)] 사실 근거 규칙: 하네스 사실 판독 표식(detectedBy)이면 그 표식에 결속된 사실 근거(git=커밋 실존·scan=파일 사실 — 적용기가 재확인)가 코드 계열 근거를 대신한다 — 보강 항목의 자기확인 고리 차단은 그대로.
+      const dby = String(p.detectedBy || "");
+      const factKind = FACT_DETECTED_BY.includes(dby) ? FACT_EVIDENCE_KIND[dby] : undefined;
+      const factOk = !!factKind && p.evidence.some((e) => e && typeof e === "object" && (e as EvidenceRef).kind === factKind);
       if (!factOk && !p.evidence.some((e) => e && typeof e === "object" && CODE_EVIDENCE_KINDS.includes(e.kind))) errs.push("code/test/config 계열 증거 최소 1개(자기확인 고리 차단)");
+      // [묶음 3-나 U-3] scan 근거 통로 제한: 하네스 전수 스캔(file-scan)의 set_state lifecycle 전이(active↔deprecated)에만 · 근거 전부 scan
+      if (p.evidence.some((e) => e && typeof e === "object" && (e as EvidenceRef).kind === "scan")) {
+        const pl9 = p.payload && typeof p.payload === "object" ? (p.payload as Record<string, unknown>) : null;
+        const to9 = pl9 && pl9.to && typeof pl9.to === "object" ? (pl9.to as Record<string, unknown>) : null;
+        const shapeOk = dby === "file-scan" && op === "set_state" && !!to9 && Object.keys(to9).length === 1 && (to9.lifecycle === "deprecated" || to9.lifecycle === "active")
+          && p.evidence.every((e) => e && typeof e === "object" && (e as EvidenceRef).kind === "scan");
+        if (!shapeOk) errs.push("scan 근거는 하네스 전수 스캔(file-scan)의 lifecycle 전이(active↔deprecated)에만 — 근거 전부 scan");
+      }
     }
   }
 

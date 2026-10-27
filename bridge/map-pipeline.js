@@ -51,6 +51,24 @@ function gitInfo(repo) {
     isAncestor: (old) => { const r = spawnSync("git", ["-c", "safe.directory=*", "-C", repo, "merge-base", "--is-ancestor", old, "HEAD"], { timeout: 3000, windowsHide: true }); return r.status === 0; },
   };
 }
+// [묶음 3-나 U-3] 하네스 전수 스캔 근거(scan)의 파일 사실 — 저장소 안 상대 경로만 · 경로 마디마다 lstat(링크 추종 없음).
+// 저장소 뿌리부터 한 마디씩 내려가며 확인한다: 중간 마디가 심볼릭 링크·junction 이면 저장소 밖일 수 있어 '모름'(구현 검증 1판 blocker —
+// 마지막 마디만 lstat 하면 상위 junction 을 따라 저장소 밖 파일의 없음/있음으로 칸이 내려가고 올라갔다), 중간 마디가 폴더가 아니면 '모름'.
+// 반환 "absent"(그 마디에서 파일 시스템이 직접 ENOENT) | "file"(일반 파일) | "other"(폴더·링크 등) | "unreadable"(권한·링크 경유·경계 이탈 — 모름)
+function scanFactOf(repo, rel) {
+  if (!PM.isScanEvidenceRef(rel)) return "unreadable";
+  const parts = String(rel).split("/");
+  let cur = path.resolve(repo);
+  for (let i = 0; i < parts.length; i++) {
+    cur = path.join(cur, parts[i]);
+    let st;
+    try { st = fs.lstatSync(cur); } catch (e) { return e && e.code === "ENOENT" ? "absent" : "unreadable"; }
+    if (st.isSymbolicLink()) return "unreadable"; // 링크·junction 경유=저장소 경계 판정 불가
+    if (i < parts.length - 1) { if (!st.isDirectory()) return "unreadable"; continue; }
+    return st.isFile() ? "file" : "other";
+  }
+  return "unreadable";
+}
 function gitCommitExists(repo, ref) {
   if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/i.test(String(ref || ""))) return false;
   try { const r = spawnSync("git", ["-c", "safe.directory=*", "-C", repo, "cat-file", "-e", ref + "^{commit}"], { timeout: 3000, windowsHide: true }); return r.status === 0; } catch { return false; }
@@ -792,6 +810,17 @@ function applyPatch(repo, mapId, patchId, opts) {
     }
     // [§B2 (2)] git 근거=커밋 실존 검사(하네스 사실 통로의 근거 실증 — 파일 근거의 실존 검사와 같은 자리)
     for (const e9 of (livePatch.evidence || [])) if (e9 && e9.kind === "git" && !gitCommitExists(repo, e9.ref)) return { fail: "git 근거 커밋 미실존(" + String(e9.ref).slice(0, 12) + ")", terminal: "expired", reasonCode: "hard-reject", expireCode: "hard-reject" };
+    // [묶음 3-나 U-3] scan 근거=적용 잠금 안 파일 사실 재확인(git 근거의 커밋 실존 검사와 같은 자리): 대상은 file 칸·첫 앵커=근거 경로 ·
+    // 내림(→deprecated)=지금 없음(ENOENT) · 올림(→active)=지금 일반 파일. 어긋나면 만료(제안 시점 사실이 적용 시점에 성립하지 않음).
+    for (const e9 of (livePatch.evidence || [])) {
+      if (!e9 || e9.kind !== "scan") continue;
+      const to9 = livePatch.payload && livePatch.payload.to ? livePatch.payload.to.lifecycle : null;
+      const tgt9 = (topo.nodes || []).find((n) => n && n.id === livePatch.targetId);
+      const anchor9 = tgt9 && tgt9.entityType === "file" && Array.isArray(tgt9.anchors) && tgt9.anchors[0] ? String(tgt9.anchors[0].path || "").replace(/\\/g, "/") : null;
+      const fact9 = scanFactOf(repo, e9.ref);
+      const ok9 = anchor9 === e9.ref && ((to9 === "deprecated" && fact9 === "absent") || (to9 === "active" && fact9 === "file"));
+      if (!ok9) return { fail: "scan 근거 사실 불일치(" + String(e9.ref).slice(0, 80) + " — 지금 " + fact9 + (anchor9 === e9.ref ? "" : " · 대상 앵커 불일치") + ")", terminal: "expired", reasonCode: "hard-reject", expireCode: "hard-reject" };
+    }
     // ② ②b(frontier 주입)
     const verdict = PM.semanticValidateV2(topo, livePatch, { frontier: pol.frontier, policyIds: new Set((pol.policies || []).map((x) => x.rec.policyId)), artifactIds: new Set([...(pol.policies || []).map((x) => x.rec.policyId), ...(pol.revocations || []).map((x) => x.rec.revocationId)]), revokedPolicyIds: new Set((pol.revocations || []).map((x) => x.rec.targetPolicyId)) });
     if (verdict.disposition !== "ok") return { fail: "②b " + verdict.disposition + ": " + verdict.errors[0], terminal: verdict.disposition === "hard-reject" ? "expired" : null, reasonCode: verdict.disposition === "hard-reject" ? "hard-reject" : "semantic-reject", ...(verdict.disposition === "hard-reject" ? { expireCode: "hard-reject" } : {}) };
@@ -1483,6 +1512,7 @@ function proposeUnique(repo, mapId, semanticKey, buildPatch) {
 }
 
 module.exports = {
+  scanFactOf,
   sweepStaleTmp,
   findPromotions, proposeUnique, expirePendingPatch, persistTerminalExpire, sweepReclassifyNonPolicyIntentChoice, markLegacyReclassMark,
   guardExcludedFor,

@@ -45,7 +45,7 @@ const excerptCfgOf = (cfg) => EXC.cfgOrLegacy(cfg);
 // 작은 지도(상한 이내)는 전체 유지(무회귀). 절단 시 프롬프트에 명시(침묵 상한 금지).
 const SLICE_NODES_MAX = 40;
 const SLICE_EDGES_MAX = 60;
-function sliceTopology(t, changedList) {
+function sliceTopology(t, changedList, stale) {
   const allN = t.nodes || [], allE = t.edges || [];
   const changed = new Set(changedList || []);
   const seedIds = new Set(allN.filter((n) => (n.anchors || []).some((a) => a && changed.has(a.path))).map((n) => n.id));
@@ -56,6 +56,8 @@ function sliceTopology(t, changedList) {
   }
   const pickedIds = new Set(), picked = [];
   const push9 = (n) => { if (picked.length < SLICE_NODES_MAX && !pickedIds.has(n.id)) { pickedIds.add(n.id); picked.push(n); } };
+  // ⓪ [묶음 3-나 U-4 · 구현 검증 1판 blocker] 변경과 연결된 낡은 칸 먼저 — 조각 상한(40)에 밀려 '낡음' 표시가 빠지지 않게(stale 없음=종전 순서)
+  if (stale instanceof Set && stale.size) for (const n of allN) if (seedIds.has(n.id) && stale.has(n.id)) push9(n);
   for (const n of allN) if (seedIds.has(n.id)) push9(n); // ① 변경 연결
   for (const n of allN) if (neighborIds.has(n.id)) push9(n); // ② 인접
   for (const n of allN) push9(n); // ③ 잔여(작은 지도=전체 유지)
@@ -88,13 +90,15 @@ function isExcerptEligiblePath(f) { return !isSensitiveEnrichPath(f) && String(f
 // sel 없는 호출(시험의 직접 호출·옛 기록 재검사)=종전 동작. 실행기 경로의 네 지점은 같은 sel 을 넘긴다.
 function excerptSelectionFor(topo, changed, cfg, sel) {
   const cfgE = excerptCfgOf(cfg);
-  const t = sliceTopology(topo || {}, changed);
+  const stale9 = sel && sel.stale instanceof Set ? sel.stale : null; // [묶음 3-나 U-4] 낡은 활성 칸 id(실행기 판독) — 조각 선정·발췌 순서·표시가 같은 집합
+  const t = sliceTopology(topo || {}, changed, stale9);
   const anchorsOf = (n) => {
     const list = (n.anchors || []).map((a) => a.path).filter((p9) => !isSensitiveEnrichPath(p9));
     const shown = list.slice(0, NODE_ANCHORS_MAX).map((p9) => String(p9).slice(0, 200));
     return shown.join(",") + (list.length > shown.length ? `,(+${list.length - shown.length} 생략)` : "");
   };
-  const nodeLines = (t.nodes || []).map((n) => `- node ${n.id} [${String(n.label || "").slice(0, 120)}] ${n.entityType} conf=${(n.state || {}).confidence} anchors=${anchorsOf(n)}`);
+  // [묶음 3-나 U-4] 낡은 칸 줄에 자료 토큰 ' 상태=낡음'(지시문 아님) — 없으면 종전 바이트
+  const nodeLines = (t.nodes || []).map((n) => `- node ${n.id} [${String(n.label || "").slice(0, 120)}] ${n.entityType} conf=${(n.state || {}).confidence}${stale9 && stale9.has(n.id) ? " 상태=낡음" : ""} anchors=${anchorsOf(n)}`);
   const nCap = capLines(nodeLines, Math.floor(TOPO_CHARS_MAX * 0.8));
   const shownNodes = nCap.keptIdx.map((i) => (t.nodes || [])[i]);
   const shownIds9 = new Set(shownNodes.map((n) => n.id));
@@ -102,11 +106,15 @@ function excerptSelectionFor(topo, changed, cfg, sel) {
   const edgeLines = visEdges.map((e) => `- edge ${e.id} ${e.from} -${String(e.relation || "").slice(0, 40)}-> ${e.to} conf=${(e.state || {}).confidence}`);
   const eCap = capLines(edgeLines, TOPO_CHARS_MAX - Math.min(TOPO_CHARS_MAX * 0.8, nCap.text.length));
   const sliceAnchored = new Set(shownNodes.flatMap((n) => (n.anchors || []).map((a) => a.path)));
+  // [묶음 3-나 U-4] 낡은 칸이 가리키는 파일을 맨 앞 무리로(낡은 칸 파일 → 그 밖 지도 칸 파일 → 나머지 · 각 무리 안은 종전 순서) — 낡은 칸 없음=종전 순서
+  // 순서 재료는 조각에 실린 칸만이 아니라 지도 전체의 낡은 칸(구현 검증 1판 blocker: 조각 상한 밖 낡은 칸의 파일이 우선에서 빠졌다)
+  const staleAnchored = new Set(stale9 ? ((topo && topo.nodes) || []).filter((n) => n && stale9.has(n.id)).flatMap((n) => (n.anchors || []).map((a) => a.path)) : []);
+  const staleShownN = stale9 ? shownNodes.filter((n) => stale9.has(n.id)).length : 0;
   const changed9 = Array.isArray(changed) && changed.length ? changed : null;
   const noFallback9 = !!(sel && sel.noFallback === true);
   const ordered0 = changed9
-    ? [...changed9.filter((f) => sliceAnchored.has(f)), ...changed9.filter((f) => !sliceAnchored.has(f))]
-    : (noFallback9 ? [] : [...sliceAnchored]);
+    ? [...changed9.filter((f) => staleAnchored.has(f)), ...changed9.filter((f) => sliceAnchored.has(f) && !staleAnchored.has(f)), ...changed9.filter((f) => !sliceAnchored.has(f) && !staleAnchored.has(f))] // 세 무리 서로 겹치지 않음(구현 검증 2판 보완: 조각 밖 낡은 파일이 첫 무리와 나머지에 중복)
+    : (noFallback9 ? [] : [...[...sliceAnchored].filter((f) => staleAnchored.has(f)), ...[...sliceAnchored].filter((f) => !staleAnchored.has(f))]);
   const screen9 = sel && typeof sel.screen === "function" ? sel.screen : null;
   const ordered = screen9 ? ordered0.filter((f) => { try { return !screen9(f); } catch { return true; } }) : ordered0; // 판정 실패=거르지 않음(종전 동작 쪽)
   const screenedOut = ordered0.length - ordered.length;
@@ -115,7 +123,7 @@ function excerptSelectionFor(topo, changed, cfg, sel) {
   const files = eligible.slice(0, Math.min(FILES_MAX, cfgE.files)); // 파일 수=옵션(하드 상한 20 안)
   const cappedOut = eligible.length - files.length; // 옵션 상한에 밀려 안 실린 후보 수(침묵 상한 금지 — 프롬프트 자료 줄)
   const longExcluded = ordered.filter((f) => !isSensitiveEnrichPath(f) && String(f).length > EXCERPT_PATH_MAX).length;
-  return { t, nCap, eCap, nodeLines, edgeLines, files, longExcluded, cappedOut, screenedOut, cfg: cfgE };
+  return { t, nCap, eCap, nodeLines, edgeLines, files, longExcluded, cappedOut, screenedOut, cfg: cfgE, staleShownN };
 }
 // 관문용 공개 API: 이 topo·변경 목록으로 '실제로 발송될' 발췌 파일 목록(프롬프트와 같은 계산 · cfg=발췌 범위 옵션 · sel=입력 거르기).
 function excerptFilesFor(topo, changed, cfg, sel) { return excerptSelectionFor(topo, changed, cfg, sel).files; }
@@ -229,7 +237,7 @@ function buildEnrichPrompt(ctx) {
   return [
     "당신은 코드 구조 지도의 '의미 보강' 담당이다. 아래 지도 초안과 소스 발췌만 근거로, 지도 항목의 의미를 보강하는 제안을 JSON으로만 출력하라.",
     "",
-    "## 지도 초안(노드·엣지)", ...(truncNote ? [truncNote] : []), nodes || "(없음)", edges || "(없음)",
+    "## 지도 초안(노드·엣지)", ...(truncNote ? [truncNote] : []), ...(sel.staleShownN > 0 ? ["(지도 상태: 낡음 표시 칸 " + sel.staleShownN + " — 그 칸을 만든 근거 파일의 내용이 그 뒤 바뀜)"] : []), nodes || "(없음)", edges || "(없음)", // 묶음 3-나 U-4: 자료 줄(지시문 아님) · 낡은 칸 0=종전 바이트
     // 묶음 4(D4 B): 실행기가 넘긴 지난 답 거부 요약(ctx.priorRejection · 기계 분류만)을 자료 절로 — 지시문은 늘리지 않는다(어느 재호출 경로든 같은 절)
     ...(ctx.priorRejection ? ["", EC.priorRejectionSection(ctx.priorRejection)] : []),
     "", "## 소스 발췌", ...(longExcluded ? [`(경로 ${EXCERPT_PATH_MAX}자 초과 파일 ${longExcluded}건 제외)`] : []),
