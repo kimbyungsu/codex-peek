@@ -133,7 +133,8 @@ console.log("[7] 지문 변경=자동 재점검(fp당 1회) — 사람 클릭 �
   // 8차 blocker: 창 지도는 시한부(10분) — 무기한이면 증명 축출·세대 리셋 뒤 claim의 done 만료 경로를 영원히 차단
   ok(/const autoReprobeTried = new Map<string, number>\(\)/.test(ext) && /AUTO_RETRIED_TTL_MS = 10 \* 60 \* 1000/.test(ext) && /if \(Date\.now\(\) >= t\) \{ autoReprobeTried\.delete\(key\); return false; \}/.test(ext), "지도 항목=시한부(만료 후 전역 장부가 재판정 — 잠금 접촉 키당 10분 1회 유계)");
   // 3차 blocker①: 예약 키=담당별 지문(need 조합 키는 창마다 조합이 달라 같은 유료 담당이 중복 실행됐다)
-  ok(/for \(const k of need0\) \{\s*\n\s*const key = k \+ ":" \+/.test(fn), "예약 키=담당별(k+':'+fp) — 조합 문자열 키 폐기");
+  // 묶음 4: 열쇠 만들기를 autoReprobeKeyOf 로 뺐다(예약 상태 표시 annotateAutoReprobe 와 같은 열쇠) — 담당별(k+':'+fp) 뜻은 그대로
+  ok(/for \(const k of need0\) \{\s*\n\s*const key = autoReprobeKeyOf\(k, CLs\);/.test(fn) && /function autoReprobeKeyOf\(k: string, CLs: any\): string \{\s*\n\s*return k \+ ":" \+/.test(ext), "예약 키=담당별(k+':'+fp) — 조합 문자열 키 폐기");
   ok(!/\.join\("\|"\)/.test(fn), "need 조합 키 잔재 0");
   const iClaim = fn.indexOf("CLs.claimAutoReprobe(key)");
   const iRun = fn.indexOf("runAutoProbeDetached(ws, need, keys)");
@@ -141,7 +142,7 @@ console.log("[7] 지문 변경=자동 재점검(fp당 1회) — 사람 클릭 �
   ok(/if \(c === true\) \{ autoReprobeTried\.set\(key, Date\.now\(\) \+ AUTO_RETRIED_TTL_MS\); need\.push\(k\); keys\.push\(key\); \}\s*\n\s*else if \(c === false\) autoReprobeTried\.set\(key, Date\.now\(\) \+ AUTO_RETRIED_TTL_MS\);/.test(fn), "true=실행·false=확정 거부만 시한부 기록 — null(잠금 일시 불가)은 다음 틱 재시도(영구 억제 금지)");
   ok(fn.includes('typeof CLs.claimAutoReprobe !== "function"'), "구 배포본(예약 함수 없음)=자동 진입 자체를 안 함(기존 수동 경로 무회귀)");
   ok(fn.includes("probeTargetsFor(ws)") && iRun > 0, "고른 담당의 필요분만 재점검");
-  ok(/maybeAutoReprobe\(ws, rv9\); return rv9;/.test(ext), "computeState 결속 — 상태 계산 때 자동 발동");
+  ok(/maybeAutoReprobe\(ws, rv9\); annotateAutoReprobe\(ws, rv9\); return rv9;/.test(ext), "computeState 결속 — 상태 계산 때 자동 발동(묶음 4: 같은 준비 뷰에 '실제로 열림' 표시가 뒤따름)");
 }
 
 console.log("[8] 전역 예약 장부 — 담당별 fp당 1회·2단계(started/done)·사망 승계(기능 실행·3차 blocker①③)");

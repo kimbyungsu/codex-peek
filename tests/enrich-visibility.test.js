@@ -243,7 +243,10 @@ console.log("[6] 상시 표출(2026-08-16 사용자 결정) — '사람 조치�
   // 자동 전이가 살아 있는 보류 = 조용(null)
   ok(need(null, {}, null) === null && need({ phase: "open" }, {}, null) === null, "보류 아님=조용");
   ok(need({ phase: "parked", parkedReason: "precision-not-ready" }, { precision: { ok: true } }, null) === null, "미준비였는데 준비 회복됨 → ready-heal 자동 재개 임박=조용");
-  ok(need({ phase: "parked", parkedReason: "precision-not-ready" }, { precision: { ok: false, reason: "config-changed" } }, null) === null, "설정 변경 미준비 → 자동 재점검 경로 생존=조용");
+  ok(need({ phase: "parked", parkedReason: "precision-not-ready" }, { precision: { ok: false, reason: "config-changed", autoReprobe: true } }, null) === null, "설정 변경 미준비 → 자동 재점검 경로 생존(실제로 열림 표시)=조용");
+  // 묶음 4 검증 1판 blocker f-623bc901: 사유만으로는 재점검이 실제로 도는지 모른다(시도 상한·지금 고른 방식의 대상 밖) — 열림 표시가 없거나 false 면 사람 점검
+  ok(need({ phase: "parked", parkedReason: "precision-not-ready" }, { precision: { ok: false, reason: "config-changed", autoReprobe: false } }, null) === "probe", "설정 변경 미준비+자동 재점검 막힘 → 사람 점검(조용히 숨기지 않음)");
+  ok(need({ phase: "parked", parkedReason: "precision-not-ready" }, { precision: { ok: false, reason: "config-changed" } }, null) === "probe", "설정 변경 미준비+열림 표시 없음 → 사람 점검(증명 불가)");
   ok(need({ phase: "parked", parkedReason: "precision-failed", attempts: att("validation") }, {}, null) === null, "답 거부 실패+자동 재시도 미소진(retryFrom 미정수)=조용(실행기 auto-retry와 동형)");
   ok(need({ phase: "parked", parkedReason: "input-doc-only" }, {}, null) === null, "문서 전용 입력 → 코드 오면 자동 재개=조용(설계상 정상 대기)");
   ok(need({ phase: "parked", parkedReason: "no-consent" }, {}, null) === null, "동의 없음 → 자동 실행 대상 아님=조용(동의 안내 행이 담당)");

@@ -152,7 +152,7 @@ const ATTEMPT_PHASES = ["running", "applying", "done", "failed", "parked"];
 // 3b가 이 장부를 재개 정본으로 신뢰하므로 이형이 통과하면 item 건너뜀·오재개·잘못된 patch 재투입.
 // retryFrom: 사용자가 명시로 '다시 시도'한 시점의 시도 개수. 그 앞의 실패는 라우팅 판단에서 제외한다
 // (2차 blocker①: 옛 실패 플래그가 남아 명시 재시도가 새 호출 없이 곧바로 같은 보류로 돌아갔다).
-const JOB_KEYS = ["schema", "jobKey", "mapId", "authorityHash", "decisionContextHash", "mode", "configWs", "slot", "phase", "startedAt", "finishedAt", "parkedReason", "sourceFp", "retryFrom", "resumes", "attempts", "rotationPartial"]; // rotationPartial: [§B2 (3)] 교체 부분 상태(선택·null 허용)
+const JOB_KEYS = ["schema", "jobKey", "mapId", "authorityHash", "decisionContextHash", "mode", "configWs", "slot", "phase", "startedAt", "finishedAt", "parkedReason", "sourceFp", "retryFrom", "resumes", "attempts", "rotationPartial", "parkSeen"]; // rotationPartial: [§B2 (3)] 교체 부분 상태(선택·null 허용)
 // failureStage/failureCode/failureFile: 실패를 사람이 읽을 수 있게 '구조'로도 남긴다(2026-07-29 설계 상의 결론).
 // failReason 자유 문자열만 남기면 화면이 내부 표현을 그대로 노출하거나, 호출 실패와 결과 거부를 구분하지 못한다.
 const ATTEMPT_KEYS = ["attemptId", "provider", "consentGen", "phase", "startedAt", "excerptBase", "excerptCfg", "priorAttached", "sourceFp", "results", "cursor", "resolutions", "citation", "failReason", "failureStage", "failureCode", "failureFile", "failureDetail", "droppedItems", "sourceIdx", "parkedReason", "finishedAt", "excerptSent"]; // sourceIdx: results.items[k] 가 담당 응답의 몇 번째 항목이었는지(관문 제외로 압축된 배열의 원래 색인) // droppedItems: 1단계 관문에서 항목 단위로 제외된 항목(결정 D-2026-09-18-enrich-item-gate)
@@ -224,6 +224,13 @@ function validateJob(d) {
       && (rp.objectFormat === "sha1" || rp.objectFormat === "sha256") && typeof rp.head === "string" && (rp.objectFormat === "sha1" ? /^[0-9a-f]{40}$/i.test(rp.head) : /^[0-9a-f]{64}$/i.test(rp.head))
       && typeof rp.at === "string" && !Number.isNaN(Date.parse(rp.at));
     if (!okRp) return "rotationPartial";
+  }
+  // [묶음 4 — 설계 §5-2] parkSeen — 없음|{attemptId 0 이상 정수, inputFp sha1, at ISO} 정확 3키(보류 중 관찰한 입력 지문 · 표시 전용 · 이형=손상)
+  if (d.parkSeen !== undefined) {
+    const ps = d.parkSeen;
+    const okPs = ps && typeof ps === "object" && !Array.isArray(ps) && Object.keys(ps).length === 3 && Number.isInteger(ps.attemptId) && ps.attemptId >= 0
+      && typeof ps.inputFp === "string" && FP_RE.test(ps.inputFp) && typeof ps.at === "string" && !Number.isNaN(Date.parse(ps.at));
+    if (!okPs) return "parkSeen";
   }
   if (!UUID_RE.test(d.mapId)) return "mapId 형식(UUID)"; // 7차 f-b74df6a1
   if (!FP_RE.test(d.authorityHash)) return "authorityHash 형식(sha1)";
@@ -500,7 +507,7 @@ function reopenForRetry(jj, kind, at) {
   // 옛 작업(재개 사건 기록 이전 판에서 시작)은 첫 사건 앞에 '이전 구간 미상' 표식을 남긴다 — 부분 이력을 전체 횟수처럼 보이지 않게(검증 1판 blocker).
   const prior = Array.isArray(jj.resumes) ? jj.resumes : [{ kind: "legacy-unknown", at: when, fromAttempts: 0 }];
   const nx = { ...jj, phase: "open", retryFrom: n, resumes: [...prior, { kind, at: when, fromAttempts: n }] };
-  delete nx.finishedAt; delete nx.parkedReason;
+  delete nx.finishedAt; delete nx.parkedReason; delete nx.parkSeen;
   return nx;
 }
 function updateEnrichJob(repo, mut) {
@@ -1922,6 +1929,18 @@ function runEnrichLocked(repo, o, env) {
           return resumeJob(repo, o, env, wAr.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
         }
       }
+      // [묶음 4 — 설계 §5-2] '마지막 실패 뒤 입력이 바뀌었나'를 화면이 말할 수 있게 이번 실행의 입력 지문을 남긴다(표시 전용 · 시도 번호·지문이 같으면 쓰기 없음)
+      // 판독 실패(지문 null)=지난 관찰을 지운다 — 남겨 두면 지금 확인할 수 없는 입력을 옛 관찰로 '달라짐'이라 말하고 다시 시도를 권한다(검증 1판 blocker f-184da6e2 · 화면은 '모름')
+      if (lastAtt && Number.isInteger(lastAtt.attemptId)) {
+        const ps0 = j.parkSeen;
+        if (srcFp && (!ps0 || ps0.attemptId !== lastAtt.attemptId || ps0.inputFp !== srcFp)) {
+          const wPs = fencedUpdateEnrichJob(repo, env.fence, (jj) => { if (!jj || jj.phase !== "parked" || jj.jobKey !== j.jobKey) return null; const la = jj.attempts.length ? jj.attempts[jj.attempts.length - 1] : null; if (!la || la.attemptId !== lastAtt.attemptId) return null; return { ...jj, parkSeen: { attemptId: la.attemptId, inputFp: srcFp, at: new Date().toISOString() } }; });
+          if (wPs.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
+        } else if (!srcFp && ps0 !== undefined) {
+          const wPc = fencedUpdateEnrichJob(repo, env.fence, (jj) => { if (!jj || jj.phase !== "parked" || jj.jobKey !== j.jobKey || jj.parkSeen === undefined) return null; const nx = { ...jj }; delete nx.parkSeen; return nx; });
+          if (wPc.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
+        }
+      }
       return { outcome: "noop", reason: "parked", parkedReason: j.parkedReason || "" }; // 그 외=명시 재시도 버튼이 해제
     }
   }
@@ -2114,7 +2133,7 @@ function runAttempt(repo, o, env, st, provider) {
     if (!j || j.phase !== "open") return null;
     attemptId = j.attempts.length;
     prior9 = EC.priorRejectionFor(j.attempts);
-    return { ...j, attempts: [...j.attempts, { attemptId, provider, consentGen: g2.gen, phase: "running", startedAt: nowIso(), excerptBase: baseRef9, excerptCfg: { files: cfg9.files, charsPerFile: cfg9.charsPerFile }, ...(prior9 ? { priorAttached: true } : {}) }] }; // excerptBase: 발송 시점 발췌 기준 커밋(null=첫머리 판독) · excerptCfg: 발송 시점 발췌 범위(묶음 3) — 변환 재검사가 이 값들을 쓴다(확인 검증 2판 blocker) · priorAttached: 지난 답의 제외 이유를 붙여 물었다는 표식(묶음 4)
+    return { ...j, attempts: [...j.attempts, { attemptId, provider, consentGen: g2.gen, phase: "running", startedAt: nowIso(), ...(st.srcFp ? { sourceFp: st.srcFp } : {}), excerptBase: baseRef9, excerptCfg: { files: cfg9.files, charsPerFile: cfg9.charsPerFile }, ...(prior9 ? { priorAttached: true } : {}) }] }; // excerptBase: 발송 시점 발췌 기준 커밋(null=첫머리 판독) · excerptCfg: 발송 시점 발췌 범위(묶음 3) — 변환 재검사가 이 값들을 쓴다(확인 검증 2판 blocker) · priorAttached: 지난 답의 제외 이유를 붙여 물었다는 표식(묶음 4)
   });
   if (!mk.ok || attemptId < 0) return park(null, "attempt-write");
   // provider 호출(주입 어댑터 — 실 LLM 배선은 3b-2)

@@ -234,7 +234,7 @@ console.log("[10] 교체 실행 — 방출(정규 패치)·부분 상태 표식�
 
 console.log("[11] job 스키마 — rotationPartial 닫힌 모양·배선·배포 편입");
 { const src = fs.readFileSync(path.join(__dirname, "..", "bridge", "map-enrich.js"), "utf8");
-  ok(src.includes('"attempts", "rotationPartial"]') && src.includes('return "rotationPartial"'), "JOB_KEYS 에 rotationPartial · 이형=손상");
+  ok(/const JOB_KEYS = \[[^\]]*"attempts", "rotationPartial"[^\]]*\]/.test(src) && src.includes('return "rotationPartial"'), "JOB_KEYS 에 rotationPartial · 이형=손상"); // 묶음 4: 목록 끝에 parkSeen 이 붙어도 그 칸의 존재만 본다(끝 위치에 묶지 않음)
   ok(src.includes("MRot.factPass(repo, o.ws || repo, { job:") && src.indexOf("MRot.factPass(") < src.indexOf("const lk = MR.withMapLock(repo, () => {"), "실행 시작 통과가 topology 캡처 앞");
   ok(src.includes("rot9 = MRot9.rotateBeforeAdd(repo, o.ws || repo, { patch, topo: topoNow.topo") && src.includes('parkedReason: "rotation-partial"'), "add_node 직전 교체 훅·부분 상태 보류");
   const mp = fs.readFileSync(path.join(__dirname, "..", "bridge", "map-pipeline.js"), "utf8");
