@@ -591,7 +591,7 @@ t("개요 '지금 정할 것'에 옛 규칙·결정 제안이 합류하지 않�
   const a = acts({ userWords: { seats: [{ id: "x" }, { id: "y" }], held: [] } }); // 옛 실행본이 남긴 모양의 자료가 와도
   assert.strictEqual(a.length, 0, "옛 제안은 '지금 정할 것'에 없음 " + JSON.stringify(a));
   assert.strictEqual(acts({ userWords: null }).length, 0);
-  assert.ok(outSrc.includes("operation: c.operation, axis: c.axis })"), "한꺼번에 올리기 계획에 칸 전달");
+  assert.ok(outSrc.includes("operation: c.operation, axis: c.axis, needsRewrite: c.needsRewrite === true })"), "한꺼번에 올리기 계획에 칸·다시 쓰기 필요 표시 전달(PERF-UI-RULES-FIXES §3 · D-2)");
   for (const k of ['m?.type === "heldMark"', 'CFH.heldWordAction(wsH, m.id, m.action)', 'id="uwCard"', "userWordsView(ws)"]) assert.ok(outSrc.includes(k), "결선: " + k);
   for (const k of ['m?.type === "seatMark"', "approveSeatCandidate", "declineSeatCandidate", "data-seats-box"]) assert.ok(!outSrc.includes(k), "옛 제안 승인 길 없음: " + k);
 });

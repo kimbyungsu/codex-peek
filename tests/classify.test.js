@@ -401,12 +401,14 @@ t("결정 출처: 새 열린 행은 implementer 만(openDecision·appendDecision
 });
 
 sec("[6] 수칙서 칸 갈래 — 지원 환경·범위 밖=본문 전용 · 세대 이월·복원 칸 보존");
-// 이 정정 전 분류 담당이 후보 장부에 직접 남긴 옛 후보 행(origin classifier · 칸) — 그 자료는 계속 다룬다(사용자가 처리)
-async function classified(P, axis, quote) {
+// 이 정정 전 분류 담당이 후보 장부에 직접 남긴 옛 후보 행(origin classifier · 칸) — 그 자료는 계속 다룬다(사용자가 처리).
+// [PERF-UI-RULES-FIXES §3 · D-2] 다시 쓴 수칙 문안이 없는 옛 행은 초안(올리기) 자격이 없으므로, 칸 갈래 확인용 후보는 문안 칸을 실은 상신 행으로 만든다
+// (rewritten=false 면 문안 칸 없는 옛 행 그대로 — 거부 확인용).
+async function classified(P, axis, quote, rewritten = true) {
   const w = say(P, quote);
   let gen = CL.GEN0_HASH, virt = true; try { const g = CL.envelopeGenFor(P.ws, P.repo, CL.loadContract(P.ws)); if (g && g.gen) { gen = g.gen; virt = !!g.virtual; } } catch { /* 0세대 */ }
   const id = CF.userConstraintIdFor(P.ws, P.rk, quote);
-  assert.ok(CL.appendEnvelopeCandidates(P.ws, [{ candidateId: id, envelopeHash: gen, ...(virt ? { virtualGen: true } : {}), status: "proposed", kind: "user-constraint", origin: "classifier", axis, repoKey: P.rk, title: quote, why: "프로젝트 내내 지킬 판정 기준", provider: "claude", quoteSource: "prompt", wordId: w.id, ts: new Date().toISOString() }]));
+  assert.ok(CL.appendEnvelopeCandidates(P.ws, [{ candidateId: id, envelopeHash: gen, ...(virt ? { virtualGen: true } : {}), status: "proposed", kind: "user-constraint", origin: "classifier", axis, repoKey: P.rk, title: quote, why: "프로젝트 내내 지킬 판정 기준", provider: "claude", quoteSource: "prompt", wordId: w.id, ...(rewritten ? { submitted: true, fmt: CL.RULE_FMT, rule: quote, bounds: "판정 경계 한 줄" } : {}), ts: new Date().toISOString() }]));
   return id;
 }
 t("0세대 첫 초안: 범위 밖 후보를 본문(항상)으로 → 제외 칸에 들어감 · 관련될 때(서고)로는 거부 · 한꺼번에 올리기는 본문일 때만 묶음", async () => {
@@ -422,6 +424,15 @@ t("0세대 첫 초안: 범위 밖 후보를 본문(항상)으로 → 제외 칸�
   const pr = CL.readEnvelopeProposal(P.ws, P.repo);
   const o = JSON.parse(pr.proposalText);
   assert.ok(o.outOfScope.includes(O) && !o.alwaysBlocker.includes(O), "제외 칸에 등재");
+  // [§3 · D-2] 같은 칸이라도 다시 쓴 문안이 없는 옛 행은 원문 그대로 올리지 않음 — 초안 거부 · 한꺼번에 계획은 needs-rewrite 로 제외
+  CL.discardEnvelopeProposal(P.ws);
+  const O2 = "구형 기기 배터리 시험은 이번 단계 범위 밖으로 둔다";
+  const idOld = await classified(P, "outOfScope", O2, false);
+  assert.strictEqual(CL.candidateNeedsRewrite(CL.readEnvelopeCandidates(P.ws).rows, idOld), true, "(전제) 옛 행=다시 쓰기 필요");
+  const dOld = CL.draftEnvelopeInitial(P.ws, P.repo, { addCandidateIds: [idOld] });
+  assert.ok(!dOld.ok && /이전 형식/.test(String(dOld.error)), "옛 행 초안 거부 " + JSON.stringify(dOld));
+  const planOld = CL.candidateBatchPlan({ live: [{ candidateId: idOld, kind: "user-constraint", axis: "outOfScope", needsRewrite: true }], ids: [idOld], gen0: true, dest: "core" });
+  assert.ok(planOld.take.length === 0 && planOld.excluded[0].why === "needs-rewrite", JSON.stringify(planOld));
 });
 t("승인 세대: 범위 밖·지원 환경 후보를 서고로 올리면 거부(잘못된 칸 차단) · 본문 개정으로는 그 칸에 · 항상 막을 것 후보는 종전대로 서고 가능", async () => {
   const P = project("apax");

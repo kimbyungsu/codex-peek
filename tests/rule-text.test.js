@@ -152,15 +152,23 @@ t("② 유효 문안=마지막 실제 상신 행 · 옛 형식→새 형식 재�
   assert.strictEqual(CL.candidateBodyText([{ candidateId: "x", origin: "classifier", title: "옛" }], "x", "옛"), "옛", "실제 상신 행 없음=원문");
 });
 
-t("③ 초안 두 함수 — 옛 후보=원문 · 새 후보=문안 · 문안 칸 깨짐/모르는 형식=거부(원문 대체 없음)", () => {
+t("③ 초안 두 함수 — 옛 후보(다시 쓴 문안 없음)=거부(사용자 결정 D-2) · 새 후보=문안 · 문안 칸 깨짐/모르는 형식=거부(원문 대체 없음)", () => {
   const P = project("draft", {});
   const c = turnNow(P, "기억해 줘: " + Q2 + " 그리고 " + Q3);
   const idOld = CL.constraintAdd(P.ws, Q2, "옛 형식", "", c).candidateId;
   const idNew = CL.constraintAdd(P.ws, Q3, "새 형식", "", c, opt(R3, B3)).candidateId;
-  const d1 = CL.draftEnvelopeRevision(P.ws, P.repo, { addCandidateIds: [idOld, idNew], removeItems: [], approvedHash: P.H, target: "core" });
+  // [PERF-UI-RULES-FIXES-2026-10-30 §3 · D-2] 옛 형식 사용자 약속=하신 말 원문 그대로 수칙이 되는 길 — 초안 두 함수 모두 거부 · 후보는 대기 그대로(실패 기록 없음)
+  assert.strictEqual(CL.candidateNeedsRewrite(rowsOf(P), idOld), true, "(전제) 옛 형식=다시 쓰기 필요");
+  assert.strictEqual(CL.candidateNeedsRewrite(rowsOf(P), idNew), false, "(전제) 새 형식=다시 쓰기 불필요");
+  const d0 = CL.draftEnvelopeRevision(P.ws, P.repo, { addCandidateIds: [idOld, idNew], removeItems: [], approvedHash: P.H, target: "core" });
+  assert.ok(!d0.ok && /다시 쓴 수칙 문안이 없는 이전 형식/.test(String(d0.error)) && CL.readEnvelopeProposal(P.ws, P.repo).st === "absent", "★옛 형식이 섞이면 묶음 초안 거부·초안 없음 " + JSON.stringify(d0));
+  const d0b = CL.draftEnvelopeCandidate(P.ws, P.repo, idOld, P.H);
+  assert.ok(!d0b.ok && /이전 형식/.test(String(d0b.error)) && CL.readEnvelopeProposal(P.ws, P.repo).st === "absent", "★단건 초안 함수도 거부 " + JSON.stringify(d0b));
+  assert.strictEqual(latestOf(P, idOld).status, "proposed", "거부돼도 후보는 대기 그대로(실패 기록으로 숨기지 않음)");
+  const d1 = CL.draftEnvelopeRevision(P.ws, P.repo, { addCandidateIds: [idNew], removeItems: [], approvedHash: P.H, target: "core" });
   assert.ok(d1.ok, JSON.stringify(d1));
   const ab1 = proposalAb(P);
-  assert.ok(ab1.includes(Q2) && ab1.includes(R3) && !ab1.includes(Q3), "★옛=원문·새=문안 " + JSON.stringify(ab1));
+  assert.ok(!ab1.includes(Q2) && ab1.includes(R3) && !ab1.includes(Q3), "★새=문안(옛 원문 없음) " + JSON.stringify(ab1));
   assert.ok(CL.discardEnvelopeProposalRestoring(P.ws).ok !== false);
   const d2 = CL.draftEnvelopeCandidate(P.ws, P.repo, idNew, P.H);
   assert.ok(d2.ok && proposalAb(P).includes(R3) && !proposalAb(P).includes(Q3), "★단건 초안 함수도 문안 " + JSON.stringify(d2));

@@ -115,9 +115,11 @@ t("② 유효 칸=마지막 실제 상신 행(장부 순서) — 안 올림 뒤 
 t("② 소비처 — 재상신 칸 변경 → 초안 → 폐기(복원) → 재작성 ⇒ 본문 지원 환경 · 채택 고아 복원 뒤에도 목록·단건·한꺼번에 계획·초안 관문 모두 같은 칸", () => {
   const P = project("cons", true);
   const Q = "판정 대상 기기는 사용자 본인 폰 한 대로만 본다고 했어";
-  const id = CL.constraintAdd(P.ws, Q, "판정 경계 기준", "", turnNow(P, Q), { axis: "alwaysBlocker" }).candidateId;
+  // [PERF-UI-RULES-FIXES §3 · D-2] 초안까지 가는 후보는 다시 쓴 수칙 문안 칸이 있어야 한다(옛 형식=초안 거부) — 칸 갈래 확인용으로 문안=원문과 같은 문장
+  const RB = { rule: Q, bounds: "판정 대상 기기를 사용자 본인 폰 한 대로 한정", requireRule: true };
+  const id = CL.constraintAdd(P.ws, Q, "판정 경계 기준", "", turnNow(P, Q), Object.assign({ axis: "alwaysBlocker" }, RB)).candidateId;
   assert.ok(CL.appendEnvelopeCandidates(P.ws, [{ candidateId: id, envelopeHash: P.H, status: "declined", by: "user", ts: new Date().toISOString() }]));
-  assert.ok(CL.constraintAdd(P.ws, Q, "판정 경계 기준(재요청)", "", Object.assign({}, turnNow(P, Q), { again: true }), { axis: "supportedEnv" }).ok);
+  assert.ok(CL.constraintAdd(P.ws, Q, "판정 경계 기준(재요청)", "", Object.assign({}, turnNow(P, Q), { again: true }), Object.assign({ axis: "supportedEnv" }, RB)).ok);
   const bad = CL.draftEnvelopeRevision(P.ws, P.repo, { addCandidateIds: [id], removeItems: [], approvedHash: P.H, target: "archive" });
   assert.ok(!bad.ok && bad.error.includes("지원 환경"), "서고로는 거부 " + JSON.stringify(bad));
   const d1 = CL.draftEnvelopeRevision(P.ws, P.repo, { addCandidateIds: [id], removeItems: [], approvedHash: P.H, target: "core" });

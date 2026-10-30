@@ -3442,7 +3442,8 @@ function cmdEnvelopeCandidate(rest) {
     const rows = [...latest.entries()].filter(([k]) => k.endsWith("@" + String(gen || "")));
     if (!rows.length) { console.log(en ? "(no candidate records for the current approval generation)" : "(현 승인 세대의 후보 기록 없음)"); return 0; }
     const bodyOf9 = (r) => { const b = require("./contract-lib.js").candidateBodyText(rowsL9, r.candidateId, String(r.title || "")); return b === null ? (en ? "(rule text field broken)" : "(문안 칸 이상)") : b; }; // [④ 묶음 6(H)] 새 형식=수칙 문안 · 옛 형식=원문
-    for (const [, r] of rows) { const b9 = r.title ? bodyOf9(r) : ""; console.log(`${r.candidateId} ${r.status} ${r.ts || ""}${b9 ? " — " + String(b9).slice(0, 80) : r.note ? " — " + r.note : ""}`); }
+    const rw9 = (r) => { try { return require("./contract-lib.js").candidateNeedsRewrite(rowsL9, r.candidateId); } catch { return false; } }; // [PERF-UI-RULES-FIXES §3 · D-2] 옛 형식 사용자 약속=원문 그대로 올리지 않음
+    for (const [, r] of rows) { const b9 = r.title ? bodyOf9(r) : ""; console.log(`${r.candidateId} ${r.status} ${r.ts || ""}${b9 ? " — " + String(b9).slice(0, 80) : r.note ? " — " + r.note : ""}${r.status === "proposed" && rw9(r) ? (en ? " [needs a rewritten rule text — cannot be drafted as-is]" : " [다시 쓴 수칙 문안 필요 — 그대로는 올릴 수 없음]") : ""}`); }
     return 0;
   }
   if (sub === "draft") { // [기억 권위 A-4] 후보 1건 → 현행 수칙서 병합 proposalText 초안(승인은 기존 도장 경로)
@@ -4452,14 +4453,17 @@ function judgeGenFor(ws) {
   if (fz && fz.virtualGen === true) { try { const g = envelopeGenFor(ws); if (g && g.gen && !g.virtual) return g.gen; } catch { /* 판독 실패=동결 그대로 */ } }
   return fz ? fz.hash : null;
 }
-// 대시보드 후보 산출 옵션 — 0세대=GEN0 · 첫 승인 직후(동결이 0세대 표식)·검증 이력 없는 빈 코어 승인=현 승인 지문 · 그 외=undefined(종전 동결 기준)
+// 대시보드 후보 산출 옵션 — 0세대=GEN0 · 승인 세대가 있으면 늘 지금 승인 지문(첫 승인 직후·빈 코어 승인 포함).
+// [PERF-UI-RULES-FIXES-2026-10-30 §3 · 사용자 실보고 ③] 종전엔 승인 세대끼리의 재승인 뒤에도 직전 검증 동결 기준으로 계산해, 검증 사이에 승인 도장을
+// 찍으면 산출 세대(동결)≠승인 세대가 되어 대시보드 후보 상자 전체가 다음 검증까지 알림 없이 숨었고(후보 하나 승인 → 나머지 전부 사라짐), 한꺼번에
+// 올리기는 '목록이 낡았어요'로 막혔다. 후보 장부 행은 대시보드 조정(reconcileMemoryCandidates — 같은 계산 직전에 승인 지문으로 실행)이 사용자 판단 전
+// 후보를 승인 세대로 1회 이월해 두므로, 승인 세대로 계산하면 화면·기록·초안이 모두 같은 세대 행끼리만 묶인다(오귀속 창 없음). 지적 장부 유래 참고
+// 신호는 그 세대의 지적 행이 생기는 다음 검증부터 다시 보인다(옛 세대 번호를 새 수칙서에 섞지 않음). 동결이 승인과 같으면 종전과 같은 값이다.
 function candidatesGenOptsFor(ws) {
   let g = null; try { g = envelopeGenFor(ws); } catch { g = null; }
   if (!g || !g.gen) return undefined;
   if (g.virtual) return { gen0: true };
-  const fz = readFrozenEnvelopeRec(ws);
-  if ((fz && fz.virtualGen === true) || (!fz && g.gen === GEN0_HASH)) return { gen: g.gen };
-  return undefined;
+  return { gen: g.gen };
 }
 function computeEnvelopeCandidatesFor(ws, opts) {
   const camp = currentCampaignIdFor(ws);
@@ -4518,7 +4522,7 @@ function computeEnvelopeCandidatesFor(ws, opts) {
   const { rows: candRows9, latest } = readEnvelopeCandidates(ws);
   // [재편 B 실보고 2026-08-28] adopted는 "진행 중 초안에 결속된 것"만 화면에 — 도장 완료(문안 등재)·고아 adopted가
   // "처리 중" 줄로 남아 승인 버튼 없는 문구만 보이던 혼란 봉합. 초안 부재·손상=adopted 전부 숨김(보수).
-  let bound5 = new Set(); let unmarked5 = 0; // [ab-1] 저장소 표식 없는 대기 행(숨김 건수 — 고지용)
+  let bound5 = new Set(); let unmarked5 = 0; let carryPending5 = 0; // [ab-1] 저장소 표식 없는 대기 행(숨김 건수 — 고지용)
   let repoKey5 = null; try { const c5r = loadContract(ws); repoKey5 = repoKeyOf(resolveScoutRepo(ws, c5r).repo); } catch { repoKey5 = null; } // [ab-1] 현재 정찰 대상 파티션
   try { const c5 = loadContract(ws); const pr5 = readEnvelopeProposal(ws, resolveScoutRepo(ws, c5).repo); if (pr5 && pr5.st === "ok") bound5 = new Set([pr5.candidateId, ...(pr5.candidateIds || [])].filter(Boolean)); } catch { bound5 = new Set(); }
   { // ⑤ [기억 권위 A·구현검증 1차 blocker④] 해소 blocker 계보 후보(조정 스캔이 장부에 proposed로 적재) —
@@ -4547,8 +4551,21 @@ function computeEnvelopeCandidatesFor(ws, opts) {
       const body5 = new5 ? CLv5.candidateBodyText(candRows9, rec.candidateId, String(rec.title || m5.title || "")) : String(rec.title || m5.title || "");
       // [검증 1회차 blocker] '새 형식 후보인지'는 형식 표식 값의 참·거짓이 아니라 표식의 존재로(ruleFmt) — 빈 표식("")·모르는 형식도 새 형식(문안 칸 이상)으로 화면까지 간다
       const ruleView5 = new5 ? { ruleFmt: true, fmt: String(effR5.fmt === undefined || effR5.fmt === null ? "" : effR5.fmt), quote: String(rec.title || m5.title || ""), bounds: String(effR5.bounds || ""), ...(effR5.redraftOf ? { redraftOf: String(effR5.redraftOf) } : {}), ...(body5 === null ? { ruleBroken: true } : {}) } : {};
-      cands.push({ candidateId: rec.candidateId, kind: k5, key: rec.findingId || m5.findingId || "", n: 1, titles: [String(body5 === null ? "" : body5)].filter(Boolean), ...ruleView5, ...(emphT5 && emphT5.byCandidate[rec.candidateId] ? { emph: emphT5.byCandidate[rec.candidateId] } : {}), ts: String(rec.ts || ""), ...(k5 === "user-constraint" || k5 === "rule-manual" || k5 === "user-direct" || k5 === "curator" ? { why: String(rec.why || m5.why || "") } : {}), ...(k5 === "curator" ? { operation: String(rec.operation || m5.operation || ""), target: String(rec.target || m5.target || ""), explain: rec.explain || m5.explain || null } : {}), ...(k5 === "user-constraint" ? { axis: require("./contract-lib.js").effectiveCandidateAxis(candRows9, rec.candidateId), ...(require("./contract-lib.js").effectiveSubmittedRow(candRows9, rec.candidateId) || {}).fromResult ? { fromResult: true } : {}, origin: String(rec.origin || m5.origin || ""), recommend: String(rec.recommend || m5.recommend || ""), quoteSource: String(rec.quoteSource || m5.quoteSource || "") } : {}) }); // ts=제안 시각 · [묶음 2-나-2] 사용자 약속 후보의 칸(axis)·출처(origin classifier=분류 실행) 동봉·why=상신 근거(사람 표면 보조 줄 — rule-manual도 '왜 관통 지침인지' 동봉·재편 A §2-2)
+      // [PERF-UI-RULES-FIXES §3 · 사용자 결정 D-2] 다시 쓴 수칙 문안이 없는 옛 형식 사용자 약속 후보=원문 그대로 올리지 않음(초안 함수도 거부) — 화면은 이유만 보이고 승인 버튼을 내지 않는다
+      const rw5 = (typeof CLv5.candidateNeedsRewrite === "function" ? CLv5.candidateNeedsRewrite(candRows9, rec.candidateId) : (k5 === "user-constraint" && !new5)) ? { needsRewrite: true } : {};
+      cands.push({ candidateId: rec.candidateId, kind: k5, key: rec.findingId || m5.findingId || "", n: 1, titles: [String(body5 === null ? "" : body5)].filter(Boolean), ...ruleView5, ...rw5, ...(emphT5 && emphT5.byCandidate[rec.candidateId] ? { emph: emphT5.byCandidate[rec.candidateId] } : {}), ts: String(rec.ts || ""), ...(k5 === "user-constraint" || k5 === "rule-manual" || k5 === "user-direct" || k5 === "curator" ? { why: String(rec.why || m5.why || "") } : {}), ...(k5 === "curator" ? { operation: String(rec.operation || m5.operation || ""), target: String(rec.target || m5.target || ""), explain: rec.explain || m5.explain || null } : {}), ...(k5 === "user-constraint" ? { axis: require("./contract-lib.js").effectiveCandidateAxis(candRows9, rec.candidateId), ...(require("./contract-lib.js").effectiveSubmittedRow(candRows9, rec.candidateId) || {}).fromResult ? { fromResult: true } : {}, origin: String(rec.origin || m5.origin || ""), recommend: String(rec.recommend || m5.recommend || ""), quoteSource: String(rec.quoteSource || m5.quoteSource || "") } : {}) }); // ts=제안 시각 · [묶음 2-나-2] 사용자 약속 후보의 칸(axis)·출처(origin classifier=분류 실행) 동봉·why=상신 근거(사람 표면 보조 줄 — rule-manual도 '왜 관통 지침인지' 동봉·재편 A §2-2)
     }
+    // [PERF-UI-RULES-FIXES §3] 지금 세대로 아직 이월되지 않은 사용자 판단 전 제안 수 — 대시보드 조정이 같은 계산 직전에 승인 지문으로 옮기므로 보통 0이고,
+    // 조정이 잠금 경합·기록 실패·이전 판 창(쓰기 차단)으로 건너뛴 차례에만 남는다. 화면은 이 수를 알려 상자를 알림 없이 숨기지 않는다.
+    // [검증 1판 보완 f-3a49ef82] 세는 기준=조정이 이번에 쓸 줄 계획(memoryCandidatePlan — 조정과 같은 판단 한 벌) 가운데 '지금 세대에 행이 아직 없는 후보를
+    // 대기(proposed)로 새로 만드는 줄'=실제 이월만. 정리될 후보(자동 상신 폐지 종류 · 이미 수칙서에 있는 문안 · 저장소 표식 없음 등 — declined)는 옮길 대상이 아니라 세지 않는다.
+    const carried5 = new Set();
+    try {
+      const CLp5 = require("./contract-lib.js");
+      const plan5 = gen && typeof CLp5.memoryCandidatePlan === "function" ? CLp5.memoryCandidatePlan(ws, resolveScoutRepo(ws, loadContract(ws)).repo, gen) : [];
+      for (const r of plan5) if (r && r.candidateId && r.status === "proposed" && String(r.envelopeHash || "") === String(gen || "") && !latest.has(r.candidateId + "@" + String(gen || ""))) carried5.add(r.candidateId);
+    } catch { /* 계획 판독 실패=0(표시 생략 — 목록 계산은 그대로) */ }
+    carryPending5 = carried5.size;
   }
   let skipped = 0;
   const live = cands.filter((c) => {
@@ -4558,7 +4575,7 @@ function computeEnvelopeCandidatesFor(ws, opts) {
   });
   // [재편 B §3-1b] signals에는 장부 처분 필터를 적용하지 않는다 — 참고는 처분 상태가 없다(신호가 살아
   // 있으면 표시·소멸하면 사라짐). 과거에 기록된 합성 처분 행은 판독에서 무시되어 자연 무효.
-  return { live, signals, skipped, overCap, unmarked: unmarked5, gen: gen || null }; // gen=산출 세대(동결) — 소비자(대시보드)는 이 값과 현 승인 해시의 일치를 결속해야 함(증분 3 재검증 blocker)
+  return { live, signals, skipped, overCap, unmarked: unmarked5, carryPending: carryPending5, gen: gen || null }; // gen=산출 세대(대시보드=승인 세대 · 옵션 없음=동결) — 소비자(대시보드)는 이 값과 현 승인 해시의 일치를 결속해야 함(증분 3 재검증 blocker)
 }
 function breakdownNoticeFor(ws, lang, res, repoKey) {
   try {
