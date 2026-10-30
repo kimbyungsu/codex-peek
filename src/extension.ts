@@ -2921,12 +2921,57 @@ function readSessionTokens(file: string): CodexTokens | null {
     return tk;
   } catch { return null; }
 }
-function computeState(turnsN: number): BridgeState {
+// P10 증분 2: 설정된 실제 지도 저장소(다른 대상이 설정되면 대시보드 작업공간을 대신 집계하지 않는다) — 정기 처리·화면 계산 공용
+function mapActualRepoFor(ws: string | null, contract: any): string | null {
+  if (!ws || !contract || contract.scoutMode !== "on") return null;
+  try {
+    const CL10: any = bridgeLib();
+    if (!CL10 || typeof CL10.resolveScoutRepo !== "function") return null;
+    const resolved = CL10.resolveScoutRepo(ws, contract);
+    return resolved && typeof resolved.repo === "string" && resolved.repo.trim() ? resolved.repo : null;
+  } catch { return null; }
+}
+// [PERF-UI-RULES-FIXES-2026-10-30 §2 P3] 정기 처리 — 화면 계산(computeState) 안에 섞여 있던 자동 처리를 뗀 것. 대시보드 전송(post)이 불릴 때마다
+// 패널 유무와 무관하게 지금과 같은 빈도·같은 순서로 돈다(구현 세션 자동 고정 → 판 어긋남 1회 알림 → 두뇌·세션 끊김·훅 경보 동기화 →
+// 준비 상태 보기+자동 재점검+'실제로 열림' 표시 → 자동 보강 띄우기 → 지도 대기 자동 반영). 화면 계산은 대시보드가 보일 때만 하며 이 결과를 받아
+// 다시 하지 않는다(실측: 화면 계산 1회 약 11초가 패널을 닫아 둬도 15초마다·폴더 변경마다 돌아 확장 실행 공간을 붙잡았다).
+type StateUpkeep = { ws: string | null; intentBase: { repo: string; recovery: any; sweep: any } | null; rvSnap: any | null; cutRepo: string | null; envelope: ReturnType<typeof readEnvelopeView> };
+function runStateUpkeep(): StateUpkeep {
   const ws = dashboardWorkspace();
+  syncCodexImplementerAutoPin(ws);
+  try { bridgeStaleView(); } catch { /* 판 어긋남 관측·1회 알림 — 실패=다음 차례 */ }
+  syncBrainDriftFor(ws);
+  syncSessionMissing(ws);
+  syncCodexHookHealth(ws);
+  let intentBase: StateUpkeep["intentBase"] = null;
+  let rvSnap: any | null = null;
+  let contract: any = null;
+  if (ws) { try { contract = loadContract(ws, loadLangExt()); } catch { contract = null; } }
+  if (ws && contract && contract.scoutMode === "on") {
+    rvSnap = (() => { try { const CLx: any = bridgeLib(); const rv9 = CLx && CLx.mapReadinessView ? CLx.mapReadinessView({ precisionFpNow: precisionFpNowExt(), selfFpNow: selfFpNowExt() }) : null; maybeAutoReprobe(ws, rv9); annotateAutoReprobe(ws, rv9); return rv9; } catch { return null; } })(); // P7 — 저장 레코드+현재 지문 재대조+지문 변경 자동 재점검(fp당 1회)
+    try { maybeSpawnEnrichExt(ws, "tick"); } catch { /* 발동 ⓒ(내부 게이트·동의·스로틀·단일-flight) */ }
+    try {
+      const repo9 = mapActualRepoFor(ws, contract) || ws;
+      const MI9: any = require(path.join(BRIDGE_DIR, "map-intent.js"));
+      const recovery = MI9.collectRecoveryState(repo9, { ws });
+      let sweep: any = null;
+      if (recovery && recovery.ok && recovery.topologyState === "ok" && typeof recovery.mapId === "string") sweep = MI9.sweepIntentAuto(repo9, recovery.mapId, { ws });
+      intentBase = { repo: repo9, recovery, sweep };
+    } catch { intentBase = null; }
+  }
+  let cutRepo: string | null = null; // 지도 자동 전환·전환 뒤 리로드 고지(종전엔 화면 계산의 지도 장부 읽기 안 — 검증 1판 지적 3)
+  try { cutRepo = mapCutoverUpkeep(ws, contract); } catch { cutRepo = null; }
+  // 수칙서 보기(검증 2판 지적 f-8c60921d) — 그 안의 승인 지문 언어 칸 맞추기(setEnvelopeHashAllSlots)·수칙 후보 이월(reconcileMemoryCandidates)이
+  // 자동 처리라 화면이 아니라 여기서 한 번 계산한다(분기 조건을 그대로 따르도록 보기 계산 전체를 옮김 · 순서=종전 화면 계산의 지도 장부 다음).
+  // 화면 계산은 이 결과를 그대로 쓴다. 정찰 모드와 무관(2트랙 기본 프로젝트 포함 — 종전과 같음).
+  return { ws, intentBase, rvSnap, cutRepo, envelope: readEnvelopeView(ws) };
+}
+function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
+  const up = upIn || runStateUpkeep(); // 정기 처리 결과(같은 차례) — 없으면 여기서 한 번(종전 동작과 같음)
+  const ws = up.ws;
   // 언어 슬롯 단일 스냅샷(구현검증 9차 지적 2): 다른 창이 language.json을 계산 도중 바꾸면 'ko 파일+en 기본값'
   // 같은 슬롯 혼합이 한 푸시에 결합될 수 있다 — 계약·기본 원칙·정찰·lang 필드 전부 같은 캡처를 쓴다.
   const langSnap = loadLangExt();
-  syncCodexImplementerAutoPin(ws);
   const links = loadLinks();
   const contract = loadContract(ws, langSnap);
   const rawLink = workspaceLink(links, ws);
@@ -3018,37 +3063,26 @@ function computeState(turnsN: number): BridgeState {
     sessionDiag = { home: CODEX_HOME, source, sessionsDir: SESSIONS_DIR, sessionsExists, codexBin: resolveCodexPathForBridge() || tE("설정·형제확장에서 못 찾음 → PATH의 codex 시도", "not found via setting/sibling extension → trying codex on PATH") };
   }
 
-  // 두뇌 drift를 integrity로 동기화(상태바/배너) — syncBrainDriftFor가 settings/transcript/rollout을 직접 읽어 계산한다.
-  // 대시보드(computeState)·상태바 render() 양쪽에서 같은 함수를 호출하므로, 대시보드를 안 열어도 상태바에 drift가 뜬다.
-  syncBrainDriftFor(ws);
-  syncSessionMissing(ws);
-  syncCodexHookHealth(ws);
+  // 두뇌 drift·세션 끊김·훅 상태의 integrity 동기화는 정기 처리(runStateUpkeep)가 이 차례에 이미 했다 — 상태바 render() 도 따로 호출한다.
 
-  // P10 증분 2: 설정된 실제 지도 저장소를 한 번만 해석한다. 다른 대상이
-  // 설정되었을 때 대시보드 작업공간을 대신 집계해서는 안 된다.
-  const mapActualRepo = (() => {
-    if (!ws || contract.scoutMode !== "on") return null;
-    try {
-      const CL10: any = bridgeLib();
-      if (!CL10 || typeof CL10.resolveScoutRepo !== "function") return null;
-      const resolved = CL10.resolveScoutRepo(ws, contract);
-      return resolved && typeof resolved.repo === "string" && resolved.repo.trim() ? resolved.repo : null;
-    } catch { return null; }
-  })();
-  // 기존 P9 순서와 부작용은 정확히 한 번 유지한다. P10은 이 결과만 재사용하며
-  // 향후 통계 화면을 열거나 새로 고친다는 이유로 별도 스윕을 시작하지 않는다.
+  // P10 증분 2: 설정된 실제 지도 저장소를 한 번만 해석한다(mapActualRepoFor — 정기 처리와 같은 함수).
+  const mapActualRepo = mapActualRepoFor(ws, contract);
+  // 기존 P9 순서와 부작용은 정확히 한 번 유지한다 — 지도 대기 자동 반영(sweep)은 정기 처리가 이 차례에 이미 했고 여기서는 그 결과만 쓴다.
+  // P10은 이 결과만 재사용하며 향후 통계 화면을 열거나 새로 고친다는 이유로 별도 스윕을 시작하지 않는다.
   let intentState: any | null = null;
-  let rvSnap: any | null = null; // mapReadiness 스냅샷 — enrich.humanAction 판정이 같은 푸시의 준비 상태를 봄
+  let rvSnap: any | null = null; // mapReadiness 스냅샷 — enrich.humanAction 판정이 같은 푸시의 준비 상태를 봄(정기 처리 결과)
   const collectIntentState = () => {
     if (!ws) return null;
     try {
       if (contract.scoutMode !== "on") return null;
-      const repo9 = mapActualRepo || ws;
+      const base = up.intentBase;
+      if (!base) return null;
+      const repo9 = base.repo;
       const MI9: any = require(path.join(BRIDGE_DIR, "map-intent.js"));
-      const recovery = MI9.collectRecoveryState(repo9, { ws });
-      let dashboard: any = null, sweep: any = null;
+      const recovery = base.recovery;
+      let dashboard: any = null;
+      const sweep: any = base.sweep;
       if (recovery && recovery.ok && recovery.topologyState === "ok" && typeof recovery.mapId === "string") {
-        sweep = MI9.sweepIntentAuto(repo9, recovery.mapId, { ws });
         dashboard = MI9.collectIntentDashboard(repo9, recovery.mapId);
       }
       return {
@@ -3235,7 +3269,7 @@ function computeState(turnsN: number): BridgeState {
     scoutArm: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; return scoutArmViewExt(ws); } catch { return null; } })(), // slot은 뷰가 계산과 원자 결속해 반환(3차 blocker — 사후 재판독 금지)
     mapMode: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const CLx: any = bridgeLib(); return CLx && CLx.mapModeView ? CLx.mapModeView(ws) : null; } catch { return null; } })(), // P7 — 3트랙에서만
     mapExcerpt: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const EX9: any = require(path.join(BRIDGE_DIR, "enrich-excerpt-cfg.js")); const v9 = EX9.mapExcerptView(ws, loadLangExt(), contractFileFor); return { ws, raw: v9.raw, eff: v9.eff, source: v9.source, slot: v9.slot, presetKey: v9.presetKey, presets: EX9.MAP_EXCERPT_PRESETS, bounds: { filesMin: EX9.EXCERPT_FILES_MIN, filesMax: EX9.EXCERPT_FILES_MAX, charsMin: EX9.EXCERPT_CHARS_MIN, charsMax: EX9.EXCERPT_CHARS_MAX }, text: EX9.excerptCfgText(v9.eff, loadLangExt()) }; } catch { return null; } })(), // 묶음 3 — 발췌 범위 옵션(3트랙에서만 · 설치본 모듈이 없으면 null=줄 숨김)
-    mapReadiness: (rvSnap = (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const CLx: any = bridgeLib(); const rv9 = CLx && CLx.mapReadinessView ? CLx.mapReadinessView({ precisionFpNow: precisionFpNowExt(), selfFpNow: selfFpNowExt() }) : null; maybeAutoReprobe(ws, rv9); annotateAutoReprobe(ws, rv9); return rv9; } catch { return null; } })()), // P7 — 저장 레코드+현재 지문 재대조(precision·self 지문은 호스트 주입)+지문 변경 자동 재점검(fp당 1회). rvSnap=아래 enrich의 사람 조치 판정이 같은 스냅샷을 쓰도록 보관(재계산 금지)
+    mapReadiness: (rvSnap = up.rvSnap), // P7 — 정기 처리(runStateUpkeep)가 이 차례에 만든 준비 상태 보기(저장 레코드+현재 지문 재대조+자동 재점검+'실제로 열림' 표시). rvSnap=아래 enrich의 사람 조치 판정이 같은 스냅샷을 쓰도록 보관(재계산 금지)
     enrich: (() => { // P8 증분 4 — 자동 보강 상태(동의·장부 요약)+ⓒ tick 발동
       if (!ws) return null;
       try {
@@ -3254,7 +3288,7 @@ function computeState(turnsN: number): BridgeState {
         const awaiting9 = counts9.awaiting;
         const last9 = job9 && job9.attempts.length ? job9.attempts[job9.attempts.length - 1] : null;
         const investigation9 = counts9.investigation;
-        maybeSpawnEnrichExt(ws, "tick"); // 발동 ⓒ(내부 게이트·동의·스로틀·단일-flight)
+        // 발동 ⓒ(maybeSpawnEnrichExt tick)는 정기 처리(runStateUpkeep)가 이 차례에 이미 했다(화면이 숨어 있어도 돌게)
         // [상시 표출] 사람 조치로만 재개되는 보류를 개요 합산에 올린다(경보 '확인'과 무관하게 상태가 근거·
         // 해소되면 스스로 사라짐). 게이트·판정은 단일 실행 가능 함수 enrichHumanActionState에 결속(R12 —
         // 선게이트가 consent-stale 판정을 가리던 순서 결함 봉합). 입력: 현재 폴더 grant(옵트인)+job 동결
@@ -3328,7 +3362,7 @@ function computeState(turnsN: number): BridgeState {
     mapAutomation: (mapHistoryState = collectMapHistory()) ? mapHistoryState.automation : null,
     mapUsage: mapHistoryState ? mapHistoryState.usage : null,
     mapStatsRead: mapHistoryState ? mapHistoryState.readStatus : null,
-    mapLedger: readMapLedger(ws),       // MAP 장부(stable 2층) — 대기 제안·승인/기각 이력·확정층 요약(3트랙에서만)
+    mapLedger: readMapLedger(ws, up.cutRepo),       // MAP 장부(stable 2층) — 대기 제안·승인/기각 이력·확정층 요약(3트랙에서만)
     deepseek: dsView,       // 고급설정 탭 — 키 유무·마스킹(원문 미노출)
     scoutCodex: scoutCodexPrefs, // 고급설정 탭 — Codex 정찰 모델·추론강도(전역·비밀 아님)
     // 담당별 '지금 설정' 모델(사용량 카드 보조 표시). 출처를 실행 경로와 맞춘다:
@@ -3344,7 +3378,7 @@ function computeState(turnsN: number): BridgeState {
     // 표준 테스트 폴더 '감지' 여부(성격 프로필용) — 외부 전송·LLM 없는 가벼운 로컬 판독. '테스트 없음' 단정이 아니라
     // '표준 폴더 미감지'(src/tests·언어별 관행은 못 볼 수 있음 — scope-package 비재귀 한계 고지와 같은 축).
     hasTestsDir: !!ws && (fs.existsSync(path.join(ws, "tests")) || fs.existsSync(path.join(ws, "test"))),
-    envelope: readEnvelopeView(ws), // 거버넌스 증분 1 — 검증 경계(정찰·MAP과 무관한 '검증' 계층: 2트랙 포함·매 푸시 신선 계산=승인 후 캐시 지연 없음)
+    envelope: up.envelope, // [PERF §2 P3] 정기 처리가 이 차례에 계산한 수칙서 보기(자동 처리 포함) · 거버넌스 증분 1 — 검증 경계(정찰·MAP과 무관한 '검증' 계층: 2트랙 포함·매 푸시 신선 계산=승인 후 캐시 지연 없음)
   };
 }
 
@@ -4344,7 +4378,9 @@ function mapLedgerFile(ws: string): string { // CLI mapFile()과 동일 순서. 
   for (const c of ["docs/MAP.md", "MAP.md"]) { if (fs.existsSync(path.join(t, c))) return path.join(t, c); }
   return path.join(t, "docs", "MAP.md");
 }
-function readMapLedgerUncached(ws: string): MapLedgerView {
+// cutRepo=이번 차례 정기 처리(mapCutoverUpkeep)가 자동 전환에 성공한 대상 저장소 — 같은 차례 화면은 그 저장소에 옛 장부를 공급하지 않는다.
+// 자동 전환·고지·수신 확인은 정기 처리 몫이고, 이 함수는 결과(다시 읽은 확정층·고지 파일·고지 기록)만 읽는다(쓰기 0).
+function readMapLedgerUncached(ws: string, cutRepo: string | null = null): MapLedgerView {
   let raw = "";
   try { raw = fs.readFileSync(ledgerEventsFileExt(ws), "utf8"); } catch { /* 장부 아직 없음 */ }
   const parsed = parseEventsJsonl(raw);
@@ -4400,66 +4436,45 @@ function readMapLedgerUncached(ws: string): MapLedgerView {
   let mapAutoCutoverDone = false; // 3차 blocker⑤: 이번 세션에서 자동 전환 관측 — 카드에 리로드 필요 표시
   let mapAutoCutoverLedger: "present" | "absent" | "unknown" = "unknown"; // 상황별 문구 재료(모름=강한 문구 유지)
   const MA = mapAdapters();
+  const cutHere = !!cutRepo && cutRepo === normWs(targetRepo); // 이번 차례 정기 처리가 이 대상의 자동 전환에 성공함
   if (MA && typeof MA.approvedViewFor === "function") {
     try {
+      // 자동 전환이 성공했다면 정기 처리가 화면 캐시를 무효화했으므로 여기서 전환 뒤 확정층을 다시 읽는다(종전 2차 blocker③ — 같은 응답부터 v2 공급)
       const av = MA.approvedViewFor(targetRepo);
       if (av.source === "blocked") { mapSource = "blocked"; mapBlockedReason = mapReasonText(av.reasonKey, av.reason); }
+      else if (av.source === "legacy" && cutHere) {
+        // 종전 3차 blocker③: 전환에 성공했는데 다시 읽은 값이 옛 장부 — 예상 밖이므로 옛 장부를 공급하지 않는다(안전 방향 · 승인 목록도 비움)
+        mapSource = "blocked"; mapBlockedReason = mapReasonText("runtime-outdated", undefined);
+      }
       else {
         mapSource = av.source;
         mp = { approved: av.approved, totalItems: av.totalItems };
-        if (av.source === "legacy") { // C-7 자동화 계층: 동의할 내용이 없으면 자동 전환·판단 필요(미이관>0)만 원클릭 카드
+        if (av.source === "legacy") { // C-7: 판단 필요(미이관>0)면 원클릭 카드 — 여기서는 판정만(쓰기 0). 'auto'(동의할 내용 없음)의 실제 전환은 정기 처리(mapCutoverUpkeep) 몫
           try {
             const CO = require(path.join(BRIDGE_DIR, "map-cutover.js"));
             if (typeof CO.autoCutoverAssess === "function") {
               const aa = CO.autoCutoverAssess(targetRepo);
-              if (aa.state === "auto") {
-                let code9 = -1;
-                try { code9 = CO.runCutover(targetRepo, { auto: true, confirmWindowsReloaded: false, confirmUnmigrated: null }); } catch { code9 = -1; }
-                if (code9 === 0) { // 2차 blocker③: 성공 즉시 재판독 — 같은 응답(및 캐시)부터 v2 공급(marker 활성 후 legacy 공급 창 제거)
-                  // 3차 blocker③: 성공했으면 legacy 공급은 어떤 경우에도 금지 — 재판독 실패·예외·예상 밖 값=blocked 강등(안전 방향)
-                  mapSource = "blocked"; mapBlockedReason = mapReasonText("runtime-outdated", undefined);
-                  try {
-                    const av2 = MA.approvedViewFor(targetRepo);
-                    if (av2.source === "v2") { mapSource = "v2"; mapBlockedReason = null; mp = { approved: av2.approved, totalItems: av2.totalItems }; mapStale = av2.approved.filter((a: { stale?: boolean }) => a.stale).length; mapRetired = av2.approved.filter((a: { retired?: boolean }) => a.retired).length; }
-                    else if (av2.source === "blocked") { mapBlockedReason = mapReasonText(av2.reasonKey, av2.reason); }
-                  } catch { /* blocked 유지 — legacy로 복귀 금지 */ }
-                  // 3차 blocker⑤: quiescence 생략 자동 전환의 필수 사후 조치 — 전 창 리로드 고지(ws당 1회 알림+카드 표시 재료)
-                  // 이 경로는 고지 파일을 '읽지 않고' 전환 성공만 보고 띄우던 자리 — 상황별 문구를 위해 방금 쓴 고지를 되읽는다(실패=unknown=강한 문구).
-                  mapAutoCutoverLedger = typeof CO.autoNoticeLedgerFor === "function" ? CO.autoNoticeLedgerFor(targetRepo) : "unknown";
-                  if (!autoCutoverNotified.has(normWs(targetRepo))) {
-                    autoCutoverNotified.add(normWs(targetRepo));
-                    notifyAutoCutover(mapAutoCutoverLedger);
-                    if (typeof CO.ackAutoCutoverNotice === "function") CO.ackAutoCutoverNotice(targetRepo); // 4차 blocker②: 고지 전달됨 — 리로드 후 재고지 방지(세션 내 표시는 Set이 유지)
-                  }
-                  mapAutoCutoverDone = true;
-                }
-              }
-              else if (aa.state === "card") mapCutoverCard = { n: aa.n, rows: (aa.rows || []).slice(0, 5), repo: targetRepo }; // 2차 blocker④: 대상 결속
+              if (aa.state === "card") mapCutoverCard = { n: aa.n, rows: (aa.rows || []).slice(0, 5), repo: targetRepo }; // 2차 blocker④: 대상 결속
             }
           } catch { /* 구 런타임 — 자동화 없음(수동 CLI 존치) */ }
         }
         if (av.source === "v2") { mapStale = av.approved.filter((a: { stale?: boolean }) => a.stale).length; mapRetired = av.approved.filter((a: { retired?: boolean }) => a.retired).length;
           try { const CO = require(path.join(BRIDGE_DIR, "map-cutover.js")); mapFrozenProbe = typeof CO.frozenLedgerProbeFor === "function" ? CO.frozenLedgerProbeFor(targetRepo) : { state: "baseline-unknown", unmigratedTotal: null }; } // 구 런타임/부재=기준선 불명(위장 금지)
           catch { mapFrozenProbe = { state: "baseline-unknown", unmigratedTotal: null }; }
-          try { // 4차 blocker②: bootstrap 침묵 자동 전환(별도 자식)은 확장이 처음부터 v2로 관측 — notice 파일이 고지 전달 재료
+          try { // 고지 표시 재료만 읽는다 — 알림 1회·수신 확인(ack)은 정기 처리(mapCutoverUpkeep) 몫
             const CO = require(path.join(BRIDGE_DIR, "map-cutover.js"));
             const np = typeof CO.autoNoticePendingFor === "function" ? CO.autoNoticePendingFor(targetRepo) : { pending: false, legacyLedger: "unknown" };
-            if (np.pending) {
-              if (!autoCutoverNotified.has(normWs(targetRepo))) {
-                autoCutoverNotified.add(normWs(targetRepo));
-                notifyAutoCutover(np.legacyLedger);
-              }
-              mapAutoCutoverLedger = np.legacyLedger === "present" || np.legacyLedger === "absent" ? np.legacyLedger : "unknown";
-              if (typeof CO.ackAutoCutoverNotice === "function") CO.ackAutoCutoverNotice(targetRepo);
-            } else if (typeof CO.autoNoticeLedgerFor === "function") {
-              // ack 뒤에도 카드 줄은 Set에 따라 남는다(3984는 pending 조건 밖) → 그 줄의 문구도 상황을 유지해야 한다.
-              mapAutoCutoverLedger = CO.autoNoticeLedgerFor(targetRepo);
-            }
+            if (np.pending) mapAutoCutoverLedger = np.legacyLedger === "present" || np.legacyLedger === "absent" ? np.legacyLedger : "unknown"; // 수신 확인이 아직 안 됨(쓰기 실패 등) — 고지 값 그대로
+            else if (typeof CO.autoNoticeLedgerFor === "function") mapAutoCutoverLedger = CO.autoNoticeLedgerFor(targetRepo); // ack 뒤에도 카드 줄은 고지 기록에 따라 남는다 → 그 줄의 문구도 상황을 유지
           } catch { /* 구 런타임 — 고지 생략(수동 CLI 완료 문구가 잔여 수단) */ }
-          if (autoCutoverNotified.has(normWs(targetRepo))) mapAutoCutoverDone = true; // 세션 내 리로드 줄 유지(리로드하면 Set·pending 모두 소멸=표시 종료)
+          if (autoCutoverNotified.has(normWs(targetRepo))) mapAutoCutoverDone = true; // 세션 내 리로드 줄 유지(리로드하면 고지 기록·pending 모두 소멸=표시 종료)
         }
       }
     } catch { mapSource = "blocked"; mapBlockedReason = mapReasonText("runtime-outdated", undefined); }
+    if (cutHere && mapSource !== "v2") { // 전환 성공 직후 확정층을 못 읽음 — 종전처럼 리로드 줄은 보이고 문구 재료는 방금 쓴 고지에서(실패=모름=강한 문구)
+      mapAutoCutoverDone = true;
+      try { const CO = require(path.join(BRIDGE_DIR, "map-cutover.js")); mapAutoCutoverLedger = typeof CO.autoNoticeLedgerFor === "function" ? CO.autoNoticeLedgerFor(targetRepo) : "unknown"; } catch { mapAutoCutoverLedger = "unknown"; }
+    }
   } else if (cutoverTraceState(targetRepo) !== "absent") {
     mapSource = "blocked"; mapBlockedReason = mapReasonText(cutoverTraceState(targetRepo) === "unreadable" ? "trace-unreadable" : "runtime-outdated", undefined); // 전환 흔적 존재/판독 불가+구 런타임 — legacy 공급 금지(공통 (a)·3상태 — 구현검증 2차 #3)
   } else {
@@ -4488,12 +4503,66 @@ function readMapLedgerUncached(ws: string): MapLedgerView {
     aliasGroups: computeAliasCandidates(derived).map((g) => ({ n: g.texts.length, texts: g.texts.slice(0, 4).map((x) => String(x || "").slice(0, 160)) })), // [E11]
   };
 }
-function readMapLedger(ws: string | null): MapLedgerView | null {
+function readMapLedger(ws: string | null, cutRepo: string | null = null): MapLedgerView | null {
   if (!ws) return null;
   try {
     if (loadContract(ws).scoutMode !== "on") return null; // 2트랙 — 카드 자체를 안 보임(무회귀)
-    return cachedRead("mled|" + normWs(ws) + "|" + normWs(scoutTargetFor(ws).repo) + "|" + mapLedgerBump, 5000, () => readMapLedgerUncached(ws)); // 키에 실효 대상 포함 — 언어 슬롯 전환으로 대상이 바뀌면 즉시 새 서랍(Codex 반례)
+    return cachedRead("mled|" + normWs(ws) + "|" + normWs(scoutTargetFor(ws).repo) + "|" + mapLedgerBump, 5000, () => readMapLedgerUncached(ws, cutRepo)); // 키에 실효 대상 포함 — 언어 슬롯 전환으로 대상이 바뀌면 즉시 새 서랍(Codex 반례)
   } catch { return null; }
+}
+// [PERF-UI-RULES-FIXES-2026-10-30 §2 P3 · 검증 1판 지적 3] 지도 자동 전환·전환 뒤 리로드 고지(자동 처리) — 종전엔 화면 계산의 지도 장부 읽기
+// (readMapLedgerUncached) 안에 있어 패널이 숨으면 빠졌다. 정기 처리가 패널과 무관하게 부르고, 조건·순서는 종전과 같다:
+// 정찰 켜짐+어댑터 있음 → 확정층이 옛 장부(legacy)면 자동 전환 판정 → 'auto'면 전환 → 성공이면 고지 1회+수신 확인 /
+// 확정층이 v2면 별도 프로세스(bootstrap)가 끝낸 전환의 미전달 고지 1회+수신 확인. 빈도도 종전과 같다 — 종전 화면 판독의 5초 캐시와
+// 같은 열쇠(대상·개입 번호)·같은 5초로 묶는다(실패가 이어지는 전환을 폴더 변경마다 다시 시도하지 않게).
+// 반환=이번 차례에 전환이 성공한 대상 저장소(같은 차례 화면이 그 저장소에 옛 장부를 공급하지 않게) · 그 밖=null.
+function mapCutoverUpkeep(ws: string | null, contract: any): string | null {
+  if (!ws || !contract || contract.scoutMode !== "on") return null; // 2트랙 — 지도 장부 카드와 같은 문턱
+  const targetRepo = scoutTargetFor(ws).repo;
+  return cachedRead("mcut|" + normWs(ws) + "|" + normWs(targetRepo) + "|" + mapLedgerBump, 5000, () => mapCutoverUpkeepUncached(targetRepo));
+}
+function mapCutoverUpkeepUncached(targetRepo: string): string | null {
+  const MA = mapAdapters();
+  if (!MA || typeof MA.approvedViewFor !== "function") return null; // 구 런타임 — 자동화 없음(종전과 같음)
+  let av: any; let CO: any;
+  try { av = MA.approvedViewFor(targetRepo); } catch { return null; }
+  try { CO = require(path.join(BRIDGE_DIR, "map-cutover.js")); } catch { return null; } // 구 런타임 — 자동화 없음(수동 CLI 존치)
+  if (av && av.source === "legacy") { // C-7 자동화 계층: 동의할 내용이 없으면 자동 전환(판단 필요=원클릭 카드는 화면 몫)
+    try {
+      if (typeof CO.autoCutoverAssess !== "function") return null;
+      const aa = CO.autoCutoverAssess(targetRepo);
+      if (aa.state === "auto") {
+        let code9 = -1;
+        try { code9 = CO.runCutover(targetRepo, { auto: true, confirmWindowsReloaded: false, confirmUnmigrated: null }); } catch { code9 = -1; }
+        if (code9 !== 0) return null;
+        mapLedgerBump++; // 2차 blocker③: 성공 즉시 화면 캐시 무효화 — 같은 차례 화면부터 전환 뒤 확정층(v2)을 다시 읽는다
+        // 3차 blocker⑤: quiescence 생략 자동 전환의 필수 사후 조치 — 전 창 리로드 고지(대상당 1회 알림+카드 표시 재료)
+        // 이 경로는 고지 파일을 '읽지 않고' 전환 성공만 보고 띄우던 자리 — 상황별 문구를 위해 방금 쓴 고지를 되읽는다(실패=unknown=강한 문구).
+        const mapAutoCutoverLedger = typeof CO.autoNoticeLedgerFor === "function" ? CO.autoNoticeLedgerFor(targetRepo) : "unknown";
+        if (!autoCutoverNotified.has(normWs(targetRepo))) {
+          autoCutoverNotified.add(normWs(targetRepo));
+          notifyAutoCutover(mapAutoCutoverLedger);
+          if (typeof CO.ackAutoCutoverNotice === "function") CO.ackAutoCutoverNotice(targetRepo); // 4차 blocker②: 고지 전달됨 — 리로드 후 재고지 방지(세션 내 표시는 고지 기록이 유지)
+        }
+        return normWs(targetRepo);
+      }
+    } catch { /* 구 런타임 — 자동화 없음 */ }
+    return null;
+  }
+  if (av && av.source === "v2") { // 4차 blocker②: bootstrap 침묵 자동 전환(별도 자식)은 확장이 처음부터 v2로 관측 — notice 파일이 고지 전달 재료
+    try {
+      const np = typeof CO.autoNoticePendingFor === "function" ? CO.autoNoticePendingFor(targetRepo) : { pending: false, legacyLedger: "unknown" };
+      if (np.pending) {
+        if (!autoCutoverNotified.has(normWs(targetRepo))) {
+          autoCutoverNotified.add(normWs(targetRepo));
+          notifyAutoCutover(np.legacyLedger);
+          mapLedgerBump++; // 같은 차례 화면부터 리로드 줄 표시(캐시 무효화)
+        }
+        if (typeof CO.ackAutoCutoverNotice === "function") CO.ackAutoCutoverNotice(targetRepo);
+      }
+    } catch { /* 구 런타임 — 고지 생략(수동 CLI 완료 문구가 잔여 수단) */ }
+  }
+  return null;
 }
 
 // ── '지도 생성중' 라이브 신호 판독 — 러너가 탐색자 호출 동안만 scout-live/<wsKey>.json을 남긴다(scripts/scout-store.js).
@@ -5794,11 +5863,15 @@ class Dashboard {
     } catch (e) { console.warn("codex-bridge: dashboard html regen failed", e); }
     // 상태 계산 예외가 호출자(저장 핸들러 등)의 후속 처리 — 특히 saveResult(성공 플래시) — 를 중단시키지 않게 격리.
     // (Codex 지적: 저장 성공 후 post가 던지면 '저장됐는데 피드백 없음' — 사용자에겐 누락으로 보임)
+    // [PERF-UI-RULES-FIXES-2026-10-30 §2 P3] 정기 처리(자동 처리)는 패널 유무와 무관하게 먼저 — 화면 계산은 패널이 있고 보일 때만(숨김→다시 보임은 onDidChangeViewState 가 post).
+    let up: StateUpkeep | undefined;
+    try { up = runStateUpkeep(); } catch (e) { console.warn("codex-bridge: state upkeep failed", e); up = undefined; }
+    if (!this.panel) { console.warn("codex-bridge: dashboard push skipped — no panel (orphan/닫힘)"); return; } // 관측 공백 보완(감사 지적: optional chaining이 이 분기를 삼켰음)
+    if (!this.panel.visible) return; // 숨은 패널=화면 계산 생략(보내도 버려짐 — 실측 1회 약 11초를 매 15초·폴더 변경마다 쓰던 지점)
     let state: BridgeState;
-    try { state = computeState(this.turnsN()); } catch (e) { console.warn("codex-bridge: state compute failed — dashboard push skipped", e); return; }
+    try { state = computeState(this.turnsN(), up); } catch (e) { console.warn("codex-bridge: state compute failed — dashboard push skipped", e); return; }
     // 전달 실패 관측(fire-and-forget 보완): postMessage가 false(미배달 — 웹뷰 파괴/숨김)를 돌려주면 로그로 남긴다.
     (state as unknown as { postedAt: number }).postedAt = Date.now(); // 신선도 스탬프 — 웹뷰가 '마지막 갱신'을 상시 표시(침묵 실패 가시화, 양 감사 합의)
-    if (!this.panel) { console.warn("codex-bridge: dashboard push skipped — no panel (orphan/닫힘)"); return; } // 관측 공백 보완(감사 지적: optional chaining이 이 분기를 삼켰음)
     const sent = this.panel.webview.postMessage({ type: "data", data: state });
     if (sent && typeof (sent as Thenable<boolean>).then === "function") (sent as Thenable<boolean>).then((ok) => { if (!ok) console.warn("codex-bridge: dashboard data post dropped (webview hidden/destroyed)"); });
   }

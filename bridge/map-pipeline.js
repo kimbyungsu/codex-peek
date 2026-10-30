@@ -89,8 +89,120 @@ function patchBasisFor(repo, topo) {
   return { kind: "historyless", basisFp: PM.mapHashOf(topo), inventoryFp: PM.opHashOf(topo.inventory) };
 }
 
+// [PERF-UI-RULES-FIXES-2026-10-30 §2 P2] 작업 기록 폴더 이름(nsKey) 기억 — nsKey 는 실제 경로 + git 공용 폴더 + 브랜치(분리 상태면 그 커밋)로만 정해진다
+// (canonicalIdentityFor). 그런데 계산마다 git 명령 4번이 들어 화면 계산 1회에 여러 번 반복됐다. git 폴더의 HEAD 파일 내용·수정 시각과
+// 그 브랜치 참조 파일·packed-refs 의 수정 시각(없음 포함)을 서명으로 삼아, 서명이 같으면 지난 값을 쓴다 — 첫 커밋(참조 파일 생김)·브랜치 전환·
+// 분리 상태 이동·참조 압축은 서명이 바뀌어 다시 계산한다. 그 폴더부터 위로 '.git' 유무의 사슬도 서명에 넣어, 사슬이 바뀌면(git init · 하위 폴더에
+// 새 저장소) git 폴더 위치를 다시 묻는다 — 위치는 사슬이 같은 동안 기억하고, HEAD 를 못 읽게 되면 그때도 다시 묻는다. 계산 결과는 실제 상태와
+// 맞을 때만 기억한다(git 판독이 잠깐 실패해 나온 대체 이름을 정상 이름처럼 기억하지 않게 — 검증 1판 blocker f-2859bf61). 최신 커밋이 필요한
+// 용도(canonicalIdentityFor 의 git 정보·patchBasisFor 등)는 이 기억을 쓰지 않는다.
+const NSKEY_MEMO = new Map(); // 실제 경로 → { chain('.git' 사슬), dirs({gitDir, commonDir}|null), sig, nsKey }
+function gitDirsOf(repo) {
+  try {
+    const r = spawnSync("git", ["-c", "safe.directory=*", "-C", repo, "rev-parse", "--absolute-git-dir", "--git-common-dir"], { encoding: "utf8", timeout: 3000, windowsHide: true });
+    if (r.status !== 0) return null;
+    const [gd, cd] = String(r.stdout || "").split(/\r?\n/).map((s) => s.trim());
+    if (!gd) return null;
+    return { gitDir: gd, commonDir: cd ? (path.isAbsolute(cd) ? cd : path.join(repo, cd)) : gd };
+  } catch { return null; }
+}
+const statSigOf = (p) => { try { const s = fs.statSync(p, { bigint: true }); return String(s.mtimeNs) + "/" + String(s.size); } catch (e) { return e && e.code === "ENOENT" ? "none" : null; } };
+// 짧은 브랜치 이름과 겹칠 수 있는 참조 자리 — git 은 브랜치 이름을 짧게 줄일 때(rev-parse --abbrev-ref) 같은 짧은 이름이 이 자리 중 하나에 있으면
+// 'heads/<이름>' 처럼 길게 돌려준다(검증 3판 f-61e02f9a: 기억한 뒤 같은 이름의 태그를 만들면 git 응답이 바뀌었는데 서명은 그대로였다).
+// git 참조 해석 규칙(이름 그대로 · refs/ · refs/tags/ · refs/heads/ · refs/remotes/ · refs/remotes/<이름>/HEAD) 가운데 refs/heads/ 를 뺀 자리.
+// '이름 그대로' 자리는 작업 트리별 git 폴더와 공용 폴더 둘 다 본다.
+function rivalRefPathsOf(dirs, name) {
+  const seg = String(name).split("/");
+  return [path.join(dirs.gitDir, ...seg), path.join(dirs.commonDir, ...seg), path.join(dirs.commonDir, "refs", ...seg), path.join(dirs.commonDir, "refs", "tags", ...seg), path.join(dirs.commonDir, "refs", "remotes", ...seg), path.join(dirs.commonDir, "refs", "remotes", ...seg, "HEAD")];
+}
+// 겹치는 참조가 하나도 없나(낱개 파일·압축 참조 모두) — 없으면 git 설정(core.warnAmbiguousRefs)과 무관하게 짧은 이름이 그대로다. 판독 불가=false.
+function rivalRefsAbsent(dirs, name) {
+  for (const p of rivalRefPathsOf(dirs, name)) { if (statSigOf(p) !== "none") return false; }
+  let packed = "";
+  try { packed = fs.readFileSync(path.join(dirs.commonDir, "packed-refs"), "utf8"); } catch (e) { if (!(e && e.code === "ENOENT")) return false; }
+  const rivals = new Set(["refs/" + name, "refs/tags/" + name, "refs/remotes/" + name, "refs/remotes/" + name + "/HEAD"].map((x) => x.toLowerCase()));
+  return !packed.split(/\r?\n/).some((ln) => { if (!ln || ln.startsWith("#") || ln.startsWith("^")) return false; const sp = ln.indexOf(" "); return sp > 0 && rivals.has(ln.slice(sp + 1).trim().toLowerCase()); });
+}
+function headSigOf(dirs) {
+  let head;
+  try { head = fs.readFileSync(path.join(dirs.gitDir, "HEAD"), "utf8"); } catch { return null; }
+  const hs = statSigOf(path.join(dirs.gitDir, "HEAD"));
+  if (hs === null) return null;
+  const m = /^ref:\s*(\S+)/.exec(head.trim());
+  const refSig = m ? statSigOf(path.join(dirs.commonDir, ...m[1].split("/"))) : "detached";
+  const packed = statSigOf(path.join(dirs.commonDir, "packed-refs"));
+  const commondir = statSigOf(path.join(dirs.gitDir, "commondir")); // 작업 트리 연결 파일(본 작업 트리=none)
+  // 브랜치면 겹칠 수 있는 참조 자리의 있음/없음·수정 시각도 서명에 — 태그·원격 참조가 생기거나 지워지면 서명이 바뀌어 다시 계산
+  const rivals = m && m[1].startsWith("refs/heads/") ? rivalRefPathsOf(dirs, m[1].slice("refs/heads/".length)).map(statSigOf) : [];
+  if (refSig === null || packed === null || commondir === null || rivals.includes(null)) return null;
+  return [dirs.gitDir, dirs.commonDir, head.trim(), hs, refSig, packed, commondir, rivals.join(",")].join("|");
+}
+// 그 폴더부터 위로 '.git' 의 있음/없음(폴더=d · 파일[worktree 연결]=그 파일의 수정 시각/크기) — git 저장소든 아니든 서명에 넣는다
+// (검증 1판 blocker f-d6ca019e: 상위 저장소 안 하위 폴더에 저장소를 새로 만들면 상위 HEAD 가 그대로라 옛 이름을 썼다). 판독 실패=null(기억 안 함).
+function dotgitChainSigOf(phys) {
+  const parts = [];
+  let cur = phys;
+  for (let i = 0; i < 64; i++) {
+    const p = path.join(cur, ".git");
+    let st = null;
+    try { st = fs.statSync(p, { bigint: true }); } catch (e) { if (!(e && e.code === "ENOENT")) return null; }
+    parts.push(!st ? "0" : st.isDirectory() ? "d" : "f" + String(st.mtimeNs) + "/" + String(st.size));
+    const up = path.dirname(cur);
+    if (up === cur) break;
+    cur = up;
+  }
+  return parts.join(",");
+}
+// 이 브랜치에 커밋이 있나(분리 상태 · 참조 파일 있음 · 압축 참조에 있음) — null=판독 불가
+function headBornOf(dirs) {
+  let head;
+  try { head = fs.readFileSync(path.join(dirs.gitDir, "HEAD"), "utf8").trim(); } catch { return null; }
+  const m = /^ref:\s*(\S+)/.exec(head);
+  if (!m) return true;
+  try { if (fs.statSync(path.join(dirs.commonDir, ...m[1].split("/"))).isFile()) return true; } catch (e) { if (!(e && e.code === "ENOENT")) return null; }
+  let packed = "";
+  try { packed = fs.readFileSync(path.join(dirs.commonDir, "packed-refs"), "utf8"); } catch (e) { if (!(e && e.code === "ENOENT")) return null; }
+  return packed.split(/\r?\n/).some((ln) => !ln.startsWith("#") && !ln.startsWith("^") && ln.trim().endsWith(" " + m[1]));
+}
+// git 응답(gitInfo)이 파일로 아는 사실과 맞나 — 이름 재료(브랜치 또는 분리 상태의 커밋 · 공용 폴더)를 하나씩 대조(검증 2판 f-562cc877:
+// HEAD 판독은 됐는데 브랜치 이름이나 공용 폴더 판독만 잠깐 실패하면 '분리 상태'·'빈 경로'로 들어간 대체 이름이 나왔다).
+// HEAD 파일이 refs/heads/<이름> 을 가리키면 그 이름 · 커밋 번호면 분리 상태+같은 커밋 · 그 밖(heads 밖 참조)=판정 안 함(false — 기억 안 함).
+// 브랜치는 겹치는 참조가 하나도 없을 때만 기억한다(rivalRefsAbsent — 있으면 git 설정에 따라 짧은 이름이 달라질 수 있어 매번 계산 · 검증 3판 f-61e02f9a).
+function identityMatchesFiles(dirs, gi) {
+  if (!dirs || !gi) return false;
+  let head;
+  try { head = fs.readFileSync(path.join(dirs.gitDir, "HEAD"), "utf8").trim(); } catch { return false; }
+  const br = /^ref:\s*refs\/heads\/(\S+)$/.exec(head);
+  if (br) { if (gi.branch !== br[1] || !rivalRefsAbsent(dirs, br[1])) return false; }
+  else if (/^ref:/.test(head)) return false;
+  else if (gi.branch !== null || gi.head !== head) return false;
+  return !!gi.gitCommonReal && realOf(dirs.commonDir) === gi.gitCommonReal;
+}
+function nsKeyFor(repo) {
+  const phys = realOf(repo);
+  const chain = dotgitChainSigOf(phys);
+  let m = NSKEY_MEMO.get(phys);
+  if (!m || chain === null || m.chain !== chain) { m = { chain, dirs: /[df]/.test(String(chain)) ? gitDirsOf(repo) : null, sig: null, nsKey: null }; NSKEY_MEMO.set(phys, m); } // '.git' 있음/없음이 바뀜=git 위치를 다시 물음
+  const headSig = () => (m.dirs ? headSigOf(m.dirs) : "nogit");
+  let sig = chain === null ? null : chain + "|" + headSig();
+  if (m.dirs && /\|null$/.test(String(sig))) { m.dirs = gitDirsOf(repo); sig = chain + "|" + headSig(); } // git 폴더가 옮겨지거나 사라짐 — 다시 물음
+  if (sig !== null && !/\|null$/.test(sig) && sig === m.sig && m.nsKey) return m.nsKey;
+  const id = canonicalIdentityFor(repo);
+  const sig2 = chain === null ? null : chain + "|" + headSig();
+  // 결과가 실제 상태와 맞을 때만 기억(검증 1판 blocker f-2859bf61: git 판독이 잠깐 실패해 나온 'git 아님' 이름을 정상 이름처럼 기억했다)
+  //  · 위쪽에 '.git' 이 없음 → git 아님이어야 함 · 있음 → git 위치를 찾았고, 커밋이 있는 브랜치면 git 정보가 있고 이름 재료가 파일과 맞아야
+  //    (identityMatchesFiles — 검증 2판 f-562cc877) · 커밋 전이면 git 정보가 없어야 함
+  const hasDotgit = /[df]/.test(String(chain));
+  const born = m.dirs ? headBornOf(m.dirs) : null;
+  const consistent = !hasDotgit ? (!m.dirs && id.git === null) : (!!m.dirs && born !== null && (born ? identityMatchesFiles(m.dirs, id.git) : id.git === null));
+  if (sig !== null && !/\|null$/.test(sig) && sig2 === sig && consistent) { m.sig = sig; m.nsKey = id.nsKey; }
+  else { NSKEY_MEMO.delete(phys); } // 계산 사이 바뀜·판독 실패·어긋남=기억 안 함(다음 호출이 처음부터)
+  if (NSKEY_MEMO.size > 200) NSKEY_MEMO.delete(NSKEY_MEMO.keys().next().value);
+  return id.nsKey;
+}
+
 // ── 서랍(§B) ─────────────────────────────────────────────────────────────────
-function pipeRootFor(repo) { return path.join(BRIDGE_DIR, "map-pipeline", canonicalIdentityFor(repo).nsKey); }
+function pipeRootFor(repo) { return path.join(BRIDGE_DIR, "map-pipeline", nsKeyFor(repo)); }
 function pipeDirFor(repo, mapId) { return path.join(pipeRootFor(repo), mapId); }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function dirsFor(repo, mapId) {
@@ -139,8 +251,11 @@ function withNsLock(repo, mapId, fn) {
 function captureDirRaw(dir) {
   let names;
   try { names = fs.readdirSync(dir); } catch (e) { return { st: e && e.code === "ENOENT" ? "absent" : "error" }; }
-  return { st: "ok", files: names.map((name) => { try { return { name, st: "ok", raw: fs.readFileSync(path.join(dir, name), "utf8") }; } catch { return { name, st: "unreadable" }; } }) };
+  // [PERF §2 P1] 같은 파일은 한 번만 읽기(CL.readUtf8Memo — 열쇠가 같으면 내용이 같음). 돌려주는 모양은 종전 그대로 + 열쇠(key — 파생 기억용 · null=기억 안 함)
+  return { st: "ok", files: names.map((name) => { const m = CL.readUtf8Memo(path.join(dir, name)); return m.st === "ok" ? { name, st: "ok", raw: m.raw, key: m.key } : { name, st: "unreadable" }; }) };
 }
+// [PERF §2 P1] 결정 파일 형식 검사 기억 — 이름+열쇠가 같으면 내용이 같으므로 validateDecisionAny 를 다시 하지 않는다(해석은 매번 새로).
+const DECISION_VERDICT_MEMO = new Map(); // 이름 → { key, errs }
 function decisionIndexFromCapture(cap, mapId) {
   if (cap.st === "absent") return { st: "none" };
   if (cap.st !== "ok") return { st: "error", error: "decisions/ 판독 실패" };
@@ -151,7 +266,10 @@ function decisionIndexFromCapture(cap, mapId) {
     let d = null;
     if (f.st === "ok") { try { d = JSON.parse(f.raw); } catch { d = null; } }
     if (d === null) return { st: "error", error: "decision 파일 손상(" + f.name + ")" }; // 조용한 skip 금지(§C-3)
-    const errs = PM.validateDecisionAny(d); // P4 dual reader — v2/v3 판독(신규 기록은 v3만)
+    const vk = f.key ? f.name + "|" + f.key : null;
+    const vh = vk ? DECISION_VERDICT_MEMO.get(f.name) : null;
+    const errs = vh && vh.key === vk ? vh.errs : PM.validateDecisionAny(d); // P4 dual reader — v2/v3 판독(신규 기록은 v3만)
+    if (vk && !(vh && vh.key === vk)) { DECISION_VERDICT_MEMO.set(f.name, { key: vk, errs }); if (DECISION_VERDICT_MEMO.size > 50000) DECISION_VERDICT_MEMO.delete(DECISION_VERDICT_MEMO.keys().next().value); }
     if (errs.length) return { st: "error", error: "decision 스키마 위반(" + f.name + "): " + errs[0] };
     if (f.name !== d.decisionId + ".json") return { st: "error", error: "파일명≠decisionId(" + f.name + ")" };
     if (d.mapId !== mapId) continue; // 타 세대 — 색인 불참(파일명·스키마는 유효)
@@ -1516,7 +1634,7 @@ module.exports = {
   sweepStaleTmp,
   findPromotions, proposeUnique, expirePendingPatch, persistTerminalExpire, sweepReclassifyNonPolicyIntentChoice, markLegacyReclassMark,
   guardExcludedFor,
-  canonicalIdentityFor, localOriginFor, patchBasisFor, pipeRootFor, dirsFor, ensureDirs, baselineUpdatesFor, captureDirRaw, decisionIndexFromCapture, policyStateFromCapture,
+  canonicalIdentityFor, nsKeyFor, localOriginFor, patchBasisFor, pipeRootFor, dirsFor, ensureDirs, baselineUpdatesFor, captureDirRaw, decisionIndexFromCapture, policyStateFromCapture,
   activePipelineWalFor, decisionIndexFor, policyStateFor, authorityOf,
   buildReadSetFor, readSetIntact, casCheck, entityHashOf,
   policyAppliesToPatch,

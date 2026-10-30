@@ -89,8 +89,11 @@ console.log("[5] 호스트 배선 — 실제 저장소 1회 해석·P9 결과 �
 const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8").replace(/\r\n?/g, "\n");
 const setupStart = ext.indexOf("const mapActualRepo =");
 const setup = ext.slice(setupStart, ext.indexOf("\n  return {\n    workspace:", setupStart));
-ok(setup.includes("resolveScoutRepo(ws, contract)") && setup.includes("collectCurrentMapState(contract.scoutMode === \"on\", mapActualRepo, currentIntent"), "captured contract의 actual repo와 intentState를 collector에 전달");
-ok((setup.match(/sweepIntentAuto\(/g) || []).length === 1 && setup.indexOf("sweepIntentAuto(") < setup.indexOf("collectCurrentMapState("), "기존 P9 sweep 1회 뒤 결과만 수집기에 전달");
+// [PERF-UI-RULES-FIXES-2026-10-30 §2 P3] 지도 대기 자동 반영(sweep)은 정기 처리(runStateUpkeep)로 옮겼다 — 화면 계산은 그 결과(up.intentBase)만 쓴다.
+const upkeep = ext.slice(ext.indexOf("function runStateUpkeep("), ext.indexOf("function computeState("));
+const mapRepoFn = ext.slice(ext.indexOf("function mapActualRepoFor("), ext.indexOf("function runStateUpkeep("));
+ok(mapRepoFn.includes("resolveScoutRepo(ws, contract)") && setup.includes("mapActualRepoFor(ws, contract)") && setup.includes("collectCurrentMapState(contract.scoutMode === \"on\", mapActualRepo, currentIntent"), "captured contract의 actual repo와 intentState를 collector에 전달");
+ok((upkeep.match(/sweepIntentAuto\(/g) || []).length === 1 && (setup.match(/sweepIntentAuto\(/g) || []).length === 0 && setup.includes("const base = up.intentBase;") && setup.indexOf("const sweep: any = base.sweep;") < setup.indexOf("collectCurrentMapState("), "기존 P9 sweep 1회(정기 처리) 뒤 결과만 수집기에 전달");
 const enrichAt = ext.indexOf("enrich: (() =>");
 const intentAt = ext.indexOf("intent: (intentState = collectIntentState())");
 const currentAt = ext.indexOf("mapCurrent: collectMapCurrent(intentState)");

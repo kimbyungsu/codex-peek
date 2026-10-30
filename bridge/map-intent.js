@@ -101,6 +101,23 @@ function withRecoverableTransitionLock(lockFile, fn) {
   finally { try { if (fence()) fs.unlinkSync(lockFile); } catch { /* 외부 잠금 삭제 금지 */ } }
 }
 
+// pending 한 건의 형식 판정(순수 — 내용과 파일 이름만 본다) · null=통과 · 문자열=오류 문구(종전 문구·순서 그대로)
+function pendingVerdictOf(name, rec) {
+  if (rec.schema !== "map-pending-v2" || !rec.patch || name !== rec.patch.patchId + ".json")
+    return "pending 형식/파일명 위반(" + name + ")";
+  if (!["proposed", "classified", "claimed", "resolved", "resolved-noop", "expired"].includes(rec.lifecycle))
+    return "pending lifecycle 위반(" + name + ")";
+  const pe = PM.validatePatchV2(rec.patch);
+  if (pe.length) return "pending patch 위반(" + name + "): " + pe[0];
+  if (rec.lifecycle === "classified" && (typeof rec.classifiedAt !== "string" || typeof rec.classification !== "string"))
+    return "classified pending 표지 위반(" + name + ")";
+  if (rec.lifecycle === "claimed" && !(rec.claim && Number.isInteger(rec.claim.pid) && typeof rec.claim.token === "string" && typeof rec.claim.decisionId === "string"))
+    return "claimed pending 표지 위반(" + name + ")";
+  return null;
+}
+// [PERF-UI-RULES-FIXES-2026-10-30 §2 P1] 판정 기억 — 파일 경로 → { key(CL.readUtf8Memo 열쇠), verdict }. 열쇠가 같으면 내용이 같으므로
+// 형식 판정(특히 validatePatchV2)을 다시 하지 않는다. 기록 객체는 매번 새로 해석해 돌려준다(호출자가 고쳐도 기억 오염 없음).
+const PENDING_VERDICT_MEMO = new Map();
 function pendingRecordsFor(repo, mapId) {
   let names;
   const dir = MP.dirsFor(repo, mapId).pending;
@@ -108,19 +125,20 @@ function pendingRecordsFor(repo, mapId) {
   catch (e) { return e && e.code === "ENOENT" ? { st: "ok", records: [] } : { st: "error", error: "pending 서랍 판독 실패" }; }
   const records = [];
   for (const name of names) {
-    const r = readJson3(path.join(dir, name));
-    if (r.st !== "ok") return { st: "error", error: "pending 손상(" + name + ": " + r.st + ")" };
-    const rec = r.data;
-    if (rec.schema !== "map-pending-v2" || !rec.patch || name !== rec.patch.patchId + ".json")
-      return { st: "error", error: "pending 형식/파일명 위반(" + name + ")" };
-    if (!["proposed", "classified", "claimed", "resolved", "resolved-noop", "expired"].includes(rec.lifecycle))
-      return { st: "error", error: "pending lifecycle 위반(" + name + ")" };
-    const pe = PM.validatePatchV2(rec.patch);
-    if (pe.length) return { st: "error", error: "pending patch 위반(" + name + "): " + pe[0] };
-    if (rec.lifecycle === "classified" && (typeof rec.classifiedAt !== "string" || typeof rec.classification !== "string"))
-      return { st: "error", error: "classified pending 표지 위반(" + name + ")" };
-    if (rec.lifecycle === "claimed" && !(rec.claim && Number.isInteger(rec.claim.pid) && typeof rec.claim.token === "string" && typeof rec.claim.decisionId === "string"))
-      return { st: "error", error: "claimed pending 표지 위반(" + name + ")" };
+    const file = path.join(dir, name);
+    const m = CL.readUtf8Memo(file);
+    if (m.st !== "ok") return { st: "error", error: "pending 손상(" + name + ": " + m.st + ")" };
+    let rec;
+    try { rec = JSON.parse(m.raw); } catch { rec = null; }
+    if (!(rec && typeof rec === "object" && !Array.isArray(rec))) return { st: "error", error: "pending 손상(" + name + ": invalid)" };
+    const hit = m.key ? PENDING_VERDICT_MEMO.get(file) : null;
+    let verdict;
+    if (hit && hit.key === m.key) verdict = hit.verdict;
+    else {
+      verdict = pendingVerdictOf(name, rec);
+      if (m.key) { PENDING_VERDICT_MEMO.set(file, { key: m.key, verdict }); if (PENDING_VERDICT_MEMO.size > 50000) PENDING_VERDICT_MEMO.delete(PENDING_VERDICT_MEMO.keys().next().value); }
+    }
+    if (verdict) return { st: "error", error: verdict };
     records.push(rec);
   }
   return { st: "ok", records };
@@ -1495,6 +1513,7 @@ function recordPolicyConflictChoice(repo, mapId, input, opts) {
 }
 
 module.exports = {
+  pendingRecordsFor, // [PERF §2 P1] 시험이 판정 기억을 직접 확인
   INTENT_DIR,
   CHOICE_PHASES,
   DELEGATION_PHASES,

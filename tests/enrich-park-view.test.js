@@ -117,7 +117,8 @@ console.log("[1b] 자동 재점검 '실제로 열림' 표시(enrichAnnotateAutoR
     ok(F.enrichNextAuto(job, ro, null) === "after-reprobe" && F.enrichHumanActionNeeded(job, ro, null) === null, "표시를 거친 뒤 판정: 열림 → 재점검 통과 뒤 · 사람 몫 아님");
     ok(F.enrichNextAuto(job, rb, null) === "none" && F.enrichHumanActionNeeded(job, rb, null) === "probe", "표시를 거친 뒤 판정: 막힘 → 없음 · 사람 점검(검증 1판 반례)");
   }
-  const ext9 = ext.slice(ext.indexOf("mapReadiness: (rvSnap = "), ext.indexOf("mapReadiness: (rvSnap = ") + 600);
+  const ext9 = ext.slice(ext.indexOf("function runStateUpkeep("), ext.indexOf("function computeState(")); // [PERF §2 P3] 준비 상태 보기는 정기 처리로 옮김(화면 계산은 up.rvSnap 사용)
+  ok(/mapReadiness: \(rvSnap = up\.rvSnap\)/.test(ext), "화면 계산은 같은 차례 정기 처리의 준비 상태 보기를 씀(재계산 없음)");
   ok(/maybeAutoReprobe\(ws, rv9\); annotateAutoReprobe\(ws, rv9\); return rv9;/.test(ext9), "상태 계산: 자동 재점검 시도 뒤 같은 준비 뷰에 표시(판정·화면이 같은 스냅샷)");
   ok(/const key = autoReprobeKeyOf\(k, CLs\);/.test(ext) && /CLs\.autoReprobeState\(autoReprobeKeyOf\(k, CLs\)\)/.test(ext), "예약과 표시가 같은 열쇠(담당:지금 설정 지문)를 씀");
 }

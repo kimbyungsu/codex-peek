@@ -505,12 +505,13 @@ console.log("[6] C-7 자동화 계층 — auto 모드·deployed-self·배선 계
   const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
   ok(ext.includes("autoCutoverAssess") && /aa\.state === "auto"[^]{0,200}auto: true/.test(ext), "대시보드 legacy 관측=auto 시도 배선(기존 프로젝트 경로)");
   ok(ext.includes("mapCutoverCard") && ext.includes('type === "cutoverConfirm"') && ext.includes("확인했고 전환 진행"), "원클릭 카드+확인 모달 배선(CLI 타이핑 제거)");
-  ok(/code9 === 0[^]{0,700}approvedViewFor\(targetRepo\)/.test(ext), "auto 성공=같은 응답에서 어댑터 재판독(marker 후 legacy 공급·캐시 창 제거 — 2차 blocker③·3차 blocked 선강등 포함)");
+  // [PERF-UI-RULES-FIXES-2026-10-30 §2 P3] 자동 전환은 정기 처리(mapCutoverUpkeep)로 옮겼다 — 성공하면 화면 캐시를 무효화하고 같은 차례 화면이 어댑터를 다시 읽는다(실행 확인=tests/perf-upkeep.test.js [5])
+  ok(/code9 !== 0\) return null;\s*mapLedgerBump\+\+/.test(ext) && ext.includes("mapLedger: readMapLedger(ws, up.cutRepo)") && /function readMapLedgerUncached\(ws: string, cutRepo[^]{0,4000}const av = MA\.approvedViewFor\(targetRepo\)/.test(ext), "auto 성공=같은 차례 화면에서 어댑터 재판독(marker 후 legacy 공급·캐시 창 제거 — 2차 blocker③·3차 blocked 선강등 포함)");
   ok(ext.includes("repo: targetRepo }; // 2차 blocker④") || /mapCutoverCard = \{ n: aa\.n[^]{0,80}repo: targetRepo/.test(ext), "카드에 대상 repo 결속");
   ok(/normWs\(targetC7\) !== normWs\(m\.repo\)/.test(ext) && ext.includes("정찰 대상이 바뀌었어요"), "핸들러=전송 repo와 현재 재해석 대조(불일치=기록 0 — 2차 blocker④)");
   ok(ext.includes("function writeDeployManifest") && ext.includes("ensureDeployManifest(src)"), "확장 배포 경로도 manifest 기록+조기 반환 시 사후 보충(3차 blocker① — 기록 조건은 4차 단언이 강제)");
   ok(/writeDeployManifest\(src: string\)[^]{0,700}fs\.readFileSync\(path\.join\(src, f\)\)/.test(ext) && !/writeDeployManifest\(src: string\)[^]{0,700}readFileSync\(path\.join\(BRIDGE_DIR, f\)\)/.test(ext), "확장 manifest 지문=번들 원본 바이트(설치본 재판독 금지 — 5차 blocker TOCTOU)");
-  ok(/mapSource = "blocked"; mapBlockedReason = mapReasonText\("runtime-outdated"[^]{0,400}av2\.source === "v2"/.test(ext), "auto 성공 후 재판독 실패=blocked 강등(legacy 복귀 금지 — 3차 blocker③)");
+  ok(/av\.source === "legacy" && cutHere\) \{[^]{0,300}mapSource = "blocked"; mapBlockedReason = mapReasonText\("runtime-outdated"/.test(ext) && /if \(cutHere && mapSource !== "v2"\) \{[^]{0,200}mapAutoCutoverDone = true/.test(ext), "auto 성공 후 재판독이 옛 장부/실패=blocked 강등(legacy 복귀 금지 — 3차 blocker③)·리로드 줄 유지");
   ok(/targetNow = dashboardWorkspace\(\)[^]{0,200}normWs\(targetNow\) !== normWs\(targetC7\)/.test(ext) && ext.includes("전환하지 않았습니다"), "모달 callback 시점 대상 재해석 재대조(3차 blocker④)");
   ok(ext.includes("autoCutoverNotified") && ext.includes("자동 전환됨") && ext.includes("switched automatically"), "자동 전환 리로드 고지 — 알림 1회+카드 표시 ko/en(3차 blocker⑤)");
   ok(ext.includes("mapAutoCutoverDone"), "카드 '리로드 필요' 표시 재료 배선");

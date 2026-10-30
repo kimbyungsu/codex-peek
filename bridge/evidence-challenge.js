@@ -5,7 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { BRIDGE_DIR, wsKeyFor, atomicWrite, withFileLockStrict, strictProofV2 } = require("./contract-lib.js");
+const { BRIDGE_DIR, wsKeyFor, atomicWrite, withFileLockStrict, strictProofV2, readUtf8Memo } = require("./contract-lib.js");
 
 // §2 상한(구현 파라미터 — 설계 문서와 함께 개정)
 const CH_MAX_FILE_BYTES = 1024 * 1024;      // 파일별 읽기 상한
@@ -166,7 +166,7 @@ function writeChallenge(rec) {
   return rec;
 }
 function readChallenge(ws, challengeId) {
-  try { return JSON.parse(fs.readFileSync(challengeFileFor(ws, challengeId), "utf8")); } catch { return null; }
+  try { const m = readUtf8Memo(challengeFileFor(ws, challengeId)); return m.st === "ok" ? JSON.parse(m.raw) : null; } catch { return null; } // [PERF §2 P1] 같은 파일은 한 번만 읽기(해석은 매번 새로)
 }
 function listChallenges(ws) {
   try {

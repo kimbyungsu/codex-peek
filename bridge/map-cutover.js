@@ -39,7 +39,7 @@ function bannerPresent(text) { return typeof text === "string" && text.startsWit
 const QUIESCENCE_KO = "이 저장소를 여는 모든 VS Code 창을 닫거나 리로드했고, 이 저장소를 대상으로 실행 중인 MAP·확정층 명령(scope-map apply·scope-reconcile approve 등 구세대 CLI 포함)이 없음을 확인했으며, 확인 시점부터 cutover 완료(성공 보고 또는 중단 확인)까지 구세대 writer(VS Code 창·구세대 MAP/확정층 CLI)를 새로 시작하지 않고, cutover 후에는 리로드 전 창·구세대 CLI를 이 저장소에 사용하지 않겠다는 지속 약속입니다. 확인했다면 --confirm-windows-reloaded 를 붙여 재실행하세요.";
 const QUIESCENCE_EN = "This confirms: every VS Code window opening this repository is closed or reloaded; no MAP/ledger commands targeting it are running (including old-generation CLI such as scope-map apply / scope-reconcile approve); from this confirmation until cutover completes (success report or confirmed abort) you will not start any old-generation writer (VS Code windows or old MAP/ledger CLI); and after cutover you will not use pre-reload windows or old-generation CLI on this repository — an ongoing commitment, not a one-time statement. If confirmed, re-run with --confirm-windows-reloaded.";
 
-function snapDirFor(repo, decisionId) { return path.join(SNAP_ROOT, MP.canonicalIdentityFor(repo).nsKey, decisionId); }
+function snapDirFor(repo, decisionId) { return path.join(SNAP_ROOT, MP.nsKeyFor(repo), decisionId); }
 function atomicWriteBuf(file, buf) { return CL.atomicWrite(file, buf); }
 
 // ── 배포 잠금(C-7 6차 blocker — 검사기↔배포 writer 상호 배제) ──────────────────────────────────

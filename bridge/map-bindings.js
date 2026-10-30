@@ -180,7 +180,7 @@ function authorityStateFor(repo) {
 }
 
 // ── 서랍 경로(C-1 — nsKey는 P2 canonical identity·mapId 하위) ───────────────────
-function bindingsRootFor(repo) { return path.join(CL.BRIDGE_DIR, "map-bindings", MP.canonicalIdentityFor(repo).nsKey); }
+function bindingsRootFor(repo) { return path.join(CL.BRIDGE_DIR, "map-bindings", MP.nsKeyFor(repo)); }
 function bindingsDirFor(repo, mapId) {
   if (!UUID_RE.test(String(mapId))) throw new Error("mapId가 UUID가 아님(경로 이탈 차단): " + String(mapId).slice(0, 40));
   const base = path.join(bindingsRootFor(repo), mapId);
