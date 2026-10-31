@@ -253,12 +253,24 @@ function withRoleLock(fn) {
 // fail-closed 변형(Project MAP 정본 전용 — 설계검증 2026-07-10): 관찰 일지의 fail-open(기록을 버리지 않기 위한
 // degraded)과 달리, 구조 정본(topology·decisions) 트랜잭션은 잠금 실패 시 '실행하지 않고' 실패를 알린다 —
 // 두 적용자가 동시에 진입하면 CAS 이후 lost-update가 나기 때문. 반환: {ok, result?, error?}.
+// [PERF-UI-RULES-FIXES §5 (가) · 구현 검증 4판 f-85a1c9d2] 잠금 파일은 '내용(토큰)을 다 쓴 임시 파일을 한 번에 그 이름으로 연결'해 만든다 — 생기는 순간부터 토큰이 들어 있어
+// '만들었는데 아직 비어 있는' 잠금이 없다(종전 배타 생성 후 쓰기는 그 사이에 멈추거나 꺼지면 빈 잠금이 남았고, 빈 잠금을 회수하면 잡는 도중 멈춘 살아 있는 프로그램과 겹쳤다).
+// 잠금 이름이 생기는 동작은 이 연결 하나뿐이다 — 연결이 안 되면(이미 있음·일시 오류·하드 링크 없는 저장소) '못 잡음'으로 보고 다시 시도하며, 배타 생성 후 쓰기로 내려가지 않는다
+// (구현 검증 5·6판: 대체 경로·연결 지원 추측이 우연한 실패로 그 길에 들어가 다시 빈 잠금을 만들었다). 하드 링크가 아예 없는 특수 저장소(범위 밖 oos-4)에서는 엄격 잠금을
+// 잡지 못해 '시간 초과'로 멈춤을 알린다 — 빈 잠금을 만드는 길을 남기지 않기 위한 선택. 반환 true=잡음 · false=못 잡음.
+function createLockFileAtomic(lockPath, token) {
+  const tmp = lockPath + ".tmp-" + process.pid + "-" + Math.random().toString(36).slice(2, 8);
+  try { fs.writeFileSync(tmp, token, { flag: "wx" }); } catch { return false; }
+  try { fs.linkSync(tmp, lockPath); return true; }
+  catch { return false; }
+  finally { try { fs.unlinkSync(tmp); } catch { /* 무해 */ } }
+}
 function withFileLockStrict(lockPath, fn) {
   const token = process.pid + "-" + Math.random().toString(36).slice(2, 8);
   let locked = false;
   for (let i = 0; i < 40 && !locked; i++) {
-    try { fs.writeFileSync(lockPath, token, { flag: "wx" }); locked = true; }
-    catch {
+    if (createLockFileAtomic(lockPath, token)) locked = true;
+    else {
       // 사망 확정은 ESRCH만(4차 지적 3) — EPERM 등은 '존재하나 조회 권한 없음'일 수 있어 사망 단정·삭제 유도 금지(보유 중으로 보고 재시도)
       try { const pid = parseInt(String(fs.readFileSync(lockPath, "utf8")).split("-")[0], 10); if (pid) { try { process.kill(pid, 0); } catch (ke) { if (ke && ke.code === "ESRCH") return { ok: false, error: "dead-lock-holder: " + lockPath + " (pid " + pid + " 사망 — 잔존 잠금 수동 삭제 필요)" }; } } } catch { /* 판독 불가 — 재시도 */ }
       try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15); } catch { /* 즉시 재시도 */ }
@@ -291,6 +303,7 @@ function appendIntegrityEvent(ev, opts) {
 // [AFTER-0.1.104-FIXES 설계 A-1 · 구현 검증 1회차] 같은 경보를 한 번만 띄우는 기록 — 경보 목록(integrity.json)은 최근 50건만 남아서, 목록만 보고
 // 중복을 거르면 다른 프로젝트 경보에 밀려난 뒤 '확인한 경보'가 다시 뜬다. 띄운 열쇠를 별도 파일에 남기고, 판정·추가·기록을 같은 잠금 안에서 한다.
 // 열쇠는 최근 300개만 보관(오래된 열쇠가 밀려나면 그 경보는 다시 한 번 뜰 수 있음 — 300건 넘게 다른 경보가 쌓인 뒤에만). 반환: true=띄움 · "skipped"=이미 띄움 · false=기록 실패.
+// opts.sticky=true: 그 열쇠는 300개 상한 정리에서 빠진다 — 호출자가 상황이 풀리면 clearIntegrityOnce(앞부분)로 지운다(자동 보강 멈춤 사건 · PERF-UI-RULES-FIXES §5 검증 3판 f-c36b902e).
 const INTEGRITY_ONCE_FILE = path.join(BRIDGE_DIR, "integrity-once.json");
 const INTEGRITY_ONCE_MAX = 300;
 function readIntegrityOnce() { try { const o = JSON.parse(fs.readFileSync(INTEGRITY_ONCE_FILE, "utf8")); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } }
@@ -302,13 +315,15 @@ function appendIntegrityEventOnce(ev, onceKey, opts) {
     let events = readIntegrityEvents();
     if (opts && opts.supersedeSameKindWs && ev && ev.kind && ev.workspace) {
       const wsN = normWs(String(ev.workspace));
-      events = events.filter((e) => !(!e.ack && e.kind === ev.kind && e.workspace && normWs(e.workspace) === wsN));
+      // opts.repoKey(선택): 같은 저장소 표식의 경보와 표식 없는 옛 경보만 갈아끼운다(다른 저장소 경보 보존 — §5 검증 1판 blocker f-83cb2d17 · ab-1)
+      const rkN = opts.repoKey !== undefined ? String(opts.repoKey || "") : null;
+      events = events.filter((e) => !(!e.ack && e.kind === ev.kind && e.workspace && normWs(e.workspace) === wsN && (rkN === null || !e.repoKey || String(e.repoKey) === rkN) && (typeof opts.match !== "function" || opts.match(e))));
     }
     const id = (ev && typeof ev.id === "string" && ev.id) ? ev.id : `${(ev && ev.ts) || ""}_${Math.random().toString(36).slice(2, 8)}`;
     events.push(Object.assign({ ack: false }, ev, { id }));
     if (!atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: events.slice(-50) }))) return false;
-    once[onceKey] = String((ev && ev.ts) || new Date().toISOString());
-    const keys = Object.keys(once).sort((a, b) => String(once[a]).localeCompare(String(once[b])));
+    once[onceKey] = (opts && opts.sticky ? "sticky:" : "") + String((ev && ev.ts) || new Date().toISOString());
+    const keys = Object.keys(once).filter((k) => !String(once[k]).startsWith("sticky:")).sort((a, b) => String(once[a]).localeCompare(String(once[b])));
     for (const k of keys.slice(0, Math.max(0, keys.length - INTEGRITY_ONCE_MAX))) delete once[k];
     atomicWrite(INTEGRITY_ONCE_FILE, JSON.stringify(once)); // 기록 실패=다음 보고 때 한 번 더 뜰 수 있음(경보 자체는 이미 기록됨)
     return true;
@@ -1130,7 +1145,8 @@ function ackIntegrityEvents(ids, extra) { // extra(선택): 확인 사유 필드
 // '다른 프로젝트' 세션을 집을 수 있다 — 그 세션+kind만으로 지우면 프로젝트 B의 검증이 프로젝트 A의 미확인
 // 경보를 삭제한다. ws를 주면 '그 워크스페이스 이벤트'만 supersede(다른 ws 이벤트 보존·workspace 없는 구
 // 이벤트=기존 동작대로 대상). 미전달=기존 동작(다른 호출처 무회귀).
-function supersedeIntegrity(session, kind, ws) {
+// opts.repoKey(선택 · PERF-UI-RULES-FIXES §5 검증 1판 blocker f-83cb2d17 · ab-1): 그 저장소 표식의 경보와 표식 없는 옛 경보만 닫는다 — 같은 작업 폴더의 다른 저장소 경보는 남긴다.
+function supersedeIntegrity(session, kind, ws, opts) {
   if (!session && !ws) return false; // 세션·ws 둘 다 모르면 섣불리 안 지움 — 다른 대화의 신호를 잘못 지우지 않게
   const wsN = ws ? normWs(ws) : "";
   return withIntegrityLock(() => {
@@ -1138,9 +1154,10 @@ function supersedeIntegrity(session, kind, ws) {
     // ws가 있으면 '그 프로젝트' 기준으로 갱신(판정 경보는 프로젝트 단위 최신 1건 — C-C 세션 폴백이 창마다
     // 달라져도 같은 프로젝트의 해소된 경보가 잔존하지 않음 · 확인 검증 blocker). workspace 없는 구 이벤트만
     // 세션 기준 유지. ws 미전달=기존 세션 기준(다른 호출처 무회귀).
+    const rkF = opts && opts.repoKey !== undefined ? String(opts.repoKey || "") : null;
     const hit = (e) => !e.ack && e.kind === kind && (wsN
       ? (e.workspace ? normWs(e.workspace) === wsN : (!!session && e.session === session))
-      : e.session === session);
+      : e.session === session) && (rkF === null || !e.repoKey || String(e.repoKey) === rkF) && (!(opts && typeof opts.match === "function") || opts.match(e)); // opts.match: 호출자 추가 조건(자동 보강 멈춤 경보의 칸 표시 등)
     const kept = events.filter((e) => !hit(e));
     if (kept.length === events.length) return true; // 지울 것 없음(무변경 성공)
     return atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: kept }));

@@ -829,11 +829,27 @@ export function enrichHumanActionState(job: any, readiness: any, consentSt: stri
   return enrichHumanActionNeeded(job, readiness, { st: consentSt, grant: gJob });
 }
 let enrichSpawnLastAt = 0;
+// [PERF-UI-RULES-FIXES §5 검증 1판 [주의] f-40b1e8c3] 자동 보강 길이 꺼져 있거나(3트랙 꺼짐) 이 담당의 자동 실행 동의가 없어 실행기를 부르지 않는 동안,
+// 그 전에 남은 멈춤 상태·미확인 멈춤 경보를 닫는다 — 카드는 '꺼짐'인데 경보는 '멈췄다'로 남아 서로 다른 말을 하던 창을 없앤다(사용자 실보고 ⑤와 같은 종류).
+// 작업이 '동의 세대 바뀜' 보류면 그대로 둔다(카드가 보류 세 줄로 그 경보를 설명) · 이 작업 폴더의 미확인 멈춤 경보가 있을 때만 저장소를 풀이해 처리(평소 비용 0) · 이 작업 폴더 이름표만 정리.
+function settleEnrichStopWhenOff(ws: string, contract: any): void {
+  try {
+    const CLx: any = bridgeLib();
+    if (!CLx || typeof CLx.readIntegrityEvents !== "function") return;
+    const wsN = CLx.normWs(ws);
+    const open = (CLx.readIntegrityEvents() || []).some((e: any) => e && !e.ack && e.kind === "enrich-parked" && e.workspace && CLx.normWs(String(e.workspace)) === wsN);
+    if (!open) return;
+    const ME9: any = require(path.join(BRIDGE_DIR, "map-enrich.js"));
+    if (typeof ME9.settleEnrichStopOff !== "function") return;
+    const repo9 = (CLx.resolveScoutRepo ? (CLx.resolveScoutRepo(ws, contract) || {}).repo : null) || ws;
+    ME9.settleEnrichStopOff(repo9, ws); // 이 작업 폴더 이름표만(같은 저장소를 쓰는 다른 작업 폴더 불간섭 — 검증 2판 f-ffc869db)
+  } catch { /* 표시 정리 실패가 확장을 막지 않는다 */ }
+}
 function maybeSpawnEnrichExt(ws: string | null, trigger: string): void {
   try {
     if (!ws || enrichSpawnBusy) return;
     if (Date.now() - enrichSpawnLastAt < 5 * 60 * 1000 && trigger === "tick") return; // tick 스로틀 5분(probe 직후는 즉시)
-    if (loadContract(ws).scoutMode !== "on") return;
+    if (loadContract(ws).scoutMode !== "on") { settleEnrichStopWhenOff(ws, loadContract(ws)); return; }
     const ME9: any = require(path.join(BRIDGE_DIR, "map-enrich.js"));
     const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js"));
     const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws)) || {}).repo : null) || ws;
@@ -847,7 +863,7 @@ function maybeSpawnEnrichExt(ws: string | null, trigger: string): void {
     if (c9.st === "ok" && !stale9) {
       const g9 = ME9.findGrant(c9, ws, lang);
       const eligible = mode9 === "self" ? !!(g9 && g9.selfAuto) : !!(g9 && g9.paidMode === mode9);
-      if (!eligible) return; // 동의 없음=발동 안 함(실행기도 park하지만 spawn 자체를 아낌)
+      if (!eligible) { settleEnrichStopWhenOff(ws, loadContract(ws)); return; } // 동의 없음=발동 안 함(실행기도 park하지만 spawn 자체를 아낌) · 남은 멈춤 경보는 닫음(§5 [주의] f-40b1e8c3)
     }
     const jr9 = ME9.readEnrichJob(repo9);
     if (jr9.st === "ok" && (jr9.job.phase === "parked" || jr9.job.phase === "done")) { /* done=수렴은 실행기 판정·parked=재시도 버튼만 — 단 done은 소스 변경 재보강 판정이 실행기 소관이라 spawn 허용 */ }
@@ -3324,6 +3340,8 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
           previousRunAwaiting: counts9.otherAwaiting || 0,
           unattributedDeferred: counts9.unattributed || 0,
           deferredSt: ds9.st,
+          // [PERF-UI-RULES-FIXES §5 (다)] 실행기가 남긴 '지금 멈춤 상태'(작업 기록을 바꾸지 않는 시작 단계 멈춤 포함) — 경보와 같은 사실을 카드가 보인다
+          stop: (() => { try { const st9 = typeof ME9.readEnrichStop === "function" ? ME9.readEnrichStop(repo9, ws) : null; return st9 && st9.reason ? { reason: String(st9.reason).slice(0, 120), since: String(st9.since || "") } : null; } catch { return null; } })(),
           queuePending: (() => { try { const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js")); return fs.existsSync(MB9.queueFileFor(repo9)); } catch { return false; } })(),
           // 묶음 2(설계 §3-6): 칸이 모자라 아직 못 보낸 파일(미처리) — 수·예시 2개(화면 표시 안전 규칙)·'자격 없어 기다리는 중' 여부
           carry: (() => { try { const v9 = typeof ME9.carryViewFor === "function" ? ME9.carryViewFor(repo9, job9 && job9.mapId ? job9.mapId : null) : null; return v9 ? { pending: v9.pending, sample: (v9.sample || []).map((p9: string) => safeShowFile(p9)).filter(Boolean), waiting: v9.waiting === true } : null; } catch { return null; } })(),
@@ -6898,6 +6916,20 @@ class Dashboard {
     "adapter-missing": ["그 담당을 실행할 방법이 없어요","there is no way to run that provider"],
     "adjudicate-unreachable": ["판정을 맡길 자리가 없어요","there is no adjudication path to take"],
     "resolution-out-of-scope": ["돌아온 결정이 이번 범위를 벗어났어요","the returned decision was outside this scope"],
+    // [PERF-UI-RULES-FIXES §5 (다)] 시작 단계 멈춤(작업 기록을 바꾸지 않음) — 카드 '시작하지 못함' 줄·0회 이유에 쓰인다
+    "map-lock": ["다른 작업이 지도를 쓰는 중이라 시작하지 못했어요 — 다음 실행 때 다시 시도해요(끝난 프로그램이 남긴 잠금은 스스로 정리해요)","another task was using the map, so it could not start — it tries again on the next run (locks left by programs that ended are cleared automatically)"],
+    "pipeline-wal": ["지도 변경이 중간에 멈춘 흔적이 있어 그 정리를 먼저 기다려요","an interrupted map change is pending, so it waits for that to be settled first"],
+    "queue-damaged": ["자동 보강 대기표를 읽지 못했어요(손상 여부 확인이 필요해요)","the auto-enrich queue could not be read (check for damage)"],
+    "topology-absent": ["지도가 아직 없어요","there is no map yet"],
+    "topology-unreadable": ["지도 파일을 읽지 못했어요","the map file could not be read"],
+    "topology-invalid": ["지도 파일 형식이 맞지 않아요","the map file is not in the expected format"],
+    "job-damaged": ["작업 기록을 읽지 못했어요(손상 여부 확인이 필요해요)","the job ledger could not be read (check for damage)"],
+    "decision-index": ["지도 결정 기록을 읽지 못했어요","the map decision records could not be read"],
+    "policy-frontier": ["지도 정책 기록을 읽지 못했어요","the map policy records could not be read"],
+    "consent-damaged": ["동의 기록을 읽지 못했어요(손상 여부 확인이 필요해요)","the consent record could not be read (check for damage)"],
+    "no-consent": ["이 담당의 자동 실행 동의가 없어요","there is no auto-run consent for this provider"],
+    "invalid-mode": ["고른 방식을 알아볼 수 없어요","the chosen mode is not recognized"],
+    "job-write": ["작업 기록을 쓰지 못했어요 — 다음 실행 때 다시 시도해요","the job record could not be written — it tries again on the next run"],
     "retry-exhausted": ["재시도 횟수를 다 썼어요","retries were exhausted"],
     // [HARNESS-STRUCTURE §B2 (3)] 지도 칸 교체 — 콜론 뒤는 단계(no-candidate·build·propose·classify·apply·job-write·no-git)
     "rotation-failed": ["지도가 가득 차 오래된 칸을 내리려 했지만 진행하지 못했어요","the map is full and freeing an old slot did not go through"],
@@ -7965,6 +7997,7 @@ class Dashboard {
           : T("자동 보강이 담당을 부르기 전에 멈췄어요: ","Auto-enrichment stopped before calling any provider: ");
         return lead+head+parkReasonText(en.job.parkedReason, d.mapReadiness)+retryNote;
       }
+      if(en.stop&&en.stop.reason&&jp!=="open") return lead+T("자동 보강이 다음 실행을 시작하지 못했어요: ","Auto-enrichment could not start its next run: ")+parkReasonText(en.stop.reason, d.mapReadiness); // [§5 (다)] 카드·경보와 같은 사실
       if(jp==="done") return lead+T("자동 보강이 이미 끝난 뒤로 새로 실행할 일이 없었어요.","Auto-enrichment already finished and nothing new needed running.");
       if(jp==="open") return lead+T("자동 보강이 진행 중으로 표시돼 있는데 아직 이 목적의 기록은 없어요.","Auto-enrichment is marked as in progress, but this purpose has no records yet.");
       return lead+T("이 목적으로 담당을 부른 기록이 아직 없어요.","No provider call has been recorded for this purpose yet.");
@@ -8989,6 +9022,11 @@ class Dashboard {
               var curRd0 = (d.mapReadiness||{})[modeNow];
               if(modeNow!=="self" && curRd0 && curRd0.ok!==true) msg+=T(" · 지금은 선택한 담당이 미준비 상태예요 — 먼저 위의 🔎 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다(점검만으로는 열리지 않아요)."," · the selected provider is currently not ready — first pass 🔎 Check readiness above, then press Retry (the check alone does not resume it).");
               }
+            }
+            else if(en9.stop && en9.stop.reason && jp!=="open"){ // [PERF-UI-RULES-FIXES §5 (다)] 시작 단계 멈춤 — 경보와 같은 사실(종전엔 작업 기록만 봐서 '완료'로 보였다)
+              var sinceT9=""; if(en9.stop.since){ var sd9=new Date(en9.stop.since); if(!isNaN(sd9.getTime())) sinceT9=(sd9.getMonth()+1)+"/"+sd9.getDate()+" "+("0"+sd9.getHours()).slice(-2)+":"+("0"+sd9.getMinutes()).slice(-2); }
+              msg=T("자동 보강: 시작하지 못함 — ","Auto-enrich: could not start — ")+parkReasonText(en9.stop.reason, d.mapReadiness)+(sinceT9?T(" ("+sinceT9+"부터 · 원인이 풀리면 이 줄과 경보가 함께 사라져요)"," (since "+sinceT9+" · this line and the alert clear together once the cause is gone)"):"")
+                +(jp==="done"?T(" · 지난 실행: 완료(적용 "," · last run: done (applied ")+String(en9.job.applied||0)+T("건)",")"):"");
             }
             else if(jp==="done") msg=T("자동 보강: 완료 — 적용 ","Auto-enrich: done — applied ")+String(en9.job.applied||0)+T("건 · 확인 대기 "," · awaiting verification ")+String(en9.awaitingVerification||0)+T("건 · 기각 "," · rejected ")+String(en9.job.rejected||0)+T("건 · 조사 대기 "," · investigation ")+String(en9.job.investigation||0)+T("건"," items");
             else if(jp==="open") msg=T("자동 보강: 진행 중","Auto-enrich: in progress");

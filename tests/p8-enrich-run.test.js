@@ -1270,19 +1270,21 @@ console.log("[12h] 7차 ab-6 변형 — 오탈취된 원 소유자는 provider �
     const { ws, nodeId } = setup("fenceh3");
     ME.grantEnrichConsent(ws, { ws, slot: "ko", selfAuto: false, paidMode: "economy" });
     const jobLockP = ME.jobFileFor(ws) + ".lock";
-    const origWrite = fs.writeFileSync;
+    const origWrite = fs.writeFileSync, origLink = fs.linkSync;
     let armed = false, fired = false;
+    const intervene = () => { fired = true; armed = false; fs.writeFileSync = origWrite; fs.linkSync = origLink; sab(ws); }; // C의 park가 같은 잠금을 쓰므로 먼저 복원(재귀 차단) · 이 시점=사전 fence 통과 후·RMW 직전(정확한 8차 창)
+    // 잠금 획득 순간: 종전 배타 생성(wx) 또는 [PERF-UI-RULES-FIXES §5 4판] 내용을 다 쓴 임시 파일 연결(linkSync) — 둘 중 실제로 쓰이는 쪽에서 개입
     fs.writeFileSync = function (p, data, opts) {
-      if (armed && !fired && String(p) === jobLockP && opts && opts.flag === "wx") {
-        fired = true; armed = false;
-        fs.writeFileSync = origWrite; // C의 park가 같은 잠금을 쓰므로 먼저 복원(재귀 차단)
-        sab(ws); // 이 시점=사전 fence 통과 후·RMW 직전(정확한 8차 창)
-      }
+      if (armed && !fired && String(p) === jobLockP && opts && opts.flag === "wx") intervene();
       return origWrite.apply(fs, arguments);
+    };
+    fs.linkSync = function (a, b) {
+      if (armed && !fired && String(b) === jobLockP) intervene();
+      return origLink.apply(fs, arguments);
     };
     let r3;
     try { r3 = ME.runEnrich(ws, base(ws, { mode: "economy", adapters: { economy: (c) => { armed = true; return goodAdapter(nodeId)(c); } } })); }
-    finally { fs.writeFileSync = origWrite; }
+    finally { fs.writeFileSync = origWrite; fs.linkSync = origLink; }
     ok(fired === true, "개입 실행됨(획득 직전 창 재현)");
     ok(r3.outcome === "busy" && r3.reason === "run-lock-lost", "사전 fence 통과 후 오탈취=잠금 안 재검증이 무기록 물러남");
     const jh3 = ME.readEnrichJob(ws).job;

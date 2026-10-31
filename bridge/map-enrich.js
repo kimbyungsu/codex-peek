@@ -527,25 +527,178 @@ function updateEnrichJob(repo, mut) {
 // 없애기 위한 통지(2026-08-04 사용자 실보고). 같은 프로젝트의 미확인 동종 경보는 한 잠금·한 쓰기로
 // 갈아끼운다(누적 방지+유실 방지). 재개 경로(resumeJob)의 park도 반드시 이 함수를 거쳐야
 // '첫 경보를 확인한 뒤 자동 재시도가 다시 실패하면 경보가 사라지는' 창이 생기지 않는다.
-function notifyEnrichParked(wsLabel, reason) {
+// [PERF-UI-RULES-FIXES §5 (나)] '지금 멈춤 상태' — (대상 저장소 × 작업 폴더 이름표)마다 하나(구현 검증 2판 blocker f-ffc869db: 같은 저장소를 쓰는 두 작업 폴더가 서로의 기록·경보를 지우지 않게).
+// 기록=사유·시작 시각·작업 진행 표식·멈춤 사건 번호(sid)·범위(start=시작 단계 · job=작업 단계)·띄움 여부(issued). 사유와 진행 표식이 같으면 같은 사건(같은 번호), 다르면 새 번호.
+// 경보는 '저장소+이름표+사건 번호' 열쇠로 한 번만(appendIntegrityEventOnce — 판정·추가·열쇠 기록이 한 잠금 안) 띄운 뒤 기록에 '띄움'을 적는다:
+// ① 같은 사건을 이미 띄웠으면 확인(ack)했든 경보 장부 50건·열쇠 300개 상한으로 밀려났든 조용하다(띄움 여부의 정본=이 기록 — 검증 2판 f-c36b902e)
+// ② 기록만 남기고 경보를 쓰기 전에 꺼지면 '띄움'이 없어 다음 호출이 같은 번호로 띄운다(열쇠가 이미 있으면 '이미 띄움'으로 보고 표시만 채움 — 중복 없음 · 검증 1판 f-25de740a)
+// ③ 새 시도(진행 표식 바뀜)·사유 바뀜=새 사건(종전 계약: 확인 뒤 자동 재시도가 또 실패하면 새 경보) ④ 경보에 저장소 표식(repoKey) — 갈아끼우기·닫기는 같은 이름표·같은 저장소 경보(+표식 없는 옛 경보)만.
+// 실행이 멈춤 아닌 결과로 끝나면(settleEnrichStop) 이 실행의 이름표 기록을 지우고 경보를 닫는다 → 다음 멈춤은 새 사건. 카드도 같은 기록(같은 이름표)을 보인다.
+const labelKeyOf = (label) => crypto.createHash("sha1").update(CL.normWs(String(label || ""))).digest("hex").slice(0, 12);
+// [PERF-UI-RULES-FIXES §5 (나)] 멈춤 기록은 (저장소 × 작업 폴더 이름표)마다 두 칸 — 시작 단계 칸(start: 지도 잠금·동의 없음처럼 작업 기록을 바꾸지 않는 멈춤)과
+// 작업 단계 칸(job: 작업을 보류로 저장한 멈춤). 한 칸이면 시작 단계 사건이 보류 사건의 '띄움' 기억을 덮어, 그 멈춤이 풀린 다음 실행이 이미 확인한 보류 경보를 다시 띄웠고,
+// 보류 중에 생긴 시작 단계 경보는 '작업이 보류'라는 이유로 정리가 건너뛰어져 남았다(7판 뒤 자체 점검). 경보에도 칸 표시(stopScope)를 달아 같은 칸 경보끼리만 갈아끼우고 닫는다
+// (칸 표시 없는 옛 경보는 두 칸 모두의 대상 — 종전 규칙). 카드('시작하지 못함' 줄)는 시작 단계 칸을 본다(보류는 작업 기록으로 보임). 두 칸은 같은 멈춤 기록 잠금 하나로 한 줄 선다.
+const STOP_SLOTS = ["start", "job"];
+const slotOf = (scope) => (scope === "job" ? "job" : "start");
+function stopFileFor(repo, label, scope) { return path.join(ENRICH_DIR, "stop-" + repoKeyFor(repo) + "-" + labelKeyOf(label || repo) + (slotOf(scope) === "job" ? ".job" : "") + ".json"); }
+const stopLockFor = (repo, label) => stopFileFor(repo, label, "start") + ".lock";
+const alertMatchFor = (scope) => { const sl = slotOf(scope); return (e) => !e.stopScope || e.stopScope === sl; };
+// 멈춤 기록 판독 — st: ok(rec) | absent(파일 없음·정리된 기록) | unreadable(읽기 오류 — 잠시 막힘일 수 있음) | damaged(내용이 기록 형식이 아님)
+// 정리·알림은 unreadable 을 '없음'으로 보지 않는다(구현 검증 5판: 읽기가 잠시 막힌 사이 경보만 닫혀 같은 사건의 다음 알림이 조용히 빠졌다).
+function readEnrichStopEx(repo, label, scope) {
+  let raw;
+  try { raw = fs.readFileSync(stopFileFor(repo, label, scope), "utf8"); } catch (e) { return e && e.code === "ENOENT" ? { st: "absent" } : { st: "unreadable" }; }
+  let o;
+  try { o = JSON.parse(raw); } catch { return { st: "damaged" }; }
+  if (!o || typeof o !== "object" || Array.isArray(o) || o.schema !== "enrich-stop-v2") return { st: "damaged" };
+  if (o.reason === "") return { st: "absent" }; // 정리된 기록(정리할 때 쓰는 모양 그대로 — 사유가 정확히 빈 문자열)
+  // 정상 기록은 필수 칸 형식이 모두 맞을 때만 — 그 밖은 손상(보존 대상 · 구현 검증 6판: 형식이 틀린 기록을 '정리됨'으로 보고 보존 없이 덮었다)
+  const okShape = typeof o.reason === "string" && o.reason.length > 0 && typeof o.sid === "string" && o.sid.length > 0 && typeof o.mark === "string"
+    && (o.issued === undefined || typeof o.issued === "boolean") && (o.scope === undefined || o.scope === "job" || o.scope === "start")
+    && (o.alertId === undefined || typeof o.alertId === "string") && (o.ws === undefined || typeof o.ws === "string") && (o.since === undefined || typeof o.since === "string");
+  if (!okShape) return { st: "damaged" };
+  const rec = toStopRec(o);
+  return { st: "ok", rec };
+}
+// 손상된 기록은 멈춤 기록 잠금 안에서만 옆으로 옮겨 보존하고(삭제 아님) '없음'으로 이어간다 — 옮기기 실패=못 읽음과 같게 손대지 않음
+function quarantineStop(repo, label, scope) { const f = stopFileFor(repo, label, scope); try { fs.renameSync(f, f + ".broken-" + Date.now()); return true; } catch (e) { return !!(e && e.code === "ENOENT"); } }
+function toStopRec(o) { return { reason: o.reason, since: String(o.since || ""), ws: String(o.ws || ""), mark: String(o.mark || ""), sid: String(o.sid || ""), scope: o.scope === "job" ? "job" : "start", issued: o.issued === true, alertId: String(o.alertId || "") }; }
+// 화면(카드)·시험용 단순 판독 — 있음일 때만 기록, 그 밖=null(표시 전용 · 정리·알림은 readEnrichStopEx 를 쓴다) · 칸을 안 주면 시작 단계 칸
+function readEnrichStop(repo, label, scope) { const r = readEnrichStopEx(repo, label, scope); return r.st === "ok" ? r.rec : null; }
+function writeEnrichStop(repo, label, rec) { try { fs.mkdirSync(ENRICH_DIR, { recursive: true }); return !!CL.atomicWrite(stopFileFor(repo, label, rec && rec.scope), JSON.stringify({ schema: "enrich-stop-v2", ...rec })); } catch { return false; } }
+// 멈춤 기록을 바꾸는 모든 동작(알림·정리·꺼짐 정리)은 (저장소 × 이름표)마다 엄격 잠금 하나로 한 줄 선다(구현 검증 3판 blocker f-5e74b812: 알림의 늦은 '띄움' 표시가
+// 그사이 생긴 새 사건이나 정리를 덮었다). 잠금을 쥔 프로그램이 끝났으면 지도 잠금과 같은 회수 권리 사슬로 스스로 푼다(map-runtime withReclaimableLock).
+// 살아 있는 다른 호출이 쥐고 있어 못 잡으면(수 밀리초 — 0.6초 기다림) 이번엔 넘긴다 — 기록이 그대로라 다음 실행이 같은 판단을 다시 한다.
+// 이 (저장소 × 이름표 × 칸) 멈춤 사건들의 '띄운 열쇠' 앞부분 — 열쇠는 300개 상한에서 빠지는 열쇠로 남기고(sticky) 멈춤이 풀리거나 새 사건으로 바뀔 때 그 칸 것만 지운다(쌓이지 않음)
+const stopOncePrefix = (repo, label, scope) => "enrich-parked:" + repoKeyFor(repo) + ":" + labelKeyOf(label || repo) + ":" + slotOf(scope) + ":";
+function withStopLock(repo, label, fn) {
+  try { fs.mkdirSync(ENRICH_DIR, { recursive: true }); } catch { /* 아래 잠금이 실패로 알림 */ }
+  const MRl = require(path.join(__dirname, "map-runtime.js"));
+  const r = MRl.withReclaimableLock(stopLockFor(repo, label), fn, repo, { ko: "자동 보강 멈춤 기록 잠금", en: "auto-enrich stop-record lock" });
+  return r && r.ok ? { ok: true, result: r.result } : { ok: false };
+}
+// 그 (저장소 × 이름표)의 칸들(opts.slots — 없으면 두 칸 모두)을 지우고 그 칸·그 이름표·그 저장소 표식의 미확인 멈춤 경보(+칸·저장소 표식 없는 옛 경보 — 종전 규칙)를 닫는다(멈춤 기록 잠금 안).
+// opts.guard(칸, 기록): 잠금 안에서 판정 — false 면 그 칸은 손대지 않음. 칸마다: 못 읽음=그 칸은 아무것도 닫지 않음 · 손상=옮겨 보존 뒤 없음으로 · 기록을 지우지 못하면 그 칸의 경보·열쇠도 그대로
+// (기록·경보가 같은 말을 하게 — 다음 실행이 다시 정리 · 4·5판). 반환=지운 기록이 하나라도 있었는가.
+function clearEnrichStop(repo, label, opts) {
+  const lbl = String(label || repo);
+  const o = opts || {};
+  const slots = Array.isArray(o.slots) && o.slots.length ? o.slots.map(slotOf) : STOP_SLOTS;
+  const w = withStopLock(repo, lbl, () => {
+    let any = false;
+    for (const slot of slots) {
+      const ex = readEnrichStopEx(repo, lbl, slot);
+      if (ex.st === "unreadable") continue; // 못 읽음=이 칸은 정리하지 않음(경보·열쇠 그대로 — 다음 정리가 다시)
+      if (ex.st === "damaged" && !quarantineStop(repo, lbl, slot)) continue;
+      const cur = ex.st === "ok" ? ex.rec : null;
+      if (o.guard && !o.guard(slot, cur)) continue;
+      if (cur) {
+        let wrote = false;
+        try { wrote = !!CL.atomicWrite(stopFileFor(repo, lbl, slot), JSON.stringify({ schema: "enrich-stop-v2", reason: "", clearedAt: new Date().toISOString() })); } catch { wrote = false; }
+        if (!wrote) continue;
+        any = true;
+      }
+      closeEnrichAlerts(repo, lbl, slot);
+      try { CL.clearIntegrityOnce(stopOncePrefix(repo, lbl, slot)); } catch { /* 무해 — 다음 사건은 새 번호 */ }
+    }
+    return any;
+  });
+  return w.ok ? w.result : false;
+}
+function closeEnrichAlerts(repo, label, scope) { try { CL.supersedeIntegrity(null, "enrich-parked", String(label || repo), { repoKey: repoKeyFor(repo), ...(scope ? { match: alertMatchFor(scope) } : {}) }); } catch { /* 무해 */ } }
+// 실행이 멈춤 아닌 결과(적용·정리·할 일 없음)로 끝났으면: 이 실행은 시작 단계를 지나왔으므로 이 실행 이름표(o.ws — 없으면 저장소)의 시작 단계 칸은 늘 정리하고(작업이 보류여도 —
+// 보류 중에 생긴 지도 잠금 등 시작 단계 경보가 남지 않게), 작업 단계 칸은 작업이 보류가 아닐 때만 정리한다. 작업에 적힌 작업 폴더 이름표(configWs)가 다르면 그 이름표의 작업 단계 칸만
+// (재개 경로가 그 이름표로 알린 보류 — 작업이 정상으로 끝났으면 풀림). 다른 작업 폴더의 시작 단계 칸은 그 작업 폴더의 다음 실행 몫(검증 2·4판 f-ffc869db). 작업 기록 판독 불가=단정하지 않음.
+const STOP_CLEAR_OUTCOMES = new Set(["applied", "settled", "noop"]);
+function settleEnrichStop(repo, o, result, jobNow) {
+  try {
+    if (!result || !STOP_CLEAR_OUTCOMES.has(String(result.outcome || ""))) return false;
+    const jr = jobNow !== undefined ? jobNow : readEnrichJob(repo);
+    if (!jr || jr.st === "damaged") return false;
+    const parked = !!(jr.st === "ok" && jr.job && jr.job.phase === "parked");
+    const own = String((o && o.ws) || repo);
+    let cleared = clearEnrichStop(repo, own, { slots: parked ? ["start"] : ["start", "job"] });
+    const cw = jr.st === "ok" && jr.job && jr.job.configWs ? String(jr.job.configWs) : "";
+    if (!parked && cw && CL.normWs(cw) !== CL.normWs(own)) cleared = clearEnrichStop(repo, cw, { slots: ["job"] }) || cleared;
+    return cleared;
+  } catch { return false; }
+}
+// 꺼짐 정리(확장 — 자동 보강 길 꺼짐·이 작업 폴더의 자동 실행 동의 없음으로 실행기를 부르지 않는 동안): 그 작업 폴더 이름표의 두 칸만 정리한다(같은 저장소를 쓰는 다른 작업 폴더 불간섭).
+// 작업이 '동의 세대 바뀜' 보류면 작업 단계 칸은 그대로 둔다(카드가 꺼짐 대신 보류 세 줄로 그 경보를 설명 — R12 와 같은 예외 · 판단은 잠금 안에서).
+function settleEnrichStopOff(repo, label, jobNow) {
+  try {
+    const lbl = String(label || "");
+    if (!lbl) return false;
+    return clearEnrichStop(repo, lbl, { guard: (slot) => {
+      if (slot !== "job") return true;
+      const jr = jobNow !== undefined ? jobNow : readEnrichJob(repo);
+      return !(jr && jr.st === "ok" && jr.job && jr.job.phase === "parked" && jr.job.parkedReason === "consent-stale");
+    } });
+  } catch { return false; }
+}
+// 작업 진행 표식 — 마지막 시도(번호·단계)와 시도 수. 같은 사유라도 그 사이 새 시도가 있었으면(자동 재시도 등 — 담당을 실제로 다시 불렀음) 새 사건으로 다시 알린다
+// (종전 확인 검증 blocker 계약: '첫 경보를 확인한 뒤 자동 재시도가 또 실패하면 경보가 사라지는 창' 금지). 시작 단계 멈춤처럼 아무 진행이 없으면 표식이 같아 조용하다.
+function jobMarkOf(repo) {
+  try { const jr = readEnrichJob(repo); if (jr.st !== "ok" || !jr.job) return String(jr.st || "none"); const a = Array.isArray(jr.job.attempts) ? jr.job.attempts : []; const l = a.length ? a[a.length - 1] : null; return [jr.job.jobKey || "", a.length, l && l.attemptId !== undefined ? l.attemptId : "", l ? (l.phase || "") : ""].join(":"); } catch { return "unreadable"; }
+}
+// opts.ensureJob=true: 보류된 작업의 경보 확인용(보류 반환 지점 — 구현 검증 7판 f-71d6a902) — 같은 이름표에 '지금 작업 진행 표식(이 보류 상태)'의 작업 단계 사건이 있으면
+// 사유 표기와 무관하게 같은 사건으로 본다(보류 사유 저장값과 알림 사유가 다른 경로가 있어도 확인한 경보가 다시 뜨지 않게). 없거나 아직 안 띄웠으면 이 자리에서 띄운다.
+function notifyEnrichParked(wsLabel, reason, repo, scope, opts) {
   try {
     const wsLbl = String(wsLabel || "");
     if (!wsLbl) return;
-    // 같은 사유의 열린 경보가 이미 있으면 재발행하지 않는다(2026-08-04 사용자 실보고: '다시 시도'를
-    // 누를 때마다 같은 멈춤 경보가 새로 떠 반복처럼 보임). 사유가 다르면 종전대로 동종 교체(정확한
-    // 최신 사유 1건 유지). 확인(ack)된 경보는 대상 아님 — 상태가 그대로면 조용, 새 사건이면 재발행.
+    const evOf = (extra) => ({
+      ts: new Date().toISOString(), workspace: wsLbl, kind: "enrich-parked", severity: "warning", ...extra,
+      detailKo: `지도 자동 보강이 멈췄습니다(사유: ${reason}) — 대시보드의 '자동 보강' 줄에서 원인과 다시 시도를 확인하세요.`,
+      detailEn: `Map auto-enrichment stopped (reason: ${reason}) — see the 'Auto-enrich' line in the dashboard for the cause and retry.`,
+      detail: `지도 자동 보강이 멈췄습니다(사유: ${reason}) — 대시보드의 '자동 보강' 줄에서 원인과 다시 시도를 확인하세요.`,
+    });
+    if (repo) {
+      const rk = repoKeyFor(repo);
+      const slot = slotOf(scope);
+      const w = withStopLock(repo, wsLbl, () => {
+        const ex = readEnrichStopEx(repo, wsLbl, slot);
+        // 못 읽음·손상을 옮기지 못함·새 기록을 못 씀=이번엔 미룸(기록·경보·카드가 같은 말 — 기록이 그대로라 다음 실행이 다시 판단 · 구현 검증 6판: 잠금 밖 대체 발행이 새 사건 경보를 덮었다)
+        if (ex.st === "unreadable") return "deferred";
+        if (ex.st === "damaged" && !quarantineStop(repo, wsLbl, slot)) return "deferred";
+        const cur = ex.st === "ok" ? ex.rec : null;
+        const mark = jobMarkOf(repo);
+        const ensureJob = !!(opts && opts.ensureJob);
+        // 작업 단계 칸의 보류 확인(ensureJob)은 사유의 앞부분(':' 뒤 담당 이름 등 꼬리 표기를 뗀 것)만 비교 — 표기만 다른 같은 보류는 같은 사건, 사유가 실제로 바뀐 보류는 새 사건
+        // (확인 검증 1판 f-72c8e5a1: 사유를 통째로 무시하면 '보류 사유를 바꿔 저장한 직후~새 기록 전' 한 번의 종료로 새 사유 경보가 영영 안 떴다 — 정상 경로는 사유가 바뀌면 새로 알린다)
+        const reasonHead = (x) => String(x || "").split(":")[0];
+        const same = !!(cur && cur.mark === mark && cur.sid && (ensureJob ? reasonHead(cur.reason) === reasonHead(reason) : cur.reason === reason));
+        if (same && cur.issued) return "quiet"; // 같은 사건을 이미 띄움 — 확인 여부·장부 상한과 무관하게 조용(카드는 멈춤 상태를 계속 보인다)
+        let rec = cur;
+        if (!same) {
+          const sid = crypto.randomBytes(6).toString("hex");
+          rec = { reason, since: new Date().toISOString(), ws: wsLbl, mark, sid, scope: slot, issued: false, alertId: "enrich-parked-" + rk + "-" + labelKeyOf(wsLbl) + "-" + slot + "-" + sid };
+          if (!writeEnrichStop(repo, wsLbl, rec)) return "deferred";
+          try { CL.clearIntegrityOnce(stopOncePrefix(repo, wsLbl, slot)); } catch { /* 무해 */ } // 이 칸 지난 사건의 열쇠 정리(새 사건 열쇠만 남김)
+        }
+        // 같은 사건인데 '띄움'이 없음=경보 쓰기 전후에 꺼졌던 경우 — 경보 장부에 이 사건의 경보 번호가 있거나('한 번만' 장치가 열쇠로 확인) 이미 띄운 것이면 다시 내지 않는다.
+        // 이 사건의 열쇠는 300개 상한에서 빠지므로(sticky) '경보를 쓴 직후~표시 전'에 꺼져도 열쇠로 확인된다. 남는 경우는 '한 번만' 장치 안에서 경보 장부를 쓴 직후~열쇠 파일을 쓰기 전
+        // (같은 잠금 안 연이은 두 쓰기)에 꺼지고 다음 실행 전에 그 경보가 장부 50건 상한으로 밀려난 경우뿐 — 한 번 더 뜰 수 있으나 사라지지는 않는다(두 파일을 한 번에 쓰는 방법이 없음 · 설계 문서 §5-1 (나)).
+        let issued = same && !!rec.alertId && (CL.readIntegrityEvents() || []).some((e) => e && e.id === rec.alertId);
+        if (!issued) {
+          const r = CL.appendIntegrityEventOnce(evOf({ ...(rec.alertId ? { id: rec.alertId } : {}), repoKey: rk, stopId: rec.sid, stopScope: slot }), stopOncePrefix(repo, wsLbl, slot) + rec.sid, { supersedeSameKindWs: true, repoKey: rk, sticky: true, match: alertMatchFor(slot) });
+          issued = r === true || r === "skipped";
+        }
+        if (issued) writeEnrichStop(repo, wsLbl, { ...rec, issued: true }); // 표시 기록 실패=다음 호출이 위 확인으로 표시만 다시 채움
+        return "done";
+      });
+      return; // 잠금을 못 잡음(살아 있는 다른 호출이 같은 기록을 바꾸는 중)·미룸이든 여기서 끝 — 저장소를 아는 알림은 멈춤 기록 잠금 밖에서 경보를 내지 않는다(6판)
+    }
+    // 저장소를 모르는 옛 호출 — 종전 그대로: 같은 사유의 열린 경보가 이미 있으면 재발행하지 않는다(2026-08-04 사용자 실보고: '다시 시도'를
+    // 누를 때마다 같은 멈춤 경보가 새로 떠 반복처럼 보임). 사유가 다르면 종전대로 동종 교체(정확한 최신 사유 1건 유지).
     try {
       const openSame = (CL.readIntegrityEvents() || []).some((e) => e && !e.ack && e.kind === "enrich-parked"
         && e.workspace && CL.normWs(String(e.workspace)) === CL.normWs(wsLbl)
         && String(e.detailKo || e.detail || "").includes(`(사유: ${reason})`));
       if (openSame) return;
     } catch { /* 판독 실패=종전 동작(교체 발행) */ }
-    CL.appendIntegrityEvent({
-      ts: new Date().toISOString(), workspace: wsLbl, kind: "enrich-parked", severity: "warning",
-      detailKo: `지도 자동 보강이 멈췄습니다(사유: ${reason}) — 대시보드의 '자동 보강' 줄에서 원인과 다시 시도를 확인하세요.`,
-      detailEn: `Map auto-enrichment stopped (reason: ${reason}) — see the 'Auto-enrich' line in the dashboard for the cause and retry.`,
-      detail: `지도 자동 보강이 멈췄습니다(사유: ${reason}) — 대시보드의 '자동 보강' 줄에서 원인과 다시 시도를 확인하세요.`,
-    }, { supersedeSameKindWs: true });
+    CL.appendIntegrityEvent(evOf({}), { supersedeSameKindWs: true });
   } catch { /* 알림 실패가 실행기를 막지 않는다 */ }
 }
 // ── 진행 장부 자기치유(사용자 결정 2026-09-20 · D-2026-09-20-enrich-ledger-quarantine) ─────────────────────
@@ -1564,7 +1717,11 @@ function runEnrich(repo, opts) {
     // 사용자 실보고(2026-08-04): 자동 보강이 스스로 멈춰도 상태바·경보 어디에도 안 떠서, 사용자는
     // 대시보드의 특정 줄을 열어보기 전에는 '지도 자동화가 멈춘 것'을 알 방법이 없었다. 스스로 멈춘
     // 사실은 스스로 알려야 한다 — 무결성 채널(노랑)에 1건 기록(같은 ws의 직전 보강 경보는 대체).
-    notifyEnrichParked(String(o.ws || repo), reason);
+    // 칸 배정(구현 검증 8판 f-4b62d908): 작업을 보류로 저장했거나(jobMut) 이미 같은 사유로 보류된 작업의 멈춤이면 작업 단계 칸 — 시작 단계 칸으로 알리면 보류 반환 지점의 확인이
+    // 같은 보류를 작업 단계 칸의 새 사건으로 보고 확인한 경보를 다시 띄웠다. 그 밖(작업 기록과 무관한 사전 단계 멈춤)은 시작 단계 칸.
+    let slot9 = "start";
+    try { const jr9 = readEnrichJob(repo); if (jr9.st === "ok" && jr9.job && jr9.job.phase === "parked" && (jobMut || String(jr9.job.parkedReason || "") === String(reason))) slot9 = "job"; } catch { /* 판독 실패=시작 단계 칸 */ }
+    notifyEnrichParked(String(o.ws || repo), reason, repo, slot9);
     return { outcome: "parked", reason };
   };
   // ⓪ 게이트 최선행: 3트랙 OFF=완전 무동작(파일 생성·로그 0)
@@ -1628,6 +1785,7 @@ function runEnrich(repo, opts) {
     } catch (e) {
       log({ route: "intent-auto", reason: "exception:" + String(e && e.message || e).slice(0, 80), outcome: "partial" });
     }
+    settleEnrichStop(repo, o, result); // [PERF-UI-RULES-FIXES §5 (나)] 멈춤이 풀렸으면 멈춤 상태·미확인 멈춤 경보를 함께 닫는다
     appendP10Terminals(repo, p10, result);
     return result;
   } finally {
@@ -1860,6 +2018,7 @@ function runEnrichLocked(repo, o, env) {
             return resumeJob(repo, o, env, wIn.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
           }
         }
+        notifyEnrichParked(String(j.configWs || o.ws || repo), String(j.parkedReason || "input-doc-only"), repo, "job", { ensureJob: true }); // 이미 '문서만 바뀜' 보류 — 미뤄진 경보 확인(8판 f-86ad3d1a)
         return { outcome: "noop", reason: "parked", parkedReason: "input-doc-only" };
       }
       // 준비 자기치유(2026-08-12 사용자 실보고 — 자동 재점검 캠페인의 마지막 고리): '담당 미준비'로 멈춘
@@ -1879,6 +2038,7 @@ function runEnrichLocked(repo, o, env) {
             return resumeJob(repo, o, env, wRd.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
           }
         }
+        notifyEnrichParked(String(j.configWs || o.ws || repo), String(j.parkedReason || "parked"), repo, "job", { ensureJob: true }); // 준비가 아직 안 된 보류 — 미뤄진 경보 확인(8판 f-86ad3d1a)
         return { outcome: "noop", reason: "parked", parkedReason: j.parkedReason || "" };
       }
       // 소스 변경 자기치유(보강 후속 묶음 2026-09-18): '답을 기다리는 사이 파일이 바뀜'으로 멈춘 job 은 다음 실행에서
@@ -1892,6 +2052,7 @@ function runEnrichLocked(repo, o, env) {
           if (env.p10) env.p10.touch(wSc.job.jobKey, jobRunIdOf(wSc.job));
           return resumeJob(repo, o, env, wSc.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
         }
+        notifyEnrichParked(String(j.configWs || o.ws || repo), String(j.parkedReason || "source-changed"), repo, "job", { ensureJob: true }); // 소스 변경 보류(이번 실행엔 재개 안 됨) — 미뤄진 경보 확인(8판)
         return { outcome: "noop", reason: "parked", parkedReason: "source-changed" };
       }
       const ANSWER_REJECTED_REASONS = ["precision-failed", "economy-failed", "both-failed", "self-failed"];
@@ -1900,8 +2061,8 @@ function runEnrichLocked(repo, o, env) {
         if (wTr.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
         if (wTr.ok && !wTr.unchanged) {
           log({ route: "input-heal", reason: "rediagnosed-doc-only", outcome: "parked", jobKey: j.jobKey, parkedReason: j.parkedReason || "" });
-          notifyEnrichParked(String(j.configWs || o.ws || repo), "input-doc-only");
-        }
+          notifyEnrichParked(String(j.configWs || o.ws || repo), "input-doc-only", repo, "job");
+        } else notifyEnrichParked(String(j.configWs || o.ws || repo), "input-doc-only", repo, "job", { ensureJob: true }); // 이미 '문서만 바뀜' 보류 — 미뤄진 경보 확인(7판)
         return { outcome: "noop", reason: "parked", parkedReason: "input-doc-only" };
       }
       // 자동 재시도 1회(사용자 결정 2026-08-04): 담당이 실제로 답을 냈는데 그 답이 거부돼 멈춘 경우는
@@ -1941,6 +2102,8 @@ function runEnrichLocked(repo, o, env) {
           if (wPc.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
         }
       }
+      // 보류를 저장한 뒤 첫 경보가 미뤄졌으면(멈춤 기록 잠금 경합·쓰기 실패) 이후 실행은 여기로 와서 알림을 다시 부르지 않았다 — 이 보류 상태의 경보를 확인해 아직이면 띄운다(7판)
+      notifyEnrichParked(String(j.configWs || o.ws || repo), String(j.parkedReason || "parked"), repo, "job", { ensureJob: true });
       return { outcome: "noop", reason: "parked", parkedReason: j.parkedReason || "" }; // 그 외=명시 재시도 버튼이 해제
     }
   }
@@ -2290,7 +2453,8 @@ function applyItems(repo, o, env, st, attemptId) {
       if (st && st.srcHead && st.factsOk === true) writeConsumedBaseline(repo, st.srcHead, j.mapId); // [§B2] 사실 전이가 다 붙은 실행(factsOk===true)에서만 전진 — 값이 없으면(복구 경로 누락 등) 전진하지 않는다(fail-closed)
       else if (st && st.srcHead) log({ route: "fact-transition", reason: "baseline-held", outcome: "kept-baseline", jobKey: j.jobKey });
       // 멈춤을 알렸으면 풀림도 알려야 한다 — 완주 시 그 프로젝트의 '멈춤' 경보를 해소(대체)한다.
-      try { CL.supersedeIntegrity(null, "enrich-parked", String(o.ws || repo)); } catch { /* 무해 */ }
+      // 완주의 경보 정리는 runEnrich 가 이 반환 직후 부르는 settleEnrichStop(멈춤 기록 잠금 안 · 칸별 — 이 실행 이름표는 두 칸, 작업에 적힌 다른 작업 폴더는 작업 단계 칸만)이 맡는다.
+      // 여기서 칸 구분 없이 닫으면 다른 작업 폴더의 새 시작 단계 경보까지 닫았다(구현 검증 8판 f-ad4286b6). // 저장소 기준(검증 1판 blocker f-83cb2d17 — 같은 작업 폴더의 다른 저장소 경보는 남김)
       log({ route: a.provider, reason: applied > 0 ? "enriched" : "settled-no-apply", outcome: applied > 0 ? "applied" : "settled", provider: a.provider, jobKey: j.jobKey, consentGen: a.consentGen, awaitingVerification, rejected, investigationPending });
       return { outcome: applied > 0 ? "applied" : "settled", jobKey: j.jobKey, applied, skipped, awaitingVerification, rejected, investigationPending };
     }
@@ -2725,7 +2889,7 @@ function resumeJob(repo, oIn, env, j, st2) {
   const wrappedPark = (jobMut, reason, extra) => {
     if (env.fence && !env.fence()) return { outcome: "busy", reason: "run-lock-lost" }; // 상실=기록·통지 금지(9차 — stale parkR 봉인)
     if (jobMut) { const wP = fencedUpdateEnrichJob(repo, env.fence, jobMut); if (wP.fenceLost) return { outcome: "busy", reason: "run-lock-lost" }; }
-    wrappedLog({ route: "park", reason, outcome: "parked", ...(extra || {}) }); notifyEnrichParked(String(j.configWs || oIn.ws || repo), reason); return { outcome: "parked", reason };
+    wrappedLog({ route: "park", reason, outcome: "parked", ...(extra || {}) }); notifyEnrichParked(String(j.configWs || oIn.ws || repo), reason, repo, "job"); return { outcome: "parked", reason };
   };
   env = { ...env, log: wrappedLog, park: wrappedPark };
   const { MP, log, park } = env;
@@ -2850,6 +3014,6 @@ function cliMain(argv) {
   return r.outcome === "applied" || r.outcome === "settled" || r.outcome === "noop" ? 0 : r.outcome === "busy" ? 3 : 1;
 }
 
-module.exports = { staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
+module.exports = { slotOf, readEnrichStop, readEnrichStopEx, clearEnrichStop, closeEnrichAlerts, settleEnrichStop, settleEnrichStopOff, labelKeyOf, stopFileFor, notifyEnrichParked, staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
 
 if (require.main === module) process.exit(cliMain(process.argv));

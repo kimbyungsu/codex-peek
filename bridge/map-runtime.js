@@ -55,10 +55,128 @@ function withCtxLocks(ctx, fn) {
   fs.mkdirSync(MAP_LOCK_DIR, { recursive: true });
   const acquire = (i) => {
     if (i >= ctx.LOCKS.length) return { ok: true, result: fn() };
-    const r = withFileLockStrict(ctx.LOCKS[i], () => acquire(i + 1));
+    // [PERF-UI-RULES-FIXES §5 (가) · 사용자 결정 D-6 2026-10-30] 이 잠금의 보유 프로그램이 이미 끝났으면(창 다시 로드·닫기로 강제 종료 — sup-5) 스스로 풀고 한 번만 다시 잡는다
+    const r = withReclaimableLock(ctx.LOCKS[i], () => acquire(i + 1), ctx.repo);
     return r.ok ? r.result : r;
   };
   return acquire(0);
+}
+// 엄격 잠금 + 죽은 보유자 회수 — 보유 프로그램이 끝났으면(사망 확인 ESRCH) 아래 회수 권리 사슬로 풀고 한 번만 다시 잡는다. 내용 없는 잠금은 시간이 얼마나 지났든 회수하지 않는다
+// (구현 검증 4판 f-85a1c9d2: 잡는 도중 멈춘 살아 있는 프로그램일 수 있음 — 잠금 잡기가 이제 내용을 다 쓴 파일을 한 번에 연결하므로 새로 생기는 빈 잠금은 없다). 지도 잠금(withCtxLocks)과 자동 보강 멈춤 기록 잠금(map-enrich withStopLock)이 함께 쓴다. what=정보 기록에 적을 잠금 이름.
+function withReclaimableLock(lockPath, fn, repo, what) {
+  let r = withFileLockStrict(lockPath, fn);
+  const err = String((r && r.error) || "");
+  if (!r.ok && err.includes(lockPath) && /^dead-lock-holder: /.test(err)) {
+    const rc = reclaimDeadMapLock(lockPath, repo, what);
+    if (rc.ok) r = withFileLockStrict(lockPath, fn);
+  }
+  return r;
+}
+// [PERF-UI-RULES-FIXES §5 (가) · D-6] 죽은 보유자의 잠금 회수 — '이 죽은 잠금을 회수할 권리' 사슬(구현 검증 1·2·3판 blocker 반영).
+// ① 판독한 죽은 토큰으로 정해지는 이름의 권리 파일을 '내용을 다 쓴 임시 파일을 한 번에 그 이름으로 연결'해 만든다 — 이미 있으면 실패하므로 한 죽은 잠금의 살아 있는
+//    회수자는 언제나 한 명이고, 빈 권리 파일이 생기지 않는다(2판 f-720a4c81). 연결이 안 되면 회수하지 않는다(종전처럼 멈춤으로 알림 — 빈 권리 파일을 만들지 않기 위해).
+// ② 권리를 쥔 쪽이 살아 있거나 내용을 읽을 수 없으면 물러난다. 끝났으면 지우거나 옮기지 않고 '그 이름+그 내용'으로 정해지는 다음 단계 권리를 같은 방식으로 만든다
+//    — 이름은 고정 길이라 단계가 쌓여도 경로가 길어지지 않고, 깊이·걷는 단계 상한이 없다(3·4판 — 한 번의 호출이 사슬 끝까지 걷는다 · 각 단계는 실제 파일이라 끝이 있다).
+// ③ 권리를 쥔 뒤 본 잠금을 다시 판독해 판독했던 그 죽은 토큰일 때만 고유 이름으로 옆으로 옮긴다(삭제 아님) · 이미 다른 내용이면 손대지 않는다.
+// ④ 권리 파일을 지우는 경우는 두 가지뿐이다(3판 f-a2f073bf): 죽은 잠금이 본 자리에서 확실히 사라진 뒤(옮김 완료·이미 다른 내용·없음)에는 그 죽은 토큰의 사슬 전체를 정리하고
+//    (그 토큰은 다시 생기지 않으므로 늦게 온 회수자가 같은 이름을 다시 만들어도 ③에서 물러난다), 옮기기를 못 했으면(일시적 공유 충돌 등) 자기 권리 파일 하나만 놓는다
+//    (살아 있는 동안 놓으므로 그 내용을 '끝남'으로 본 참가자가 없다 — 사슬의 다른 파일은 남이 만든 것이라 건드리지 않는다).
+// 권리 사슬 안에서는 읽기~옮기기 사이에 본 잠금 내용이 바뀌지 않는다(보통 잡기는 파일이 있으면 실패 · 놓기는 자기 토큰일 때만 지움 · 죽은 보유자는 놓지 않음 · 같은 죽은 토큰의
+// 다른 회수자는 사슬에 막힘). 옮긴 파일 재확인이 어긋나면(협력하지 않는 손) 덮지 않는 방식으로만 되돌린다. 정리할 때마다 경보 기록에 정보 등급 한 줄(배너·상태바 경보 수 아님).
+// 살아 있는 보유자·판독 불가·이 프로세스 자신=건드리지 않는다. 남는 한계: Windows 가 같은 프로세스 번호를 다른 프로그램에 다시 주면 '살아 있음'으로 보여 풀지 않는다(안전 쪽).
+const RECLAIM_STALE_MS = 10000;
+const GONE_RETRY_MAX = 64; // 같은 단계 이름이 '만들려니 있고, 보려니 없음'을 연달아 되풀이할 때만 이번엔 물러남(남이 놓고 다시 만드는 순간이 겹친 경우 — 다음 호출이 다시 시도)
+const idOf = (x) => crypto.createHash("sha1").update(String(x)).digest("hex").slice(0, 16);
+// 파일 보유 상태: gone | dead(raw,pid) | alive | self | blank(내용 없음 — 회수하지 않음) | unverified
+function holderStateOf(p) {
+  let raw, mt;
+  try { raw = fs.readFileSync(p, "utf8"); mt = fs.statSync(p).mtimeMs; } catch (e) { return e && e.code === "ENOENT" ? { st: "gone" } : { st: "unverified" }; }
+  const pid = parseInt(String(raw).split("-")[0], 10);
+  if (!(pid > 0)) return { st: "blank", raw, mt }; // 내용 없음=쓰는 도중일 수 있음 — 시간이 지나도 끝났다고 보지 않는다(4판 f-85a1c9d2)
+  if (pid === process.pid) return { st: "self" };
+  try { process.kill(pid, 0); return { st: "alive" }; } catch (e) { return e && e.code === "ESRCH" ? { st: "dead", raw, pid } : { st: "unverified" }; }
+}
+const identOf = (h) => String(h.raw);
+function createClaim(cp) { // 내용을 다 쓴 임시 파일을 그 이름으로 연결(이미 있으면 실패) — 연결이 안 되면 만들지 않는다(빈 권리 파일 방지 · 회수는 물러남 · 배타 생성 대체 없음)
+  const token = process.pid + "-" + crypto.randomBytes(6).toString("hex");
+  const tmp = cp + ".tmp-" + crypto.randomBytes(4).toString("hex");
+  try { fs.writeFileSync(tmp, token, { flag: "wx" }); } catch { return { ok: false, why: "claim-tmp" }; }
+  try { fs.linkSync(tmp, cp); return { ok: true, token }; }
+  catch (e) {
+    if (e && e.code === "EEXIST") return { ok: false, why: "exists" };
+    let exists = false;
+    try { exists = fs.existsSync(cp); } catch { exists = true; }
+    return exists ? { ok: false, why: "exists" } : { ok: false, why: "claim-failed" }; // 연결이 안 됨(일시 오류·하드 링크 없는 저장소)=이번엔 물러남(다음 호출이 다시)
+  } finally { try { fs.unlinkSync(tmp); } catch { /* 무해 */ } }
+}
+function releaseOwnClaim(cp, token) { try { if (fs.readFileSync(cp, "utf8") === token) fs.unlinkSync(cp); } catch { /* 무해 — 남으면 이 프로그램이 끝난 뒤 다음 단계로 이어받힘 */ } }
+function cleanupClaims(base) { // 이 죽은 토큰의 권리 사슬(base·base-…) 정리 — 죽은 잠금이 본 자리에서 사라진 뒤에만 부른다 · 다른 프로그램이 연결 직전인 임시 파일은 오래된 것만
+  const dir = path.dirname(base), b = path.basename(base);
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return; }
+  for (const n of names) {
+    if (n !== b && !n.startsWith(b + "-") && !n.startsWith(b + ".tmp-")) continue;
+    const f = path.join(dir, n);
+    if (n.includes(".tmp-")) { try { if (Date.now() - fs.statSync(f).mtimeMs < RECLAIM_STALE_MS) continue; } catch { continue; } }
+    try { fs.unlinkSync(f); } catch { /* 무해 */ }
+  }
+}
+function moveAsideIfSame(p, raw) { // 판독한 내용(raw)인 파일을 고유 이름으로 옮기고 재확인 — 다르면 덮지 않는 방식으로 되돌림
+  const to = p + ".quarantined." + crypto.randomBytes(4).toString("hex");
+  try { fs.renameSync(p, to); } catch (e) { return e && e.code === "ENOENT" ? { ok: true, why: "raced" } : { ok: false, why: "move-failed" }; }
+  let moved = null;
+  try { moved = fs.readFileSync(to, "utf8"); } catch { moved = null; }
+  if (moved === raw) return { ok: true, to };
+  if (moved === null) return { ok: false, why: "unverified-move", to };
+  try { fs.writeFileSync(p, moved, { flag: "wx" }); try { fs.unlinkSync(to); } catch { /* 사본 — 무해 */ } return { ok: false, why: "restored" }; }
+  catch { return { ok: false, why: "restore-blocked", to }; } // 그새 다른 잠금이 생김 — 덮지 않는다(옮긴 이름이 보고 재료)
+}
+// 죽은 잠금이 본 자리에서 확실히 사라졌는가(사슬 전체 정리 조건) — 옮김 완료·이미 다른 내용·없음·옮긴 뒤 재확인 어긋남(본 자리는 이미 비었거나 남의 것)
+const LEFT_WHY = new Set(["raced", "changed", "gone", "restored", "restore-blocked", "unverified-move"]);
+const lockLeft = (r) => !!r && (!!r.to && r.ok === true || LEFT_WHY.has(String(r.why || "")));
+function moveUnderClaim(lockPath, repo, s0, what) {
+  let raw2, mt2;
+  try { raw2 = fs.readFileSync(lockPath, "utf8"); mt2 = fs.statSync(lockPath).mtimeMs; } catch (e) { return e && e.code === "ENOENT" ? { ok: true, why: "gone" } : { ok: false, why: "unreadable" }; }
+  void mt2;
+  if (raw2 !== s0.raw) return { ok: true, why: "changed" }; // 이미 다른 회수자가 풀었고 새 보유자가 있음 — 손대지 않음(평소 잡기로 돌아감)
+  const mv = moveAsideIfSame(lockPath, s0.raw);
+  if (!mv.ok || !mv.to) return mv;
+  const to = mv.to, who = "번호 " + s0.pid, whoEn = "pid " + s0.pid;
+  const wk = String((what && what.ko) || "지도 잠금"), we = String((what && what.en) || "map lock");
+  try {
+    require(path.join(__dirname, "contract-lib.js")).appendIntegrityEvent({
+      ts: new Date().toISOString(), workspace: String(repo || ""), kind: "map-lock-reclaimed", severity: "info",
+      detailKo: `끝난 프로그램(${who})이 남긴 ${wk}을 정리하고 이어서 진행했어요 — 지우지 않고 옆으로 옮김: ${path.basename(to)}`,
+      detailEn: `Cleared a ${we} left by a program that had ended (${whoEn}) and continued — moved aside, not deleted: ${path.basename(to)}`,
+      detail: `끝난 프로그램(${who})이 남긴 ${wk}을 정리하고 이어서 진행했어요 — 지우지 않고 옆으로 옮김: ${path.basename(to)}`,
+    });
+  } catch { /* 기록 실패가 작업을 막지 않는다 */ }
+  return { ok: true, to, pid: s0.pid || 0 };
+}
+function reclaimDeadMapLock(lockPath, repo, what) {
+  const s0 = holderStateOf(lockPath);
+  if (s0.st === "gone") return { ok: true, why: "gone" };
+  if (s0.st !== "dead") return { ok: false, why: "not-dead" };
+  const base = lockPath + ".rc-" + idOf(identOf(s0));
+  let cp = base;
+  for (let gone = 0; gone < GONE_RETRY_MAX;) {
+    // 이미 있는 단계는 만들기를 시도하지 않고 바로 주인 상태를 본다(쌓인 단계를 빨리 걷기 위해 — 만들기는 비어 있을 때만 · 만들기 자체는 연결이라 늘 한 명만 성공)
+    let h = holderStateOf(cp);
+    if (h.st === "gone") {
+      const c = createClaim(cp);
+      if (c.ok) {
+        const r = moveUnderClaim(lockPath, repo, s0, what);
+        if (lockLeft(r)) cleanupClaims(base); else releaseOwnClaim(cp, c.token); // ④ — 죽은 잠금이 남아 있으면 자기 권리 하나만 놓는다
+        return r;
+      }
+      if (c.why !== "exists") return { ok: false, why: c.why };
+      h = holderStateOf(cp);
+    }
+    if (h.st === "gone") { gone++; continue; } // 그새 놓였거나 정리됨 — 같은 이름으로 다시(정리 뒤라면 재판독에서 물러난다)
+    if (h.st !== "dead") return { ok: false, why: "reclaim-busy" }; // 살아 있는 회수자(이 프로그램 자신 포함)·내용 없음·판독 불가=물러남
+    cp = base + "-" + idOf(cp + "|" + identOf(h)); // 권리를 쥔 쪽이 끝남 — 그 이름+그 내용으로 정해지는 다음 단계 권리(고정 길이 · 지우거나 옮기지 않음)
+  }
+  return { ok: false, why: "reclaim-busy" };
 }
 
 // ── 결정론 인벤토리(설계검증: collectPackage[변경 꾸러미] 재사용 불가 — 전체 구조용 전용 수집기) ──
@@ -496,4 +614,4 @@ function initTopologyForBootstrap(repo, opts) {
   return { st: "created", mapId: topo.mapId, topoFp: crypto.createHash("sha1").update(PM.canonicalSerialize(topo)).digest("hex"), mapMdFp: crypto.createHash("sha1").update(PM.renderMapMd(topo)).digest("hex") }; // 생성 지문(P1 5차: finish 시점 지문과 대조해야 사이 편집분을 자동물로 오귀속하지 않음
 }
 
-module.exports = { runCli, collectInventory, buildDraft, readTopoEx, readTopoExFor, renderFor, initTopologyForBootstrap, ctxFor, withMapLock, pipelineBarrier, physKeyOf, legacyLockKeysFor, MAX_ENTRIES, MAX_DEPTH, PM }; // physKeyOf·legacyLockKeysFor: P3b C-6 패리티·잠금 테스트용 노출
+module.exports = { reclaimDeadMapLock, withReclaimableLock, holderStateOf, RECLAIM_STALE_MS, runCli, collectInventory, buildDraft, readTopoEx, readTopoExFor, renderFor, initTopologyForBootstrap, ctxFor, withMapLock, pipelineBarrier, physKeyOf, legacyLockKeysFor, MAX_ENTRIES, MAX_DEPTH, PM }; // physKeyOf·legacyLockKeysFor: P3b C-6 패리티·잠금 테스트용 노출
