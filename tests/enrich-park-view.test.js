@@ -318,8 +318,8 @@ console.log("[5] 화면 — 세 줄 문구 함수(산출물에서 꺼내 실제 
 const webSrc = [tbl(outSrc, "var PARK_REASONS=", "};"), tbl(outSrc, "var FAIL_TEXT=", "};"), tbl(outSrc, "var NEXT_AUTO_TEXT=", "};"), tbl(outSrc, "var NEXT_CHECK_NOTE=", "];"), tbl(outSrc, "var TODO_TEXT=", "};"),
   pick(outSrc, "function failureText("), pick(outSrc, "function failureAdvice("), pick(outSrc, "function parkReasonText("), pick(outSrc, "function nextAutoText("), pick(outSrc, "function enrichParkLines("),
   pick(outSrc, "function enrichSteps("), tbl(outSrc, "var STEP_LABEL=", "};"), pick(outSrc, "function stepLabel("), tbl(outSrc, "var STEP_NUM=", "];"), pick(outSrc, "function stepsText("),
-  tbl(outSrc, "var ATTN_MS=", ";"), pick(outSrc, "function markAttn(")].join("\n");
-const mkWeb = (T) => new Function("T", webSrc + "\nreturn { enrichParkLines, nextAutoText, parkReasonText, failureText, enrichSteps, stepsText, stepLabel };")(T);
+  tbl(outSrc, "var ATTN_MS=", ";"), pick(outSrc, "function markAttn("), tbl(outSrc, "var PARK_SUMMARY=", "};"), pick(outSrc, "function parkSummary("), "const openPanels=new Set();", pick(outSrc, "function keyedDetails(")].join("\n");
+const mkWeb = (T) => new Function("T", webSrc + "\nreturn { enrichParkLines, nextAutoText, parkReasonText, failureText, enrichSteps, stepsText, stepLabel, parkSummary };")(T);
 const W = mkWeb((ko) => ko);
 const WE = mkWeb((ko, en) => en);
 {
@@ -354,6 +354,8 @@ const WE = mkWeb((ko, en) => en);
     ok(!W.enrichParkLines(job("consent", "new-consent"), {}, "economy", true).todo.startsWith("'"), "동의 버튼이 없으면 버튼 이름도 말하지 않음");
     ok(W.stepsText(["probe", "retry"], "precision") === "① 🔎 다시 점검 → ② 다시 시도 — 다시 시도는 담당을 다시 불러 사용량이 들어요" && W.stepsText(["retry"], "self").startsWith("'다시 시도'") && W.stepsText(["probe"], "precision") === "'🔎 다시 점검' — 통과하면 스스로 다시 시작해요" && W.stepsText(["consent"], "economy") === "'동의하고 다시 켜기' — 동의하면 스스로 다시 시작해요", "개요 문구=단계 이름 순서+첫 단계 결과 한마디");
     ok(!/[가-힣]/.test(WE.stepsText(["probe", "retry"], "precision") + WE.stepsText(["consent"], "self") + WE.stepsText(["probe"], "auto")), "영어 개요 단계 문구에 한글 없음");
+    ok(W.parkSummary(["probe", "retry"], {}) === "① 준비 점검을 통과시킨 뒤 ② 다시 시도를 눌러 주세요" && W.parkSummary(["probe"], {}) === "준비 점검을 통과하면 스스로 다시 시작해요" && W.parkSummary(["consent"], {}) === "동의하면 스스로 다시 시작해요" && W.parkSummary([], { nextAuto: "code-change" }).startsWith("지금 하실 일은 없어요 — 코드 파일(또는 지도에 있는 설정 파일)이 바뀌면") && W.parkSummary([], { nextAuto: "zzz" }).endsWith("아래 '자세히'를 보세요"), "한 줄 요약(§6): 단계별 · 스스로 다시 시작이면 다음 자동 계기(긴 주기 설명은 '자세히'에만)");
+    ok(!/[가-힣]/.test(WE.parkSummary(["probe", "retry"], {}) + WE.parkSummary(["retry"], { todo: "retry-same" }) + WE.parkSummary([], { nextAuto: "auto-retry-once" })), "영어 요약에 한글 없음");
   }
   {
     const TT = ["wait", "probe", "consent", "retry-check-env", "retry-changed", "retry-same", "retry-unknown"].map((k) => W.enrichParkLines(job(k, "none"), {}, "self").todo).join(" ");
@@ -414,17 +416,25 @@ console.log("[6b] 화면 — 지도 카드 보강 상태 줄(산출물의 카드
   const a = runCard({ selfAuto: false, paidMode: null, consentSt: "ok", job: CS }, null);
   const ta = textOf(a), lines = a.children.filter((c) => c.tag === "div");
   ok(!ta.includes("꺼짐") && ta.includes("자동 보강: 보류됨") && ta.includes("지금 상태: ") && ta.includes("다음 자동 계기: 자동 보강 동의를 다시 하면 스스로 다시 시작해요") && ta.includes("지금 하실 일: '자동 보강 켜기'를 눌러 자동 보강 동의를 다시 해 주세요"), "동의 없는 '동의 세대 바뀜' 보류도 세 줄(꺼짐으로 덮지 않음): " + ta.slice(0, 160));
-  const todoLine = lines.find((l) => textOf(l).startsWith("지금 하실 일: "));
-  ok(!!todoLine && buttons(todoLine).map((b) => b.textContent).join("|") === "자동 보강 켜기" && buttons(a).length === 1, "★동의만 하면 되는 보류=그 줄에 '자동 보강 켜기' 하나(눌러도 다시 멈추는 '다시 시도'는 숨김 — §4 (라))");
+  const actOf = (card) => (card.children || []).find((x) => x.getAttribute && x.getAttribute("data-park-actions") === "1"); // §6: 제목 바로 아래 버튼 줄
+  const todoLine = actOf(a);
+  ok(!!todoLine && buttons(todoLine).map((b) => b.textContent).join("|") === "자동 보강 켜기" && buttons(a).length === 1, "★동의만 하면 되는 보류=제목 아래 버튼 줄에 '자동 보강 켜기' 하나(눌러도 다시 멈추는 '다시 시도'는 숨김 — §4 (라) · §6)");
   ok(buttons(todoLine)[0].className === "" && buttons(todoLine)[0].getAttribute("data-attn") === "enrich-step", "첫 단계 버튼=기본(강조) 모양 · 개요 이동 표지");
+  ok(textOf(todoLine).endsWith("동의하면 스스로 다시 시작해요"), "버튼 곁 한 줄 요약(동의)");
   const b = runCard({ selfAuto: false, paidMode: null, consentSt: "ok", job: { ...CS, nextAuto: undefined, todo: undefined } }, null);
   ok(textOf(b).startsWith("자동 보강: 꺼짐"), "대조: 자료에 새 칸이 없으면 종전대로 꺼짐 문구");
   const e = runCard({ selfAuto: false, paidMode: null, consentSt: "ok", job: { ...CS, parkedReason: "self-failed", nextAuto: "none", todo: "retry-same" } }, null);
   ok(textOf(e).startsWith("자동 보강: 꺼짐"), "대조: 동의를 끈 사용자의 다른 보류는 꺼짐 그대로(자동 실행 안내 안 함 — 사람 몫 판정의 옵트인 게이트와 같음)");
   const c = runCard({ selfAuto: true, paidMode: null, consentSt: "ok", job: { ...CS, parkedReason: "self-failed", nextAuto: "none", todo: "retry-changed", streak: 2, lastFailure: { code: "schema-invalid", stage: "validation" }, calls: { line: "호출 2회", citation: "인용 1/1" } }, carry: { pending: 1, sample: ["src/x.js"], waiting: false } }, null);
-  const tc = textOf(c), lc = c.children.filter((x) => x.tag === "div");
-  ok(lc.length === 5 && textOf(lc[0]) === "자동 보강: 보류됨" && textOf(lc[1]).startsWith("지금 상태: ") && textOf(lc[2]).startsWith("다음 자동 계기: ") && textOf(lc[3]).startsWith("지금 하실 일: ") && textOf(lc[4]).startsWith("기록: "), "줄 순서: 머리 → 지금 상태 → 다음 자동 계기 → 지금 하실 일 → 기록: " + lc.map((x) => textOf(x).slice(0, 8)).join(" / "));
-  ok(textOf(lc[1]).includes("같은 결과가 2번 연속 관찰됐어요") && textOf(lc[4]).includes("호출 2회") && textOf(lc[4]).includes("인용 1/1") && textOf(lc[4]).includes("칸이 모자라 아직 못 보낸 파일 1개") && !textOf(lc[1]).includes("호출 2회"), "호출 횟수·인용 측정·밀린 파일은 '기록' 줄에만");
+  const tc = textOf(c);
+  // [§6 · 사용자 결정 2026-11-01 '버튼을 맨 위 따로'] 카드=제목 → 버튼 줄(버튼+한 줄 요약) → 접힌 '자세히'(세 줄+기록)
+  ok(c.children.length === 3 && textOf(c.children[0]) === "자동 보강: 보류됨" && c.children[1].getAttribute("data-park-actions") === "1" && c.children[2].tag === "details", "★카드 순서: 제목 → 버튼 줄 → 접힌 '자세히'(버튼이 설명 문장 끝에 묻히지 않음): " + c.children.map((x) => x.tag + ":" + textOf(x).slice(0, 10)).join(" / "));
+  const det = c.children[2], lc = det.children.filter((x) => x.tag === "div");
+  ok(det.children[0].tag === "summary" && det.children[0].textContent.startsWith("자세히") && !det.open, "'자세히'는 처음엔 접혀 있음(열고 닫은 상태는 다시 그려도 유지 — keyedDetails)");
+  ok(lc.length === 4 && textOf(lc[0]).startsWith("지금 상태: ") && textOf(lc[1]).startsWith("다음 자동 계기: ") && textOf(lc[2]).startsWith("지금 하실 일: ") && textOf(lc[3]).startsWith("기록: ") && buttons(det).length === 0, "'자세히' 안: 지금 상태 → 다음 자동 계기 → 지금 하실 일 → 기록 · 버튼은 없음(버튼은 위 버튼 줄에만)");
+  ok(textOf(lc[0]).includes("같은 결과가 2번 연속 관찰됐어요") && textOf(lc[3]).includes("호출 2회") && textOf(lc[3]).includes("인용 1/1") && textOf(lc[3]).includes("칸이 모자라 아직 못 보낸 파일 1개") && !textOf(lc[0]).includes("호출 2회"), "호출 횟수·인용 측정·밀린 파일은 '기록' 줄에만");
+  const ac = actOf(c);
+  ok(buttons(ac).map((b) => b.textContent).join("|") === "다시 시도" && textOf(ac).endsWith("누르면 담당을 다시 불러 물어요(사용량이 들어요)") && ac.children[0].tag === "button", "버튼 줄=버튼이 맨 앞 + 한 줄 요약");
   const rb = buttons(c).find((x) => x.textContent === "다시 시도");
   ok(!!rb && rb.className === "", "권할 때(달라짐) '다시 시도'는 기본(강조) 모양");
   const c2 = runCard({ selfAuto: true, paidMode: null, consentSt: "ok", job: { ...CS, parkedReason: "self-failed", nextAuto: "none", todo: "retry-same" } }, null);
@@ -434,9 +444,9 @@ console.log("[6b] 화면 — 지도 카드 보강 상태 줄(산출물의 카드
   {
     const P = { ...CS, parkedReason: "precision-failed", nextAuto: "none", todo: "retry-changed", lastFailure: { code: "schema-invalid", stage: "validation" } };
     const two = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: P }, "precision", { precision: { ok: false, reason: "probe-failed" } });
-    const tl2 = two.children.filter((c) => c.tag === "div").find((l) => textOf(l).startsWith("지금 하실 일: "));
+    const tl2 = actOf(two);
     const bs2 = buttons(tl2);
-    ok(bs2.map((b) => b.textContent).join("|") === "① 🔎 다시 점검|② 다시 시도" && textOf(tl2).includes("① '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 ② '다시 시도'를 눌러 주세요"), "★점검 먼저인 보류=문구와 같은 순서·같은 이름의 버튼 둘이 '지금 하실 일' 줄에: " + bs2.map((b) => b.textContent).join("|"));
+    ok(bs2.map((b) => b.textContent).join("|") === "① 🔎 다시 점검|② 다시 시도" && textOf(tl2).endsWith("① 준비 점검을 통과시킨 뒤 ② 다시 시도를 눌러 주세요") && textOf(two.children[2]).includes("① '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 ② '다시 시도'를 눌러 주세요"), "★점검 먼저인 보류=제목 아래 버튼 줄에 같은 순서·같은 이름의 버튼 둘 + 요약 · 자세한 문구는 '자세히' 안: " + bs2.map((b) => b.textContent).join("|"));
     ok(bs2[0].className === "" && bs2[1].className === "secondary" && bs2[0].getAttribute("data-attn") === "enrich-step" && bs2[1].getAttribute("data-attn") === null, "첫 단계(다시 점검)만 강조·개요 이동 표지 · 둘째 단계는 보조 모양");
     posted.length = 0; bs2[0].on.click(); bs2[1].on.click();
     ok(posted.map((m) => m.type).join(",") === "runMapProbe,retryEnrich" && bs2[0].textContent === "점검 중…", "① 버튼=준비 점검 실행(위의 '🔎 다시 점검'과 같은 메시지) · ② 버튼=다시 시도");
@@ -458,6 +468,11 @@ console.log("[6b] 화면 — 지도 카드 보강 상태 줄(산출물의 카드
     ok(buttons(pc).map((b) => b.textContent).join("|") === "동의하고 다시 켜기" && posted.length === 1 && posted[0].type === "setMapMode" && posted[0].mode === "economy", "★유료 담당의 '동의 다시'=같은 담당 다시 고르기(확인 창·동의 기록) 버튼 — 종전엔 누를 버튼이 없었음");
     const cs2 = runCard({ selfAuto: false, paidMode: "economy", consentSt: "ok", job: { ...CS, nextAuto: "new-consent", todo: "consent" } }, "economy", {});
     ok(buttons(cs2).length === 0 && textOf(cs2).includes("지금 하실 일: 자동 보강 동의를 다시 해 주세요"), "지금 고른 담당의 동의가 이미 있는데 '동의 다시'면 버튼 없이 문구만(다른 담당의 작업)");
+    // [§6] 버튼이 없는 보류(스스로 다시 시작)=버튼 줄에 '지금 하실 일은 없어요 — <다음 자동 계기>' 한 줄
+    const ar = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: { ...P, nextAuto: "auto-retry-once", todo: "wait" } }, "precision", {});
+    ok(buttons(actOf(ar)).length === 0 && textOf(actOf(ar)) === "지금 하실 일은 없어요 — 다음 확인 때 한 번 스스로 다시 물어요(자동 재시도 1회)", "★스스로 다시 시도하는 보류=버튼 없이 한 줄로 '지금 하실 일은 없어요 — 다음 확인 때 한 번 스스로 다시 물어요': " + textOf(actOf(ar)));
+    const rs = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: { ...P, todo: "retry-same" } }, "precision", { precision: { ok: true } });
+    ok(textOf(actOf(rs)).includes("같은 이유로 또 버려질 수 있어요"), "'그대로'면 요약에도 '같은 이유로 또 버려질 수 있어요'(결정에 필요한 주의는 위에)");
     // 반짝임: 개요가 정한 마감 전이면 다시 그린 첫 단계 버튼에도 붙고, 마감이 지났으면 안 붙음
     const fl = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: P }, "precision", { precision: { ok: false } }, Date.now() + 5000);
     ok(buttons(fl)[0].classList.contains("attnpulse") && !buttons(fl)[1].classList.contains("attnpulse"), "★개요에서 온 뒤 다시 그려져도 첫 단계 버튼에 반짝임이 이어 붙음(둘째 단계는 아님)");
@@ -664,6 +679,53 @@ console.log("[6d] 확장 — 지도 카드 버튼의 대상 프로젝트 결속(
   ok(!cls.has("attnpulse"), "늘어난 마감(11초)이 지나면 꺼짐");
 }
 
+console.log("[6f] 경보 기준(§6 · 사용자 결정 2026-11-01 '할 일 있을 때만 경고') — 작업 단계 멈춤 경보는 사람 몫일 때만 경고(산출물에서 꺼내 실제 호출)");
+{
+  const gate = new Function(pick(outSrc, "function gateEnrichJobAlert(") + "\nreturn gateEnrichJobAlert;")();
+  const EV = { id: "x", kind: "enrich-parked", stopScope: "job", severity: "warning", ack: false, detailKo: "지도 자동 보강이 멈췄습니다(사유: precision-failed) — …", detail: "…" };
+  const g1 = gate(EV, false, false);
+  ok(g1.severity === "info" && g1.detail.startsWith("자동 보강이 멈췄지만 스스로 다시 시도해요 — 지금 하실 일은 없어요") && EV.severity === "warning", "★스스로 다시 시도 예정=정보 등급 복사본(배너·상태바·개요 합산 밖) · 원본은 그대로");
+  ok(gate(EV, true, false) === EV && gate(EV, null, false) === EV, "사람 몫(true)·판단 못함(null)=경고 그대로");
+  ok(gate({ ...EV, stopScope: "start" }, false, false).severity === "warning" && gate({ ...EV, ack: true }, false, false).severity === "warning" && gate({ ...EV, kind: "enrich-quarantined" }, false, false).severity === "warning" && gate({ ...EV, stopScope: undefined }, false, false).severity === "warning", "시작 단계 칸·이미 확인함·다른 종류·칸 표시 없는 옛 경보는 손대지 않음");
+  ok(!/[가-힣]/.test(gate(EV, false, true).detail), "영어 문구에 한글 없음");
+  // 판정 함수 — 실제 산출물 + 사람 몫 판정 묶음, 저장 판독만 대역
+  const hostSrc = [tbl(outSrc, "const AUTO_REPROBE_REASONS =", ";"), pick(outSrc, "function enrichReprobeAlive("), pick(outSrc, "function enrichAutoSubsReprobable("), pick(outSrc, "function enrichHumanActionNeeded("), pick(outSrc, "function enrichHumanActionState("), pick(outSrc, "function enrichAlertActFromView("), pick(outSrc, "function enrichJobAlertActionable(")].join("\n");
+  const mkAct = (st) => new Function("bridgeLib", "loadContract", "require", "path", "BRIDGE_DIR", "loadLangExt", "precisionFpNowExt", "selfFpNowExt", "annotateAutoReprobe", hostSrc + "\nreturn enrichJobAlertActionable;")(
+    () => ({ resolveScoutRepo: () => ({ repo: "R" }), mapReadinessView: () => st.rv || {} }), () => ({ scoutMode: st.scout || "on" }),
+    () => ({ readEnrichConsent: () => st.consent || { st: "ok" }, readEnrichJob: () => st.jr, findGrant: () => st.grant === undefined ? { selfAuto: false, paidMode: "precision", gen: 1 } : st.grant }), path, "/b", () => "ko", () => null, () => null, () => {});
+  const at = (stage, extra) => ({ attemptId: 0, phase: "failed", failureStage: stage, provider: "precision", consentGen: 1, ...(extra || {}) });
+  const PF = { phase: "parked", parkedReason: "precision-failed", mode: "precision", slot: "ko", configWs: "W", attempts: [at("validation")] };
+  ok(mkAct({ jr: { st: "ok", job: PF } })("W") === false, "★첫 답 거부 보류(자동 재시도 1회 남음)=스스로 다시 시도 예정 → false(정보로) — 코덱드라이버 21:11 상황");
+  ok(mkAct({ jr: { st: "ok", job: { ...PF, retryFrom: 1, attempts: [at("validation"), at("validation", { attemptId: 1 })] } } })("W") === true, "★자동 재시도까지 실패(재시도 소진)=사람 몫 → true(경고) — 21:15 상황");
+  ok(mkAct({ jr: { st: "ok", job: { ...PF, phase: "open" } } })("W") === false, "다시 시도가 진행 중=false(정보로)");
+  ok(mkAct({ jr: { st: "ok", job: { ...PF, parkedReason: "input-doc-only", attempts: [] } } })("W") === false && mkAct({ jr: { st: "ok", job: { ...PF, parkedReason: "source-changed" } } })("W") === false, "문서만 바뀜(코드 오면 재개)·소스 변경(다음 실행 재개)=false");
+  ok(mkAct({ jr: { st: "ok", job: { ...PF, parkedReason: "adapter-missing:precision" } } })("W") === true && mkAct({ jr: { st: "ok", job: { ...PF, parkedReason: "precision-not-ready" } }, rv: { precision: { ok: false, reason: "probe-failed" } } })("W") === true, "어댑터 없음·준비 안 됨(자동 재점검 경로 없음)=사람 몫 → true");
+  ok(mkAct({ jr: { st: "damaged" } })("W") === null && mkAct({ jr: { st: "ok", job: PF }, consent: { st: "damaged" } })("W") === null && mkAct({ jr: { st: "ok", job: PF }, scout: "off" })("W") === null && mkAct({ jr: { st: "ok", job: { ...PF, phase: "done" } } })("W") === null, "작업·동의 기록을 못 읽음·자동 보강 꺼짐·작업 끝남=판단 못함(null → 경고 그대로)");
+  // 배선 — 보이는 경보 한 곳(배너·상태바·개요가 모두 거침)에서 판정 적용 · 그 폴더 작업 단계 미확인 경고가 있을 때만 판정
+  ok(/if \(e\.kind !== "enrich-parked" \|\| e\.stopScope !== "job" \|\| e\.ack \|\| e\.severity !== "warning"\) return x;\s*if \(act9 === undefined\) act9 = enrichJobAlertActionable\(ws\);[^\n]*\s*return gateEnrichJobAlert\(x, act9, en\);/.test(ext), "보이는 경보(readVisibleIntegrity)에서 판정 적용 — 배너·상태바·개요 합산이 같은 등급을 봄");
+  ok((ext.match(/readVisibleIntegrity\(/g) || []).length >= 4 && !/readIntegrity\(\)\s*\.filter\(\(e\) => !e\.ack && e\.kind === "enrich-parked"/.test(ext), "경보 표시 소비자는 보이는 경보 함수를 거침(직접 판독으로 우회하는 표시 없음)");
+  // [검증 1판 blocker f-091f7d31] 같은 갱신의 경보는 카드가 이미 계산한 판정으로 — 두 판독 사이에 자동 재점검이 끝나도 경고·카드·개요가 어긋나지 않음
+  const fromView = new Function(pick(outSrc, "function enrichAlertActFromView(") + "\nreturn enrichAlertActFromView;")();
+  ok(fromView(null) === null && fromView({ consentSt: "damaged" }) === null && fromView({ consentSt: "ok" }) === null && fromView({ consentSt: "ok", job: { phase: "damaged" } }) === null && fromView({ consentSt: "ok", job: { phase: "done" }, humanAction: null }) === null && fromView({ consentSt: "ok", job: { phase: "parked" } }) === null,
+    "카드 보기→경보 판정: 보기 없음(3트랙 꺼짐)·동의 못 읽음·작업 보기 없음·작업 기록 못 읽음·작업 끝남·사람 몫 판정 없음=판단 못함(경고 그대로)");
+  ok(fromView({ consentSt: "ok", job: { phase: "open" } }) === false && fromView({ consentSt: "ok", job: { phase: "parked" }, humanAction: null }) === false && fromView({ consentSt: "ok", job: { phase: "parked" }, humanAction: { kind: "retry" } }) === true,
+    "카드 보기→경보 판정: 진행 중·보류인데 사람 몫 아님=false(정보) · 보류+사람 몫=true(경고)");
+  ok(fromView({ consentSt: "damaged", job: { phase: "parked" }, humanAction: null }) === null && fromView({ consentSt: "missing", job: { phase: "open" } }) === null,
+    "카드에 작업이 보여도 동의 기록을 못 읽으면 판단 못함(경고를 정보로 낮추지 않음)");
+  const hasSt = new Function(hostSrc + "\nreturn enrichHumanActionState;")();
+  const PNR = { ...PF, parkedReason: "precision-not-ready", attempts: [] };
+  const rvSnapOld = { precision: { ok: false, reason: "config-changed", autoReprobe: true } }; // 정기 처리가 찍은 사진: 자동 재점검 진행 중
+  const ha9 = hasSt(PNR, rvSnapOld, "ok", { selfAuto: false, paidMode: "precision", gen: 1 }, { selfAuto: false, paidMode: "precision", gen: 1 });
+  const evCard = { consentSt: "ok", job: { phase: "parked" }, humanAction: ha9 };
+  const gated = gate(EV, fromView(evCard), false);
+  ok(ha9 === null && gated.severity === "info", "★검증 지적 순서 재현: 카드 사진=자동 재점검 진행 중(사람 몫 없음) → 같은 갱신의 경보도 정보(사진 뒤 재점검이 실패로 끝나도 이 갱신은 카드와 같은 말) (" + JSON.stringify({ ha9, sev: gated.severity }) + ")");
+  ok(mkAct({ jr: { st: "ok", job: PNR }, rv: { precision: { ok: false, reason: "probe-failed" } } })("W") === true, "다음 갱신(새 사진=재점검 실패)에는 카드 없는 경로도 같은 판정 함수로 사람 몫=경고");
+  ok(/st9\.integrity = readVisibleIntegrity\(ws, enrichAlertActFromView\(st9\.enrich\)\);\s*return st9;/.test(ext) && /integrity: \[\] as IntegrityEvent\[\],/.test(ext) && !/integrity: readVisibleIntegrity\(ws\)/.test(ext),
+    "대시보드 상태: 경보 칸은 객체 완성 뒤 같은 갱신의 카드 판정(st9.enrich)으로 채움 · 경보를 따로 다시 읽는 칸 없음");
+  ok(/function readVisibleIntegrity\(ws: string \| null, actIn\?: boolean \| null\)/.test(ext) && /let act9: boolean \| null \| undefined = actIn;/.test(ext), "보이는 경보 함수: 넘겨받은 판정이 있으면 그대로(따로 읽지 않음)");
+  { const body9 = pick(outSrc, "function enrichJobAlertActionable("); ok((body9.match(/return enrichAlertActFromView\(/g) || []).length === 4 && !/return (true|false);/.test(body9), "카드 없는 경로의 판정도 결론은 전부 같은 함수(enrichAlertActFromView)로"); }
+}
+
 console.log("[7] 배선 — 상태 자료·지도 카드·버튼");
 {
   const jobBlk = ext.slice(ext.indexOf("job: job9 ?"), ext.indexOf("awaitingVerification", ext.indexOf("job: job9 ?")));
@@ -672,7 +734,7 @@ console.log("[7] 배선 — 상태 자료·지도 카드·버튼");
   ok(/pl9=enrichParkLines\(en9\.job, d\.mapReadiness, modeNow, consented\);/.test(ext), "지도 카드 보류 줄이 세 줄 함수를 실제로 사용(동의 여부까지 같은 자료)");
   ok(/\[T\("지금 상태","Now"\),pl9\.state\],\[T\("다음 자동 계기","Next automatic trigger"\),pl9\.next\],\[T\("지금 하실 일","What to do now"\),pl9\.todo\]\]/.test(ext), "세 줄 순서: 지금 상태 → 다음 자동 계기 → 지금 하실 일(머리말 한/영)");
   ok(/rl\.textContent=T\("기록: ","Records: "\)\+rec9\.replace/.test(ext) && /opacity:\.75/.test(ext), "호출 횟수·인용 측정·밀린 파일 등은 그 아래 흐린 '기록' 줄로");
-  ok(/pl9\.steps\.forEach\(function\(k9,i9\)\{/.test(ext) && /sb\.className=i9===0\?"":"secondary";/.test(ext) && /todoLn9\.appendChild\(sb\);/.test(ext), "보류 세 줄이면 단계 버튼을 '지금 하실 일' 줄에 순서대로 · 첫 단계만 강조(§4 · D-3)");
+  ok(/pl9\.steps\.forEach\(function\(k9,i9\)\{/.test(ext) && /sb\.className=i9===0\?"":"secondary";/.test(ext) && /actLn9\.appendChild\(sb\);/.test(ext) && !/todoLn9/.test(ext), "보류면 단계 버튼을 제목 아래 버튼 줄에 순서대로 · 첫 단계만 강조(§4 · D-3 · §6 '버튼을 맨 위 따로')");
   ok(/if\(jp==="parked"\|\|awaitQ9\)\{ \/\/ 종전 자료/.test(ext) && /st9\.appendChild\(rb\);/.test(ext), "종전 자료(세 줄 칸 없음)·보류 아닌 확인 대기는 종전 버튼 그대로(상태 줄 끝)");
   ok(/else st9\.textContent=msg\+rec9;/.test(ext), "보류가 아니거나 종전 자료면 한 줄 문구 그대로(무회귀)");
   ok(/if\(!pl9\)\{ \/\/ 자료에 새 칸이 없을 때\(방어\)/.test(ext) && /먼저 '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다/.test(ext), "종전 한 줄 문구는 방어 경로에만 남음(버튼 이름은 실제 이름으로)");

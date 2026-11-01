@@ -146,7 +146,8 @@ console.log("[4] e2e — git 기반 큐: 깊은 줄 변경 → 창 안 인용 �
   const rBh = ME.runEnrich(ws, { ws, slot: "ko", mode: "self", readiness: READY, adapters: { self: adBh }, trigger: "test" });
   { const jB = ME.readEnrichJob(ws); const aB = jB.st === "ok" && jB.job.attempts.length ? jB.job.attempts[jB.job.attempts.length - 1] : null; ok(rBh.outcome === "applied" && calledBh === 1, "첫머리가 빈 파일의 깊은 변경=신규 라운드 관문 통과(창 판독)·호출 1·적용 (" + rBh.outcome + "/" + rBh.reason + " · called=" + calledBh + " · last=" + JSON.stringify(aB && { code: aB.failureCode, stage: aB.failureStage, dropped: aB.droppedItems, detail: aB.failureDetail }) + ")"); }
   ok(ME.answerableInput(ws, MR.readTopoExFor(ws).topo, ["src/blankhead.js"], { baseRef: base2.head }) === true && ME.answerableInput(ws, MR.readTopoExFor(ws).topo, ["src/blankhead.js"]) === false, "관문: 기준점 있으면 창 판독=답 가능·없으면 첫머리=불가(구별 실측)");
-  // 불일치 진단의 발췌 위치=발송 스냅샷(검증 1판 보완): 창 안 원문을 줄 끝만 바꿔 인용 → 거부되되 inExcerpt true
+  // [D-2026-11-01-enrich-quote-line-ends] 줄 끝만 다른 인용=실재(2026-11-01 코덱드라이버 실사고: Windows 줄 끝 파일의 여러 줄 인용을
+  // 담당이 LF 로 돌려줘 세 시도 15항목이 전부 버려지고 다시 시도가 끝나지 않음) — 응답 관문·변환 시점 재실증을 모두 지나 적용까지 간다
   ok(MB.ensureQueue(ws, PM) === true, "(전제) 큐 재작성");
   fs.writeFileSync(path.join(ws, "src", "blankhead.js"), "\n".repeat(4100) + "module.exports = 44;\n");
   const adCr = () => ({ ok: true, result: { schema: "enrich-result-v1", items: [
@@ -154,7 +155,35 @@ console.log("[4] e2e — git 기반 큐: 깊은 줄 변경 → 창 안 인용 �
   ] } });
   const rCr = ME.runEnrich(ws, { ws, slot: "ko", mode: "self", readiness: READY, adapters: { self: adCr }, trigger: "test" });
   const jCr = ME.readEnrichJob(ws).job; const aCr = jCr.attempts[jCr.attempts.length - 1];
-  ok(rCr.outcome !== "applied" && aCr.failureCode === "evidence-mismatch" && aCr.failureDetail && aCr.failureDetail.matchAfter === "crlf" && aCr.failureDetail.inExcerpt === true, "줄 끝만 다른 창 안 인용=거부(종전)·진단 inExcerpt=발송 스냅샷 기준 true (" + JSON.stringify(aCr.failureDetail) + ")");
+  ok(rCr.outcome === "applied" && !(aCr.droppedItems || []).length, "LF 파일을 CRLF 로 적은 인용=통과·적용(종전 거부) (" + rCr.outcome + "/" + rCr.reason + " · " + JSON.stringify(aCr.droppedItems || []) + ")");
+  ok(MB.ensureQueue(ws, PM) === true, "(전제) 큐 재작성");
+  fs.writeFileSync(path.join(ws, "src", "one.js"), "const a = 1;\r\nconst b = 2;\r\nconst c = 3;\r\n"); // Windows 줄 끝 파일(코덱드라이버와 같은 꼴)
+  let seenCrlf = "";
+  const adWin = (ctx) => { seenCrlf = ctx.excerptBodies instanceof Map ? String(ctx.excerptBodies.get("src/one.js") || "") : ""; return { ok: true, result: { schema: "enrich-result-v1", items: [
+    { op: "add_evidence", targetId: nodeId, payload: { evidence: { kind: "code", ref: "src/one.js", note: "win" } }, evidence: [{ file: "src/one.js", quote: "const b = 2;\nconst c = 3;" }] },
+  ] } }; };
+  const rWin = ME.runEnrich(ws, { ws, slot: "ko", mode: "self", readiness: READY, adapters: { self: adWin }, trigger: "test" });
+  const jWin = ME.readEnrichJob(ws).job; const aWin = jWin.attempts[jWin.attempts.length - 1];
+  ok(seenCrlf.includes("const b = 2;\r\nconst c = 3;"), "(전제) 담당이 받은 발췌는 원문 줄 끝(CRLF) 그대로");
+  ok(rWin.outcome === "applied" && !(aWin.droppedItems || []).length && aWin.citation && aWin.citation.inExcerpt === 1, "★CRLF 파일의 여러 줄을 LF 로 적은 인용=통과·적용·인용 측정 창 안 1/1 (" + rWin.outcome + "/" + rWin.reason + " · " + JSON.stringify(aWin.droppedItems || []) + ")");
+  ok(ME.quoteInFile("a\r\nb", "a\nb") === true && ME.quoteInFile("a\nb", "a\r\nb") === true && ME.quoteInFile("a\rb", "a\nb") === true && ME.quoteInFile("xabcx", "abc") === true
+    && ME.quoteInFile("  a\n  b", "a\nb") === false && ME.quoteInFile("a   b", "a b") === false && ME.quoteInFile("abc", "zzz") === false && ME.quoteInFile("abc", "") === false && ME.quoteInFile(null, "a") === false,
+    "근거 실재 판정=원문 그대로·줄 끝만 다름만(들여쓰기·공백 차이·없는 문장·빈 인용·판독 실패는 아님)");
+  {
+    const meSrc = fs.readFileSync(path.join(__dirname, "..", "bridge", "map-enrich.js"), "utf8");
+    const epSrc = fs.readFileSync(path.join(__dirname, "..", "bridge", "enrich-providers.js"), "utf8");
+    ok(/if \(!quoteInFile\(body, cv\.quote\)\)/.test(meSrc) && /if \(!quoteInFile\(rec\.body, cv\.quote\)\)/.test(meSrc) && !/\.includes\(cv\.quote\)/.test(meSrc), "응답 관문·변환 시점 재실증이 같은 판정 함수(원문 그대로 포함 비교 잔존 0)");
+    ok(/inFile9 = ME9\.quoteInFile/.test(epSrc) && /!inFile9\(rec9\.body, c\.quote\)/.test(epSrc) && !/rec9\.body\.includes\(c\.quote\)/.test(epSrc), "판정 담당 claim 인용도 같은 판정 함수(못 불러오면 종전 원문 그대로)");
+  }
+  // 불일치 진단의 발췌 위치=발송 스냅샷(검증 1판 보완): 창 안 원문을 들여쓰기만 바꿔 인용 → 거부(보이는 원문 차이는 종전대로)되되 inExcerpt true
+  ok(MB.ensureQueue(ws, PM) === true, "(전제) 큐 재작성");
+  fs.writeFileSync(path.join(ws, "src", "blankhead.js"), "\n".repeat(4100) + "module.exports = 45;\n");
+  const adTr = () => ({ ok: true, result: { schema: "enrich-result-v1", items: [
+    { op: "add_evidence", targetId: nodeId, payload: { evidence: { kind: "code", ref: "src/blankhead.js", note: "indent" } }, evidence: [{ file: "src/blankhead.js", quote: "  module.exports = 45;" }] },
+  ] } });
+  const rTr = ME.runEnrich(ws, { ws, slot: "ko", mode: "self", readiness: READY, adapters: { self: adTr }, trigger: "test" });
+  const jTr = ME.readEnrichJob(ws).job; const aTr = jTr.attempts[jTr.attempts.length - 1];
+  ok(rTr.outcome !== "applied" && aTr.failureCode === "evidence-mismatch" && aTr.failureDetail && aTr.failureDetail.matchAfter === "trim" && aTr.failureDetail.inExcerpt === true, "들여쓰기만 다른 창 안 인용=거부(종전)·진단 inExcerpt=발송 스냅샷 기준 true (" + JSON.stringify(aTr.failureDetail) + ")");
   ok(ME.quoteInExcerpt("// e line 160\n// e line 161", "// e line 1\n") === false && ME.quoteInExcerpt("  x\n  y", "x\ny") === true && ME.quoteInExcerpt("a\r\nb", "a\nb") === true, "발췌 안 판정=줄 구조 보존 단계만(공백 접기 가짜 일치 배제)");
   const base = ME.readConsumedBaseline(ws);
   ok(!!base && base.head && ME.excerptBaseRefFor(ws, { basis: { kind: "git" } }) === base.head && ME.excerptBaseRefFor(ws, { basis: { kind: "historyless" } }) === null, "발췌 기준점=소화 기준점 커밋(git 큐)·historyless=없음");

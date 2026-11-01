@@ -2255,14 +2255,59 @@ function computeChallengeView(recs: any[], now: number, unacked?: Set<string>): 
 
 // 무결성 신호: 브릿지(verify-guard)가 '검증 미완' 등을 integrity.json에 기록 → 여기서 읽어 상태바/대시보드로 가시화.
 // 단순 게이트(차단)로 끝내지 않고 사람에게 보이게 하는 채널의 소비자 쪽. 포맷은 contract-lib과 공유.
-interface IntegrityEvent { id: string; ts?: string; kind?: string; severity?: string; detail?: string; detailKo?: string; detailEn?: string; ack?: boolean; session?: string; workspace?: string; repoKey?: string; sig?: string }
+interface IntegrityEvent { id: string; ts?: string; kind?: string; severity?: string; detail?: string; detailKo?: string; detailEn?: string; ack?: boolean; session?: string; workspace?: string; repoKey?: string; sig?: string; stopScope?: string }
 function readIntegrity(): IntegrityEvent[] {
   try { const d = JSON.parse(fs.readFileSync(INTEGRITY_FILE, "utf8")); return Array.isArray(d.events) ? d.events : []; } catch { return []; }
 }
 // 창 격리: integrity.json도 모든 창이 공유하는 한 파일이라, 필터 없이 보이면 '다른 창'의 검증 미완/근거의심
 // 경보가 내 상태바·대시보드에 새어 보인다(phase와 같은 누수). 이 창 워크스페이스 것만 보여준다(표시 전용 — ack는
 // id로 처리하므로 원본 목록은 안 건드림). 모든 appendIntegrityEvent 기록부가 workspace를 넣음.
-function readVisibleIntegrity(ws: string | null): IntegrityEvent[] {
+// [PERF-UI-RULES-FIXES §6 · 사용자 결정 2026-11-01 '할 일 있을 때만 경고'] 작업 단계 멈춤 경보는 그 폴더의 지금 상태가 사람 몫일 때만 경고로 보인다.
+// 스스로 다시 시도할 예정(자동 재시도 1회 남음 · 코드가 바뀌면 재개 · 다음 실행에 재개 · 준비 회복 임박 등)이거나 다시 시도가 진행 중이면 정보 등급으로 보인다
+// (배너·상태바·개요 합산은 경고만 셈 — 경고가 떴는데 그 자리에 할 일·버튼·이동이 없던 어긋남 봉합). 판정은 카드·개요와 같은 사람 몫 판정(enrichHumanActionState).
+// 반환 true=사람 몫(경고 그대로) · false=스스로 다시 시도 예정/진행 중(정보로) · null=판단 못함(종전대로 경고 — 상태를 못 읽는데 경고를 숨기지 않음).
+// 다시 시도마저 실패해 사람 몫이 되면 실행기가 새 사건으로 경보를 다시 띄우고, 그때는 이 판정이 true 라 경고로 보인다.
+// 순수 함수(시험 대상 · 단일 정본): 카드의 자동 보강 보기(consentSt · job.phase · humanAction)에서 경보 판정을 끌어낸다.
+// [§6 · 검증 1판 blocker f-091f7d31] 대시보드 한 번의 갱신에서는 카드가 이미 계산한 보기를 그대로 넘긴다 — 경보·카드·개요가
+// 한 번 읽은 작업·동의·준비 상태(정기 처리 스냅샷)를 함께 써서, 두 판독 사이에 자동 재점검이 끝나도 서로 어긋나지 않는다.
+export function enrichAlertActFromView(ev: any): boolean | null {
+  if (!ev || ev.consentSt !== "ok" || !ev.job) return null; // 3트랙 꺼짐·동의 못 읽음·작업 보기 없음=판단 못함
+  if (ev.job.phase === "open") return false; // 다시 시도가 진행 중(스스로 다시 시도한 차례 포함)
+  if (ev.job.phase !== "parked" || ev.humanAction === undefined) return null; // 작업 끝남·작업 기록 못 읽음 등
+  return ev.humanAction !== null;
+}
+// 카드가 없는 표시 경로(상태바·'확인함')용: 그 순간의 작업·동의·준비 상태를 읽어 카드와 같은 재료·같은 판정 함수로 보기를 만든다.
+function enrichJobAlertActionable(ws: string): boolean | null {
+  try {
+    const CLx: any = bridgeLib();
+    if (!CLx || typeof CLx.resolveScoutRepo !== "function") return null;
+    const c0 = loadContract(ws);
+    if (c0.scoutMode !== "on") return null;
+    const ME9: any = require(path.join(BRIDGE_DIR, "map-enrich.js"));
+    const repo9 = (CLx.resolveScoutRepo(ws, c0) || {}).repo || ws;
+    const lang9 = loadLangExt();
+    const c9 = ME9.readEnrichConsent(repo9);
+    if (c9.st !== "ok") return enrichAlertActFromView({ consentSt: c9.st });
+    const jr9 = ME9.readEnrichJob(repo9);
+    if (jr9.st !== "ok" || !jr9.job) return enrichAlertActFromView({ consentSt: c9.st, job: { phase: jr9.st } });
+    const job9 = jr9.job;
+    if (job9.phase !== "parked") return enrichAlertActFromView({ consentSt: c9.st, job: { phase: job9.phase } });
+    const g9 = ME9.findGrant(c9, ws, lang9);
+    const gJob0 = ME9.findGrant(c9, job9.configWs || ws, job9.slot || lang9);
+    let rv: any = null;
+    try { rv = CLx.mapReadinessView ? CLx.mapReadinessView({ precisionFpNow: precisionFpNowExt(), selfFpNow: selfFpNowExt() }) : null; annotateAutoReprobe(ws, rv); } catch { rv = null; } // 대시보드 준비 보기와 같은 재료(자동 재점검 '실제로 열림' 표시 포함 · 읽기만)
+    return enrichAlertActFromView({ consentSt: c9.st, job: { phase: job9.phase }, humanAction: enrichHumanActionState(job9, rv, c9.st, g9, gJob0) });
+  } catch { return null; }
+}
+// 순수 함수(시험 대상): 작업 단계 멈춤 경보(미확인 경고)를 판정에 따라 정보 등급 복사본으로 — 장부 원본은 그대로
+export function gateEnrichJobAlert(e: any, actionable: boolean | null, en: boolean): any {
+  if (!e || e.kind !== "enrich-parked" || e.stopScope !== "job" || e.ack || e.severity !== "warning" || actionable !== false) return e;
+  const ko = "자동 보강이 멈췄지만 스스로 다시 시도해요 — 지금 하실 일은 없어요(지도 카드의 '다음 자동 계기' 참고).";
+  const enT = "Auto-enrichment paused, but it retries on its own — nothing to do right now (see 'Next automatic trigger' on the map card).";
+  return { ...e, severity: "info", detail: en ? enT : ko, detailKo: ko, detailEn: enT };
+}
+// actIn: 같은 갱신에서 카드가 이미 계산한 경보 판정(enrichAlertActFromView) — 넘기면 따로 읽지 않는다(undefined=이 함수가 그 순간 상태로 판정)
+function readVisibleIntegrity(ws: string | null, actIn?: boolean | null): IntegrityEvent[] {
   if (!ws) return []; // 폴더 없는 빈 창 → 전역 경보 누수 차단
   // detail은 '기록 시점 언어'로 저장된 데이터 — 표시 소비자(상태바 툴팁·대시보드 배너)가 모두 이 함수를 거치므로,
   // 여기 한 곳에서 현재 언어로 현지화한 '복사본'을 준다(원본 integrity.json은 안 건드림 — ack는 id로 처리라 무관).
@@ -2270,10 +2315,16 @@ function readVisibleIntegrity(ws: string | null): IntegrityEvent[] {
   // [HARNESS-STRUCTURE-2026-09-11 §B1 · ab-1] 저장소 결속 경보(citation-mismatch)는 현재 정찰 저장소 표식과 일치할 때만 보인다 —
   // 같은 폴더에서 정찰 대상이 바뀌면 이전 저장소의 인용 불일치가 새 저장소 화면에 새지 않는다. 표식 계산은 bridge 의 repoKeyOf(단일 산식).
   const rkNow = (() => { try { const CLr: any = require(path.join(BRIDGE_DIR, "contract-lib.js")); return String(CLr.repoKeyOf(scoutTargetFor(ws).repo) || ""); } catch { return ""; } })();
+  let act9: boolean | null | undefined = actIn; // 넘겨받지 않았으면 이 폴더 작업 단계 멈춤 경보가 있을 때만 한 번 판정(평소 비용 0)
   return readIntegrity()
     .filter((e) => !e.workspace || normWs(e.workspace) === normWs(ws))
     .filter((e) => e.kind !== "citation-mismatch" || (!!rkNow && String(e.repoKey || "") === rkNow))
-    .map((e) => ({ ...e, detail: localizeIntegrityDetail(e, en) }));
+    .map((e) => {
+      const x = { ...e, detail: localizeIntegrityDetail(e, en) };
+      if (e.kind !== "enrich-parked" || e.stopScope !== "job" || e.ack || e.severity !== "warning") return x;
+      if (act9 === undefined) act9 = enrichJobAlertActionable(ws); // §6: 사람 몫일 때만 경고
+      return gateEnrichJobAlert(x, act9, en);
+    });
 }
 
 // ── 탭2 검증 통계: verdicts.jsonl(append-only)을 읽어 기간별 분포·전환·히트맵으로 집계 ──
@@ -3157,7 +3208,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     observeRunLock: (repoKey) => observeMapRunLock(repoKey),
   });
 
-  return {
+  const st9 = {
     workspace: ws,
     linkedId,
     implementerId,
@@ -3288,7 +3339,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     modelsCacheNote,
     sessionDiag,
     // scope·scoutMaps는 낡은 지도 계산이 함께 쓰므로 위에서 상수로 뽑는다(아래 scoutMapStale 참조)
-    integrity: readVisibleIntegrity(ws),
+    integrity: [] as IntegrityEvent[], // 아래(객체 완성 뒤)에서 같은 갱신의 카드 판정으로 채운다 — §6 검증 1판 blocker f-091f7d31
     live: computeLiveStage(linkedId),
     verifyTimeoutMin: clampVerifyTimeout(links.settings?.verifyTimeoutMin),
     verifyStats: readVerifyStats(ws), // 탭2 검증 통계(기간별 분포·전환·히트맵) — 이 폴더(ws) 기준
@@ -3421,6 +3472,10 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     hasTestsDir: !!ws && (fs.existsSync(path.join(ws, "tests")) || fs.existsSync(path.join(ws, "test"))),
     envelope: up.envelope, // [PERF §2 P3] 정기 처리가 이 차례에 계산한 수칙서 보기(자동 처리 포함) · 거버넌스 증분 1 — 검증 경계(정찰·MAP과 무관한 '검증' 계층: 2트랙 포함·매 푸시 신선 계산=승인 후 캐시 지연 없음)
   };
+  // [§6 · 검증 1판 blocker f-091f7d31] 경보는 같은 갱신의 카드 판정(st9.enrich — 정기 처리의 준비 상태 스냅샷·한 번 읽은 작업·동의)으로 —
+  // 경보 등급 · 카드 단계 버튼 · 개요 '자동 보강 멈춤 →'이 한 판정에서 나온다(두 판독 사이에 자동 재점검이 끝나도 어긋나지 않음)
+  st9.integrity = readVisibleIntegrity(ws, enrichAlertActFromView(st9.enrich));
+  return st9;
 }
 
 // 최신 지도가 '지금 변경 중인 파일들'보다 오래됐는지 — 지도 생성 시각과 seed 파일 수정 시각의 단순 비교(≤8개 stat, 저비용).
@@ -7081,6 +7136,14 @@ class Dashboard {
     var tail=steps.indexOf("retry")>=0?T(" — 다시 시도는 담당을 다시 불러 사용량이 들어요"," — Retry calls the provider again (uses quota)"):steps[0]==="probe"?T(" — 통과하면 스스로 다시 시작해요"," — it restarts on its own once that passes"):T(" — 동의하면 스스로 다시 시작해요"," — it restarts on its own once you consent");
     return names+tail;
   }
+  // [§6 · 사용자 결정 2026-11-01 '버튼을 맨 위 따로'] 버튼 곁 한 줄 요약 — 긴 설명(지금 상태·다음 자동 계기·지금 하실 일·기록)은 접힌 '자세히'로
+  var PARK_SUMMARY={ probeRetry:["① 준비 점검을 통과시킨 뒤 ② 다시 시도를 눌러 주세요","pass the readiness check ① first, then press Retry ②"], probe:["준비 점검을 통과하면 스스로 다시 시작해요","it restarts on its own once the readiness check passes"], retry:["누르면 담당을 다시 불러 물어요(사용량이 들어요)","pressing it asks the provider again (uses quota)"], retrySame:[" · 마지막 실패 뒤 파일이 그대로라 같은 이유로 또 버려질 수 있어요"," · files are unchanged since the last failure, so it may be discarded for the same reason"], consent:["동의하면 스스로 다시 시작해요","it restarts on its own once you consent"], wait:["지금 하실 일은 없어요 — ","nothing to do right now — "] };
+  function parkSummary(steps, job){
+    if(steps.length===2) return T(PARK_SUMMARY.probeRetry[0],PARK_SUMMARY.probeRetry[1]);
+    if(steps.length===1){ var h=PARK_SUMMARY[steps[0]]; var t=h?T(h[0],h[1]):""; if(steps[0]==="retry"&&job&&job.todo==="retry-same") t+=T(PARK_SUMMARY.retrySame[0],PARK_SUMMARY.retrySame[1]); return t; }
+    var na=NEXT_AUTO_TEXT[String((job&&job.nextAuto)||"")];
+    return T(PARK_SUMMARY.wait[0],PARK_SUMMARY.wait[1])+(na?T(na[0],na[1]):T("아래 '자세히'를 보세요","see Details below"));
+  }
   // 반환 null=자료에 새 칸이 없음(호출자가 종전 한 줄 문구로) · 그 밖 {state,next,todo,steps}
   function enrichParkLines(job, readiness, modeNow, consented){
     if(!job||typeof job.nextAuto!=="string"||typeof job.todo!=="string") return null;
@@ -9113,38 +9176,48 @@ class Dashboard {
               if(en9.job.calls.line) rec9+=" · "+en9.job.calls.line;
               if(en9.job.calls.citation) rec9+=" · "+en9.job.calls.citation;
             }
-            let todoLn9=null; // 보류 세 줄일 때 '다시 시도' 버튼이 붙을 줄(③ 지금 하실 일)
+            let actLn9=null; // [§6] 보류일 때 단계 버튼이 놓일 줄 — 제목 바로 아래, 설명과 떨어진 자기 줄
             if(pl9){
               const hd9=document.createElement("div"); hd9.textContent=msg; st9.appendChild(hd9);
+              // [§6 · 사용자 결정 2026-11-01 '버튼을 맨 위 따로'] 버튼은 제목 바로 아래 자기 줄에 크게(긴 설명 문장 끝에 붙이면 줄이 접혀 문장 사이에 묻혔다 — 사용자 실보고)
+              // · 곁에는 한 줄 요약만 · 세 줄 설명과 기록은 접힌 '자세히'(열고 닫은 상태는 다시 그려도 유지)
+              actLn9=document.createElement("div"); actLn9.setAttribute("data-park-actions","1"); actLn9.style.cssText="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 4px 10px";
+              st9.appendChild(actLn9);
+              const det9=keyedDetails("enrichParkDetail", T("자세히 — 지금 상태 · 다음 자동 계기 · 지금 하실 일","Details — now · next automatic trigger · what to do"));
+              det9.style.cssText="margin:2px 0 0 10px";
               [[T("지금 상태","Now"),pl9.state],[T("다음 자동 계기","Next automatic trigger"),pl9.next],[T("지금 하실 일","What to do now"),pl9.todo]].forEach(function(r9){
                 const ln=document.createElement("div"); ln.style.paddingLeft="10px";
                 const lb=document.createElement("span"); lb.style.fontWeight="600"; lb.textContent=r9[0]+": "; ln.appendChild(lb);
-                ln.appendChild(document.createTextNode(r9[1])); st9.appendChild(ln); todoLn9=ln;
+                ln.appendChild(document.createTextNode(r9[1])); det9.appendChild(ln);
               });
-              if(rec9){ const rl=document.createElement("div"); rl.style.cssText="padding-left:10px;opacity:.75;font-size:11px"; rl.textContent=T("기록: ","Records: ")+rec9.replace(/^ · /,""); st9.appendChild(rl); }
+              if(rec9){ const rl=document.createElement("div"); rl.style.cssText="padding-left:10px;opacity:.75;font-size:11px"; rl.textContent=T("기록: ","Records: ")+rec9.replace(/^ · /,""); det9.appendChild(rl); }
+              st9.appendChild(det9);
             } else st9.textContent=msg+rec9;
             const reTitle9=(jp==="parked"&&en9.job&&en9.job.lastFailure&&["response","validation","conversion"].includes(String(en9.job.lastFailure.stage||"")))
               ? T("지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 파일 내용이나 답의 문장은 다시 보내지 않아요.","Re-asks with the machine classification of what was dropped from the previous answer — no file contents or answer sentences are re-sent.") : ""; // 묶음 4(사용자 결정 D4-2 ㄱ)
             const awaitQ9=(en9.awaitingVerification||0)>0||(en9.previousRunAwaiting||0)>0;
             if(pl9){
-              // [§4 (나)(다)(라) · D-3] 보류 세 줄 — '지금 하실 일' 줄에 단계 버튼을 실제 이름 순서로 붙인다. 첫 단계만 기본(강조) 모양 · 개요에서 오면 첫 단계 버튼이 반짝임.
+              // [§4 (나)(다)(라) · D-3 · §6] 단계 버튼을 실제 이름 순서로 제목 아래 버튼 줄에 둔다. 첫 단계만 기본(강조) 모양 · 개요에서 오면 첫 단계 버튼이 반짝임.
               // 단계에 없는 '다시 시도'는 그리지 않는다(스스로 다시 시작 · 점검만 · 동의만이면 눌러도 같은 이유로 다시 멈추거나 필요 없음).
               pl9.steps.forEach(function(k9,i9){
-                const sb=document.createElement("button"); sb.type="button"; sb.className=i9===0?"":"secondary"; sb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+                const sb=document.createElement("button"); sb.type="button"; sb.className=i9===0?"":"secondary"; sb.style.cssText="font-size:12.5px;font-weight:600;padding:5px 14px"; // §6: 설명 글자보다 크게
                 sb.textContent=(pl9.steps.length>1?STEP_NUM[i9]+" ":"")+stepLabel(k9, modeNow);
                 if(i9===0){ sb.setAttribute("data-attn","enrich-step"); markAttn(sb); }
                 if(k9==="probe") sb.addEventListener("click", function(){ sb.disabled=true; sb.textContent=T("점검 중…","Checking…"); vscode.postMessage({type:"runMapProbe", ws:cardWs9, lang:cardSlot9}); });
                 else if(k9==="retry"){ if(reTitle9) sb.title=reTitle9; sb.addEventListener("click", function(){ sb.disabled=true; vscode.postMessage({type:"retryEnrich", ws:cardWs9, lang:cardSlot9}); }); }
                 else if(k9==="consent") sb.addEventListener("click", function(){ sb.disabled=true; if(modeNow==="self") vscode.postMessage({type:"grantEnrichSelf", ws:cardWs9, lang:cardSlot9}); else vscode.postMessage({type:"setMapMode", mode:modeNow, lang:cardSlot9, ws:cardWs9}); }); // 유료 담당=같은 담당 다시 고르기와 같은 확인 창·동의 기록(이미 고른 담당 버튼은 '이미 선택돼 있어요'로 끝나 동의할 길이 없었다)
-                todoLn9.appendChild(sb);
+                actLn9.appendChild(sb);
               });
               // 확인 대기 항목은 '다시 시도'로만 새 확인을 부른다(정기 실행은 저장된 답만 마무리) — 단계에 다시 시도가 있으면 그 버튼이 같은 일을 하므로 하나만
               if(awaitQ9&&pl9.steps.indexOf("retry")<0){
-                const qb=document.createElement("button"); qb.type="button"; qb.className="secondary"; qb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+                const qb=document.createElement("button"); qb.type="button"; qb.className="secondary"; qb.style.cssText="font-size:12.5px;font-weight:600;padding:5px 14px";
                 qb.textContent=T("확인 대기 다시 시도","Retry verification queue");
                 qb.addEventListener("click", function(){ qb.disabled=true; vscode.postMessage({type:"retryEnrich", ws:cardWs9, lang:cardSlot9}); });
-                todoLn9.appendChild(qb);
+                actLn9.appendChild(qb);
               }
+              // 버튼 곁 한 줄 요약(버튼이 없으면 이 줄만 — '지금 하실 일은 없어요 — <다음 자동 계기>')
+              const sm9=document.createElement("span"); sm9.setAttribute("data-park-summary","1"); sm9.style.cssText=pl9.steps.length?"font-size:12px;color:var(--vscode-foreground)":"font-size:12px";
+              sm9.textContent=parkSummary(pl9.steps, en9.job); actLn9.appendChild(sm9);
             } else {
             if(!consented&&modeNow==="self"&&en9.consentSt!=="damaged"){
               const cb=document.createElement("button"); cb.type="button"; cb.className="secondary"; cb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";

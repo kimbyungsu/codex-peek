@@ -373,6 +373,10 @@ function askVerifierResolution(req) {
     // 해소 레코드 조립(blocker③ ab-3 — 결손 claim 세탁 금지): strict — file이 제시 근거 안·locator 실문자열·
     // stance 정확 열거·quote가 '호출 전 캡처 원문'에 실존해야만 유효. 보정(기본값 채움) 전면 금지 — 이형은
     // 그 claim 폐기. support인데 유효 지지 claim 0=null(no-verifier park — 불완전 증명으로 적용 금지).
+    // 인용 실재=응답 관문과 같은 정본(map-enrich quoteInFile — 원문 그대로 또는 줄 끝만 다름 · D-2026-11-01-enrich-quote-line-ends).
+    // 실행기 쪽 함수를 못 불러오면 원문 그대로 포함만 인정(종전 · 느슨해지지 않는 쪽).
+    let inFile9 = (b, q) => b.includes(q);
+    try { const ME9 = require(path.join(BR, "map-enrich.js")); if (typeof ME9.quoteInFile === "function") inFile9 = ME9.quoteInFile; } catch { /* 종전 규칙 */ }
     const claims = (Array.isArray(pr.result.claims) ? pr.result.claims : []).map((c) => {
       if (!c || typeof c !== "object") return null;
       const f9 = String(c.file || "");
@@ -380,7 +384,7 @@ function askVerifierResolution(req) {
       if (!rec9) return null; // 제시 근거 밖·판독 불가=폐기
       if (typeof c.locator !== "string" || !c.locator.trim()) return null;
       if (c.stance !== "support" && c.stance !== "rebut") return null;
-      if (typeof c.quote !== "string" || !c.quote || !rec9.body.includes(c.quote)) return null; // 2차 blocker②(ab-3): 인용 실증='실제 전송한 발췌' 기준 — Verifier가 못 본 4,000자 이후 인용은 증명 불인정
+      if (typeof c.quote !== "string" || !c.quote || !inFile9(rec9.body, c.quote)) return null; // 2차 blocker②(ab-3): 인용 실증='실제 전송한 발췌' 기준 — Verifier가 못 본 4,000자 이후 인용은 증명 불인정
       return { file: f9, contentHash: rec9.sha, locator: c.locator.slice(0, 200), stance: c.stance }; // 해시=호출 전 캡처한 전체 파일(P2 적용 시점 재검증과 같은 축)
     }).filter(Boolean);
     if (pr.result.verdict === "support" && !claims.some((c) => c.stance === "support")) return null;

@@ -2356,7 +2356,7 @@ function runAttempt(repo, o, env, st, provider) {
         try { body = fs.readFileSync(path.join(repo, cv.file), "utf8"); } catch { body = null; }
         // 파일을 못 읽은 것과 인용이 안 맞는 것은 사용자가 할 일이 다르다 — 두 코드로 나눈다(설계 상의 결론).
         if (body === null) { bad = { code: "evidence-unreadable", file: cv.file, reason: "evidence-unreadable: " + cv.file + " 판독 불가" }; break; }
-        if (!body.includes(cv.quote)) {
+        if (!quoteInFile(body, cv.quote)) { // 원문 그대로 또는 줄 끝만 다름(D-2026-11-01-enrich-quote-line-ends)
           let nowSha = null; try { nowSha = crypto.createHash("sha1").update(fs.readFileSync(path.join(repo, cv.file))).digest("hex"); } catch { nowSha = null; }
           const fileChanged = preSha.has(cv.file) && preSha.get(cv.file) !== null && preSha.get(cv.file) !== nowSha;
           const sensitive = !!(EPx && typeof EPx.isSensitiveEnrichPath === "function" && EPx.isSensitiveEnrichPath(cv.file));
@@ -2583,7 +2583,7 @@ function convertItem(repo, env, j, a, item, index, rev) {
   for (const cv of cites) {
     const rec = readOnce(cv.file);
     if (!rec) return { ok: false, kind: "evidence", code: "evidence-unreadable", file: cv.file, errors: ["근거 실패(변환 시점 재실증): " + cv.file + " 판독 불가"] };
-    if (!rec.body.includes(cv.quote)) return { ok: false, kind: "evidence", code: "evidence-mismatch", file: cv.file, errors: ["근거 실패(변환 시점 재실증): " + cv.file + " 인용 불일치"] };
+    if (!quoteInFile(rec.body, cv.quote)) return { ok: false, kind: "evidence", code: "evidence-mismatch", file: cv.file, errors: ["근거 실패(변환 시점 재실증): " + cv.file + " 인용 불일치"] }; // 응답 관문과 같은 판정(줄 끝만 다름=실재)
   }
   const fileHashOf = (ref) => { const rec = readOnce(ref); return rec ? rec.sha : null; }; // 같은 판독의 sha가 P2 결속에 실림
   let evExtra = a.cursor && Array.isArray(a.cursor.evExtra) ? [...a.cursor.evExtra] : [];
@@ -2690,6 +2690,15 @@ function quoteMatchAfter(body, quote) {
 function quoteInExcerpt(body, quote) {
   const m = quoteMatchAfter(body, quote);
   return m === "exact" || m === "crlf" || m === "trim";
+}
+// 근거 실재 판정(응답 검증 관문·변환 시점 재실증·판정 담당 claim 의 단일 정본 — D-2026-11-01-enrich-quote-line-ends):
+// 원문 그대로이거나 줄 끝 문자(CRLF/CR ↔ LF)만 다르면 실재로 본다. 2026-11-01 실사고(코덱드라이버 · Windows 줄 끝 파일):
+// 담당이 여러 줄 인용을 LF 로 돌려줘 세 시도 15항목이 전부 '인용 불일치'로 버려지고 다시 시도도 같은 이유로 끝나지 않았다 —
+// 줄 끝은 보이지 않는 문자라 담당이 되돌려 줄 수 없고 내용도 아니다. 줄 앞뒤 공백·공백 전체(trim·whitespace)는 보이는 원문이라
+// 종전대로 그대로를 요구한다(ab-3 근거 위조 관문의 범위 유지 · 실패 뒤 진단은 evidenceMismatchDetail 그대로).
+function quoteInFile(body, quote) {
+  const m = quoteMatchAfter(body, quote);
+  return m === "exact" || m === "crlf";
 }
 function evidenceMismatchDetail(body, quote, opts = {}) {
   const q = String(quote || "");
@@ -3014,6 +3023,6 @@ function cliMain(argv) {
   return r.outcome === "applied" || r.outcome === "settled" || r.outcome === "noop" ? 0 : r.outcome === "busy" ? 3 : 1;
 }
 
-module.exports = { slotOf, readEnrichStop, readEnrichStopEx, clearEnrichStop, closeEnrichAlerts, settleEnrichStop, settleEnrichStopOff, labelKeyOf, stopFileFor, notifyEnrichParked, staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
+module.exports = { slotOf, readEnrichStop, readEnrichStopEx, clearEnrichStop, closeEnrichAlerts, settleEnrichStop, settleEnrichStopOff, labelKeyOf, stopFileFor, notifyEnrichParked, staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, quoteInFile, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
 
 if (require.main === module) process.exit(cliMain(process.argv));

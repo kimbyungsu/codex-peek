@@ -88,7 +88,9 @@ console.log("[5] 호스트 배선 — 실제 저장소 1회 해석·P9 결과 �
 // 실행 순서를 확인하는 것이므로, OS와 무관하게 같은 LF 문자열로 맞춘 뒤 범위를 자른다.
 const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8").replace(/\r\n?/g, "\n");
 const setupStart = ext.indexOf("const mapActualRepo =");
-const setup = ext.slice(setupStart, ext.indexOf("\n  return {\n    workspace:", setupStart));
+const setupEnd = ext.indexOf("\n  const st9 = {\n    workspace:", setupStart); // §6(검증 1판 blocker f-091f7d31): 상태 객체를 만든 뒤 경보 칸을 채우고 돌려준다
+if (setupStart < 0 || setupEnd < 0) throw new Error("호스트 배선 구간 기준을 못 찾음(상태 객체 시작 모양이 바뀜)");
+const setup = ext.slice(setupStart, setupEnd);
 // [PERF-UI-RULES-FIXES-2026-10-30 §2 P3] 지도 대기 자동 반영(sweep)은 정기 처리(runStateUpkeep)로 옮겼다 — 화면 계산은 그 결과(up.intentBase)만 쓴다.
 const upkeep = ext.slice(ext.indexOf("function runStateUpkeep("), ext.indexOf("function computeState("));
 const mapRepoFn = ext.slice(ext.indexOf("function mapActualRepoFor("), ext.indexOf("function runStateUpkeep("));
