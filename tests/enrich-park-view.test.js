@@ -543,8 +543,10 @@ console.log("[6d] 확장 — 지도 카드 버튼의 대상 프로젝트 결속(
   const dp = pick(outSrc, "function displayedProjectWs("), bw = pick(outSrc, "function boundCardWs("), nw = pick(outSrc, "function normWs(");
   ok(dp.length > 0 && bw.length > 0 && nw.length > 0, "컴파일 산출물에서 결속 함수 추출 가능");
   const warns = [];
+  // 경로 규칙=Windows(path.win32) — 이 시험의 폴더 표기(드라이브 문자·역슬래시)는 Windows 상황이라 어느 운영체제에서 돌려도 같은 규칙으로 본다
+  // (리눅스 CI 에서 path.posix 로 돌면 역슬래시를 구분자로 보지 않아 '같은 폴더' 판정이 달라졌다 — 2026-11-02 릴리스 전 리눅스 컨테이너 체인에서 발견)
   const mkB = (folders, active) => new Function("vscode", "tE", "path", "dashboardWorkspace", nw + "\n" + dp + "\n" + bw + "\nreturn boundCardWs;")(
-    { workspace: { workspaceFolders: folders.map((f) => ({ uri: { fsPath: f } })) }, window: { showWarningMessage(m) { warns.push(m); } } }, (ko) => ko, path, () => active);
+    { workspace: { workspaceFolders: folders.map((f) => ({ uri: { fsPath: f } })) }, window: { showWarningMessage(m) { warns.push(m); } } }, (ko) => ko, path.win32, () => active);
   const B = mkB(["D:\\proj-A", "D:\\proj-B"], "D:\\proj-B");
   ok(B("D:\\proj-A") === "D:\\proj-A" && warns.length === 0, "★활성 폴더가 B로 바뀌었어도 A 카드의 버튼은 A에(이 창에 A가 있으면)");
   ok(B("d:/proj-a/") === "d:/proj-a/" && warns.length === 0, "경로 표기(대소문자·구분자·끝 슬래시)가 달라도 같은 폴더로 인정");
