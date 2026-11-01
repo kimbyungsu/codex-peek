@@ -2255,7 +2255,7 @@ function computeChallengeView(recs: any[], now: number, unacked?: Set<string>): 
 
 // 무결성 신호: 브릿지(verify-guard)가 '검증 미완' 등을 integrity.json에 기록 → 여기서 읽어 상태바/대시보드로 가시화.
 // 단순 게이트(차단)로 끝내지 않고 사람에게 보이게 하는 채널의 소비자 쪽. 포맷은 contract-lib과 공유.
-interface IntegrityEvent { id: string; ts?: string; kind?: string; severity?: string; detail?: string; detailKo?: string; detailEn?: string; ack?: boolean; session?: string; workspace?: string; repoKey?: string; sig?: string; stopScope?: string }
+interface IntegrityEvent { id: string; ts?: string; kind?: string; severity?: string; detail?: string; detailKo?: string; detailEn?: string; ack?: boolean; session?: string; workspace?: string; repoKey?: string; sig?: string; stopScope?: string; pending?: "running" | "scheduled" }
 function readIntegrity(): IntegrityEvent[] {
   try { const d = JSON.parse(fs.readFileSync(INTEGRITY_FILE, "utf8")); return Array.isArray(d.events) ? d.events : []; } catch { return []; }
 }
@@ -2263,21 +2263,23 @@ function readIntegrity(): IntegrityEvent[] {
 // 경보가 내 상태바·대시보드에 새어 보인다(phase와 같은 누수). 이 창 워크스페이스 것만 보여준다(표시 전용 — ack는
 // id로 처리하므로 원본 목록은 안 건드림). 모든 appendIntegrityEvent 기록부가 workspace를 넣음.
 // [PERF-UI-RULES-FIXES §6 · 사용자 결정 2026-11-01 '할 일 있을 때만 경고'] 작업 단계 멈춤 경보는 그 폴더의 지금 상태가 사람 몫일 때만 경고로 보인다.
-// 스스로 다시 시도할 예정(자동 재시도 1회 남음 · 코드가 바뀌면 재개 · 다음 실행에 재개 · 준비 회복 임박 등)이거나 다시 시도가 진행 중이면 정보 등급으로 보인다
-// (배너·상태바·개요 합산은 경고만 셈 — 경고가 떴는데 그 자리에 할 일·버튼·이동이 없던 어긋남 봉합). 판정은 카드·개요와 같은 사람 몫 판정(enrichHumanActionState).
-// 반환 true=사람 몫(경고 그대로) · false=스스로 다시 시도 예정/진행 중(정보로) · null=판단 못함(종전대로 경고 — 상태를 못 읽는데 경고를 숨기지 않음).
-// 다시 시도마저 실패해 사람 몫이 되면 실행기가 새 사건으로 경보를 다시 띄우고, 그때는 이 판정이 true 라 경고로 보인다.
+// 스스로 다시 시도할 예정(자동 재시도 1회 남음 · 코드가 바뀌면 재개 · 다음 실행에 재개 · 준비 회복 임박 등)이거나 다시 시도가 진행 중이면 노란 경고 대신
+// 같은 자리(맨 위 경보 띠 · 개요 · 상태바)에 안내로 보인다 — [§6-5 · 사용자 결정 2026-11-02 '두 경우 다 경고 자리에 안내'] 결과가 나오기 전에 경고를 지워
+// 성공처럼 보이지 않게 한다: 진행 중="다시 시도 중 — 결과 기다리는 중" · 예정="스스로 다시 시도할 예정 — 하실 일 없음". 성공하면 실행기가 경보를 닫아 안내도 사라지고,
+// 실패해 사람 몫이 되면 이 판정이 true 라 노란 경고로 돌아온다. 판정은 카드·개요와 같은 사람 몫 판정(enrichHumanActionState).
+// 반환 true=사람 몫(경고 그대로) · "running"=다시 시도가 도는 중(안내) · "scheduled"=보류 중 스스로 다시 시도 예정(안내) · null=판단 못함(종전대로 경고 — 상태를 못 읽는데 경고를 숨기지 않음).
 // 순수 함수(시험 대상 · 단일 정본): 카드의 자동 보강 보기(consentSt · job.phase · humanAction)에서 경보 판정을 끌어낸다.
 // [§6 · 검증 1판 blocker f-091f7d31] 대시보드 한 번의 갱신에서는 카드가 이미 계산한 보기를 그대로 넘긴다 — 경보·카드·개요가
 // 한 번 읽은 작업·동의·준비 상태(정기 처리 스냅샷)를 함께 써서, 두 판독 사이에 자동 재점검이 끝나도 서로 어긋나지 않는다.
-export function enrichAlertActFromView(ev: any): boolean | null {
+type EnrichAlertAct = true | "running" | "scheduled" | null;
+export function enrichAlertActFromView(ev: any): EnrichAlertAct {
   if (!ev || ev.consentSt !== "ok" || !ev.job) return null; // 3트랙 꺼짐·동의 못 읽음·작업 보기 없음=판단 못함
-  if (ev.job.phase === "open") return false; // 다시 시도가 진행 중(스스로 다시 시도한 차례 포함)
+  if (ev.job.phase === "open") return "running"; // 다시 시도가 도는 중(누른 다시 시도 · 스스로 다시 시도한 차례) — 결과 전이라 '진행 중' 안내
   if (ev.job.phase !== "parked" || ev.humanAction === undefined) return null; // 작업 끝남·작업 기록 못 읽음 등
-  return ev.humanAction !== null;
+  return ev.humanAction !== null ? true : "scheduled";
 }
 // 카드가 없는 표시 경로(상태바·'확인함')용: 그 순간의 작업·동의·준비 상태를 읽어 카드와 같은 재료·같은 판정 함수로 보기를 만든다.
-function enrichJobAlertActionable(ws: string): boolean | null {
+function enrichJobAlertActionable(ws: string): EnrichAlertAct {
   try {
     const CLx: any = bridgeLib();
     if (!CLx || typeof CLx.resolveScoutRepo !== "function") return null;
@@ -2299,15 +2301,19 @@ function enrichJobAlertActionable(ws: string): boolean | null {
     return enrichAlertActFromView({ consentSt: c9.st, job: { phase: job9.phase }, humanAction: enrichHumanActionState(job9, rv, c9.st, g9, gJob0) });
   } catch { return null; }
 }
-// 순수 함수(시험 대상): 작업 단계 멈춤 경보(미확인 경고)를 판정에 따라 정보 등급 복사본으로 — 장부 원본은 그대로
-export function gateEnrichJobAlert(e: any, actionable: boolean | null, en: boolean): any {
-  if (!e || e.kind !== "enrich-parked" || e.stopScope !== "job" || e.ack || e.severity !== "warning" || actionable !== false) return e;
-  const ko = "자동 보강이 멈췄지만 스스로 다시 시도해요 — 지금 하실 일은 없어요(지도 카드의 '다음 자동 계기' 참고).";
-  const enT = "Auto-enrichment paused, but it retries on its own — nothing to do right now (see 'Next automatic trigger' on the map card).";
-  return { ...e, severity: "info", detail: en ? enT : ko, detailKo: ko, detailEn: enT };
+// 순수 함수(시험 대상): 작업 단계 멈춤 경보(미확인 경고)를 판정에 따라 '진행 중/다시 시도 예정' 안내 복사본으로(severity info · pending 칸) — 장부 원본은 그대로.
+// 안내는 경보 띠·개요·상태바가 노란 경고 자리에 그린다(경고로 세지 않음 · '확인함' 대상 아님 — 결과가 나오면 스스로 바뀜).
+export const ENRICH_PENDING_TEXT: Record<"running" | "scheduled", [string, string]> = {
+  running: ["자동 보강 다시 시도 중 — 결과를 기다리는 중이에요(성공하면 이 안내가 사라지고, 실패해 누르실 일이 생기면 노란 경고로 바뀌어요).", "Auto-enrichment is retrying — waiting for the result (this notice clears on success; if it fails and needs you, it turns back into a yellow warning)."],
+  scheduled: ["자동 보강이 멈췄지만 스스로 다시 시도할 예정이에요 — 지금 하실 일은 없어요(성공하면 이 안내가 사라지고, 실패해 누르실 일이 생기면 노란 경고로 바뀌어요).", "Auto-enrichment paused but will retry on its own — nothing to do right now (this notice clears on success; if it fails and needs you, it turns back into a yellow warning)."],
+};
+export function gateEnrichJobAlert(e: any, actionable: EnrichAlertAct | boolean, en: boolean): any {
+  if (!e || e.kind !== "enrich-parked" || e.stopScope !== "job" || e.ack || e.severity !== "warning" || (actionable !== "running" && actionable !== "scheduled")) return e;
+  const [ko, enT] = ENRICH_PENDING_TEXT[actionable];
+  return { ...e, severity: "info", pending: actionable, detail: en ? enT : ko, detailKo: ko, detailEn: enT };
 }
 // actIn: 같은 갱신에서 카드가 이미 계산한 경보 판정(enrichAlertActFromView) — 넘기면 따로 읽지 않는다(undefined=이 함수가 그 순간 상태로 판정)
-function readVisibleIntegrity(ws: string | null, actIn?: boolean | null): IntegrityEvent[] {
+function readVisibleIntegrity(ws: string | null, actIn?: EnrichAlertAct): IntegrityEvent[] {
   if (!ws) return []; // 폴더 없는 빈 창 → 전역 경보 누수 차단
   // detail은 '기록 시점 언어'로 저장된 데이터 — 표시 소비자(상태바 툴팁·대시보드 배너)가 모두 이 함수를 거치므로,
   // 여기 한 곳에서 현재 언어로 현지화한 '복사본'을 준다(원본 integrity.json은 안 건드림 — ack는 id로 처리라 무관).
@@ -2315,7 +2321,7 @@ function readVisibleIntegrity(ws: string | null, actIn?: boolean | null): Integr
   // [HARNESS-STRUCTURE-2026-09-11 §B1 · ab-1] 저장소 결속 경보(citation-mismatch)는 현재 정찰 저장소 표식과 일치할 때만 보인다 —
   // 같은 폴더에서 정찰 대상이 바뀌면 이전 저장소의 인용 불일치가 새 저장소 화면에 새지 않는다. 표식 계산은 bridge 의 repoKeyOf(단일 산식).
   const rkNow = (() => { try { const CLr: any = require(path.join(BRIDGE_DIR, "contract-lib.js")); return String(CLr.repoKeyOf(scoutTargetFor(ws).repo) || ""); } catch { return ""; } })();
-  let act9: boolean | null | undefined = actIn; // 넘겨받지 않았으면 이 폴더 작업 단계 멈춤 경보가 있을 때만 한 번 판정(평소 비용 0)
+  let act9: EnrichAlertAct | undefined = actIn; // 넘겨받지 않았으면 이 폴더 작업 단계 멈춤 경보가 있을 때만 한 번 판정(평소 비용 0)
   return readIntegrity()
     .filter((e) => !e.workspace || normWs(e.workspace) === normWs(ws))
     .filter((e) => e.kind !== "citation-mismatch" || (!!rkNow && String(e.repoKey || "") === rkNow))
@@ -6129,6 +6135,7 @@ class Dashboard {
      오류(err)=빨강 / 경고(warn·근거의심 등)=주황 — .warn 변형은 더 높은 특이도(네 클래스 선택자)로 기본 .integrity.warn을 확실히 이김. */
   .app.themed .integrity{background:color-mix(in srgb,#d44 9%,var(--tB));border-color:#d44;border-left-color:#d44}
   .app.themed .integrity.warn{background:color-mix(in srgb,#c90 12%,var(--tB));border-color:#b8860b;border-left-color:#b8860b}
+  .app.themed .integrity.note{background:color-mix(in srgb,#4a90d9 10%,var(--tB));border-color:#4a90d9;border-left-color:#4a90d9}
   /* 버튼 톤(실보고): 보조 버튼('고급설정 열기'·'다시 점검' 등)은 상자 테두리가 아니라 글자색이 액센트여야 자연스럽다 */
   /* §4 (가) · D-3: 글자색 액센트는 유지하되 위젯 면 배경+글자색 40% 테두리로 평소에도 버튼으로 보이게(배경 투명+16% 테두리는 글자처럼 보였다) */
   .app.themed button.secondary{background:var(--tWidget);border:1px solid color-mix(in srgb,var(--tFg) 40%,transparent);box-shadow:none;color:var(--tAccA);font-weight:600}
@@ -6252,6 +6259,7 @@ class Dashboard {
   .statusline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 4px;font-size:12px}
   .integrity{border:1px solid var(--vscode-inputValidation-errorBorder,#d44);border-left:4px solid var(--vscode-inputValidation-errorBorder,#d44);background:var(--vscode-inputValidation-errorBackground,rgba(212,68,68,0.12));border-radius:8px;padding:12px 14px;margin:4px 0 14px}
   .integrity.warn{border-color:var(--vscode-inputValidation-warningBorder,#c90);border-left-color:var(--vscode-inputValidation-warningBorder,#c90);background:var(--vscode-inputValidation-warningBackground,rgba(204,153,0,0.12))}
+  .integrity.note{border-color:var(--vscode-charts-blue,#4a90d9);border-left-color:var(--vscode-charts-blue,#4a90d9);background:color-mix(in srgb,var(--vscode-charts-blue,#4a90d9) 10%,transparent)} /* §6-5 자동 보강 '진행 중/다시 시도 예정' 안내 — 경고 아님(파랑) */
   .integrity .ih{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700}
   .integrity ul{margin:8px 0 0;padding-left:18px}
   .integrity li{font-size:12px;margin:3px 0;color:var(--vscode-foreground)}
@@ -7795,6 +7803,14 @@ class Dashboard {
         });
         row9.appendChild(btn9); listBox9.appendChild(row9);
       });
+      // [§6-5] 자동 보강 '진행 중/다시 시도 예정' 안내 — 할 일 합산 밖 줄(노란 경고가 있던 자리를 결과 전에 비우지 않음 · 누르면 보강 설정 줄로)
+      var pendO9=(d.integrity||[]).filter(function(e){return e && !e.ack && e.severity==="info" && e.kind==="enrich-parked" && (e.pending==="running"||e.pending==="scheduled");});
+      if(pendO9.length){ var px9=el("div","ovact relaxed"); px9.setAttribute("data-enrich-pending", pendO9.some(function(e){return e.pending==="running";})?"running":"scheduled"); var pb9=document.createElement("button"); pb9.type="button"; pb9.className="secondary";
+        pb9.textContent=pendO9.some(function(e){return e.pending==="running";})
+          ?T("진행 중 · 자동 보강 다시 시도 중 — 결과를 기다리는 중(하실 일 없음 · 위 합산 제외) →","in progress · auto-enrichment retrying — waiting for the result (nothing to do · not counted above) →")
+          :T("예정 · 자동 보강이 스스로 다시 시도할 예정(하실 일 없음 · 위 합산 제외) →","scheduled · auto-enrichment will retry on its own (nothing to do · not counted above) →");
+        pb9.addEventListener("click", function(){ var t0=document.querySelector("#mapModeRow"); if(t0){ var dp0=t0.closest?t0.closest("details"):null; if(dp0) dp0.open=true; gotoEl(t0); flashNode(t0); return; } var b9=document.querySelector('.tabbtn[data-tab="setup"]'); if(b9) b9.click(); });
+        px9.appendChild(pb9); listBox9.appendChild(px9); }
       // 기한 없는 보관함 잔여 — 합산 제외 '여유' 줄(눌러서 보관함으로 이동만). 급한 일과 시각적으로 구분.
       if(blRest9){ var rx9=el("div","ovact relaxed"); var rb9=document.createElement("button"); rb9.type="button"; rb9.className="secondary";
         rb9.textContent=T("여유 · ","later · ")+blRest9+T("건 — 보관함 판단 대기(기한 없음 · 위 합산 제외 · 채택할 때만 작업) →"," parked — no deadline · not counted above · work only when adopted →");
@@ -9961,7 +9977,19 @@ class Dashboard {
     const ib = $("integrityBanner");
     if (ib) {
       const iev = (d.integrity||[]).filter(function(e){return e && !e.ack && (e.severity==="error"||e.severity==="warning");});
-      if (!iev.length) { ib.style.display="none"; ib.replaceChildren(); ib.className="integrity"; }
+      // [§6-5 · 사용자 결정 2026-11-02 '두 경우 다 경고 자리에 안내'] 자동 보강 '진행 중/다시 시도 예정' 안내 — 노란 경고를 결과 전에 지우지 않고 같은 자리에 둔다
+      // (경고로 세지 않음 · '확인함' 대상 아님 — 성공하면 실행기가 경보를 닫아 사라지고, 실패해 사람 몫이 되면 노란 경고로 돌아옴)
+      const pend9 = (d.integrity||[]).filter(function(e){return e && !e.ack && e.severity==="info" && e.kind==="enrich-parked" && (e.pending==="running"||e.pending==="scheduled");});
+      const pendLi9 = function(ul9){ pend9.slice(-3).forEach(function(e){ const li=el("li"); li.setAttribute("data-enrich-pending", e.pending); li.appendChild(el("span","sevdot info")); li.appendChild(document.createTextNode(e.detail||"")); if(e.ts) li.appendChild(el("span","when","  ("+new Date(e.ts).toLocaleString()+")")); ul9.appendChild(li); }); };
+      if (!iev.length && !pend9.length) { ib.style.display="none"; ib.replaceChildren(); ib.className="integrity"; }
+      else if (!iev.length) {
+        ib.replaceChildren(); ib.className = "integrity note";
+        const ihP = el("div","ih");
+        ihP.appendChild(el("span", null, pend9.some(function(e){return e.pending==="running";}) ? T("자동 보강 — 다시 시도 중(결과를 기다리는 중)","Auto-enrichment — retrying (waiting for the result)") : T("자동 보강 — 스스로 다시 시도할 예정(지금 하실 일 없음)","Auto-enrichment — will retry on its own (nothing to do now)")));
+        ihP.appendChild(el("span","muted",T("결과가 나오면 스스로 바뀌어요","updates on its own when the result is in")));
+        ib.appendChild(ihP);
+        const ulP = el("ul"); pendLi9(ulP); ib.appendChild(ulP); ib.style.display="";
+      }
       else {
         const errEvs = iev.filter(function(e){return e.severity==="error";});
         const nFail = errEvs.filter(function(e){return e.kind==="verdict-nonclean";}).length; // Codex 결론 '실패' = 빨강(대시보드 칩과 일치)
@@ -10034,6 +10062,7 @@ class Dashboard {
           if (e.ts) li.appendChild(el("span","when","  ("+new Date(e.ts).toLocaleString()+")"));
           ul.appendChild(li);
         });
+        pendLi9(ul); // §6-5: 진행 중 안내도 같은 목록에(경고 수·확인함에는 안 셈)
         ib.appendChild(ul); ib.style.display="";
       }
     }
@@ -10999,6 +11028,8 @@ export function activate(context: vscode.ExtensionContext): void {
     const allIg = readVisibleIntegrity(ws);
     const errs = allIg.filter((e) => !e.ack && e.severity === "error");
     const warns = allIg.filter((e) => !e.ack && e.severity === "warning");
+    // [§6-5 · 사용자 결정 2026-11-02] 자동 보강 '진행 중/다시 시도 예정' 안내 — 노란 경고가 결과 전에 사라져 성공처럼 보이지 않게 같은 상태바에 남긴다
+    const pendKind: "running" | "scheduled" | null = (() => { const p9 = allIg.filter((e) => !e.ack && e.severity === "info" && e.kind === "enrich-parked" && (e.pending === "running" || e.pending === "scheduled")); return p9.some((e) => e.pending === "running") ? "running" : p9.length ? "scheduled" : null; })();
     // 우선순위 error > warning > flow: 미확인 경보(빨강/노랑)가 있으면 상태바는 그걸 보인다(무결성 가시화 우선). 진행 flow는 대시보드 스트립엔 계속 보임.
     const flowActive = !!live && !errs.length && !warns.length && ["claude", "codex-req", "codex-gen", "rejudge"].includes(live.key);
 
@@ -11072,11 +11103,14 @@ export function activate(context: vscode.ExtensionContext): void {
       // 실제 답은 '모델 정체'만 키에 담는다(sig) — 경과 시간까지 담으면 매분 키가 바뀌어 열려 있는 호버가 분마다 닫힌다
       // (멱등 가드의 존재 이유). 대가: 툴팁의 '분 전' 표기는 다른 상태 변화가 있을 때 갱신(모델이 바뀌면 항상 즉시 갱신).
       ba: ba.sig || null,
+      pend: (mode === "linked" || mode === "unlinked") ? pendKind : null, // §6-5 보강 안내도 표시 요소(바뀌면 즉시 갱신)
       llm: scoutLiveNow ? scoutLiveNow.arm : "none", // LLM 상시 줄+flow 병기의 정찰 라이브 상태 — 켜짐/꺼짐 전환 시 즉시 갱신
     });
     if (key === lastRenderKey) return; // 표시 동일 → status/flow 갱신 전체 skip(불필요 RPC·호버 닫힘 방지)
     lastRenderKey = key;
 
+    const pendSb = pendKind === "running" ? " $(sync~spin) " + tE("보강 다시 시도 중", "enrich retrying") : pendKind === "scheduled" ? " $(clock) " + tE("보강 다시 시도 예정", "enrich retry scheduled") : ""; // §6-5
+    const pendLine = pendKind ? tE(ENRICH_PENDING_TEXT[pendKind][0], ENRICH_PENDING_TEXT[pendKind][1]) : "";
     if (!ws) {
       status.text = "$(plug) Codex";
       status.tooltip = tE("워크스페이스 없음","no workspace");
@@ -11085,7 +11119,7 @@ export function activate(context: vscode.ExtensionContext): void {
       // $(telescope) 접미 = 3트랙 탐색 켜짐 신호 — 대시보드를 안 열어도 상태바만으로 인지(툴팁에 상세 흐름).
       // 지도 생성이 실제 도는 동안만 '탐색중' 라벨(회전 아이콘) — 평시엔 아이콘만(거짓 신호 방지: 늑대소년 회피).
       const scoutBusy = scoutSb.includes(tE("지도 생성중…", "generating map…"));
-      status.text = `$(link) Codex: ${(snip || link.codexSession).slice(0, 14)}` + (scoutBusy ? " $(sync~spin) " + tE("탐색중", "scouting") + (scoutLiveNow && scoutLiveNow.arm === "deepseek" ? "·DeepSeek" : scoutLiveNow && scoutLiveNow.arm === "codex" ? "·Codex" : "") : scoutSb ? " $(telescope)" : "");
+      status.text = `$(link) Codex: ${(snip || link.codexSession).slice(0, 14)}` + (scoutBusy ? " $(sync~spin) " + tE("탐색중", "scouting") + (scoutLiveNow && scoutLiveNow.arm === "deepseek" ? "·DeepSeek" : scoutLiveNow && scoutLiveNow.arm === "codex" ? "·Codex" : "") : scoutSb ? " $(telescope)" : "") + pendSb;
       status.tooltip = new vscode.MarkdownString(
         tE(`**Codex Bridge — 연결됨**\n\n`,`**Codex Bridge — linked**\n\n`) +
           tE(`세션: `,`session: `) + `\`${link.codexSession}\`\n\n` +
@@ -11093,14 +11127,15 @@ export function activate(context: vscode.ExtensionContext): void {
           tE(`연결: `,`linked: `) + `${link.linkedAt ? new Date(link.linkedAt).toLocaleString() : "-"}\n\n` +
           (file ? "" : tE("⚠️ 세션 파일을 찾을 수 없음\n\n","⚠️ session file not found\n\n")) +
           (scoutSb ? scoutSb + "\n\n" : "") +
+          (pendLine ? pendLine + "\n\n" : "") +
           (baLine ? baLine + "\n\n" : "") +
           (llmLine ? llmLine + "\n\n" : "") +
           tE(`클릭 → 대시보드`,`click → dashboard`),
       );
       status.backgroundColor = file ? undefined : new vscode.ThemeColor("statusBarItem.warningBackground");
     } else {
-      status.text = "$(plug) " + tE("Codex: 미연결","Codex: not linked") + (scoutSb.includes(tE("지도 생성중…", "generating map…")) ? " $(sync~spin) " + tE("탐색중", "scouting") + (scoutLiveNow && scoutLiveNow.arm === "deepseek" ? "·DeepSeek" : scoutLiveNow && scoutLiveNow.arm === "codex" ? "·Codex" : "") : scoutSb ? " $(telescope)" : "");
-      status.tooltip = tE("연결된 Codex 세션 없음 · 클릭 → 대시보드에서 연결","No linked Codex session · click → link in dashboard") + (scoutSb ? " · " + scoutSb : "") + (baLine ? " · " + baLine : "") + (llmLine ? " · " + llmLine : "");
+      status.text = "$(plug) " + tE("Codex: 미연결","Codex: not linked") + (scoutSb.includes(tE("지도 생성중…", "generating map…")) ? " $(sync~spin) " + tE("탐색중", "scouting") + (scoutLiveNow && scoutLiveNow.arm === "deepseek" ? "·DeepSeek" : scoutLiveNow && scoutLiveNow.arm === "codex" ? "·Codex" : "") : scoutSb ? " $(telescope)" : "") + pendSb;
+      status.tooltip = tE("연결된 Codex 세션 없음 · 클릭 → 대시보드에서 연결","No linked Codex session · click → link in dashboard") + (scoutSb ? " · " + scoutSb : "") + (pendLine ? " · " + pendLine : "") + (baLine ? " · " + baLine : "") + (llmLine ? " · " + llmLine : "");
       status.backgroundColor = undefined;
     }
     if (flowActive && live) {
