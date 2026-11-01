@@ -32,7 +32,7 @@ console.log("[1] 대상 선정 — 고른 담당만(컴파일 산출물 실행)"
 
 console.log("[2] 점검 실행부 — 대상에 없는 담당은 호출 자체를 안 한다");
 {
-  const fnBeg = ext.indexOf("async function runMapProbeFromUi(ws: string | null, only?: Set<string>)");
+  const fnBeg = ext.indexOf("async function runMapProbeFromUi(ws: string | null, only?: Set<string>, slotLang?: Lang)");
   const fnEnd = ext.indexOf("async function setScoutArmFromUi", fnBeg);
   const blk = fnBeg > 0 && fnEnd > fnBeg ? ext.slice(fnBeg, fnEnd) : "";
   ok(blk.length > 0, "실행부 블록 추출");
@@ -40,7 +40,7 @@ console.log("[2] 점검 실행부 — 대상에 없는 담당은 호출 자체�
   const iModal = blk.indexOf("점검 진행");
   const iBusy = blk.indexOf("mapProbeBusy = true");
   ok(iModal > 0 && iBusy > iModal, "모달 응답 뒤에만 실행 잠금(취소=실행 0)");
-  ok(/const want = only \|\| probeTargetsFor\(ws\);/.test(blk), "대상 집합 결정(호출자 지정 우선)");
+  ok(/const want = only \|\| probeTargetsFor\(ws, slotLang\);/.test(blk), "대상 집합 결정(호출자 지정 우선 · 없으면 넘겨받은 언어 칸의 담당 — §4)");
   ok(/if \(want\.has\("self"\)\) try \{[\s\S]{0,120}probeSelf/.test(blk), "self 게이트");
   ok(/if \(want\.has\("economy"\)\) try \{[\s\S]{0,160}probeEconomy/.test(blk), "economy 게이트(안 고르면 DeepSeek 미호출=과금 0)");
   ok(/if \(want\.has\("precision"\)\) try \{[\s\S]{0,200}probePrecision/.test(blk), "precision 게이트");
@@ -54,11 +54,11 @@ console.log("[3] 선택=자동 점검(이원화 제거)");
   const fnEnd = ext.indexOf("// P8 증분 4 — 자동 보강 발동", fnBeg);
   const blk = fnBeg > 0 && fnEnd > fnBeg ? ext.slice(fnBeg, fnEnd) : "";
   ok(blk.length > 0, "선택 처리부 블록 추출");
-  ok(/await runMapProbeFromUi\(ws, new Set\(pending\)\)/.test(blk), "선택 저장 직후 자동 점검 호출");
+  ok(/await runMapProbeFromUi\(ws, new Set\(pending\), lang\)/.test(blk), "선택 저장 직후 자동 점검 호출(저장한 언어 칸으로 — §4)");
   ok(/const pending = need\.filter\(\(k\) => !\(rv && rv\[k\] && rv\[k\]\.ok\)\)/.test(blk), "이미 준비된 담당은 제외(불필요 과금 방지)");
   ok(/const need = mode === "auto" \? \["economy", "precision"\] : \[mode\];/.test(blk), "auto는 두 담당·그 외는 고른 담당만");
   const iSave = blk.indexOf("patchContractRetryExt(ws, lang, { mapMode: mode })");
-  const iProbe = blk.indexOf("runMapProbeFromUi(ws, new Set(pending))");
+  const iProbe = blk.indexOf("runMapProbeFromUi(ws, new Set(pending), lang)");
   ok(iSave > 0 && iProbe > iSave, "저장 성공 뒤에 점검(저장 실패면 점검 안 함)");
   ok(/catch \{ \/\* 점검 실패는 선택 저장을 되돌리지 않는다/.test(blk), "점검 실패가 선택을 되돌리지 않음(정직 표시는 카드가 담당)");
   // 사용자 실보고: 이미 준비된 담당을 고르면 아무 반응이 없어 '된 건지 안 된 건지' 구분 불가였다
@@ -87,7 +87,7 @@ console.log("[3-2] 수동 '다시 점검'은 미준비 담당만 — 준비된 �
   ok([...mkFn("auto", { self: { ok: true }, economy: { ok: false }, precision: { ok: false } })].sort().join(",") === "economy,precision", "둘 다 미준비=둘 다");
   ok([...mkFn("auto", { self: { ok: true }, economy: { ok: true }, precision: { ok: true } })].sort().join(",") === "economy,precision,self", "전부 준비=명시 재확인으로 전체");
   ok([...mkFn("precision", { self: { ok: true }, economy: { ok: false }, precision: { ok: true } })].sort().join(",") === "precision,self", "고르지 않은 담당은 애초에 대상 밖(경제형 미준비 무관)");
-  ok(/runMapProbeFromUi\(wsP, pendingTargetsFor\(wsP\)\)/.test(ext), "버튼이 축소 대상을 실제로 넘김");
+  ok(/runMapProbeFromUi\(wsP, pendingTargetsFor\(wsP, lgP\), lgP\)/.test(ext), "버튼이 축소 대상을 실제로 넘김(버튼이 확인한 언어 칸의 대상 — §4)");
 }
 
 console.log("[4] 버튼은 '다시 점검'으로 — 선택만으로 끝난 줄 아는 오해 제거");

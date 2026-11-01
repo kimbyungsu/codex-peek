@@ -795,7 +795,7 @@ console.log("[5] 구현 검증 1·2판 지적 — 회수 권리 사슬 · 빈 �
   ok(ME.settleEnrichStopOff(r10, w10a, { st: "ok", job: { phase: "parked", parkedReason: "consent-stale" } }) === false && openKL(r10, w10a).length === 1 && !!ME.readEnrichStop(r10, w10a, "job"), "동의 세대 바뀜 보류의 경보는 꺼짐 정리에서 남김");
   ok(ME.settleEnrichStopOff(r10, w10a, { st: "ok", job: { phase: "parked", parkedReason: "self-failed" } }) === true && openKL(r10, w10a).length === 0 && openKL(r10, w10b).length === 1, "다른 보류의 경보는 꺼짐 정리에서 닫음(그 작업 폴더 것만)");
   const ext5 = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
-  ok(/if \(loadContract\(ws\)\.scoutMode !== "on"\) \{ settleEnrichStopWhenOff\(ws, loadContract\(ws\)\); return; \}/.test(ext5) && /if \(!eligible\) \{ settleEnrichStopWhenOff\(ws, loadContract\(ws\)\); return; \}/.test(ext5) && /ME9\.settleEnrichStopOff\(repo9, ws\);/.test(ext5), "자동 보강 길 꺼짐·동의 없음 두 곳이 모두 정리를 부르고, 정리는 이 작업 폴더 이름표만");
+  ok(/if \(loadContract\(ws, lang\)\.scoutMode !== "on"\) \{ settleEnrichStopWhenOff\(ws, loadContract\(ws, lang\)\); return; \}/.test(ext5) && /if \(!eligible\) \{ settleEnrichStopWhenOff\(ws, loadContract\(ws, lang\)\); return; \}/.test(ext5) && /ME9\.settleEnrichStopOff\(repo9, ws\);/.test(ext5), "자동 보강 길 꺼짐·동의 없음 두 곳이 모두 정리를 부르고(실행기 띄우기가 정한 언어 칸의 계약으로 — PERF §4-5), 정리는 이 작업 폴더 이름표만");
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

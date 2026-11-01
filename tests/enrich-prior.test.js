@@ -192,7 +192,7 @@ console.log("[5] 배선(소스 검사) — 실행기 단일 지점·프롬프트
   const ep = fs.readFileSync(path.join(ROOT, "bridge", "enrich-providers.js"), "utf8");
   ok(ep.includes("EC.priorRejectionSection(ctx.priorRejection)"), "프롬프트 빌더가 자료 절을 붙인다(세 담당 공통)");
   const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
-  ok(ext.includes('rb.title=T("지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다') && ext.includes("Re-asks with the machine classification of what was dropped from the previous answer"), "화면: 다시 시도 버튼 안내(ko/en)");
+  ok(ext.includes('? T("지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다') && ext.includes("Re-asks with the machine classification of what was dropped from the previous answer") && ext.includes("if(reTitle9) sb.title=reTitle9;") && ext.includes("if(reTitle9) rb.title=reTitle9;"), "화면: 다시 시도 버튼 안내(ko/en) — 보류 단계 버튼·종전 버튼 모두(§4)");
   ok(ext.includes("EC9.priorRejectionRuleText(loadLangExt())") && ext.includes('tE("다시 묻기 —", "Re-asking —")'), "모드 안내 패널에 규칙 문단(상수 문장)");
   const rk = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
   const re = fs.readFileSync(path.join(ROOT, "docs", "README.en.md"), "utf8");

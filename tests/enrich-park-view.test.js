@@ -316,8 +316,10 @@ const sleepMs = (ms) => { const t = Date.now() + ms; while (Date.now() < t) { /*
 
 console.log("[5] 화면 — 세 줄 문구 함수(산출물에서 꺼내 실제 호출)");
 const webSrc = [tbl(outSrc, "var PARK_REASONS=", "};"), tbl(outSrc, "var FAIL_TEXT=", "};"), tbl(outSrc, "var NEXT_AUTO_TEXT=", "};"), tbl(outSrc, "var NEXT_CHECK_NOTE=", "];"), tbl(outSrc, "var TODO_TEXT=", "};"),
-  pick(outSrc, "function failureText("), pick(outSrc, "function failureAdvice("), pick(outSrc, "function parkReasonText("), pick(outSrc, "function nextAutoText("), pick(outSrc, "function enrichParkLines(")].join("\n");
-const mkWeb = (T) => new Function("T", webSrc + "\nreturn { enrichParkLines, nextAutoText, parkReasonText, failureText };")(T);
+  pick(outSrc, "function failureText("), pick(outSrc, "function failureAdvice("), pick(outSrc, "function parkReasonText("), pick(outSrc, "function nextAutoText("), pick(outSrc, "function enrichParkLines("),
+  pick(outSrc, "function enrichSteps("), tbl(outSrc, "var STEP_LABEL=", "};"), pick(outSrc, "function stepLabel("), tbl(outSrc, "var STEP_NUM=", "];"), pick(outSrc, "function stepsText("),
+  tbl(outSrc, "var ATTN_MS=", ";"), pick(outSrc, "function markAttn(")].join("\n");
+const mkWeb = (T) => new Function("T", webSrc + "\nreturn { enrichParkLines, nextAutoText, parkReasonText, failureText, enrichSteps, stepsText, stepLabel };")(T);
 const W = mkWeb((ko) => ko);
 const WE = mkWeb((ko, en) => en);
 {
@@ -325,7 +327,7 @@ const WE = mkWeb((ko, en) => en);
   const job = (todo, nextAuto, over) => ({ phase: "parked", parkedReason: "self-failed", nextAuto, todo, streak: 1, inputSince: "unknown", lastFailure: LF, ...(over || {}) });
   ok(W.enrichParkLines({ phase: "parked", parkedReason: "self-failed", lastFailure: LF }, {}, "self") === null, "자료에 새 칸이 없으면 null(호출자가 종전 한 줄 문구로)");
   const L = W.enrichParkLines(job("retry-same", "none", { streak: 3 }), {}, "self");
-  ok(!!L && Object.keys(L).join(",") === "state,next,todo,emphasize", "세 줄(지금 상태·다음 자동 계기·지금 하실 일)+강조 여부");
+  ok(!!L && Object.keys(L).join(",") === "state,next,todo,steps", "세 줄(지금 상태·다음 자동 계기·지금 하실 일)+단계 버튼 목록(§4 · D-3)");
   ok(L.state.startsWith(W.parkReasonText("self-failed", null)) && L.state.includes(" · 마지막 시도: " + W.failureText(LF)), "① 지금 상태=멈춘 사유+마지막 시도 결과(종전 문구 재사용)");
   ok(L.state.includes("같은 결과가 3번 연속 관찰됐어요"), "① 같은 결과 3번 연속 → 관찰 문구");
   ok(!W.enrichParkLines(job("retry-same", "none", { streak: 1 }), {}, "self").state.includes("연속 관찰"), "① 1번이면 연속 문구 없음");
@@ -337,10 +339,22 @@ const WE = mkWeb((ko, en) => en);
   ok(W.nextAutoText("next-check").includes("지도 세대가 바뀌면 30분을 기다리지 않고 다음 점검 때(점검은 5분에 한 번까지)") && W.nextAutoText("next-check").includes("준비 점검 직후엔 바로") && !/지도 세대가 바뀌거나 준비 점검 직후엔 바로/.test(W.nextAutoText("next-check")), "② 새 지도 세대는 30분 대기만 건너뛰고 5분 간격 제한은 남음 — '바로'는 준비 점검 직후에만(검증 1판 [보완])");
   ok(W.nextAutoText("none").startsWith("없음 — 이 작업은 스스로 다시 하지 않아요"), "② 없으면 없다고");
   ok(W.nextAutoText("zzz").includes("알 수 없음(zzz)"), "② 모르는 열쇠는 사라지지 않고 그대로 보임");
-  const TD = { wait: "지금 하실 일은 없어요", probe: "🔎 준비 점검을 통과시키면", consent: "자동 보강 동의를 다시 해 주세요", "retry-check-env": "담당 실행 파일·설정·연결을 확인한 뒤", "retry-changed": "마지막 실패 뒤 파일 내용이나 커밋이 달라졌어요", "retry-same": "마지막 실패 뒤 파일 내용·커밋이 그대로예요", "retry-unknown": "담당을 다시 불러요(사용량 소모)" };
+  const TD = { wait: "지금 하실 일은 없어요", probe: "'🔎 다시 점검'을 눌러 준비 점검을 통과시키면", consent: "자동 보강 동의를 다시 해 주세요", "retry-check-env": "담당 실행 파일·설정·연결을 확인한 뒤", "retry-changed": "마지막 실패 뒤 파일 내용이나 커밋이 달라졌어요", "retry-same": "마지막 실패 뒤 파일 내용·커밋이 그대로예요", "retry-unknown": "담당을 다시 불러요(사용량 소모)" };
   for (const [k, w] of Object.entries(TD)) { const l = W.enrichParkLines(job(k, k === "wait" ? "next-check" : "none"), {}, "self"); ok(l.todo.includes(w), "③ 할 일 '" + k + "' 문구"); }
   ok(W.enrichParkLines(job("retry-same", "none"), {}, "self").todo.includes("파일을 고친 뒤 다시 시도하는 쪽을 권해요") && W.enrichParkLines(job("retry-same", "none"), {}, "self").todo.includes("그대로 둬도 돼요"), "③ 그대로면 '같은 이유로 또 버려질 수 있음 — 고친 뒤 권함'");
-  for (const k of Object.keys(TD)) ok(W.enrichParkLines(job(k, "none"), {}, "self").emphasize === (k === "retry-changed" || k === "retry-check-env"), "버튼 강조는 바뀜·호출 단계 실패일 때만 (" + k + ")");
+  // [§4 (나)(라) · D-3] 단계 목록 = 실제 버튼 이름 순서 · 스스로 다시 시작(할 일 없음)·점검만·동의만이면 '다시 시도' 없음
+  {
+    const ST = (k, rd, mode, cons) => W.enrichParkLines(job(k, k === "wait" ? "next-check" : "none"), rd || {}, mode || "self", cons).steps.join(",");
+    ok(ST("wait") === "" && ST("probe") === "probe" && ST("consent", null, "self", false) === "consent", "단계: 할 일 없음=[] · 점검만=[다시 점검] · 동의만=[동의] — 셋 다 '다시 시도' 없음");
+    ok(["retry-check-env", "retry-changed", "retry-same", "retry-unknown"].every((k) => ST(k) === "retry"), "단계: 다시 시도 갈래 4종(기본 담당)=[다시 시도] — '그대로'·'모름'도 눌러야 진행되므로 단계에 있음");
+    ok(["retry-check-env", "retry-changed", "retry-same", "retry-unknown"].every((k) => ST(k, { precision: { ok: false, reason: "probe-failed" } }, "precision") === "probe,retry"), "단계: 다시 시도 갈래인데 지금 고른 담당이 미준비=[① 다시 점검, ② 다시 시도]");
+    ok(ST("retry-changed", { precision: { ok: true } }, "precision") === "retry" && ST("retry-changed", {}, "precision") === "retry", "단계: 담당이 준비됐거나 준비 자료가 없으면 앞 단계 없음(종전 앞머리 조건과 같음)");
+    ok(ST("consent", null, "precision", true) === "" && ST("consent", null, "self", true) === "", "단계: 지금 고른 담당의 동의가 이미 있으면 동의 버튼 없음(다른 담당의 작업 — 이 화면 버튼으로 안 풀림)");
+    ok(W.enrichParkLines(job("consent", "new-consent"), {}, "self", false).todo.startsWith("'자동 보강 켜기'를 눌러 자동 보강 동의를 다시 해 주세요") && W.enrichParkLines(job("consent", "new-consent"), {}, "economy", false).todo.startsWith("'동의하고 다시 켜기'를 눌러 자동 보강 동의를 다시 해 주세요"), "동의 문구가 실제 버튼 이름으로 시작(기본 담당·유료 담당)");
+    ok(!W.enrichParkLines(job("consent", "new-consent"), {}, "economy", true).todo.startsWith("'"), "동의 버튼이 없으면 버튼 이름도 말하지 않음");
+    ok(W.stepsText(["probe", "retry"], "precision") === "① 🔎 다시 점검 → ② 다시 시도 — 다시 시도는 담당을 다시 불러 사용량이 들어요" && W.stepsText(["retry"], "self").startsWith("'다시 시도'") && W.stepsText(["probe"], "precision") === "'🔎 다시 점검' — 통과하면 스스로 다시 시작해요" && W.stepsText(["consent"], "economy") === "'동의하고 다시 켜기' — 동의하면 스스로 다시 시작해요", "개요 문구=단계 이름 순서+첫 단계 결과 한마디");
+    ok(!/[가-힣]/.test(WE.stepsText(["probe", "retry"], "precision") + WE.stepsText(["consent"], "self") + WE.stepsText(["probe"], "auto")), "영어 개요 단계 문구에 한글 없음");
+  }
   {
     const TT = ["wait", "probe", "consent", "retry-check-env", "retry-changed", "retry-same", "retry-unknown"].map((k) => W.enrichParkLines(job(k, "none"), {}, "self").todo).join(" ");
     ok(!/호출 1회|한 번 더 불러요|one provider call|once more/.test(TT), "할 일 문구가 호출 수를 단정하지 않음(자동형은 경제형 실패 뒤 정밀형까지 부를 수 있음 — 검증 1판 [보완])");
@@ -351,10 +365,11 @@ const WE = mkWeb((ko, en) => en);
     ok(!/[가-힣]/.test(WE.enrichParkLines(job("retry-changed", "none", { inputSeenAt: AT }), {}, "self").todo), "영어 확인 시각 문구에 한글 없음");
   }
   const pre = W.enrichParkLines(job("retry-changed", "none"), { precision: { ok: false, reason: "probe-failed" } }, "precision");
-  ok(pre.todo.startsWith("먼저 위의 🔎 준비 점검을 통과시켜야 해요(점검만으로는 이 보류가 열리지 않아요)") && pre.todo.includes("마지막 실패 뒤 파일 내용이나 커밋이 달라졌어요") && pre.emphasize === false, "③ 지금 고른 담당이 미준비면 점검이 먼저(앞머리)+강조 끔");
-  ok(!W.enrichParkLines(job("retry-changed", "none"), { precision: { ok: true } }, "precision").todo.startsWith("먼저"), "③ 담당이 준비돼 있으면 앞머리 없음");
-  ok(!W.enrichParkLines(job("retry-changed", "none"), {}, "self").todo.startsWith("먼저"), "③ 기본 담당(self)은 준비 점검 앞머리 대상 아님(종전 조건 유지)");
-  ok(!W.enrichParkLines(job("wait", "next-check"), { precision: { ok: false } }, "precision").todo.startsWith("먼저"), "③ 다시 시도 갈래가 아니면 앞머리 없음");
+  ok(pre.todo.startsWith("① '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 ② '다시 시도'를 눌러 주세요(점검만으로는 이 보류가 열리지 않아요)") && pre.todo.includes("마지막 실패 뒤 파일 내용이나 커밋이 달라졌어요") && pre.steps.join(",") === "probe,retry", "③ 지금 고른 담당이 미준비면 실제 버튼 이름 순서로 '① 🔎 다시 점검 → ② 다시 시도'(앞머리)+단계 둘");
+  ok(!W.enrichParkLines(job("retry-changed", "none"), { precision: { ok: true } }, "precision").todo.startsWith("①"), "③ 담당이 준비돼 있으면 앞머리 없음");
+  ok(!W.enrichParkLines(job("retry-changed", "none"), {}, "self").todo.startsWith("①"), "③ 기본 담당(self)은 준비 점검 앞머리 대상 아님(종전 조건 유지)");
+  ok(!W.enrichParkLines(job("wait", "next-check"), { precision: { ok: false } }, "precision").todo.startsWith("①"), "③ 다시 시도 갈래가 아니면 앞머리 없음");
+  ok(!/위의 🔎 준비 점검|Check readiness above/.test(W.enrichParkLines(job("retry-changed", "none"), { precision: { ok: false } }, "precision").todo + WE.enrichParkLines(job("retry-changed", "none"), { precision: { ok: false } }, "precision").todo), "할 일 문구가 실제 없는 버튼 이름('준비 점검')·위치('위의')를 말하지 않음");
   const nr = W.enrichParkLines({ phase: "parked", parkedReason: "precision-not-ready", nextAuto: "next-check", todo: "wait", streak: 0, lastFailure: null }, { precision: { ok: true } }, "precision");
   ok(nr.state.includes("(지금은 준비돼 있어요)") && !nr.state.includes("다시 시도해 볼 수 있어요"), "① 그 사이 준비됐으면 사실만(다시 시도 권유는 ③ 몫 — '할 일 없음'과 어긋나지 않게)");
   // 영어 — 한글이 섞이지 않음
@@ -386,18 +401,22 @@ console.log("[6b] 화면 — 지도 카드 보강 상태 줄(산출물의 카드
   const e0 = outSrc.indexOf("row.appendChild(st9);", s0);
   ok(s0 > 0 && e0 > s0, "컴파일 산출물에서 카드 코드 구간 추출 가능");
   const seg = outSrc.slice(s0, e0 + "row.appendChild(st9);".length) + "\n}";
-  const mkEl = (tag) => ({ tag, children: [], textContent: "", style: {}, className: "", title: "", disabled: false, appendChild(c) { this.children.push(c); return c; }, addEventListener() {} });
+  const mkEl = (tag) => { const cls = new Set(), attrs = {}, on = {}; return { tag, children: [], textContent: "", style: {}, className: "", title: "", disabled: false, cls, attrs, on, appendChild(c) { this.children.push(c); return c; }, replaceChildren() { this.children = []; }, addEventListener(t, f) { on[t] = f; }, setAttribute(k, v) { attrs[k] = String(v); }, getAttribute(k) { return k in attrs ? attrs[k] : null; }, classList: { add(c) { cls.add(c); }, remove(c) { cls.delete(c); }, contains(c) { return cls.has(c); }, toggle(c, f) { if (f) cls.add(c); else cls.delete(c); } } }; };
   const doc = { createElement: mkEl, createTextNode: (t) => ({ tag: "#text", textContent: t, children: [] }) };
   const textOf = (n) => (n.textContent || "") + (n.children || []).map(textOf).join("");
   const buttons = (n) => (n.children || []).flatMap((c) => (c.tag === "button" ? [c] : buttons(c)));
-  const runCard = (enrich, mmCur, rd) => { const row = mkEl("row"); new Function("T", "d", "mmCur", "row", "document", "vscode", webSrc + "\n" + seg)((ko) => ko, { enrich, mapReadiness: rd || {} }, mmCur, row, doc, { postMessage() {} }); return row.children[0]; };
+  const posted = [];
+  const cardDefs = tbl(outSrc, "const cardWs9=", ";") + "\n" + tbl(outSrc, "const cardSlot9=", ";"); // 카드 머리의 '보이던 프로젝트·언어 칸'(검증 4회차 blocker f-4c813a6d) — 산출물 그대로
+  ok(cardDefs.includes("d.enrich.ws") && cardDefs.includes("d.enrich.slot"), "카드 머리에서 보이던 프로젝트·언어 칸 정의 추출 가능");
+  const runCard = (enrich, mmCur, rd, attnAt) => { const row = mkEl("row"); new Function("T", "d", "mmCur", "row", "document", "vscode", "UI_EN", "attnAt", webSrc + "\nattnUntil=attnAt||0;\n" + cardDefs + "\n" + seg)((ko) => ko, { enrich, mapReadiness: rd || {} }, mmCur, row, doc, { postMessage(m) { posted.push(m); } }, false, attnAt); return row.children[0]; };
   const CS = { phase: "parked", parkedReason: "consent-stale", nextAuto: "new-consent", todo: "consent", streak: 0, inputSince: "unknown", inputSeenAt: null, lastFailure: null, calls: null };
   // 검증 1판 blocker f-90eaf417 반례: 동의를 거둔 뒤 생긴 '동의 세대 바뀜' 보류 — 지금 동의가 없어도 세 줄이 나와야 함
   const a = runCard({ selfAuto: false, paidMode: null, consentSt: "ok", job: CS }, null);
   const ta = textOf(a), lines = a.children.filter((c) => c.tag === "div");
-  ok(!ta.includes("꺼짐") && ta.includes("자동 보강: 보류됨") && ta.includes("지금 상태: ") && ta.includes("다음 자동 계기: 자동 보강 동의를 다시 하면 스스로 다시 시작해요") && ta.includes("지금 하실 일: 자동 보강 동의를 다시 해 주세요"), "동의 없는 '동의 세대 바뀜' 보류도 세 줄(꺼짐으로 덮지 않음): " + ta.slice(0, 160));
+  ok(!ta.includes("꺼짐") && ta.includes("자동 보강: 보류됨") && ta.includes("지금 상태: ") && ta.includes("다음 자동 계기: 자동 보강 동의를 다시 하면 스스로 다시 시작해요") && ta.includes("지금 하실 일: '자동 보강 켜기'를 눌러 자동 보강 동의를 다시 해 주세요"), "동의 없는 '동의 세대 바뀜' 보류도 세 줄(꺼짐으로 덮지 않음): " + ta.slice(0, 160));
   const todoLine = lines.find((l) => textOf(l).startsWith("지금 하실 일: "));
-  ok(!!todoLine && buttons(todoLine).map((b) => b.textContent).join("|") === "자동 보강 켜기|다시 시도", "'자동 보강 켜기'와 '다시 시도'가 '지금 하실 일' 줄에 붙음");
+  ok(!!todoLine && buttons(todoLine).map((b) => b.textContent).join("|") === "자동 보강 켜기" && buttons(a).length === 1, "★동의만 하면 되는 보류=그 줄에 '자동 보강 켜기' 하나(눌러도 다시 멈추는 '다시 시도'는 숨김 — §4 (라))");
+  ok(buttons(todoLine)[0].className === "" && buttons(todoLine)[0].getAttribute("data-attn") === "enrich-step", "첫 단계 버튼=기본(강조) 모양 · 개요 이동 표지");
   const b = runCard({ selfAuto: false, paidMode: null, consentSt: "ok", job: { ...CS, nextAuto: undefined, todo: undefined } }, null);
   ok(textOf(b).startsWith("자동 보강: 꺼짐"), "대조: 자료에 새 칸이 없으면 종전대로 꺼짐 문구");
   const e = runCard({ selfAuto: false, paidMode: null, consentSt: "ok", job: { ...CS, parkedReason: "self-failed", nextAuto: "none", todo: "retry-same" } }, null);
@@ -409,9 +428,240 @@ console.log("[6b] 화면 — 지도 카드 보강 상태 줄(산출물의 카드
   const rb = buttons(c).find((x) => x.textContent === "다시 시도");
   ok(!!rb && rb.className === "", "권할 때(달라짐) '다시 시도'는 기본(강조) 모양");
   const c2 = runCard({ selfAuto: true, paidMode: null, consentSt: "ok", job: { ...CS, parkedReason: "self-failed", nextAuto: "none", todo: "retry-same" } }, null);
-  ok(buttons(c2).find((x) => x.textContent === "다시 시도").className === "secondary", "권하지 않을 때(그대로)도 버튼은 있음 · 흐린 모양");
+  ok(buttons(c2).find((x) => x.textContent === "다시 시도").className === "", "★'그대로'여도 눌러야 진행되면 강조(D-3가 묶음 4의 '권할 때만'을 대체) — 문구는 '같은 이유로 또 버려질 수 있어요' 그대로");
+  ok(textOf(c2).includes("같은 이유로 또 버려질 수 있어요"), "그대로일 때의 주의 문구 유지");
+  // [§4 (나)(다)(라)(바)] 단계 버튼 — 실제 이름 순서 · 첫 단계만 강조 · 스스로 다시 시작이면 '다시 시도' 없음 · 반짝임
+  {
+    const P = { ...CS, parkedReason: "precision-failed", nextAuto: "none", todo: "retry-changed", lastFailure: { code: "schema-invalid", stage: "validation" } };
+    const two = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: P }, "precision", { precision: { ok: false, reason: "probe-failed" } });
+    const tl2 = two.children.filter((c) => c.tag === "div").find((l) => textOf(l).startsWith("지금 하실 일: "));
+    const bs2 = buttons(tl2);
+    ok(bs2.map((b) => b.textContent).join("|") === "① 🔎 다시 점검|② 다시 시도" && textOf(tl2).includes("① '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 ② '다시 시도'를 눌러 주세요"), "★점검 먼저인 보류=문구와 같은 순서·같은 이름의 버튼 둘이 '지금 하실 일' 줄에: " + bs2.map((b) => b.textContent).join("|"));
+    ok(bs2[0].className === "" && bs2[1].className === "secondary" && bs2[0].getAttribute("data-attn") === "enrich-step" && bs2[1].getAttribute("data-attn") === null, "첫 단계(다시 점검)만 강조·개요 이동 표지 · 둘째 단계는 보조 모양");
+    posted.length = 0; bs2[0].on.click(); bs2[1].on.click();
+    ok(posted.map((m) => m.type).join(",") === "runMapProbe,retryEnrich" && bs2[0].textContent === "점검 중…", "① 버튼=준비 점검 실행(위의 '🔎 다시 점검'과 같은 메시지) · ② 버튼=다시 시도");
+    ok(bs2[1].title.includes("지난 답에서 제외된 항목의 이유"), "다시 시도 단계 버튼에도 지난 답 제외 이유 안내(종전 그대로)");
+    const one = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: P }, "precision", { precision: { ok: true } });
+    ok(buttons(one).map((b) => b.textContent).join("|") === "다시 시도" && buttons(one)[0].className === "", "담당이 준비되면 단계 하나(번호 없이 '다시 시도') · 강조");
+    for (const [nm, jb, rd9] of [["할 일 없음(문서만 바뀜)", { ...P, parkedReason: "input-doc-only", nextAuto: "code-change", todo: "wait", lastFailure: null }, {}], ["자동 재시도 1회", { ...P, nextAuto: "auto-retry-once", todo: "wait" }, {}], ["점검만", { ...P, parkedReason: "precision-not-ready", todo: "probe", lastFailure: null }, { precision: { ok: false, reason: "probe-failed" } }]]) {
+      const cc = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: jb }, "precision", rd9);
+      ok(!buttons(cc).some((b) => /다시 시도/.test(b.textContent)), "★스스로 다시 시작하거나 다른 단계만 필요하면 '다시 시도' 없음(" + nm + "): " + buttons(cc).map((b) => b.textContent).join("|"));
+    }
+    const pr = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: { ...P, parkedReason: "precision-not-ready", todo: "probe", lastFailure: null } }, "precision", { precision: { ok: false, reason: "probe-failed" } });
+    ok(buttons(pr).map((b) => b.textContent).join("|") === "🔎 다시 점검" && buttons(pr)[0].className === "", "점검만=그 줄에 '🔎 다시 점검' 하나 · 강조");
+    const wq = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", awaitingVerification: 2, job: { ...P, parkedReason: "input-doc-only", nextAuto: "code-change", todo: "wait", lastFailure: null } }, "precision", {});
+    ok(buttons(wq).map((b) => b.textContent).join("|") === "확인 대기 다시 시도" && buttons(wq)[0].className === "secondary", "확인 대기 항목이 있으면 보류 중이어도 '확인 대기 다시 시도'는 남음(정기 실행은 저장된 답만 마무리 — 새 확인은 이 버튼으로만)");
+    const wq2 = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", awaitingVerification: 2, job: P }, "precision", { precision: { ok: true } });
+    ok(buttons(wq2).map((b) => b.textContent).join("|") === "다시 시도", "단계에 다시 시도가 있으면 확인 대기 버튼과 합침(같은 메시지 — 버튼 하나)");
+    const pc = runCard({ selfAuto: false, paidMode: null, consentSt: "ok", job: { ...CS, nextAuto: "new-consent", todo: "consent" } }, "economy", {});
+    posted.length = 0; buttons(pc)[0].on.click();
+    ok(buttons(pc).map((b) => b.textContent).join("|") === "동의하고 다시 켜기" && posted.length === 1 && posted[0].type === "setMapMode" && posted[0].mode === "economy", "★유료 담당의 '동의 다시'=같은 담당 다시 고르기(확인 창·동의 기록) 버튼 — 종전엔 누를 버튼이 없었음");
+    const cs2 = runCard({ selfAuto: false, paidMode: "economy", consentSt: "ok", job: { ...CS, nextAuto: "new-consent", todo: "consent" } }, "economy", {});
+    ok(buttons(cs2).length === 0 && textOf(cs2).includes("지금 하실 일: 자동 보강 동의를 다시 해 주세요"), "지금 고른 담당의 동의가 이미 있는데 '동의 다시'면 버튼 없이 문구만(다른 담당의 작업)");
+    // 반짝임: 개요가 정한 마감 전이면 다시 그린 첫 단계 버튼에도 붙고, 마감이 지났으면 안 붙음
+    const fl = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: P }, "precision", { precision: { ok: false } }, Date.now() + 5000);
+    ok(buttons(fl)[0].classList.contains("attnpulse") && !buttons(fl)[1].classList.contains("attnpulse"), "★개요에서 온 뒤 다시 그려져도 첫 단계 버튼에 반짝임이 이어 붙음(둘째 단계는 아님)");
+    const nf = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: P }, "precision", { precision: { ok: false } }, Date.now() - 1);
+    ok(!buttons(nf)[0].classList.contains("attnpulse"), "마감이 지났으면 반짝임 없음");
+    // [검증 4회차 blocker f-4c813a6d · ab-1] 카드 버튼은 '보이던 프로젝트'(동의 버튼은 언어 칸까지)를 함께 보낸다 — 누르기 전에 활성 폴더가 바뀌어도 그 프로젝트에만
+    const WA = "D:/proj-A";
+    posted.length = 0;
+    const bA = runCard({ ws: WA, slot: "en", selfAuto: false, paidMode: "precision", consentSt: "ok", job: P }, "precision", { precision: { ok: false } });
+    buttons(bA)[0].on.click(); buttons(bA)[1].on.click();
+    const pcA = runCard({ ws: WA, slot: "en", selfAuto: false, paidMode: null, consentSt: "ok", job: { ...CS, nextAuto: "new-consent", todo: "consent" } }, "economy", {});
+    buttons(pcA)[0].on.click();
+    const scA = runCard({ ws: WA, slot: "en", selfAuto: false, paidMode: null, consentSt: "ok", job: CS }, null, {});
+    buttons(scA)[0].on.click();
+    const qA = runCard({ ws: WA, slot: "en", selfAuto: false, paidMode: "precision", consentSt: "ok", awaitingVerification: 1, job: { ...P, parkedReason: "input-doc-only", nextAuto: "code-change", todo: "wait", lastFailure: null } }, "precision", {});
+    buttons(qA)[0].on.click();
+    ok(posted.length === 5 && posted.every((m) => m.ws === WA), "★카드의 단계 버튼·확인 대기 버튼이 모두 보이던 프로젝트를 실어 보냄: " + JSON.stringify(posted.map((m) => m.type + "@" + m.ws)));
+    ok(posted[2].type === "setMapMode" && posted[2].mode === "economy" && posted[2].lang === "en" && posted[3].type === "grantEnrichSelf" && posted[3].lang === "en", "동의 버튼(유료·기본)은 카드가 동의를 읽은 언어 칸까지 실어 보냄");
+    ok(posted.every((m) => m.lang === "en"), "★다시 점검·다시 시도·확인 대기 버튼도 카드의 언어 칸을 실어 보냄(화면 언어가 한국어여도 — 검증 5회차): " + JSON.stringify(posted.map((m) => m.type + ":" + m.lang)));
+    const oldA = runCard({ ws: WA, slot: "ko", selfAuto: true, paidMode: null, consentSt: "ok", awaitingVerification: 1, job: { phase: "done", applied: 1, rejected: 0, investigation: 0 } }, null, {});
+    posted.length = 0; buttons(oldA)[0].on.click();
+    ok(posted.length === 1 && posted[0].type === "retryEnrich" && posted[0].ws === WA, "보류 아닌 확인 대기의 종전 버튼도 보이던 프로젝트를 실어 보냄");
+    // [검증 5회차 경로 1] 카드 줄 전체(담당 고르기·위쪽 🔎 다시 점검 포함)를 실제 실행 — 화면이 저장 안 한 입력 때문에 한국어로 남아 있고(UI_EN=false) 카드 자료는 영어 칸이면, 버튼은 카드의 영어 칸을 보냄
+    const r0 = outSrc.indexOf('const row=$("mapModeRow"); if(!row) return;');
+    const r1 = outSrc.indexOf("row.appendChild(st9);", r0);
+    ok(r0 > 0 && r1 > r0, "컴파일 산출물에서 지도 카드 줄 전체 구간 추출 가능");
+    const rowSeg = outSrc.slice(r0, r1 + "row.appendChild(st9);".length) + "\n}";
+    const runRow = (dd, uiEn) => { const row = mkEl("row"); new Function("T", "d", "document", "vscode", "UI_EN", "$", "safe", "on", webSrc + "\n" + rowSeg)((ko) => ko, dd, doc, { postMessage(m) { posted.push(m); } }, uiEn, () => row, (f) => f(), true); return row; };
+    const rowA = runRow({ mapMode: { raw: "economy", mode: "economy" }, mapReadiness: {}, mapExcerpt: null, enrich: { ws: WA, slot: "en", selfAuto: false, paidMode: "economy", consentSt: "ok", job: { phase: "done", applied: 0, rejected: 0, investigation: 0 } } }, false);
+    const pick9 = (txt) => buttons(rowA).find((b) => textOf(b).startsWith(txt));
+    posted.length = 0; pick9("정밀형").on.click(); pick9("🔎 다시 점검").on.click();
+    ok(posted.length === 2 && posted[0].type === "setMapMode" && posted[0].mode === "precision" && posted[0].lang === "en" && posted[0].ws === WA && posted[1].type === "runMapProbe" && posted[1].lang === "en" && posted[1].ws === WA,
+      "★카드 위쪽 담당 고르기·🔎 다시 점검=카드가 보여 주는 언어 칸(화면 언어가 한국어로 남아 있어도)·보이던 프로젝트: " + JSON.stringify(posted));
+  }
   const dn = runCard({ selfAuto: true, paidMode: null, consentSt: "ok", job: { phase: "done", applied: 2, rejected: 0, investigation: 0, calls: { line: "호출 1회", citation: "" } }, awaitingVerification: 0 }, null);
   ok(dn.children.length === 0 && dn.textContent.startsWith("자동 보강: 완료") && dn.textContent.includes("호출 1회"), "보류가 아니면 종전 한 줄(기록도 같은 줄) — 무회귀");
+}
+
+console.log("[6c] 개요 — 자동 보강 멈춤 항목 문구=카드 단계 · 이동 대상=첫 단계 버튼(산출물에서 꺼내 실제 호출)");
+{
+  const da = pick(outSrc, "function decideActs(");
+  ok(da.length > 0, "컴파일 산출물에서 개요 판정 함수 추출 가능");
+  const mkDA = (T) => new Function("T", webSrc + "\n" + da + "\nreturn decideActs;")(T);
+  const DA = mkDA((ko) => ko), DAE = mkDA((ko, en) => en);
+  const P = { phase: "parked", parkedReason: "precision-failed", nextAuto: "none", todo: "retry-changed", streak: 1, inputSince: "changed", lastFailure: { code: "schema-invalid", stage: "validation" } };
+  const dOf = (job, rd, raw, ha, ex) => ({ integrity: [], enrich: { humanAction: ha, job, selfAuto: false, paidMode: "precision", ...(ex || {}) }, mapMode: { raw, mode: raw || "self" }, mapReadiness: rd || {} });
+  const enrichAct = (acts) => acts.find((a) => a.attn);
+  const a1 = enrichAct(DA(dOf(P, { precision: { ok: false, reason: "probe-failed" } }, "precision", "action")));
+  ok(!!a1 && a1.label === "자동 보강 멈춤 — 지금 하실 일: ① 🔎 다시 점검 → ② 다시 시도 — 다시 시도는 담당을 다시 불러 사용량이 들어요", "★개요 문구=카드와 같은 단계 이름·순서: " + (a1 && a1.label));
+  ok(a1.el === '[data-attn="enrich-step"]' && a1.elAlt === "#mapModeRow" && a1.tab === "setup" && a1.n === 1, "이동 대상=첫 단계 버튼(없으면 설정 줄) · 같은 탭 · 1건");
+  const a2 = enrichAct(DA(dOf(P, { precision: { ok: true } }, "precision", "action")));
+  ok(a2.label.startsWith("자동 보강 멈춤 — 지금 하실 일: '다시 시도'"), "담당 준비됨=단계 하나: " + a2.label);
+  const a3 = enrichAct(DA(dOf({ ...P, parkedReason: "precision-not-ready", todo: "probe", lastFailure: null }, { precision: { ok: false, reason: "probe-failed" } }, "precision", "probe")));
+  ok(a3.label === "자동 보강 멈춤 — 지금 하실 일: '🔎 다시 점검' — 통과하면 스스로 다시 시작해요", "점검만=개요도 '🔎 다시 점검'(종전 '담당 준비 점검이 필요해요' 대신 버튼 이름)");
+  const a4 = enrichAct(DA(dOf({ ...P, parkedReason: "consent-stale", nextAuto: "new-consent", todo: "consent", lastFailure: null }, {}, "economy", "action", { paidMode: null })));
+  ok(a4.label === "자동 보강 멈춤 — 지금 하실 일: '동의하고 다시 켜기' — 동의하면 스스로 다시 시작해요", "동의 다시(유료 담당)=카드와 같은 버튼 이름");
+  const a5 = enrichAct(DA(dOf({ ...P, todo: undefined, nextAuto: undefined }, {}, "precision", "action")));
+  ok(a5 && a5.label === "자동 보강 멈춤 — 사람 조치로만 재개돼요(다시 시도 등 · 재호출은 사용량 소모)", "자료에 단계 칸이 없으면(방어) 종전 문구");
+  ok(!enrichAct(DA(dOf(P, {}, "precision", null))), "사람 몫이 아니면(확장 판정 null) 개요 항목 없음(종전 그대로)");
+  ok(!/[가-힣]/.test(enrichAct(DAE(dOf(P, { precision: { ok: false } }, "precision", "action"))).label), "영어 개요 항목에 한글 없음");
+  // 클릭 배선 — 마감 시각을 정하고, 첫 단계 버튼이면 반짝임(아니면 종전 깜빡임) · 대체 위치
+  ok(/if\(a9\.attn\) attnUntil=Date\.now\(\)\+ATTN_MS;/.test(ext) && /var t0=document\.querySelector\(a9\.el\)\|\|\(a9\.elAlt\?document\.querySelector\(a9\.elAlt\):null\);/.test(ext) && /if\(a9\.attn&&t0\.getAttribute&&t0\.getAttribute\("data-attn"\)\) markAttn\(t0\); else flashNode\(t0\);/.test(ext), "개요 클릭=반짝임 마감 시각 설정 → 첫 단계 버튼으로 이동·반짝임(없으면 설정 줄 깜빡임)");
+  ok(/var ATTN_MS=6000, attnUntil=0;/.test(ext), "반짝임 유지 6초");
+}
+
+console.log("[6d] 확장 — 지도 카드 버튼의 대상 프로젝트 결속(검증 4회차 blocker f-4c813a6d · ab-1 · 산출물에서 꺼내 실제 호출)");
+{
+  const dp = pick(outSrc, "function displayedProjectWs("), bw = pick(outSrc, "function boundCardWs("), nw = pick(outSrc, "function normWs(");
+  ok(dp.length > 0 && bw.length > 0 && nw.length > 0, "컴파일 산출물에서 결속 함수 추출 가능");
+  const warns = [];
+  const mkB = (folders, active) => new Function("vscode", "tE", "path", "dashboardWorkspace", nw + "\n" + dp + "\n" + bw + "\nreturn boundCardWs;")(
+    { workspace: { workspaceFolders: folders.map((f) => ({ uri: { fsPath: f } })) }, window: { showWarningMessage(m) { warns.push(m); } } }, (ko) => ko, path, () => active);
+  const B = mkB(["D:\\proj-A", "D:\\proj-B"], "D:\\proj-B");
+  ok(B("D:\\proj-A") === "D:\\proj-A" && warns.length === 0, "★활성 폴더가 B로 바뀌었어도 A 카드의 버튼은 A에(이 창에 A가 있으면)");
+  ok(B("d:/proj-a/") === "d:/proj-a/" && warns.length === 0, "경로 표기(대소문자·구분자·끝 슬래시)가 달라도 같은 폴더로 인정");
+  ok(B("D:\\proj-C") === null && warns.length === 1 && warns[0].includes("아무것도 바꾸지 않았어요"), "★보이던 프로젝트가 이 창에 없으면 아무것도 쓰지 않고 알림(다른 프로젝트에 쓰지 않음)");
+  ok(B(undefined) === "D:\\proj-B" && B("") === "D:\\proj-B", "프로젝트를 안 실은 옛 메시지는 종전 그대로 활성 프로젝트(호환)");
+  // 받는 쪽 배선 — 네 종류 모두 결속 함수를 거치고, 대상이 없으면 아무것도 하지 않고 화면만 새로 고침
+  ok(/if \(m\?\.type === "setMapMode" && typeof m\.mode === "string"\) \{ const wsM = boundCardWs\(m\.ws\); const lgM = wsM \? boundCardSlot\(m\.lang\) : null; if \(wsM && lgM\) setMapModeFromUi\(wsM, m\.mode, lgM\)/.test(ext), "담당 고르기·유료 동의=보이던 프로젝트·보이던 언어 칸(검증 5회차)");
+  ok(/if \(m\?\.type === "runMapProbe"\) \{ const wsP = boundCardWs\(m\.ws\); const lgP = wsP \? boundCardSlot\(m\.lang\) : null; if \(wsP && lgP\) runMapProbeFromUi\(wsP, pendingTargetsFor\(wsP, lgP\), lgP\)/.test(ext), "다시 점검=보이던 프로젝트·보이던 언어 칸(확인한 칸을 점검 대상·실행기까지 넘김)");
+  ok(/if \(m\?\.type === "grantEnrichSelf"\) \{ const wsG = boundCardWs\(m\.ws\); const lgG = wsG \? boundCardSlot\(m\.lang\) : null; if \(wsG && lgG\) grantEnrichSelfFromUi\(wsG, lgG\)/.test(ext) && /const lang: Lang = slotLang \|\| loadLangExt\(\); \/\/ §4: 카드가 동의를 읽은 언어 칸/.test(ext), "기본 담당 동의=보이던 프로젝트·보이던 언어 칸");
+  ok(/if \(m\?\.type === "retryEnrich"\) \{ const wsR = boundCardWs\(m\.ws\); const lgR = wsR \? boundCardSlot\(m\.lang\) : null; if \(wsR && lgR\) retryEnrichFromUi\(wsR, lgR\)/.test(ext), "다시 시도=보이던 프로젝트·보이던 언어 칸(확인한 칸을 저장소 찾기·실행기까지 넘김)");
+  // [검증 5회차 blocker f-f70821b9] 언어 칸 결속 도우미 — 산출물에서 꺼내 실제 호출(지금 언어 칸을 바꿔 가며)
+  {
+    const bsl = pick(outSrc, "function boundCardSlot(");
+    ok(bsl.length > 0, "컴파일 산출물에서 언어 칸 결속 함수 추출 가능");
+    const warn2 = []; let curLang = "ko";
+    const S2 = new Function("vscode", "tE", "loadLangExt", bsl + "\nreturn boundCardSlot;")({ window: { showWarningMessage(m) { warn2.push(m); } } }, (ko) => ko, () => curLang);
+    ok(S2("ko") === "ko" && warn2.length === 0, "보이던 칸=지금 칸이면 그 칸으로 처리");
+    curLang = "en";
+    ok(S2("ko") === null && warn2.length === 1 && warn2[0].includes("아무것도 바꾸지 않았어요"), "★한국어 카드를 본 뒤 다른 창에서 영어로 바뀌었으면 아무것도 쓰지 않고 알림(다른 칸·다른 저장소에 쓰지 않음)");
+    ok(S2("en") === "en" && S2(undefined) === "en" && S2("zz") === "en", "같은 칸이면 처리 · 안 실린(옛) 메시지·모르는 값은 종전 그대로 지금 칸");
+  }
+  ok(/ws, slot: lang9, \/\/ \[§4 · 검증 4회차 blocker f-4c813a6d · ab-1\]/.test(ext), "카드 자료에 보이던 프로젝트·동의를 읽은 언어 칸");
+  ok(/vscode\.postMessage\(\{type:"setMapMode", mode:mode, lang:cardSlot9, ws:cardWs9\}\)/.test(ext) && !/type:"setMapMode", mode:mode, lang:\(UI_EN/.test(ext) && /vscode\.postMessage\(\{type:"runMapProbe", ws:cardWs9, lang:cardSlot9\}\); \}\);\r?\n          row\.appendChild\(pb\);/.test(ext), "카드 위쪽의 담당 고르기·🔎 다시 점검도 보이던 프로젝트·카드의 언어 칸을 실어 보냄(화면 언어 아님 — 검증 5회차)");
+}
+// [확인 검증 1회차 blocker f-f70821b9] 확인한 언어 칸을 끝까지 — 한국어 카드의 버튼이 확인을 통과한 직후 다른 창에서 언어가 영어로 바뀌어도
+// 다시 시도·기본 동의·담당 고르기·실행기 띄우기·점검 대상이 모두 한국어 칸의 계약·저장소·담당만 쓴다(검증자 재현 순서 그대로 · 산출물 함수 실제 호출 · 파일 쓰기만 기록 대역)
+{
+  const fnsSrc = ["function boundCardSlot(", "function maybeSpawnEnrichExt(", "async function retryEnrichFromUi(", "async function grantEnrichSelfFromUi(", "async function setMapModeFromUi(", "function probeTargetsFor("].map((h) => pick(outSrc, h));
+  ok(fnsSrc.every((f) => f.length > 0), "컴파일 산출물에서 언어 칸 전달 경로 함수 6개 추출 가능");
+  const mk = (opt) => {
+    const rec = { langSeq: [], contractLangs: [], modeLangs: [], jobRepos: [], grants: [], spawned: [], patches: [], probes: [], boots: [] };
+    let calls = 0; const cur = () => (calls++ === 0 ? "ko" : "en"); // 첫 판독(버튼 확인)=한국어 · 그 뒤 다른 창이 영어로 바꿈
+    const repoOf = (lang) => (lang === "ko" ? "D:/repo-KO" : "D:/repo-EN"); // 한국어 계약=저장소 KO · 영어 계약=저장소 EN(정찰 대상을 한 칸에만 정한 흔한 설정)
+    const ME9 = { updateEnrichJob(repo) { rec.jobRepos.push(repo); return { ok: true }; }, reopenForRetry: (j) => j, readEnrichConsent: () => ({ st: "ok" }), findGrant: () => ({ selfAuto: true, paidMode: "economy" }), grantEnrichConsent(repo, g) { rec.grants.push({ repo, slot: g.slot }); }, readEnrichJob: () => ({ st: "ok", job: { phase: "open" } }), carryViewFor: () => (opt && opt.carry ? { pending: 1 } : null) };
+    const MB9 = { queueFileFor: (r) => r + "/q.json", maybeSpawnBootstrap(ws, slot) { rec.boots.push(slot || "(칸 없음)"); } };
+    const env = {
+      require: (p) => (/map-enrich\.js$/.test(p) ? ME9 : MB9), path, BRIDGE_DIR: "/b",
+      loadLangExt: () => { const l = cur(); rec.langSeq.push(l); return l; },
+      loadContract: (ws, lang) => { const L = lang || "en"; rec.contractLangs.push(L); return { scoutMode: "on", target: repoOf(L) }; },
+      bridgeLib: () => ({ resolveScoutRepo: (ws, c) => ({ repo: c.target }), mapModeView: (ws, c, l) => { rec.modeLangs.push(l || "en"); return { mode: "self" }; }, mapReadinessView: () => ({ economy: { ok: false } }) }),
+      settleEnrichStopWhenOff() {}, fs: { existsSync: () => true, readFileSync: () => "{}" }, bridgeStaleView: () => ({ stale: false }), shouldSpawnWhenParked: () => true, parkedRecheckAt: new Map(),
+      child_process_1: { spawn: (exe, args) => { rec.spawned.push(args); return { on() {}, unref() {} }; } }, process,
+      vscode: { commands: { executeCommand() {} }, window: { showWarningMessage: async (m, o, b) => b, showInformationMessage() {} } }, tE: (ko) => ko,
+      MAP_MODES_EXT: ["self", "economy", "precision", "auto"], patchContractRetryExt: async (ws, lang) => { rec.patches.push(lang); return { ok: true }; }, offerLockRecoveryExt() {},
+      runMapProbeFromUi: async (ws, set, lang) => { rec.probes.push(lang); }, precisionFpNowExt: () => null, selfFpNowExt: () => null,
+    };
+    const names = Object.keys(env);
+    const F = new Function(...names, "let enrichSpawnBusy=false, enrichSpawnLastAt=0;\n" + fnsSrc.filter((f, i) => i !== 4).join("\n") + "\nreturn { boundCardSlot, retryEnrichFromUi, grantEnrichSelfFromUi, maybeSpawnEnrichExt, probeTargetsFor };")(...names.map((k) => env[k]));
+    const G = new Function(...names, fnsSrc[4] + "\nreturn setMapModeFromUi;")(...names.map((k) => env[k])); // 담당 고르기(뒤따르는 점검은 기록 대역)
+    return { rec, F, G };
+  };
+  const done = (p) => p && typeof p.then === "function" ? p : Promise.resolve();
+  const pending = [];
+  { // 다시 시도 — 검증자 재현 순서
+    const { rec, F } = mk();
+    const lg = F.boundCardSlot("ko");
+    pending.push(done(F.retryEnrichFromUi("W", lg)).then(() => {
+      ok(lg === "ko" && rec.jobRepos.join(",") === "D:/repo-KO" && rec.spawned.length === 1 && rec.spawned[0].includes("D:/repo-KO") && rec.spawned[0][rec.spawned[0].indexOf("--slot") + 1] === "ko",
+        "★한국어 카드 '다시 시도' 확인 통과 뒤 다른 창이 영어로 바꿔도 한국어 칸 저장소의 작업만 다시 열고 실행기도 한국어 칸으로(검증자 재현 순서): " + JSON.stringify({ jobs: rec.jobRepos, spawned: rec.spawned }));
+      ok(rec.contractLangs.every((l) => l === "ko") && rec.modeLangs.every((l) => l === "ko") && rec.langSeq.length === 1, "확인 뒤에는 전역 언어를 다시 읽지 않음 — 계약·담당 판독이 모두 확인한 칸: " + JSON.stringify(rec));
+    }));
+  }
+  { // 기본 동의 — 확인 창을 기다리는 사이 언어 전환
+    const { rec, F } = mk();
+    const lg = F.boundCardSlot("ko");
+    pending.push(done(F.grantEnrichSelfFromUi("W", lg)).then(() => {
+      ok(rec.grants.length === 1 && rec.grants[0].repo === "D:/repo-KO" && rec.grants[0].slot === "ko" && rec.spawned.length === 1 && rec.spawned[0][rec.spawned[0].indexOf("--slot") + 1] === "ko" && rec.contractLangs.every((l) => l === "ko"),
+        "★기본 담당 동의=확인 창 사이 언어가 바뀌어도 한국어 칸 저장소·한국어 칸에 기록 · 실행기도 한국어 칸: " + JSON.stringify(rec.grants));
+    }));
+  }
+  { // 담당 고르기(유료 동의)
+    const { rec, G } = mk();
+    pending.push(done(G("W", "economy", "ko")).then(() => {
+      ok(rec.grants.length === 1 && rec.grants[0].repo === "D:/repo-KO" && rec.grants[0].slot === "ko" && rec.patches.join(",") === "ko" && rec.probes.join(",") === "ko" && rec.contractLangs.every((l) => l === "ko"),
+        "★담당 고르기·유료 동의=동의 기록 저장소·담당 저장·뒤따르는 점검 모두 한국어 칸: " + JSON.stringify({ grants: rec.grants, patches: rec.patches, probes: rec.probes }));
+    }));
+  }
+  { // 대조 — 언어 칸을 안 실은 옛 호출은 종전 그대로 지금 칸(전역)
+    const { rec, F } = mk();
+    F.loadLangPrime = F.boundCardSlot(undefined); // 첫 판독 소비(한국어) → 이후 영어
+    pending.push(done(F.retryEnrichFromUi("W")).then(() => {
+      ok(rec.jobRepos.join(",") === "D:/repo-EN" && rec.spawned[0][rec.spawned[0].indexOf("--slot") + 1] === "en", "대조: 언어 칸 없는 옛 호출은 종전 그대로 지금(영어) 칸");
+    }));
+  }
+  { const { rec, F } = mk(); F.probeTargetsFor("W", "ko"); F.probeTargetsFor("W"); ok(rec.modeLangs.join(",") === "ko,en", "점검 대상=넘겨받은 언어 칸의 담당(없으면 지금 칸)"); }
+  { // [확인 검증 2판 f-e8bd81fc] 밀린 파일이 있으면 덧붙는 지도 준비 갱신도 확인한 칸으로(검증자 재현 순서: 확인 통과 뒤 영어로 전환 · 밀린 파일 있음)
+    const { rec, F } = mk({ carry: true });
+    const lg = F.boundCardSlot("ko");
+    pending.push(done(F.retryEnrichFromUi("W", lg)).then(() => {
+      ok(rec.boots.join(",") === "ko" && rec.spawned.length === 1 && rec.spawned[0].includes("D:/repo-KO"), "★밀린 파일이 있을 때 덧붙는 지도 준비 갱신도 확인한 한국어 칸으로(주 실행기와 같은 칸·같은 저장소): " + JSON.stringify(rec.boots));
+    }));
+    const { rec: r2, F: F2 } = mk({ carry: true });
+    F2.boundCardSlot(undefined); F2.maybeSpawnEnrichExt("W", "tick");
+    ok(r2.boots.join(",") === "en", "대조: 정기 처리(칸 없음)는 종전 그대로 지금 칸으로 지도 준비");
+  }
+  { // 브릿지 — 지도 준비·실행기 시작 관문이 받은 언어 칸의 계약을 씀(실제 함수 · 임시 폴더 · 한국어 칸만 3트랙)
+    const wsS = fs.mkdtempSync(path.join(os.tmpdir(), "epv_slot_"));
+    fs.mkdirSync(path.dirname(CL.contractFileFor(wsS, "ko")), { recursive: true });
+    fs.writeFileSync(CL.contractFileFor(wsS, "ko"), JSON.stringify({ scoutMode: "on" }));
+    fs.writeFileSync(CL.contractFileFor(wsS, "en"), JSON.stringify({ scoutMode: "off" }));
+    ok(!!MB.parentSignals(wsS, "ko") && MB.parentSignals(wsS, "en") === null, "★지도 준비: 받은 칸의 계약으로 판단(한국어 칸=3트랙 → 신호 있음 · 영어 칸=2트랙 → 무접촉)");
+    ok(MB.maybeSpawnBootstrap(wsS, "en").reason === "two-track", "지도 준비 띄우기도 받은 칸으로(영어 칸=2트랙 → 아무것도 안 함)");
+    const rEn = ME.runEnrich(wsS, base(wsS, { slot: "en" })), rKo = ME.runEnrich(wsS, base(wsS, { slot: "ko" }));
+    ok(rEn.outcome === "noop" && rEn.reason === "two-track" && !(rKo.outcome === "noop" && rKo.reason === "two-track"), "★실행기 시작 관문: 받은 칸의 계약(영어 칸=2트랙 무동작 · 한국어 칸=3트랙 진행): " + JSON.stringify({ en: rEn, ko: rKo }));
+    const me = fs.readFileSync(path.join(ROOT, "bridge", "map-enrich.js"), "utf8");
+    ok(me.includes("const mode = CL.mapModeView(ws, undefined, slot).mode;") && ext.includes("MB9.maybeSpawnBootstrap(ws, lang);"), "실행기 담당=받은 칸 · 확장의 지도 준비 보조 호출=확인한 칸");
+  }
+  // 브릿지 담당 보기 — 언어 칸 선택 인자(실제 함수 · 임시 폴더의 두 언어 계약)
+  {
+    const wsM = fs.mkdtempSync(path.join(os.tmpdir(), "epv_mm_"));
+    fs.mkdirSync(path.dirname(CL.contractFileFor(wsM, "ko")), { recursive: true });
+    fs.writeFileSync(CL.contractFileFor(wsM, "ko"), JSON.stringify({ mapMode: "precision" }));
+    fs.writeFileSync(CL.contractFileFor(wsM, "en"), JSON.stringify({ mapMode: "economy" }));
+    ok(CL.mapModeView(wsM, undefined, "ko").mode === "precision" && CL.mapModeView(wsM, undefined, "en").mode === "economy" && CL.mapModeView(wsM).mode === CL.mapModeView(wsM, undefined, CL.loadLang()).mode, "브릿지 담당 보기: 넘겨받은 언어 칸의 담당을 읽음 · 없으면 지금 칸(종전)");
+    fs.unlinkSync(CL.contractFileFor(wsM, "ko"));
+    ok(CL.mapModeView(wsM, undefined, "ko").mode === "economy", "넘겨받은 칸에 담당이 없으면 반대 칸으로 이어 읽음(종전 규칙을 그 칸 기준으로)");
+  }
+  global.__langSlotPending = Promise.all(pending);
+}
+// [검증 4회차 [보완] f-86e2b407] 반짝임 — 개요를 다시 눌러 마감이 늘면 처음 타이머가 먼저 끄지 않음(가상 시계로 실제 함수 실행)
+{
+  let now = 0; const timers = [];
+  const fakeST = (fn, ms) => { timers.push({ at: now + ms, fn }); };
+  const run = (t) => { now = t; for (;;) { timers.sort((a, b) => a.at - b.at); const i = timers.findIndex((x) => x.at <= now); if (i < 0) break; const x = timers.splice(i, 1)[0]; x.fn(); } };
+  const MA = new Function("Date", "setTimeout", tbl(outSrc, "var ATTN_MS=", ";") + "\n" + pick(outSrc, "function markAttn(") + "\nreturn { mark: markAttn, set(v){ attnUntil=v; } };")({ now: () => now }, fakeST);
+  const cls = new Set(); const node = { classList: { add(c) { cls.add(c); }, remove(c) { cls.delete(c); } } };
+  MA.set(6000); MA.mark(node);
+  run(5000); MA.set(11000); MA.mark(node); // 5초에 개요를 다시 누름 → 마감 11초
+  run(6000);
+  ok(cls.has("attnpulse"), "★5초에 다시 누르면 6초가 돼도 반짝임 유지(처음 타이머가 최신 마감을 확인)");
+  run(11000);
+  ok(!cls.has("attnpulse"), "늘어난 마감(11초)이 지나면 꺼짐");
 }
 
 console.log("[7] 배선 — 상태 자료·지도 카드·버튼");
@@ -419,13 +669,13 @@ console.log("[7] 배선 — 상태 자료·지도 카드·버튼");
   const jobBlk = ext.slice(ext.indexOf("job: job9 ?"), ext.indexOf("awaitingVerification", ext.indexOf("job: job9 ?")));
   ok(/\.\.\.\(job9\.phase === "parked" \? \(\(\) => \{ const cons9 = \{ st: c9\.st, grant: gJob0 \}; const na9 = enrichNextAuto\(job9, rvSnap, cons9\);/.test(jobBlk), "보류일 때만 판정 재료를 싣고, 사람 몫 판정과 같은 준비 스냅샷·동의(job 주체)를 씀");
   ok(/todo: enrichTodoKind\(job9, na9, enrichHumanActionNeeded\(job9, rvSnap, cons9\), in9\), streak: enrichSameFailureStreak\(job9\), inputSince: in9/.test(jobBlk), "할 일·연속 수·입력 변화가 같은 자료에서 계산됨");
-  ok(/pl9=enrichParkLines\(en9\.job, d\.mapReadiness, modeNow\);/.test(ext), "지도 카드 보류 줄이 세 줄 함수를 실제로 사용");
+  ok(/pl9=enrichParkLines\(en9\.job, d\.mapReadiness, modeNow, consented\);/.test(ext), "지도 카드 보류 줄이 세 줄 함수를 실제로 사용(동의 여부까지 같은 자료)");
   ok(/\[T\("지금 상태","Now"\),pl9\.state\],\[T\("다음 자동 계기","Next automatic trigger"\),pl9\.next\],\[T\("지금 하실 일","What to do now"\),pl9\.todo\]\]/.test(ext), "세 줄 순서: 지금 상태 → 다음 자동 계기 → 지금 하실 일(머리말 한/영)");
   ok(/rl\.textContent=T\("기록: ","Records: "\)\+rec9\.replace/.test(ext) && /opacity:\.75/.test(ext), "호출 횟수·인용 측정·밀린 파일 등은 그 아래 흐린 '기록' 줄로");
-  ok(/rb\.className=\(pl9&&pl9\.emphasize\)\?"":"secondary";/.test(ext), "'다시 시도' 버튼은 늘 두되 권할 때만 기본(강조) 모양");
-  ok(/\(todoLn9\|\|st9\)\.appendChild\(rb\);/.test(ext), "버튼은 '지금 하실 일' 줄에 붙음(종전 자료면 상태 줄 끝)");
+  ok(/pl9\.steps\.forEach\(function\(k9,i9\)\{/.test(ext) && /sb\.className=i9===0\?"":"secondary";/.test(ext) && /todoLn9\.appendChild\(sb\);/.test(ext), "보류 세 줄이면 단계 버튼을 '지금 하실 일' 줄에 순서대로 · 첫 단계만 강조(§4 · D-3)");
+  ok(/if\(jp==="parked"\|\|awaitQ9\)\{ \/\/ 종전 자료/.test(ext) && /st9\.appendChild\(rb\);/.test(ext), "종전 자료(세 줄 칸 없음)·보류 아닌 확인 대기는 종전 버튼 그대로(상태 줄 끝)");
   ok(/else st9\.textContent=msg\+rec9;/.test(ext), "보류가 아니거나 종전 자료면 한 줄 문구 그대로(무회귀)");
-  ok(/if\(!pl9\)\{ \/\/ 자료에 새 칸이 없을 때\(방어\)/.test(ext) && /먼저 위의 🔎 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다/.test(ext), "종전 한 줄 문구는 방어 경로에만 남음");
+  ok(/if\(!pl9\)\{ \/\/ 자료에 새 칸이 없을 때\(방어\)/.test(ext) && /먼저 '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다/.test(ext), "종전 한 줄 문구는 방어 경로에만 남음(버튼 이름은 실제 이름으로)");
   const me = fs.readFileSync(path.join(ROOT, "bridge", "map-enrich.js"), "utf8");
   ok(/"rotationPartial", "parkSeen"\]/.test(me), "작업 기록 칸 목록에 parkSeen");
   ok(/delete nx\.finishedAt; delete nx\.parkedReason; delete nx\.parkSeen;/.test(me), "다시 열 때 parkSeen 삭제");
@@ -434,5 +684,8 @@ console.log("[7] 배선 — 상태 자료·지도 카드·버튼");
   ok(/source-changed"\) return null; \/\/ 실행기 source-heal/.test(ext), "편집 충돌 보류는 사람 몫이 아님(실행기 자기치유와 동형 정정)");
 }
 
-console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
-process.exit(fail ? 1 : 0);
+// 비동기 단언([6d] 언어 칸 전달 — 확인 창을 기다리는 함수들)이 끝난 뒤 집계 · 그 안에서 예외가 나면 실패로 셈
+(global.__langSlotPending || Promise.resolve()).catch((e) => { fail++; console.log("  ❌ 비동기 단언 예외: " + (e && e.message)); }).then(() => {
+  console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
+  process.exit(fail ? 1 : 0);
+});

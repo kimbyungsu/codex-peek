@@ -2041,13 +2041,15 @@ const MAP_MODES = ["self", "economy", "precision", "auto"];
 function normMapMode(o) { return o && MAP_MODES.includes(o.mapMode) ? o.mapMode : undefined; }
 // 뷰: scoutArmView와 동형(현재 슬롯 디스크 원본 우선→전달 c 보조→반대 언어 슬롯 상속 — '사실' 성격).
 // 명시 self도 값이라 반대 슬롯 economy를 자연 override(설계검증 1차 blocker① 반례 봉합). 강등 분기 없음.
-function mapModeView(ws, c) {
+// langIn(선택): 읽을 언어 칸 — 지도 카드 버튼이 확인한 칸을 끝까지 쓰게(PERF-UI-RULES-FIXES §4 · 확인 검증 1회차 f-f70821b9 · ab-1) · 없으면 종전 그대로 지금 칸
+function mapModeView(ws, c, langIn) {
+  const L = langIn === "ko" || langIn === "en" ? langIn : loadLang();
   let raw = null;
-  try { const own = JSON.parse(fs.readFileSync(ws ? contractFileFor(ws, loadLang()) : CONTRACT_FILE, "utf8")); if (own && MAP_MODES.includes(own.mapMode)) raw = own.mapMode; } catch { /* 미지정 */ }
+  try { const own = JSON.parse(fs.readFileSync(ws ? contractFileFor(ws, L) : CONTRACT_FILE, "utf8")); if (own && MAP_MODES.includes(own.mapMode)) raw = own.mapMode; } catch { /* 미지정 */ }
   if (raw === null && c && typeof c === "object" && MAP_MODES.includes(c.mapMode)) raw = c.mapMode;
   if (raw === null && ws) {
     try {
-      const other = loadLang() === "en" ? "ko" : "en";
+      const other = L === "en" ? "ko" : "en";
       const oo = JSON.parse(fs.readFileSync(contractFileFor(ws, other), "utf8"));
       if (oo && MAP_MODES.includes(oo.mapMode)) raw = oo.mapMode;
     } catch { /* 반대 슬롯 없음 */ }

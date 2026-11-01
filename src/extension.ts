@@ -617,6 +617,23 @@ function displayedProjectWs(wsIn: unknown): string | null {
   const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
   return folders.some((f) => normWs(f) === normWs(wsIn)) ? wsIn : null;
 }
+// [§4 · 검증 4회차 blocker f-4c813a6d · ab-1] 지도 카드 버튼(담당 고르기·다시 점검·동의·다시 시도)의 대상 — 메시지에 실린 '보이던 프로젝트'가 이 창에 있으면 그 프로젝트,
+// 실렸는데 이 창에 없으면 null(쓰지 않고 알림 — 다른 프로젝트에 동의·설정이 적히지 않게), 안 실렸으면 종전 그대로 활성 프로젝트(옛 화면 호환)
+function boundCardWs(wsIn: unknown): string | null {
+  const w = displayedProjectWs(wsIn);
+  if (!w) vscode.window.showWarningMessage(tE("표시하던 프로젝트 폴더가 이 창에 없어 아무것도 바꾸지 않았어요 — 화면을 새로 고친 뒤 다시 눌러 주세요.", "The project folder that was displayed is not in this window, so nothing was changed — refresh the view and press it again."));
+  return w;
+}
+// [§4 · 검증 5회차 blocker f-f70821b9 · ab-1] 지도 카드 버튼의 언어 칸 — 실려 온 칸이 지금 언어 칸과 같을 때만 그 칸으로 처리한다.
+// 동의·담당 설정·다시 시도·다시 점검은 계약 읽기·대상 저장소 찾기·실행기 띄우기까지 지금 언어 칸을 읽으므로, 칸이 다르면 다른 칸·다른 저장소에 쓰게 된다 —
+// 그때는 아무것도 쓰지 않고 알림(화면을 새로 고친 뒤 다시 누르면 그 칸으로) · 안 실린 옛 메시지는 종전 그대로 지금 칸
+function boundCardSlot(langIn: unknown): Lang | null {
+  const cur = loadLangExt();
+  if (langIn !== "ko" && langIn !== "en") return cur;
+  if (langIn === cur) return cur;
+  vscode.window.showWarningMessage(tE("다른 창에서 화면 언어가 바뀌어 아무것도 바꾸지 않았어요 — 화면을 새로 고친 뒤 다시 눌러 주세요.", "The display language changed in another window, so nothing was changed — refresh the view and press it again."));
+  return null;
+}
 async function setMapExcerptFromUi(ws: string | null, input: { files: unknown; charsPerFile: unknown } | null, slotLang?: Lang): Promise<void> {
   if (!ws) { vscode.window.showWarningMessage(tE("표시하던 프로젝트 폴더가 이 창에 없어 발췌 범위를 저장하지 않았어요 — 창을 갱신한 뒤 다시 저장해 주세요.", "The project folder that was displayed is not in this window, so the excerpt scope was not saved — refresh the window and save again.")); return; }
   const lang: Lang = slotLang || loadLangExt();
@@ -658,7 +675,7 @@ async function setMapModeFromUi(ws: string | null, mode: string, slotLang?: Lang
       const CLe: any = bridgeLib();
       const ME9: any = CLe ? require(path.join(BRIDGE_DIR, "map-enrich.js")) : null;
       if (ME9 && ME9.grantEnrichConsent) {
-        const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws)) || {}).repo : null) || ws;
+        const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws, lang)) || {}).repo : null) || ws; // §4: 저장 칸(lang)의 계약으로 저장소(확인 창 사이 언어 전환에도)
         const cur9 = ME9.findGrant(ME9.readEnrichConsent(repo9), ws, lang);
         ME9.grantEnrichConsent(repo9, { ws, slot: lang, selfAuto: cur9 ? cur9.selfAuto : false, paidMode: mode });
       }
@@ -675,7 +692,7 @@ async function setMapModeFromUi(ws: string | null, mode: string, slotLang?: Lang
     const rv = CLr && CLr.mapReadinessView ? CLr.mapReadinessView({ precisionFpNow: precisionFpNowExt(), selfFpNow: selfFpNowExt() }) : null;
     const need = mode === "auto" ? ["economy", "precision"] : [mode];
     const pending = need.filter((k) => !(rv && rv[k] && rv[k].ok));
-    if (pending.length) await runMapProbeFromUi(ws, new Set(pending));
+    if (pending.length) await runMapProbeFromUi(ws, new Set(pending), lang);
     // 아무 일도 안 일어난 것처럼 보이면 안 된다(사용자 실보고 2026-08-04: "코덱스를 누르면 아무 반응이
     // 없어서 준비가 된 건지 안 된 건지 구분이 안 됨"). 점검이 필요 없었다는 사실도 결과로 말한다.
     else vscode.window.showInformationMessage(tE(`${mode} 담당은 이미 준비돼 있어요 — 새로 점검하지 않았습니다(추가 호출·비용 0).`, `The ${mode} provider is already ready — no new check was run (no extra calls or cost).`));
@@ -845,17 +862,18 @@ function settleEnrichStopWhenOff(ws: string, contract: any): void {
     ME9.settleEnrichStopOff(repo9, ws); // 이 작업 폴더 이름표만(같은 저장소를 쓰는 다른 작업 폴더 불간섭 — 검증 2판 f-ffc869db)
   } catch { /* 표시 정리 실패가 확장을 막지 않는다 */ }
 }
-function maybeSpawnEnrichExt(ws: string | null, trigger: string): void {
+function maybeSpawnEnrichExt(ws: string | null, trigger: string, slotLang?: Lang): void {
   try {
     if (!ws || enrichSpawnBusy) return;
     if (Date.now() - enrichSpawnLastAt < 5 * 60 * 1000 && trigger === "tick") return; // tick 스로틀 5분(probe 직후는 즉시)
-    if (loadContract(ws).scoutMode !== "on") { settleEnrichStopWhenOff(ws, loadContract(ws)); return; }
+    // [§4 · 확인 검증 1회차 f-f70821b9 · ab-1] 카드 버튼에서 온 실행은 버튼이 확인한 언어 칸으로 계약·저장소·담당·동의·실행기 칸을 모두 정한다(중간에 다른 창이 언어를 바꿔도) · 없으면 지금 칸
+    const lang: Lang = slotLang || loadLangExt();
+    if (loadContract(ws, lang).scoutMode !== "on") { settleEnrichStopWhenOff(ws, loadContract(ws, lang)); return; }
     const ME9: any = require(path.join(BRIDGE_DIR, "map-enrich.js"));
     const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js"));
-    const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws)) || {}).repo : null) || ws;
+    const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws, lang)) || {}).repo : null) || ws;
     if (!fs.existsSync(MB9.queueFileFor(repo9))) return; // 큐 없음=발동 대상 아님
-    const lang = loadLangExt();
-    const mode9 = (bridgeLib() as any).mapModeView(ws).mode;
+    const mode9 = (bridgeLib() as any).mapModeView(ws, undefined, lang).mode;
     // 동의 게이트(spawn 절약)는 '이 창의 판독이 믿을 만할 때'만 — 동의 기록을 못 읽거나(damaged) 이 창이 옛 브릿지 판을 캐시로
     // 읽고 있으면(bridgeStale) 판단을 실행기(설치본 최신 판)에게 넘긴다. 실행기가 손상 장부를 치우고(자기치유) 무동의면 스스로 park 한다.
     const c9 = ME9.readEnrichConsent(repo9);
@@ -863,7 +881,7 @@ function maybeSpawnEnrichExt(ws: string | null, trigger: string): void {
     if (c9.st === "ok" && !stale9) {
       const g9 = ME9.findGrant(c9, ws, lang);
       const eligible = mode9 === "self" ? !!(g9 && g9.selfAuto) : !!(g9 && g9.paidMode === mode9);
-      if (!eligible) { settleEnrichStopWhenOff(ws, loadContract(ws)); return; } // 동의 없음=발동 안 함(실행기도 park하지만 spawn 자체를 아낌) · 남은 멈춤 경보는 닫음(§5 [주의] f-40b1e8c3)
+      if (!eligible) { settleEnrichStopWhenOff(ws, loadContract(ws, lang)); return; } // 동의 없음=발동 안 함(실행기도 park하지만 spawn 자체를 아낌) · 남은 멈춤 경보는 닫음(§5 [주의] f-40b1e8c3)
     }
     const jr9 = ME9.readEnrichJob(repo9);
     if (jr9.st === "ok" && (jr9.job.phase === "parked" || jr9.job.phase === "done")) { /* done=수렴은 실행기 판정·parked=재시도 버튼만 — 단 done은 소스 변경 재보강 판정이 실행기 소관이라 spawn 허용 */ }
@@ -884,7 +902,7 @@ function maybeSpawnEnrichExt(ws: string | null, trigger: string): void {
     }
     // 묶음 2(설계 §3-5): 칸이 모자라 못 보낸 파일(미처리)이 남아 있으면 지도 준비 갱신도 건다 — 보강이 지도를 바꾼 직후 대기표가 낡아 실행기가 건너뛰는 동안
     // 대화 입력(훅)이 없어도 다음 점검들에서 이어지게. 갱신 함수 자체가 2트랙·실행 중·무동의·대기표 신선이면 아무것도 하지 않는다.
-    try { const cv9 = typeof ME9.carryViewFor === "function" ? ME9.carryViewFor(repo9, jr9.st === "ok" ? jr9.job.mapId : null) : null; if (cv9 && cv9.pending > 0 && typeof MB9.maybeSpawnBootstrap === "function") MB9.maybeSpawnBootstrap(ws); } catch { /* 표시·실행과 무관 */ }
+    try { const cv9 = typeof ME9.carryViewFor === "function" ? ME9.carryViewFor(repo9, jr9.st === "ok" ? jr9.job.mapId : null) : null; if (cv9 && cv9.pending > 0 && typeof MB9.maybeSpawnBootstrap === "function") MB9.maybeSpawnBootstrap(ws, lang); } catch { /* 표시·실행과 무관 */ }
     enrichSpawnBusy = true; enrichSpawnLastAt = Date.now();
     const cli = path.join(BRIDGE_DIR, "map-enrich.js");
     const child = spawn(process.execPath, [cli, "run", repo9, "--ws", ws, "--slot", lang, "--trigger", trigger], { stdio: "ignore", detached: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
@@ -893,7 +911,7 @@ function maybeSpawnEnrichExt(ws: string | null, trigger: string): void {
     child.unref();
   } catch { enrichSpawnBusy = false; }
 }
-async function grantEnrichSelfFromUi(ws: string | null): Promise<void> {
+async function grantEnrichSelfFromUi(ws: string | null, slotLang?: Lang): Promise<void> {
   if (!ws) return;
   const goOn = await vscode.window.showWarningMessage(
     tE("기본(Claude) 담당의 '자동 의미 보강'을 켭니다 — 지도 초안과 소스 발췌가 쓰시던 Claude CLI를 통해 Claude 서비스로 전송돼요(별도 결제 없음 — 구독 사용량 범위·PRIVACY.md). 새 지도·소스 변경이 관측되면 백그라운드로 실행됩니다.",
@@ -902,26 +920,27 @@ async function grantEnrichSelfFromUi(ws: string | null): Promise<void> {
   if (goOn !== tE("동의하고 켜기", "Consent & enable")) return;
   try {
     const ME9: any = require(path.join(BRIDGE_DIR, "map-enrich.js"));
-    const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws)) || {}).repo : null) || ws;
-    const lang = loadLangExt();
+    const lang: Lang = slotLang || loadLangExt(); // §4: 카드가 동의를 읽은 언어 칸(보이던 칸)에 쓴다 — 안 실려 오면 종전 그대로 · 저장소·실행기도 이 칸으로(확인 창을 기다리는 사이 다른 창이 언어를 바꿔도)
+    const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws, lang)) || {}).repo : null) || ws;
     const cur9 = ME9.findGrant(ME9.readEnrichConsent(repo9), ws, lang);
     ME9.grantEnrichConsent(repo9, { ws, slot: lang, selfAuto: true, paidMode: cur9 ? cur9.paidMode : null });
-    maybeSpawnEnrichExt(ws, "consent");
+    maybeSpawnEnrichExt(ws, "consent", lang);
   } catch { /* 실패=상태 행이 무동의 그대로 표시(정직) */ }
   vscode.commands.executeCommand("codexBridge.refresh");
 }
-async function retryEnrichFromUi(ws: string | null): Promise<void> {
+async function retryEnrichFromUi(ws: string | null, slotLang?: Lang): Promise<void> {
   if (!ws) return;
   try {
     const ME9: any = require(path.join(BRIDGE_DIR, "map-enrich.js"));
-    const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws)) || {}).repo : null) || ws;
+    const lang: Lang = slotLang || loadLangExt(); // §4 · 확인 검증 1회차 f-f70821b9: 버튼이 확인한 언어 칸으로 저장소를 찾는다(확인 뒤 전역 언어를 다시 읽지 않음)
+    const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws, lang)) || {}).repo : null) || ws;
     // 재시도=park 해제(open 복원 — 감사 attempt 열 보존) 후 동일 진입점(설계 P8-6)
     // retryFrom=지금까지의 시도 수. 이 앞의 실패는 라우팅 판단에서 빼야 새 호출이 실제로 나간다
     // (구현검증 2차 blocker①: 옛 실패 플래그가 남아 '다시 시도'가 곧바로 같은 보류로 되돌아왔다).
     // 재개 사건(kind manual)도 같은 갱신 안에 남긴다(묶음 1 — 작업 장부가 재시도 이력의 권위). 구 브릿지(헬퍼 없음)는 종전 형태.
     ME9.updateEnrichJob(repo9, (jj: any) => { if (!jj || jj.phase !== "parked") return null; if (typeof ME9.reopenForRetry === "function") return ME9.reopenForRetry(jj, "manual"); const nx = { ...jj, phase: "open", retryFrom: Array.isArray(jj.attempts) ? jj.attempts.length : 0 }; delete nx.finishedAt; delete nx.parkedReason; return nx; });
     enrichSpawnLastAt = 0;
-    maybeSpawnEnrichExt(ws, "retry");
+    maybeSpawnEnrichExt(ws, "retry", lang);
   } catch { /* 무해 — 상태 행 유지 */ }
   vscode.commands.executeCommand("codexBridge.refresh");
 }
@@ -1107,9 +1126,9 @@ function runAutoProbeDetached(ws: string | null, need: string[], keys: string[])
 // only: 점검할 담당 집합. 미지정=현재 선택된 담당만(사용자 실보고 2026-08-04: 정밀형을 골랐는데
 // DeepSeek까지 호출돼 '잔액 부족' 실패가 뜨고 무관한 과금이 났다 — 안 쓰는 담당은 부르지 않는다).
 // self는 무과금이라 항상 함께 본다(기본 담당·비교 기준).
-function probeTargetsFor(ws: string | null): Set<string> {
+function probeTargetsFor(ws: string | null, slotLang?: Lang): Set<string> {
   let mode = "self";
-  try { const CLm: any = bridgeLib(); if (CLm && CLm.mapModeView && ws) mode = CLm.mapModeView(ws).mode || "self"; } catch { mode = "self"; }
+  try { const CLm: any = bridgeLib(); if (CLm && CLm.mapModeView && ws) mode = CLm.mapModeView(ws, undefined, slotLang).mode || "self"; } catch { mode = "self"; } // §4: 카드 버튼이 확인한 언어 칸의 담당(없으면 지금 칸)
   const t = new Set<string>(["self"]);
   if (mode === "economy") t.add("economy");
   else if (mode === "precision") t.add("precision");
@@ -1118,8 +1137,8 @@ function probeTargetsFor(ws: string | null): Set<string> {
 }
 // 수동 '다시 점검'의 대상: 선택 담당 중 아직 준비 안 된 것만(확인 검증 [보완] — 이미 준비된 유료
 // 담당까지 다시 부르면 낭비다). 전부 준비돼 있으면 사용자가 일부러 누른 재확인이므로 전체를 본다.
-function pendingTargetsFor(ws: string | null): Set<string> {
-  const all = probeTargetsFor(ws);
+function pendingTargetsFor(ws: string | null, slotLang?: Lang): Set<string> {
+  const all = probeTargetsFor(ws, slotLang);
   try {
     const CLr: any = bridgeLib();
     const rv = CLr && CLr.mapReadinessView ? CLr.mapReadinessView({ precisionFpNow: precisionFpNowExt(), selfFpNow: selfFpNowExt() }) : null;
@@ -1128,9 +1147,9 @@ function pendingTargetsFor(ws: string | null): Set<string> {
     return pend.size ? pend : all;
   } catch { return all; }
 }
-async function runMapProbeFromUi(ws: string | null, only?: Set<string>): Promise<void> {
+async function runMapProbeFromUi(ws: string | null, only?: Set<string>, slotLang?: Lang): Promise<void> {
   if (mapProbeBusy) return;
-  const want = only || probeTargetsFor(ws);
+  const want = only || probeTargetsFor(ws, slotLang);
   const CLx: any = bridgeLib();
   if (!CLx || !CLx.writeMapReadinessGuarded) { vscode.window.showWarningMessage(tE("브릿지 판이 낮아 준비 점검을 지원하지 않아요 — 재설치 후 다시 시도하세요.", "The deployed bridge is too old for readiness checks — reinstall and retry.")); return; }
   const goOn = await vscode.window.showWarningMessage(
@@ -1169,7 +1188,7 @@ async function runMapProbeFromUi(ws: string | null, only?: Set<string>): Promise
     } catch (e: any) { notes.push("precision: " + String(e && e.message)); }
     vscode.window.showInformationMessage(tE("준비 점검 결과 — ", "Readiness check — ") + notes.join(" · "));
   } finally { mapProbeBusy = false; }
-  maybeSpawnEnrichExt(ws, "probe"); // P8 발동 ⓑ — 준비 점검 직후(readiness 성립 순간·게이트·동의는 함수 내부)
+  maybeSpawnEnrichExt(ws, "probe", slotLang); // P8 발동 ⓑ — 준비 점검 직후(readiness 성립 순간·게이트·동의는 함수 내부)
 }
 async function setScoutArmFromUi(ws: string | null, arm: "self" | "deepseek" | "codex", slotLang?: Lang): Promise<void> {
   if (!ws) { vscode.window.showWarningMessage(tE("폴더가 열려 있지 않아 설정할 수 없어요.", "No folder is open, so this cannot be set.")); return; }
@@ -3314,6 +3333,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
         // 주체(configWs·slot) 기준 grant(consent-stale 세대 판정 — 실행기 ab-1 동형).
         const gJob0 = job9 ? ME9.findGrant(c9, (job9 as any).configWs || ws, (job9 as any).slot || lang9) : null;
         return {
+          ws, slot: lang9, // [§4 · 검증 4회차 blocker f-4c813a6d · ab-1] 카드 버튼이 '보이던 프로젝트·언어 칸'을 함께 보낸다 — 누르기 전에 활성 폴더가 바뀌어도 그 프로젝트에만 쓴다(동의는 이 칸에서 읽었다)
           consentSt: c9.st, selfAuto: !!(g9 && g9.selfAuto), paidMode: g9 ? g9.paidMode : null,
           humanAction: enrichHumanActionState(job9, rvSnap, c9.st, g9, gJob0),
           // 마지막 시도의 실패를 '구조'로만 싣는다(자유 문자열 failReason은 내부 진단용으로 남긴다 —
@@ -4762,10 +4782,10 @@ class Dashboard {
         if (m?.type === "setScoutArm" && (m.arm === "self" || m.arm === "deepseek" || m.arm === "codex")) setScoutArmFromUi(dashboardWorkspace(), m.arm, m.lang === "ko" || m.lang === "en" ? m.lang : undefined).then(() => this.post());
         if (m?.type === "reloadWindow") { void vscode.commands.executeCommand("workbench.action.reloadWindow"); return; } // 브릿지 판 어긋남 배너의 [창 다시 로드]
         if (m?.type === "setMapExcerpt") setMapExcerptFromUi(displayedProjectWs(m.ws), m.reset === true ? null : { files: m.files, charsPerFile: m.charsPerFile }, m.lang === "ko" || m.lang === "en" ? m.lang : undefined).then(() => this.post()); // 묶음 3 — 발췌 범위 옵션(저장 대상=웹뷰가 표시한 프로젝트(m.ws) · 검증은 setMapExcerptFromUi 의 저장 관문 · reset=권장 기본값 명시 저장)
-        if (m?.type === "setMapMode" && typeof m.mode === "string") setMapModeFromUi(dashboardWorkspace(), m.mode, m.lang === "ko" || m.lang === "en" ? m.lang : undefined).then(() => this.post()); // P7 — 검증은 setMapModeFromUi의 MAP_MODES 화이트리스트
-        if (m?.type === "runMapProbe") { const wsP = dashboardWorkspace(); runMapProbeFromUi(wsP, pendingTargetsFor(wsP)).then(() => this.post()); } // 버튼=선택 담당 중 미준비만 재점검(전부 준비면 전체=명시 재확인)·단일-flight는 함수 내부
-        if (m?.type === "grantEnrichSelf") grantEnrichSelfFromUi(dashboardWorkspace()).then(() => this.post()); // P8 — self 자동 보강 동의(1클릭·모달 고지)
-        if (m?.type === "retryEnrich") retryEnrichFromUi(dashboardWorkspace()).then(() => this.post()); // P8 — parked 재시도(open 복원+동일 진입점)
+        if (m?.type === "setMapMode" && typeof m.mode === "string") { const wsM = boundCardWs(m.ws); const lgM = wsM ? boundCardSlot(m.lang) : null; if (wsM && lgM) setMapModeFromUi(wsM, m.mode, lgM).then(() => this.post()); else this.post(); } // P7 — 검증은 setMapModeFromUi의 MAP_MODES 화이트리스트
+        if (m?.type === "runMapProbe") { const wsP = boundCardWs(m.ws); const lgP = wsP ? boundCardSlot(m.lang) : null; if (wsP && lgP) runMapProbeFromUi(wsP, pendingTargetsFor(wsP, lgP), lgP).then(() => this.post()); else this.post(); } // 버튼=선택 담당 중 미준비만 재점검(전부 준비면 전체=명시 재확인)·단일-flight는 함수 내부
+        if (m?.type === "grantEnrichSelf") { const wsG = boundCardWs(m.ws); const lgG = wsG ? boundCardSlot(m.lang) : null; if (wsG && lgG) grantEnrichSelfFromUi(wsG, lgG).then(() => this.post()); else this.post(); } // P8 — self 자동 보강 동의(1클릭·모달 고지)
+        if (m?.type === "retryEnrich") { const wsR = boundCardWs(m.ws); const lgR = wsR ? boundCardSlot(m.lang) : null; if (wsR && lgR) retryEnrichFromUi(wsR, lgR).then(() => this.post()); else this.post(); } // P8 — parked 재시도(open 복원+동일 진입점)
         // [경계 통일 2026-08-29] 승인 없이 바뀐 수칙 파일 — 창 하나에서 차이(추가/빠짐)를 보고 [이 변경을 승인] 또는 [승인 안 함 — 마지막 승인 목록으로 복구].
         // 확인 없이 지우는 버튼은 없다(사용자 지적). 복구=현재 파일 백업 후 승인본 사본 기록(브릿지 restoreEnvelopeApproved·fail-closed).
         if (m?.type === "envelopeDriftShow" && typeof m.repo === "string" && m.repo && (m.target === "core" || m.target === "archive")) {
@@ -6055,8 +6075,9 @@ class Dashboard {
   .app.themed .integrity{background:color-mix(in srgb,#d44 9%,var(--tB));border-color:#d44;border-left-color:#d44}
   .app.themed .integrity.warn{background:color-mix(in srgb,#c90 12%,var(--tB));border-color:#b8860b;border-left-color:#b8860b}
   /* 버튼 톤(실보고): 보조 버튼('고급설정 열기'·'다시 점검' 등)은 상자 테두리가 아니라 글자색이 액센트여야 자연스럽다 */
-  .app.themed button.secondary{background:transparent;border:1px solid var(--tLine);color:var(--tAccA);font-weight:600}
-  .app.themed button.secondary:hover{background:var(--tWidget)}
+  /* §4 (가) · D-3: 글자색 액센트는 유지하되 위젯 면 배경+글자색 40% 테두리로 평소에도 버튼으로 보이게(배경 투명+16% 테두리는 글자처럼 보였다) */
+  .app.themed button.secondary{background:var(--tWidget);border:1px solid color-mix(in srgb,var(--tFg) 40%,transparent);box-shadow:none;color:var(--tAccA);font-weight:600}
+  .app.themed button.secondary:hover{background:var(--tField);border-color:var(--tAccA)}
   /* 언어 세그: 보라 고정칠+흰 글자 → 액센트B 채움+본문색 글자(다크 테마에서 흰 글자 대비 붕괴 방지) */
   .app.themed .langbtn{color:var(--tMuted)}
   .app.themed .langbtn.on{color:var(--tB);background:var(--tAccB)}
@@ -6152,7 +6173,10 @@ class Dashboard {
   .role{font-weight:600;font-size:12px;margin:8px 0 3px;color:var(--vscode-descriptionForeground)}
   .text{white-space:pre-wrap;overflow-wrap:anywhere}
   button{color:var(--vscode-button-foreground);background:var(--vscode-button-background);border:0;border-radius:5px;padding:5px 12px;cursor:pointer;font:inherit}
-  button.secondary{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground)}
+  /* [PERF-UI-RULES-FIXES §4 (가) · D-3] 보조 버튼도 평소에 버튼으로 보이게 — 테마 보조 배경만으로는 본문과 거의 같은 색이라 글자처럼 보였다(사용자 실보고 2026-10-29).
+     안쪽 테두리(크기 변화 없음)=본문 글자색 40% · 올리면 초점색 */
+  button.secondary{background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--vscode-foreground) 40%,transparent)}
+  button.secondary:hover{box-shadow:inset 0 0 0 1px var(--vscode-focusBorder)}
   /* 히어로: Claude ⇄ Codex */
   .hero{display:flex;align-items:stretch;gap:10px;margin-bottom:16px}
   .agent{flex:1;text-align:center;padding:16px 10px;border-radius:11px;border:1px solid var(--vscode-panel-border);background:var(--vscode-editor-background);box-shadow:0 1px 3px rgba(0,0,0,.07)}
@@ -6384,6 +6408,10 @@ class Dashboard {
   /* 저장 시 바뀐 지점 펄스(배경 깜빡) */
   .flashpulse{animation:flashpulse 1.5s ease-out}
   @keyframes flashpulse{0%,22%{background:var(--vscode-charts-orange);color:#fff;border-radius:5px}100%{background:transparent}}
+  /* [§4 (바) · D-3] 개요에서 온 '지금 하실 일' 첫 단계 버튼 — 정해진 시간 동안 둘레가 깜빡임(다시 그려져도 남은 시간만큼 이어 붙임 · 움직임 줄이기=고정 테두리) */
+  .attnpulse{outline:2px solid var(--vscode-charts-orange);outline-offset:2px;animation:attnpulse 1s ease-in-out infinite}
+  @keyframes attnpulse{0%,100%{outline-color:var(--vscode-charts-orange)}50%{outline-color:transparent}}
+  @media (prefers-reduced-motion: reduce){.attnpulse{animation:none}}
 </style></head>
 <body><div class="app" id="appShell">
 <aside class="sidebar">
@@ -7017,8 +7045,8 @@ class Dashboard {
   var NEXT_CHECK_NOTE=[" (다음 확인=보류 중에는 창이 열려 있으면 30분마다 · 지도 세대가 바뀌면 30분을 기다리지 않고 다음 점검 때(점검은 5분에 한 번까지) · 준비 점검 직후엔 바로)"," (next check = every 30 minutes while parked and the window is open · when the map generation changes, at the next check without the 30-minute wait (checks run at most once every 5 minutes) · right after a readiness check)"];
   var TODO_TEXT={
     "wait": ["지금 하실 일은 없어요 — 위 '다음 자동 계기'에서 스스로 다시 시작해요","nothing to do right now — it restarts on its own at the trigger above"],
-    "probe": ["🔎 준비 점검을 통과시키면 스스로 다시 시작해요","pass 🔎 Check readiness and it restarts on its own"],
-    "consent": ["자동 보강 동의를 다시 해 주세요","give auto-enrich consent again"],
+    "probe": ["'🔎 다시 점검'을 눌러 준비 점검을 통과시키면 스스로 다시 시작해요('다시 시도'는 필요 없어요)","press '🔎 Re-check' to pass the readiness check and it restarts on its own (no Retry needed)"],
+    "consent": ["자동 보강 동의를 다시 해 주세요 — 동의하면 스스로 다시 시작해요","give auto-enrich consent again — it restarts on its own once you do"],
     "retry-check-env": ["담당 실행 파일·설정·연결을 확인한 뒤 '다시 시도'를 눌러 주세요(이미 사용량이 들었을 수 있어요)","check the provider's executable, settings, and connection, then press Retry (quota may already have been used)"],
     // 바뀜/그대로의 근거=실행기 입력 지문(git 프로젝트: 지금 커밋+바뀐 파일 목록·내용 · 커밋 기록 없음: 프로젝트 파일 내용) — 내용이 같아도 커밋만 하면 '달라짐'이라 '파일 내용이나 커밋'으로 말한다
     // 검증 1판 [보완] f-b6ae8d35: 자동형은 다시 시도 한 번에 경제형 실패 뒤 정밀형까지 부를 수 있어 호출 수를 단정하지 않는다
@@ -7031,8 +7059,30 @@ class Dashboard {
     if(!h) return T("알 수 없음(","unknown (")+String(k)+")";
     return T(h[0],h[1])+(k!=="none"?T(NEXT_CHECK_NOTE[0],NEXT_CHECK_NOTE[1]):"");
   }
-  // 반환 null=자료에 새 칸이 없음(호출자가 종전 한 줄 문구로) · 그 밖 {state,next,todo,emphasize}
-  function enrichParkLines(job, readiness, modeNow){
+  // [§4 (나) · D-3] 지금 하실 일의 단계 — 실제 버튼 이름 순서. 카드의 버튼·문구와 개요 항목이 이 함수 하나를 같은 자료로 부른다(따로 판단하지 않음).
+  // 반환: 단계 열쇠 배열(probe=🔎 다시 점검 · retry=다시 시도 · consent=동의 버튼) · 빈 배열=사람이 누를 것 없음(스스로 다시 시작)
+  // 동의 단계는 지금 고른 담당의 동의가 없을 때만(있는데도 '동의 다시'면 다른 담당의 작업이라 이 화면의 버튼으로 풀리지 않음 — 문구만)
+  function enrichSteps(job, readiness, modeNow, consented){
+    var td=job&&typeof job.todo==="string"?job.todo:"";
+    if(td==="probe") return ["probe"];
+    if(td==="consent") return consented?[]:["consent"];
+    if(/^retry-/.test(td)){
+      if(modeNow!=="self"){ var cr=(readiness||{})[modeNow]; if(cr&&cr.ok!==true) return ["probe","retry"]; }
+      return ["retry"];
+    }
+    return [];
+  }
+  var STEP_LABEL={ probe:["🔎 다시 점검","🔎 Re-check"], retry:["다시 시도","Retry"], consentSelf:["자동 보강 켜기","Enable auto-enrich"], consentPaid:["동의하고 다시 켜기","Consent & turn on again"] };
+  function stepLabel(k, modeNow){ var h=k==="consent"?(modeNow==="self"?STEP_LABEL.consentSelf:STEP_LABEL.consentPaid):STEP_LABEL[k]; return h?T(h[0],h[1]):String(k); }
+  var STEP_NUM=["①","②","③"];
+  // 개요 항목 문구 — 카드 단계와 같은 이름·같은 순서(+첫 단계의 결과 한마디)
+  function stepsText(steps, modeNow){
+    var names=steps.length===1?"'"+stepLabel(steps[0],modeNow)+"'":steps.map(function(k,i){ return STEP_NUM[i]+" "+stepLabel(k,modeNow); }).join(" → ");
+    var tail=steps.indexOf("retry")>=0?T(" — 다시 시도는 담당을 다시 불러 사용량이 들어요"," — Retry calls the provider again (uses quota)"):steps[0]==="probe"?T(" — 통과하면 스스로 다시 시작해요"," — it restarts on its own once that passes"):T(" — 동의하면 스스로 다시 시작해요"," — it restarts on its own once you consent");
+    return names+tail;
+  }
+  // 반환 null=자료에 새 칸이 없음(호출자가 종전 한 줄 문구로) · 그 밖 {state,next,todo,steps}
+  function enrichParkLines(job, readiness, modeNow, consented){
     if(!job||typeof job.nextAuto!=="string"||typeof job.todo!=="string") return null;
     var raw=String(job.parkedReason||""), head=raw.split(":")[0];
     // ① 지금 상태 — 멈춘 사유(그때의 사실) · 지금 준비됐으면 그 사실만(다시 시도 권유는 ③ 몫) · 마지막 시도 결과 · 같은 결과 연속 관찰
@@ -7046,12 +7096,11 @@ class Dashboard {
     var td=TODO_TEXT[job.todo], todo=td?T(td[0],td[1]):T("알 수 없음(","unknown (")+String(job.todo)+")";
     // 달라짐/그대로는 '실행기가 마지막으로 확인한 때'의 관찰 — 그 뒤 되돌렸을 수 있으니 확인 시각을 함께 말한다(검증 1판 blocker f-184da6e2 · 지금 상태와 구분)
     if((job.todo==="retry-changed"||job.todo==="retry-same")&&job.inputSeenAt){ var dt9=new Date(job.inputSeenAt); if(!isNaN(dt9.getTime())){ var w9=(dt9.getMonth()+1)+"/"+dt9.getDate()+" "+String(dt9.getHours()).padStart(2,"0")+":"+String(dt9.getMinutes()).padStart(2,"0"); todo+=T(" ("+w9+"에 확인한 결과)"," (as checked at "+w9+")"); } }
-    var emph=job.todo==="retry-changed"||job.todo==="retry-check-env";
-    if(/^retry-/.test(job.todo)&&modeNow!=="self"){
-      var cr=(readiness||{})[modeNow];
-      if(cr&&cr.ok!==true){ todo=T("먼저 위의 🔎 준비 점검을 통과시켜야 해요(점검만으로는 이 보류가 열리지 않아요) — 그다음: ","first pass 🔎 Check readiness above (the check alone does not open this hold) — then: ")+todo; emph=false; }
-    }
-    return { state: st, next: nextAutoText(job.nextAuto), todo: todo, emphasize: emph };
+    // [§4 (나)(다) · D-3] 단계=실제 버튼 이름 순서 · 강조는 첫 단계 버튼(카드가 그림) — 종전 '권할 때만 강조'(묶음 4)는 D-3 '눌러야 진행되면 늘 강조'로 대체
+    var steps=enrichSteps(job, readiness, modeNow, consented);
+    if(steps.length===2&&steps[0]==="probe"&&steps[1]==="retry") todo=T("① '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 ② '다시 시도'를 눌러 주세요(점검만으로는 이 보류가 열리지 않아요) — ","① pass the readiness check with '🔎 Re-check', then ② press 'Retry' (the check alone does not open this hold) — ")+todo;
+    else if(steps.length===1&&steps[0]==="consent"){ var cl9=modeNow==="self"?STEP_LABEL.consentSelf:STEP_LABEL.consentPaid; todo=T("'"+cl9[0]+"'를 눌러 ","press '"+cl9[1]+"' to ")+todo; }
+    return { state: st, next: nextAutoText(job.nextAuto), todo: todo, steps: steps };
   }
   function keyedDetails(key, summaryText){ var det=document.createElement("details"); if(openPanels.has(key)) det.open=true; det.addEventListener("toggle", function(){ if(det.open) openPanels.add(key); else openPanels.delete(key); }); var s=document.createElement("summary"); s.textContent=summaryText; det.appendChild(s); return det; }
   // 클릭 점프 가드(2026-07-23 사용자 실보고 ②의 '클릭 직접 경로' 몫): 접기/펼치기 등 클릭 직후 레이아웃
@@ -7167,6 +7216,11 @@ class Dashboard {
   function lblIM(im){ return im==="off"?T("꺼짐","off"):im==="plan"?T("플랜 때만","plan only"):T("항상","always"); }
   function lblVM(vm){ return vm==="off"?T("안 함","off"):vm==="code"?T("코드 변경 시","on code change"):vm==="plancode"?T("플랜·코드 시","plan·code"):T("모든 턴","every turn"); }
   function flashNode(n){ if(!n) return; n.classList.remove("flashpulse"); void n.offsetWidth; n.classList.add("flashpulse"); }
+  // [§4 (바) · D-3] 개요에서 온 '지금 하실 일' 첫 단계 버튼 반짝임 — 개요 클릭이 마감 시각을 정하고, 그 전에 다시 그려진 같은 단계 버튼에도 남은 시간만큼 붙인다
+  var ATTN_MS=6000, attnUntil=0;
+  function markAttn(n){ if(!n||!n.classList) return; var left=attnUntil-Date.now(); if(left<=0) return; n.classList.add("attnpulse");
+    var off=function(){ var l2=attnUntil-Date.now(); if(l2>0){ setTimeout(off, l2); return; } try{ n.classList.remove("attnpulse"); }catch(e){} }; // 끄기 직전 최신 마감 확인 — 그사이 개요를 다시 눌러 늘어났으면 그만큼 더(검증 4회차 [보완] f-86e2b407)
+    setTimeout(off, left); }
   function setStage(node, on, why){ if(!node) return; node.classList.toggle("off", !on); node.classList.toggle("on", on); const m=node.querySelector(".sbmark"); if(m) m.textContent=on?"✓":"✗"; const w=node.querySelector(".sbwhy"); if(w) w.textContent=why; }
   // 저장된 상태(appVM/appIM)로 지도 화살표 + '지금 받는 것'을 그린다. prev와 다른 항목은 깜빡.
   function renderApplied(prevVM, prevIM){
@@ -7624,9 +7678,18 @@ class Dashboard {
     // 살아 있는 보류는 애초에 이 값이 비어 조용).
     // ⚠목적지=검증 설정 탭의 #mapModeRow — '다시 시도'·'🔎 다시 점검' 버튼이 실제로 있는 곳. Project MAP
     //   탭은 통계뿐이라 tab:"map"으로 보내면 조치 지점이 없다(사용자 실보고 2026-08-26: 눌러도 그 자리로 못 감).
-    if(ha9) acts9.push({n:1, tab:"setup", el:"#mapModeRow", label:ha9==="probe"
-      ?T("자동 보강 멈춤 — 담당 준비 점검이 필요해요","auto-enrichment stalled — the provider needs a readiness check")
-      :T("자동 보강 멈춤 — 사람 조치로만 재개돼요(다시 시도 등 · 재호출은 사용량 소모)","auto-enrichment stalled — only human action resumes it (e.g. retry · a re-call uses quota)")});
+    // [§4 (마)(바) · D-3] 문구=카드 판정 — 지도 카드와 같은 함수(enrichParkLines·enrichSteps)를 같은 자료(작업 기록·준비 상태·지금 고른 담당·동의)로 불러 버튼 이름 순서로 말한다.
+    //   이동=그 첫 단계 버튼(없으면 설정 줄) · 반짝임은 다시 그려져도 정해진 시간 유지(attn). 단계가 비면(방어 — 확장 판정과 같은 규칙이라 평소엔 없음) 종전 문구.
+    if(ha9){
+      var enJ9=d.enrich&&d.enrich.job, mm9=d.mapMode, mN9=mm9?(mm9.raw===null?"self":mm9.raw):"self";
+      var cs9=!!(d.enrich&&(mN9==="self"?d.enrich.selfAuto:(d.enrich.paidMode===mN9)));
+      var plO9=(enJ9&&enJ9.phase==="parked")?enrichParkLines(enJ9, d.mapReadiness, mN9, cs9):null;
+      acts9.push({n:1, tab:"setup", el:'[data-attn="enrich-step"]', elAlt:"#mapModeRow", attn:true, label:(plO9&&plO9.steps.length)
+        ?T("자동 보강 멈춤 — 지금 하실 일: ","auto-enrichment stalled — what to do now: ")+stepsText(plO9.steps, mN9)
+        :(ha9==="probe"
+          ?T("자동 보강 멈춤 — 담당 준비 점검이 필요해요","auto-enrichment stalled — the provider needs a readiness check")
+          :T("자동 보강 멈춤 — 사람 조치로만 재개돼요(다시 시도 등 · 재호출은 사용량 소모)","auto-enrichment stalled — only human action resumes it (e.g. retry · a re-call uses quota)"))});
+    }
     if(d.envelope&&d.envelope.btn) acts9.push({n:1, tab:"setup", el:"#envCard", label:T("검증 경계(수칙서) 승인 대기","verify-envelope approval pending")}); // el=수칙서 카드 실위치(2026-08-22 실보고 — 탭 상단 오착지 봉합·보관함 두 줄과 동일 계보)
     // [초인종 2026-08-20 사용자 실보고] 수칙서 후보(판단 대기)가 검증 설정 탭 안에만 있어 존재를 알 길이
     // 없었음 — 개요 합산에 편입+해당 위치로 이동(el=교차 패널 스크롤은 gotoEl 경유 규칙).
@@ -7663,7 +7726,8 @@ class Dashboard {
         var row9=el("div","ovact"); var btn9=document.createElement("button"); btn9.type="button"; btn9.className="secondary";
         btn9.textContent=a9.n+" · "+a9.label+(a9.tab?" →":"");
         if(a9.tab) btn9.addEventListener("click", function(){
-          if(a9.el){ var t0=document.querySelector(a9.el); if(t0){ if(t0.tagName==="DETAILS") t0.open=true; var dp0=t0.closest?t0.closest("details"):null; if(dp0) dp0.open=true; gotoEl(t0); flashNode(t0); return; } } // 대상 실존 시 정확 위치로+접힌 상자는 펼침(보관함 실보고) — 묶음 제목이면 부모 상자를 열고 그 묶음을 비춤 · 부재면 탭 폴백
+          if(a9.attn) attnUntil=Date.now()+ATTN_MS; // §4 (바): 이 시각까지 다시 그려진 첫 단계 버튼에도 반짝임이 이어 붙는다
+          if(a9.el){ var t0=document.querySelector(a9.el)||(a9.elAlt?document.querySelector(a9.elAlt):null); if(t0){ if(t0.tagName==="DETAILS") t0.open=true; var dp0=t0.closest?t0.closest("details"):null; if(dp0) dp0.open=true; gotoEl(t0); if(a9.attn&&t0.getAttribute&&t0.getAttribute("data-attn")) markAttn(t0); else flashNode(t0); return; } } // 대상 실존 시 정확 위치로+접힌 상자는 펼침(보관함 실보고) — 묶음 제목이면 부모 상자를 열고 그 묶음을 비춤 · 부재면 대체 위치 → 탭 폴백
           var b9=document.querySelector('.tabbtn[data-tab="'+a9.tab+'"]'); if(b9) b9.click();
         });
         row9.appendChild(btn9); listBox9.appendChild(row9);
@@ -8922,6 +8986,9 @@ class Dashboard {
           const row=$("mapModeRow"); if(!row) return;
           const mm=d.mapMode; const rd=d.mapReadiness||null;
           if(!on||!mm){ row.style.display="none"; return; }
+          // [§4 · 검증 4회차 blocker f-4c813a6d · ab-1] 이 카드 버튼들은 '보이던 프로젝트'를 함께 보낸다(누르기 전에 활성 폴더가 바뀌어도 그 프로젝트에만 — 확장이 이 창에 있는지 확인) · 동의는 동의를 읽은 언어 칸에
+          const cardWs9=(d.enrich&&d.enrich.ws)||(d.mapExcerpt&&d.mapExcerpt.ws)||undefined;
+          const cardSlot9=(d.enrich&&(d.enrich.slot==="ko"||d.enrich.slot==="en"))?d.enrich.slot:(UI_EN?"en":"ko");
           row.style.display=""; row.replaceChildren();
           const lb=document.createElement("span"); lb.className="muted";
           lb.textContent=T("의미 보강 담당(Project MAP) — 영향지도 탐색 담당과 별개 · 자동 보강 실행 담당","Semantic-enrichment provider (Project MAP) — separate from the impact-map scout · runs automatic enrichment");
@@ -8934,7 +9001,7 @@ class Dashboard {
           const setOn9=function(){ const cur9=(mmCur===null?"self":mmCur); for(const k in btns) btns[k].classList.toggle("on", k===cur9); };
           const mk=function(mode,label,sub,dis,title){ const b=document.createElement("button"); b.type="button"; b.appendChild(document.createTextNode(label)); const sm=document.createElement("small"); sm.textContent=sub; b.appendChild(sm); b.disabled=!!dis; if(dis) b.style.opacity=".55"; if(title) b.title=title;
             b.addEventListener("click", function(){ if(dis) return; if(mmCur===mode){ note.textContent=T("이미 선택돼 있어요 ✓","Already selected ✓"); return; }
-              mmCur=mode; setOn9(); note.textContent=T("저장 중…","Saving…"); vscode.postMessage({type:"setMapMode", mode:mode, lang:(UI_EN?"en":"ko")}); });
+              mmCur=mode; setOn9(); note.textContent=T("저장 중…","Saving…"); vscode.postMessage({type:"setMapMode", mode:mode, lang:cardSlot9, ws:cardWs9}); }); // 언어 칸=카드가 보여 주는 칸(화면 언어가 저장 안 한 입력 때문에 옛 언어로 남아 있어도 — 검증 5회차)
             btns[mode]=b; seg.appendChild(b); };
           const rdChip=function(p){ const r=rdOf(p); return r.ok?T("준비됨","ready"):reasonT(r); };
           mk("self", T("기본","Default"), "Claude · "+rdChip("self"), false, T("기본 self 어댑터(무과금) — Project MAP 의미 보강용","Default self adapter (free) — for Project MAP semantic enrichment"));
@@ -8955,7 +9022,7 @@ class Dashboard {
           const pb=document.createElement("button"); pb.type="button"; pb.className="secondary"; pb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
           pb.textContent=T("🔎 다시 점검","🔎 Re-check");
           pb.title=T("담당을 고르면 그 담당은 자동으로 점검돼요. 이 버튼은 그 뒤 상태가 바뀌었을 때(프로그램 경로 변경·키 등록 등) 다시 확인하는 용도예요 — 고른 담당만 실제로 호출합니다(경제형=DeepSeek 소형 요청 최대 2회 과금·정밀형=Codex 계정 사용량 1회).","Choosing a provider checks it automatically. Use this to re-check after something changed (program path moved, key registered, …) — only the chosen provider is actually called (economy = up to 2 small billed DeepSeek requests · precision = 1 Codex run within account usage).");
-          pb.addEventListener("click", function(){ pb.disabled=true; pb.textContent=T("점검 중…","Checking…"); vscode.postMessage({type:"runMapProbe"}); });
+          pb.addEventListener("click", function(){ pb.disabled=true; pb.textContent=T("점검 중…","Checking…"); vscode.postMessage({type:"runMapProbe", ws:cardWs9, lang:cardSlot9}); });
           row.appendChild(pb);
           // 묶음 3(D3) — 발췌 범위(담당에게 보내는 파일 수·파일당 글자): 검증 왕복 상한과 같은 문법(프리셋 버튼=자동 입력 · 직접 숫자 · 저장은 명시 버튼).
           // 값의 정본은 프로젝트별 계약(mapExcerpt) · 표시는 실효값+출처(이 슬롯/반대 언어 슬롯/기본값) · 구 설치본(d.mapExcerpt 없음)이면 줄을 그리지 않는다.
@@ -9013,14 +9080,14 @@ class Dashboard {
               ? T("자동 보강: 이 창의 판독기가 이전 판이라 작업 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요","Auto-enrich: this window's reader is the previous version and cannot read the job ledger — reload the window and check again")
               : T("자동 보강: 작업 기록을 읽지 못해요 — 손상 여부 확인이 필요해요(실행기는 자기 판독으로 계속 시도해요)","Auto-enrich: the job ledger could not be read — check for damage (the runner keeps trying with its own reader)"); // 실행기 spawn 은 damaged 로 막히지 않는다 — 옛 '정지' 문구는 사실이 아니었다(2026-09-19 실사고)
             else if(en9.deferredSt==="damaged") msg=staleR9?staleMsg9:T("자동 보강: 확인 대기 기록을 읽지 못해요 — 손상 여부 확인이 필요해요","Auto-enrich: the verification queue could not be read — check for damage");
-            else if(jp==="parked"){ msg=T("자동 보강: 보류됨","Auto-enrich: parked"); pl9=enrichParkLines(en9.job, d.mapReadiness, modeNow);
+            else if(jp==="parked"){ msg=T("자동 보강: 보류됨","Auto-enrich: parked"); pl9=enrichParkLines(en9.job, d.mapReadiness, modeNow, consented);
               if(!pl9){ // 자료에 새 칸이 없을 때(방어) — 종전 한 줄 문구 그대로
               msg=T("자동 보강: 보류됨 — ","Auto-enrich: parked — ")+parkReasonText(en9.job.parkedReason, d.mapReadiness)
               +(en9.job.lastFailure?T(" · 마지막 시도: "," · last attempt: ")+failureText(en9.job.lastFailure)+failureAdvice(en9.job.lastFailure):"");
               // 순서 안내(실사고 2026-08-04): 준비 점검만으로는 이미 보류된 작업이 열리지 않는다 —
               // 선택한 담당이 미준비면 '점검 → 다시 시도' 순서를 그 자리에서 말해 준다.
               var curRd0 = (d.mapReadiness||{})[modeNow];
-              if(modeNow!=="self" && curRd0 && curRd0.ok!==true) msg+=T(" · 지금은 선택한 담당이 미준비 상태예요 — 먼저 위의 🔎 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다(점검만으로는 열리지 않아요)."," · the selected provider is currently not ready — first pass 🔎 Check readiness above, then press Retry (the check alone does not resume it).");
+              if(modeNow!=="self" && curRd0 && curRd0.ok!==true) msg+=T(" · 지금은 선택한 담당이 미준비 상태예요 — 먼저 '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다(점검만으로는 열리지 않아요)."," · the selected provider is currently not ready — first pass the readiness check with '🔎 Re-check', then press Retry (the check alone does not resume it).");
               }
             }
             else if(en9.stop && en9.stop.reason && jp!=="open"){ // [PERF-UI-RULES-FIXES §5 (다)] 시작 단계 멈춤 — 경보와 같은 사실(종전엔 작업 기록만 봐서 '완료'로 보였다)
@@ -9056,20 +9123,43 @@ class Dashboard {
               });
               if(rec9){ const rl=document.createElement("div"); rl.style.cssText="padding-left:10px;opacity:.75;font-size:11px"; rl.textContent=T("기록: ","Records: ")+rec9.replace(/^ · /,""); st9.appendChild(rl); }
             } else st9.textContent=msg+rec9;
+            const reTitle9=(jp==="parked"&&en9.job&&en9.job.lastFailure&&["response","validation","conversion"].includes(String(en9.job.lastFailure.stage||"")))
+              ? T("지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 파일 내용이나 답의 문장은 다시 보내지 않아요.","Re-asks with the machine classification of what was dropped from the previous answer — no file contents or answer sentences are re-sent.") : ""; // 묶음 4(사용자 결정 D4-2 ㄱ)
+            const awaitQ9=(en9.awaitingVerification||0)>0||(en9.previousRunAwaiting||0)>0;
+            if(pl9){
+              // [§4 (나)(다)(라) · D-3] 보류 세 줄 — '지금 하실 일' 줄에 단계 버튼을 실제 이름 순서로 붙인다. 첫 단계만 기본(강조) 모양 · 개요에서 오면 첫 단계 버튼이 반짝임.
+              // 단계에 없는 '다시 시도'는 그리지 않는다(스스로 다시 시작 · 점검만 · 동의만이면 눌러도 같은 이유로 다시 멈추거나 필요 없음).
+              pl9.steps.forEach(function(k9,i9){
+                const sb=document.createElement("button"); sb.type="button"; sb.className=i9===0?"":"secondary"; sb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+                sb.textContent=(pl9.steps.length>1?STEP_NUM[i9]+" ":"")+stepLabel(k9, modeNow);
+                if(i9===0){ sb.setAttribute("data-attn","enrich-step"); markAttn(sb); }
+                if(k9==="probe") sb.addEventListener("click", function(){ sb.disabled=true; sb.textContent=T("점검 중…","Checking…"); vscode.postMessage({type:"runMapProbe", ws:cardWs9, lang:cardSlot9}); });
+                else if(k9==="retry"){ if(reTitle9) sb.title=reTitle9; sb.addEventListener("click", function(){ sb.disabled=true; vscode.postMessage({type:"retryEnrich", ws:cardWs9, lang:cardSlot9}); }); }
+                else if(k9==="consent") sb.addEventListener("click", function(){ sb.disabled=true; if(modeNow==="self") vscode.postMessage({type:"grantEnrichSelf", ws:cardWs9, lang:cardSlot9}); else vscode.postMessage({type:"setMapMode", mode:modeNow, lang:cardSlot9, ws:cardWs9}); }); // 유료 담당=같은 담당 다시 고르기와 같은 확인 창·동의 기록(이미 고른 담당 버튼은 '이미 선택돼 있어요'로 끝나 동의할 길이 없었다)
+                todoLn9.appendChild(sb);
+              });
+              // 확인 대기 항목은 '다시 시도'로만 새 확인을 부른다(정기 실행은 저장된 답만 마무리) — 단계에 다시 시도가 있으면 그 버튼이 같은 일을 하므로 하나만
+              if(awaitQ9&&pl9.steps.indexOf("retry")<0){
+                const qb=document.createElement("button"); qb.type="button"; qb.className="secondary"; qb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+                qb.textContent=T("확인 대기 다시 시도","Retry verification queue");
+                qb.addEventListener("click", function(){ qb.disabled=true; vscode.postMessage({type:"retryEnrich", ws:cardWs9, lang:cardSlot9}); });
+                todoLn9.appendChild(qb);
+              }
+            } else {
             if(!consented&&modeNow==="self"&&en9.consentSt!=="damaged"){
               const cb=document.createElement("button"); cb.type="button"; cb.className="secondary"; cb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
               cb.textContent=T("자동 보강 켜기","Enable auto-enrich");
-              cb.addEventListener("click", function(){ cb.disabled=true; vscode.postMessage({type:"grantEnrichSelf"}); });
-              (todoLn9||st9).appendChild(cb); // 묶음 4: 세 줄일 때('동의 세대 바뀜')는 '지금 하실 일' 줄 옆
+              cb.addEventListener("click", function(){ cb.disabled=true; vscode.postMessage({type:"grantEnrichSelf", ws:cardWs9, lang:cardSlot9}); });
+              st9.appendChild(cb);
 
             }
-            if(jp==="parked"||(en9.awaitingVerification||0)>0||(en9.previousRunAwaiting||0)>0){
-              const rb=document.createElement("button"); rb.type="button"; rb.className=(pl9&&pl9.emphasize)?"":"secondary"; rb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px"; // 묶음 4: 늘 두되 권할 때만(마지막 실패 뒤 바뀜·호출 단계 실패) 기본 모양으로 강조
-              rb.textContent=((en9.awaitingVerification||0)>0||(en9.previousRunAwaiting||0)>0)?T("확인 대기 다시 시도","Retry verification queue"):T("다시 시도","Retry");
-              // 묶음 4(사용자 결정 D4-2 ㄱ): 사용자 재시도도 지난 답의 제외 이유(기계 분류)를 붙여 다시 묻는다 — 담당이 무엇을 다시 볼지 안내
-              if(jp==="parked"&&en9.job&&en9.job.lastFailure&&["response","validation","conversion"].includes(String(en9.job.lastFailure.stage||""))) rb.title=T("지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 파일 내용이나 답의 문장은 다시 보내지 않아요.","Re-asks with the machine classification of what was dropped from the previous answer — no file contents or answer sentences are re-sent.");
-              rb.addEventListener("click", function(){ rb.disabled=true; vscode.postMessage({type:"retryEnrich"}); });
-              (todoLn9||st9).appendChild(rb);
+            if(jp==="parked"||awaitQ9){ // 종전 자료(보류 세 줄 칸 없음)·보류 아닌 확인 대기 — 종전 그대로
+              const rb=document.createElement("button"); rb.type="button"; rb.className="secondary"; rb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+              rb.textContent=awaitQ9?T("확인 대기 다시 시도","Retry verification queue"):T("다시 시도","Retry");
+              if(reTitle9) rb.title=reTitle9;
+              rb.addEventListener("click", function(){ rb.disabled=true; vscode.postMessage({type:"retryEnrich", ws:cardWs9, lang:cardSlot9}); });
+              st9.appendChild(rb);
+            }
             }
             row.appendChild(st9);
           }

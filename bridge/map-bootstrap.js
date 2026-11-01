@@ -240,8 +240,9 @@ function queueFresh(repo, topoPath) {
 }
 
 // ── 부모 게이트(유계 — 훅에서 매 턴: 계약 로드+existsSync+소형 JSON 3개+stat 1회. 전체 topology 파싱 금지) ──
-function parentSignals(ws) {
-  const c = CL.loadContract(ws);
+// slot(선택): 읽을 언어 칸 — 카드 버튼·실행기 띄우기가 정한 칸으로 계약·대상 저장소를 찾는다(PERF-UI-RULES-FIXES §4-6 · 확인 검증 2판 f-e8bd81fc · ab-1) · 없으면 종전 그대로 지금 칸
+function parentSignals(ws, slot) {
+  const c = CL.loadContract(ws, slot === "ko" || slot === "en" ? slot : undefined);
   if (CL.normScoutMode(c) !== "on") return null; // 2트랙 = 완전 무접촉(파일 생성 0·spawn 0)
   const repo = (CL.resolveScoutRepo(ws, c) || {}).repo || ws; // 계약 동봉 필수(시그니처 (ws,c))
   const topoPath = path.join(repo, "project-map", "topology.json");
@@ -277,8 +278,8 @@ function noteResolvedRepo(ws, repo) {
 }
 
 // ── 기동(부모) — spawn 여부와 사유를 반환. 실제 1회 보장은 자식의 wx 선점이 담당. ─────────────
-function maybeSpawnBootstrap(ws) {
-  const sig = parentSignals(ws);
+function maybeSpawnBootstrap(ws, slot) {
+  const sig = parentSignals(ws, slot); // 자식 실행은 찾은 저장소만 받아 일한다(계약을 다시 읽지 않음)
   if (!sig) return { spawned: false, reason: "two-track" };
   const changedFrom = noteResolvedRepo(ws, sig.repo);
   if (rsLiving(sig.rs)) return { spawned: false, reason: "running", repo: sig.repo };

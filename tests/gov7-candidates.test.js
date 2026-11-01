@@ -356,13 +356,13 @@ console.log("[12] 배선 — 대시보드 후보 카드·기록 버튼(기록 �
   // 버튼·벨이 산다(빈 상태만 세면 resolved-blocker 후보 전체가 버튼 없이 [proposed] 라벨로만 렌더되는 오작동).
   ok(ext.includes('var undecided9=!cd.status||cd.status==="proposed";') && /if\(undecided9 && !viewOnly9\)\{[\s\S]{0,800}approve: true/.test(ext) && /else if\(cd\.needsRewrite\)\{[^}]*\} else if\(coreOnly9\)/.test(ext), "proposed=판단 대기 — [승인] 1클릭 버튼 렌더 조건(재편 B) · 옛 형식(다시 쓰기 필요)=승인 버튼 없음(PERF-UI-RULES-FIXES §3 · D-2)");
   ok(ext.includes('return !c9.status||c9.status==="proposed";'), "proposed=판단 대기 — 개요 벨 계수 조건");
-  ok(/if\(a9\.el\)\{ var t0=document\.querySelector\(a9\.el\); if\(t0\)\{ if\(t0\.tagName==="DETAILS"\) t0\.open=true; var dp0=t0\.closest\?t0\.closest\("details"\):null; if\(dp0\) dp0\.open=true; gotoEl\(t0\); flashNode\(t0\); return; \} \}/.test(ext), "교차 패널 이동=gotoEl 경유(규칙)+접힌 상자 펼침(대상이 상자 안 묶음 제목이면 부모 상자 펼침 · 2026-09-14)+대상 부재 시 탭 폴백");
+  ok(/if\(a9\.el\)\{ var t0=document\.querySelector\(a9\.el\)\|\|\(a9\.elAlt\?document\.querySelector\(a9\.elAlt\):null\); if\(t0\)\{ if\(t0\.tagName==="DETAILS"\) t0\.open=true; var dp0=t0\.closest\?t0\.closest\("details"\):null; if\(dp0\) dp0\.open=true; gotoEl\(t0\); if\(a9\.attn&&t0\.getAttribute&&t0\.getAttribute\("data-attn"\)\) markAttn\(t0\); else flashNode\(t0\); return; \} \}/.test(ext), "교차 패널 이동=gotoEl 경유(규칙)+접힌 상자 펼침(대상이 상자 안 묶음 제목이면 부모 상자 펼침 · 2026-09-14)+대체 위치(§4)→대상 부재 시 탭 폴백 · 첫 단계 버튼이면 반짝임(그 밖은 종전 깜빡임)");
   // 2026-08-20 사용자 실보고 3건: 보관함 두 줄의 오착지·더보기 재렌더 접힘
   ok(/blDue9, tab:"verify", el:"#blGroupDue"/.test(ext), "보관함 검토 기한 줄=보관함 카드 안 '검토 기한' 묶음 제목 딥링크(탭 상단 오착지 봉합 · 2026-09-14 묶음으로 세분)");
   ok(/acts9\.push\(\{n:1, tab:"setup", el:"#envCard"/.test(ext), "'수칙서 승인 대기' 줄=수칙서 카드 실위치 딥링크(2026-08-22 실보고 — 동일 계보)");
   // 2026-08-26 사용자 실보고: '자동 보강 멈춤' 클릭이 조치 지점으로 못 감 — 다시 시도·재점검 버튼은 검증 설정
   // #mapModeRow에 있는데 Project MAP 통계 탭으로 보냈다. 이동 전면 점검으로 나머지 줄도 실위치 딥링크.
-  ok(/ha9\) acts9\.push\(\{n:1, tab:"setup", el:"#mapModeRow"/.test(ext) && !/ha9\) acts9\.push\(\{n:1, tab:"map"/.test(ext), "'자동 보강 멈춤' 줄=조치 버튼 실위치(검증 설정 #mapModeRow) — 통계 탭 오착지 봉합");
+  ok(/acts9\.push\(\{n:1, tab:"setup", el:'\[data-attn="enrich-step"\]', elAlt:"#mapModeRow", attn:true,/.test(ext) && !/ha9\) acts9\.push\(\{n:1, tab:"map"/.test(ext), "'자동 보강 멈춤' 줄=조치 버튼 실위치(검증 설정 탭의 첫 단계 버튼 · 없으면 #mapModeRow — §4) — 통계 탭 오착지 봉합");
   ok(/ev9\) acts9\.push\(\{n:ev9, tab:"verify", el:"#chSec"/.test(ext) && /ic9\) acts9\.push\(\{n:ic9, tab:"setup", el:"#intentBox"/.test(ext), "근거 재확인·MAP 대기 선택 줄도 실위치 딥링크(이동 전면 점검 2026-08-26)");
   // [보완 f-807cfd86] 딥링크 목적지 문자열만 고정하면 요소가 다른 패널로 이사해도 시험이 통과한다 —
   // 대상 id가 '실제로 그 탭 패널 마크업 안'에 있는지(소속)와, #mapModeRow가 렌더에서 실제로 열리고
@@ -376,7 +376,7 @@ console.log("[12] 배선 — 대시보드 후보 카드·기록 버튼(기록 �
     const chIdx = ext.indexOf('id="chSec"');
     ok(setupIdx > 0 && setupEnd > setupIdx && mmIdx > setupIdx && mmIdx < setupEnd && ibIdx > setupIdx && ibIdx < setupEnd, "#mapModeRow·#intentBox는 실제 tab-setup 패널 마크업 안(소속 결속)");
     ok(verifyIdx > 0 && chIdx > verifyIdx && chIdx < setupIdx, "#chSec은 실제 tab-verify 패널 마크업 안(소속 결속)");
-    ok(/const row=\$\("mapModeRow"\); if\(!row\) return;/.test(ext) && /row\.style\.display=""; row\.replaceChildren\(\);/.test(ext) && /vscode\.postMessage\(\{type:"retryEnrich"\}\)/.test(ext) && /row\.appendChild\(st9\);/.test(ext), "#mapModeRow 렌더가 실제로 열리고(display 해제) 자동 보강 상태줄+다시 시도 버튼이 그 행에 부착(렌더 제어 결속)");
+    ok(/const row=\$\("mapModeRow"\); if\(!row\) return;/.test(ext) && /row\.style\.display=""; row\.replaceChildren\(\);/.test(ext) && /vscode\.postMessage\(\{type:"retryEnrich", ws:cardWs9, lang:cardSlot9\}\)/.test(ext) && /row\.appendChild\(st9\);/.test(ext), "#mapModeRow 렌더가 실제로 열리고(display 해제) 자동 보강 상태줄+다시 시도 버튼이 그 행에 부착(렌더 제어 결속 · 버튼은 보이던 프로젝트를 실어 보냄 — §4)");
   }
   // 2026-08-22(2) 승인 지문 언어 공유: 직접 승인 도장=양 슬롯·대시보드 자기치유(반대 슬롯 지문=현행 파일 sha 일치 시 표기 정렬)
   // [부품 C 2026-08-23] draftable kinds 공통 표면 — 채택 분기·올림 토글·kind 문구·why 보조줄·mark 가드·소진 안내

@@ -71,7 +71,7 @@ ok(!/이 기록엔 모델 이름이 없어요/.test(ext) && !/모델 이름 기�
 console.log("[4c] 자동 보강 보류 사유를 사람 말로(2026-07-28 사용자 지적 — 화면에 영문 코드가 그대로 떴다)");
 ok(/var PARK_REASONS=\{/.test(ext) && /function parkReasonText\(raw, readiness\)/.test(ext), "보류 사유 표+변환 함수 존재(현재 준비 상태도 함께 받음)");
 // 실사고 2026-08-04: 준비 점검만으로는 이미 보류된 작업이 열리지 않는다 — 순서를 그 자리에서 안내한다.
-ok(/먼저 위의 🔎 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다/.test(ext) && /then press Retry \(the check alone does not resume it\)/.test(ext), "보류+담당 미준비=점검→다시 시도 순서 안내(ko/en)");
+ok(/먼저 '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다/.test(ext) && /then press Retry \(the check alone does not resume it\)/.test(ext), "보류+담당 미준비=점검→다시 시도 순서 안내(ko/en · 실제 버튼 이름 '🔎 다시 점검' — §4)");
 ok(/if\(modeNow!=="self" && curRd0 && curRd0\.ok!==true\)/.test(ext), "순서 안내는 self 아님+미준비일 때만(정상 상태 잡음 금지)");
 ok(/parkReasonText\(en9\.job\.parkedReason, d\.mapReadiness\)/.test(ext) && !/\+\(en9\.job\.parkedReason\|\|""\)/.test(ext), "보강 상태 줄이 원시 코드 대신 변환을 거침(직결 잔재 0)");
 ok(/"precision-not-ready": \["정밀형 담당이 아직 준비되지 않았어요"/.test(ext), "실제로 발생한 사유(정밀형 미준비)가 표에 있음");

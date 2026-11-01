@@ -49,7 +49,9 @@ console.log("[3] 적용 계층 — 변수 3개+클래스만·colorful=무테마�
   ok(/\.app\.themed \.integrity\{background:color-mix\(in srgb,#d44 9%,var\(--tB\)\)/.test(src), "경보 배너=테마 밝은 면+빨강 테두리(다크 변수 배경의 글자 실종 봉합 — 실보고)");
   // 심각도 색 구분(사용자 지적 2026-08-10): 경고(근거의심 등)=주황 변형 — 더 높은 특이도(네 클래스 선택자)로 기본 .integrity.warn을 확실히 이김
   ok(/\.app\.themed \.integrity\.warn\{background:color-mix\(in srgb,#c90 12%,var\(--tB\)\);border-color:#b8860b/.test(src), "경고 배너=주황 변형(근거의심이 빨강으로 보이던 미완 수정 봉합)");
-  ok(/\.app\.themed button\.secondary\{background:transparent;[^}]*color:var\(--tAccA\)/.test(src), "보조 버튼=글자색 액센트(테두리만 바꾸는 어색함 제거 — 실보고)");
+  ok(/\.app\.themed button\.secondary\{background:var\(--tWidget\);border:1px solid color-mix\(in srgb,var\(--tFg\) 40%,transparent\);[^}]*color:var\(--tAccA\)/.test(src), "보조 버튼=글자색 액센트 유지(실보고) + 위젯 면 배경·글자색 40% 테두리로 평소에도 버튼으로 보임(D-3 · §4 (가))");
+  ok(/  button\.secondary\{background:var\(--vscode-button-secondaryBackground\);color:var\(--vscode-button-secondaryForeground\);box-shadow:inset 0 0 0 1px color-mix\(in srgb,var\(--vscode-foreground\) 40%,transparent\)\}/.test(src) && /  button\.secondary:hover\{box-shadow:inset 0 0 0 1px var\(--vscode-focusBorder\)\}/.test(src), "기본 모양(대시보드 색 미적용)의 보조 버튼도 안쪽 테두리로 평소에 버튼으로 보임 · 올리면 초점색(D-3)");
+  ok(/\.attnpulse\{outline:2px solid var\(--vscode-charts-orange\);outline-offset:2px;animation:attnpulse 1s ease-in-out infinite\}/.test(src) && /@media \(prefers-reduced-motion: reduce\)\{\.attnpulse\{animation:none\}\}/.test(src), "개요에서 온 첫 단계 버튼 반짝임 모양 · 움직임 줄이기=고정 테두리(§4 (바))");
   ok(/\.app\.themed \.langbtn\.on\{color:var\(--tB\);background:var\(--tAccB\)\}/.test(src), "언어 세그=액센트B 채움+본문색 글자(고정 흰 글자 대비 붕괴 방지)");
   // 검증 반영분(blocker+보완): 상단바=색A 직접 결속·액센트 25% 혼합(AA 대비)·라이브 스트립 고정색 수렴
   ok(src.includes(".app.themed .topbar{background:var(--tA)}"), "상단바=색A 직접 결속(editorWidget 혼합색 대체 — blocker)");

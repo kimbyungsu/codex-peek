@@ -247,7 +247,7 @@ ok(ext.includes("선택은 그대로 유지·자동 전환 없음") && !/mapMode
 // 조용한 과금 금지는 그대로다: 점검 함수 안의 비용 모달 1회가 유지되고, 고르지 않은 담당은 호출되지 않는다.
 ok(ext.includes("DeepSeek(경제형)은 소형 요청 최대 2회") && ext.includes("Codex(정밀형)는 계정 사용량 1회"), "과금 고지(최대 2회 — 설계 1차 [주의]) 유지");
 ok(ext.includes("고르지 않은 담당은 부르지 않아요") && !ext.includes("자동 실행은 없어요"), "개정: 고른 담당만 호출·'자동 실행 없음' 문구 폐기");
-ok(/await runMapProbeFromUi\(ws, new Set\(pending\)\)/.test(ext), "개정: 선택 저장 직후 자동 점검(이원화 제거)");
+ok(/await runMapProbeFromUi\(ws, new Set\(pending\), lang\)/.test(ext), "개정: 선택 저장 직후 자동 점검(이원화 제거 · 저장한 언어 칸으로)");
 ok(/mapProbeBusy/.test(ext) && ext.includes("writeMapReadinessGuarded"), "probe 단일-flight+guarded 기록(TOCTOU) 사용");
 ok(ext.includes("precisionFpNowExt") && ext.includes("codexInvForProbe"), "precision 지문=호스트 실행 해석 주입(probe·뷰 동일 계산)");
 ok(ext.includes('require(path.join(BRIDGE_DIR, "map-probe.js"))') && ext.includes("MP.probeSelf(") && ext.includes("MP.probeEconomy(") && ext.includes("MP.probePrecision("), "probe 실행부=vscode 무관 계층(map-probe.js) 위임 — 테스트가 같은 실행기를 실행(2차 blocker④)");

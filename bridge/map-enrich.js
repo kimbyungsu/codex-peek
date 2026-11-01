@@ -1726,7 +1726,7 @@ function runEnrich(repo, opts) {
   };
   // ⓪ 게이트 최선행: 3트랙 OFF=완전 무동작(파일 생성·로그 0)
   let scoutOn = false;
-  try { scoutOn = CL.normScoutMode(CL.loadContract(o.ws)) === "on"; } catch { scoutOn = false; }
+  try { scoutOn = CL.normScoutMode(CL.loadContract(o.ws, o.slot === "ko" || o.slot === "en" ? o.slot : undefined)) === "on"; } catch { scoutOn = false; } // 띄울 때 받은 언어 칸의 계약(§4-6 — 실행 중 다른 창이 언어를 바꿔도 같은 칸) · 칸 없으면 지금 칸
   if (!scoutOn) return { outcome: "noop", reason: "two-track" };
   // ① 큐 판독(읽기 전용 — 쓰기 주체=bootstrap)
   const q3 = readJson3(MB.queueFileFor(repo));
@@ -2997,7 +2997,7 @@ function cliMain(argv) {
   const slot = arg("--slot", "ko") === "en" ? "en" : "ko";
   const trigger = arg("--trigger", "cli");
   // mode·readiness(P7 뷰 — precision 지문은 실행 해석 보유 시 주입·self는 기록 상태만[보수])
-  const mode = CL.mapModeView(ws).mode;
+  const mode = CL.mapModeView(ws, undefined, slot).mode; // 담당도 받은 언어 칸에서(§4-6 — 저장소·동의 칸과 같은 칸 · 종전엔 전역 칸이라 칸이 갈리면 다른 칸의 담당으로 돌았다)
   let precisionFpNow;
   try { const inv = require(path.join(__dirname, "codex-bridge.js")).resolveCodex(); precisionFpNow = CL.precisionExecFp(inv); } catch { precisionFpNow = undefined; }
   const rv = CL.mapReadinessView({ precisionFpNow });
