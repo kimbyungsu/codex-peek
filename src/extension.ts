@@ -4333,7 +4333,7 @@ function maybeAttributeSettingsChange(): boolean {
 // 패널 선택은 늘 공용 파일에 저장된다 → 이 창에서 고른 것이 확실할 때만 프로젝트 전용 파일에 옮겨 적어, 다른 프로젝트의 선택과 무관하게 다시 열어도 유지되게 한다.
 // 첫 답은 고정 근거가 아니다(한 차례 강도·max 일 수 있음) — 실제로 고른 사건만 옮겨 적는다.
 const CC_PIN_FILE = path.join(BRIDGE_DIR, "cc-project-pin.json");
-let lastSeenClaudeChoices: ClaudeChoices = { model: "", efforts: {} };
+let lastSeenClaudeChoices: ClaudeChoices | null = null; // null=기준값을 모름 — 다음 정상 판독은 기준값만 잡는다
 let lastPinPollMs = 0;
 // 포커스 표식 — 포커스를 얻은 창이 자기 이름을 적는다. 쓰기 전에 대조해, 포커스 잃음 알림이 늦은 창이 다른 창의 선택을 자기 것으로 적지 않게 한다(새 창의 포커스 사건은 늦은 창과 무관하게 먼저 적힌다).
 const CC_FOCUS_OWNER_FILE = path.join(BRIDGE_DIR, "cc-focus-owner.json");
@@ -4342,7 +4342,7 @@ function claimCcFocusOwner(): void { atomicWrite(CC_FOCUS_OWNER_FILE, JSON.strin
 // 포커스를 얻는 순간 관찰값을 새로 읽는다 — 그 전에 다른 창이 고른 값은 이후 차이로 나타나지 않는다(파일이 선택과 무관하게 다시 저장돼도 내 선택으로 보지 않게)
 function refreshSeenClaudeChoices(): void {
   const l = readSettingsLayer(claudeSettingsFile());
-  if (l.state === "read") lastSeenClaudeChoices = readClaudeChoices(l.json);
+  lastSeenClaudeChoices = l.state === "read" ? readClaudeChoices(l.json) : null;
 }
 function isCcFocusOwner(): boolean {
   try { return JSON.parse(fs.readFileSync(CC_FOCUS_OWNER_FILE, "utf8")).id === CC_WINDOW_ID; } catch { return false; }
@@ -4386,8 +4386,9 @@ function maybePinClaudeChoice(): boolean {
   try { if (fs.statSync(claudeSettingsFile()).mtimeMs !== mtime) return false; } catch { return false; }
   const prev = lastSeenClaudeChoices;
   const cur = readClaudeChoices(layer.json);
-  const change = diffClaudeChoices(prev, cur);
   lastSeenClaudeChoices = cur; // 귀속 여부와 무관하게 관찰값 갱신(다른 창의 선택을 나중에 내 것으로 보지 않게)
+  if (!prev) return false; // 기준값을 몰랐음 — 차이를 계산할 수 없다
+  const change = diffClaudeChoices(prev, cur);
   if (!change || gap || !isSingleChoice(change)) return false;
   const ws = dashboardWorkspace();
   if (!ws || !shouldPinChoice(mtime, focusStartMs, focusEndMs) || !isCcFocusOwner()) return false; // 불확실하면 쓰지 않는다

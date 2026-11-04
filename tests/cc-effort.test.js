@@ -286,6 +286,20 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
   const later9 = new Date(Date.now() + 2000);
   fs.utimesSync(settingsFile, later9, later9); // 내용은 그대로 다시 저장된 셈
   ok(Re.run() === false && !fs.existsSync(M.projectLocalFile(wsRe)) && Re.picks.length === 0, "★포커스 전 다른 창의 선택은 그 뒤 파일이 다시 저장돼도 내 선택으로 안 적음");
+  // 포커스 때 공용 파일을 못 읽은 경우(재검증 재현): 옛 기준값으로 다른 창의 선택을 내 것으로 보지 않음
+  const wsNo = mkProj();
+  const No = mkWindow(wsNo, { start: now - 60000, end: null });
+  No.focusNow(); No.run();
+  setEffort("xhigh", "low", "fable"); // 다른 창의 선택
+  const goodSettings = fs.readFileSync(settingsFile, "utf8");
+  fs.writeFileSync(settingsFile, "{ 교체 중");
+  refresh(M.readSettingsLayer, M.readClaudeChoices, () => settingsFile, No.st);
+  ok(No.st.last === null, "★포커스 때 못 읽으면 기준값을 비움");
+  fs.writeFileSync(settingsFile, goodSettings);
+  ok(No.run() === false && !fs.existsSync(M.projectLocalFile(wsNo)) && No.picks.length === 0, "★다음 정상 판독은 기준값만 잡고 쓰지 않음");
+  ok(JSON.stringify(No.st.last.efforts) === JSON.stringify(M.readClaudeChoices(JSON.parse(goodSettings)).efforts), "기준값을 새로 잡음");
+  setEffort("medium", "low", "fable");
+  ok(No.run() === true && pinned(wsNo).json.modelSettings["claude-opus-5-5"].effortLevel === "medium", "그 뒤 이 창의 선택은 정상 저장");
   // 창을 떠난 뒤 일어난 변경
   const wsD = mkProj();
   const D = mkWindow(wsD, { start: now - 60000, end: now - 30000 });
