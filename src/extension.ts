@@ -179,10 +179,12 @@ interface Candidate {
   linked: boolean;
   implementer: boolean;
   verifierSource: "claude" | "shared" | "dedicated" | "";
+  missing?: boolean; // 연결 기록은 있는데 대화 파일을 찾지 못한 줄(세션 칸 맨 위 경고 줄)
 }
 interface BridgeState {
   workspace: string | null;
   linkedId: string | null;
+  linkedSessionInfo: { id: string; found: boolean; lastUsedTs: number | null } | null; // 연결 세션의 실제 상태 — 시작하기가 '기록만 보고 연결됨'이라 하지 않게
   implementerId: string | null; // Codex↔Codex 모드의 구현 역할 세션(검증 linkedId와 반드시 다름)
   claudeVerifierId: string | null; // C↔C 기본 상속의 원본. 현재 linkedId와 같으면 shared 상태.
   verifierSource: "claude" | "shared" | "dedicated" | "none";
@@ -1660,6 +1662,19 @@ function findRolloutById(uuid: string): string | undefined {
   return found;
 }
 
+// 세션 칸 목록(순수 · 시험 대상) — 사용자 실보고(2026-11-03 tradegold): 모든 프로젝트 세션을 최근 순으로 먼저 자르면, 이 창에 연결된 세션이 한동안 안 쓰였을 때 칸에서 빠져
+// 시작하기의 '연결됨'과 어긋나 '연결된 세션이 없다/사라졌다'로 보인다(연결 기록은 그대로인데). 숨김 제외 → 고정할 세션(연결·구현)을 맨 위 → 나머지 최근 순 → 상한 n(고정분 포함).
+export function sessionListFor<T extends { id: string }>(roll: T[], hidden: Set<string>, pinIds: Array<string | null | undefined>, n: number): T[] {
+  const visible = roll.filter((r) => !hidden.has(r.id));
+  const pins: T[] = [];
+  for (const id of pinIds) { if (!id) continue; const hit = visible.find((r) => r.id === id); if (hit && !pins.includes(hit)) pins.push(hit); }
+  return [...pins, ...visible.filter((r) => !pins.includes(r))].slice(0, Math.max(n, pins.length));
+}
+// 세션 칸 구성(순수 · 시험 대상) — 연결 세션의 대화 파일이 없으면 맨 위 경고 줄 몫 한 칸을 비운다. 숨긴 번호는 경고 줄로도 다시 올리지 않고, 경고 줄도 전체 상한 안에서 센다.
+export function sessionRowsFor<T extends { id: string }>(roll: T[], hidden: Set<string>, linkedId: string | null | undefined, implementerId: string | null | undefined, n: number): { rows: T[]; missingLinked: boolean } {
+  const missingLinked = !!linkedId && !hidden.has(linkedId) && !roll.some((r) => r.id === linkedId);
+  return { rows: sessionListFor(roll, hidden, [linkedId, implementerId], missingLinked ? n - 1 : n), missingLinked };
+}
 function recentRollouts(limit: number): Array<{ id: string; file: string; mtime: number }> {
   const out: Array<{ id: string; file: string; mtime: number }> = [];
   const walk = (d: string, depth: number) => {
@@ -3133,7 +3148,12 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
   // 전체 스캔 후 '숨김 제외 → 상위 N'. walk()는 limit과 무관하게 이미 전수 순회하므로 limit만 키워도 비용 동일.
   // 이렇게 해야 브릿지(find/ask: 전수→숨김제외→slice)와 일치하고, 오래된 숨김 세션도 복원 목록에 남는다.
   const allRoll = recentRollouts(99999);
-  const candidates: Candidate[] = allRoll.filter((r) => !hid.has(r.id)).slice(0, 12).map(mkCand);
+  const sessionRows = sessionRowsFor(allRoll, hid, linkedId, implementerId, 12); // 이 창 연결 세션은 오래됐어도 맨 위에 고정(사용자 실보고 2026-11-03)
+  const candidates: Candidate[] = sessionRows.rows.map(mkCand);
+  const linkedRoll = linkedId ? allRoll.find((r) => r.id === linkedId) : undefined;
+  const linkedSessionInfo: BridgeState["linkedSessionInfo"] = linkedId ? { id: linkedId, found: !!linkedRoll, lastUsedTs: linkedRoll ? linkedRoll.mtime : null } : null;
+  // 연결 기록은 있는데 대화 파일이 없으면(지워짐·옮겨짐) 맨 위에 그 사실을 보인다 — 조용히 목록에서 빠지지 않게
+  if (sessionRows.missingLinked && linkedId) candidates.unshift({ id: linkedId, when: "", snippet: "", linked: true, implementer: false, verifierSource: String(link?.verifierSource || "") as Candidate["verifierSource"], missing: true });
   const hiddenCandidates: Candidate[] = allRoll.filter((r) => hid.has(r.id)).slice(0, 50).map(mkCand);
 
   // 모델·생각강도 옵션은 계정 캐시에서 온다. 못 읽으면 '왜'를 알려줄 진단 문구(빈 문자열=정상).
@@ -3217,6 +3237,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
   const st9 = {
     workspace: ws,
     linkedId,
+    linkedSessionInfo,
     implementerId,
     claudeVerifierId: rawLink?.codexSession ?? null,
     verifierSource: (link?.verifierSource || "none") as BridgeState["verifierSource"],
@@ -9798,7 +9819,10 @@ class Dashboard {
     safe(function(){
       const ob=$("onboard"); if(!ob) return;
       const ccMode = !!(d.contract&&d.contract.harnessMode==="codex-codex");
-      const codexReady = !!d.codexReady, linked = !!d.linkedId && (!ccMode || (!!d.implementerId && d.implementerId!==d.linkedId));
+      const lsi9 = d.linkedSessionInfo||null; // 연결 세션의 실제 상태(대화 파일·마지막 사용) — 기록만 보고 '연결됨'이라 하지 않는다(사용자 실보고 2026-11-03)
+      const lsiMissing = !!(d.linkedId && lsi9 && lsi9.found===false);
+      const lsiLast = (lsi9&&lsi9.found&&lsi9.lastUsedTs)?new Date(lsi9.lastUsedTs).toLocaleDateString():"";
+      const codexReady = !!d.codexReady, linked = !!d.linkedId && !lsiMissing && (!ccMode || (!!d.implementerId && d.implementerId!==d.linkedId));
       const hookReady = !ccMode || !!d.codexHookReady;
       const vmEffOb = d.contract ? (d.contract.harnessMode==="codex-codex" ? d.contract.codexVerifyMode : d.contract.verifyMode) : null; // 현재 운용 모드의 슬롯 스위치(분리 2026-07-15)
       // 온보딩은 '런타임 준비 상태' 단일 권위(구현검증 1차 지적 4) — 연결·훅과 같은 기준(현재 모드의 실효 스위치).
@@ -9817,6 +9841,7 @@ class Dashboard {
       $("obClose").style.display = allDone ? "" : "none";
       $("obSteps").style.display = allDone ? "none" : "";
       $("obDone").style.display = allDone ? "" : "none";
+      $("obDone").textContent = T("준비 끝 ✓ — 이제 매 턴 자동으로 검증됩니다.","All set ✓ — every turn is now verified automatically.")+((allDone&&d.linkedId)?T(" · 연결된 세션 "," · linked session ")+String(d.linkedId).slice(0,8)+(lsiLast?T(" · 마지막 사용 "," · last used ")+lsiLast:""):"");
       if (!allDone){
         const step=(id,done,text,btn,where)=>{ const e=$(id); if(!e) return;
           e.className="obstep "+(done?"done":"todo");
@@ -9824,7 +9849,7 @@ class Dashboard {
           if(!done && btn){ if(btn.go) b=' <button type="button" class="obgo secondary" data-go="'+btn.go+'">'+T("이동 ›","Go ›")+'</button>'; else if(btn.cmd) b=' <button type="button" class="obgo secondary" data-cmd="'+btn.cmd+'">'+T("설정 ›","Settings ›")+'</button>'; }
           e.innerHTML='<span class="k">'+(done?"✓":"○")+'</span>'+text+(where?' <span class="where">'+where+'</span>':'')+b; };
         step("ob1", codexReady, codexReady?T("Codex 준비됨","Codex ready"):T("Codex 경로 미고정 — PATH의 codex로 시도","Codex path not pinned — trying codex on PATH"), {cmd:"openSettings"}, codexReady?"":T("openai.chatgpt 확장이 있으면 보통 자동 · standalone CLI면 PATH로 동작(안 뜨면 codexBridge.codexPath 지정)","usually automatic with the openai.chatgpt extension · standalone CLI works via PATH (set codexBridge.codexPath if not detected)"));
-        step("ob2", linked, linked?T("Codex 세션 연결됨","Codex session linked"):T("Codex 세션 미연결","No Codex session linked"), {go:"cands"}, linked?"":T("연결할 세션 고르기","pick a session to link"));
+        step("ob2", linked, linked?(T("Codex 세션 연결됨","Codex session linked")+(lsiLast?T(" · 마지막 사용 "," · last used ")+lsiLast:"")):(lsiMissing?T("연결된 Codex 세션의 대화 파일을 찾을 수 없음","The linked Codex session's conversation file was not found"):T("Codex 세션 미연결","No Codex session linked")), {go:"cands"}, linked?"":(lsiMissing?T("다른 세션 다시 연결","link another session"):T("연결할 세션 고르기","pick a session to link")));
         step("ob3", vOn, vOn?(T("검증 켜짐 (","verify on (")+(vmEffOb||"off")+")"):T("검증 꺼짐","verify off"), {go:"segVerify"}, vOn?"":T("검증 모드 켜고 저장","turn on a verify mode and save"));
         const ob4=$("ob4"); if(ob4){ ob4.style.display=ccMode?"":"none"; if(ccMode)step("ob4",hookReady,hookReady?T("현재 구현 세션에서 Codex 강제 훅 확인됨","Codex enforcement hook confirmed in the current implementer session"):(d.codexHookChecking?T("Codex 강제 훅 확인 중(최대 90초) — 끝나기 전엔 모든 턴 검증이 보장되지 않음 · 기다린 뒤 질문을 시작하세요","Checking the Codex enforcement hook (up to 90 s) — verify-every-turn is not guaranteed until it finishes · wait before starting a prompt"):(d.codexHookReason==="hook-pending"?T("Codex 강제 훅 설치됨 — 확인 전 · ","Codex enforcement hook installed — not checked yet · ")+String(d.codexHookNote?T(d.codexHookNote.ko,d.codexHookNote.en):T("설치 뒤 아직 Codex 구현 차례 없음 · 첫 대화 시작·재개나 질문 때 자동 확인","no implementer turn since install · checked automatically on the first conversation start, resume or prompt")).replace(/[<>&]/g,""):T("Codex 강제 훅 미확인 — 이 상태에선 모든 턴 검증이 강제되지 않음","Codex enforcement hook not confirmed — verify-every-turn is not enforced"))),d.codexHookReason==="hook-pending"?null:{cmd:"installCodexHooks"},(hookReady||d.codexHookReason==="hook-pending")?"":T("Codex 훅 설치·훅 전부 신뢰·창 리로드 → 사용할 대화 시작·재개 시 자동 고정","install the Codex hooks, trust all of them, reload the window → starting or resuming a conversation auto-pins it")); }
       }
@@ -10133,7 +10158,8 @@ class Dashboard {
       if (c.implementer) idline.appendChild(el("span","star",T("★구현 · 현재 대화 자동 고정","★implementer · current conversation auto-pinned")));
       if (c.linked) idline.appendChild(el("span","star",c.verifierSource==="shared"?T("★검증 · Claude 모드와 동일","★verifier · same as Claude mode"):c.verifierSource==="dedicated"?T("★전용 검증","★dedicated verifier"):T("★검증","★verifier")));
       left.appendChild(idline);
-      left.appendChild(el("div","muted", c.when + " · " + c.snippet));
+      if (c.missing) left.appendChild(el("div","muted",T("⚠ 연결된 세션의 대화 파일을 찾을 수 없어요(지워졌거나 옮겨졌을 수 있음) — 아래에서 다른 세션을 연결하세요","⚠ The linked session's conversation file was not found (it may have been deleted or moved) — link another session below")));
+      else left.appendChild(el("div","muted", ((c.linked||c.implementer)?T("마지막 사용 ","last used "):"") + c.when + " · " + c.snippet));
       row.appendChild(left);
       const acts = el("div","cacts");
       if (hidden){
@@ -10143,7 +10169,7 @@ class Dashboard {
         if (harnessMode==="codex-codex"){
           if(!c.linked&&!c.implementer){const bv=el("button","secondary",T("전용 검증으로 교체","Use as dedicated verifier"));bv.setAttribute("data-relink",c.id);acts.appendChild(bv);}
         } else if (!c.linked){ const b=el("button",null,T("검증 연결","Link verifier")); b.setAttribute("data-relink", c.id); acts.appendChild(b); }
-        const x=el("button","secondary del",T("숨김","Hide")); x.title=T("목록에서 숨기기 (원본 파일은 보존 · 복원 가능)","Hide from list (file preserved · restorable)"); x.setAttribute("data-del", c.id); acts.appendChild(x);
+        if (!c.missing){ const x=el("button","secondary del",T("숨김","Hide")); x.title=T("목록에서 숨기기 (원본 파일은 보존 · 복원 가능)","Hide from list (file preserved · restorable)"); x.setAttribute("data-del", c.id); acts.appendChild(x); }
       }
       row.appendChild(acts);
       return row;
