@@ -74,6 +74,12 @@ console.log("[3] 경고 판정");
   ok(a[0].sig === D({ reopen: { level: "medium", source: "user" } })[0].sig && a[0].sig !== D({ reopen: { level: "high", source: "user" } })[0].sig, "경고 신원은 값 쌍마다 하나");
   ok(/이 프로젝트에 고정된 값/.test(D({ reopen: { level: "high", source: "local" } })[0].ko), "프로젝트 값이면 그렇게 말함");
   ok(D({ reopen: { level: "xhigh", source: "user" } }).length === 0, "같으면 경고 없음");
+  // 이 창에서 방금 고른 값(실제 창 확인에서 발견한 거짓 경고)
+  const picked = (o) => D({ reopen: { level: "high", source: "local" }, pick: { model: "claude-opus-5-5", effort: "high", ts: last.ts + 5, ...o } });
+  ok(picked({}).length === 0, "★마지막 답 뒤에 이 창에서 고른 값이면 미리 경고 안 함");
+  ok(picked({ ts: last.ts - 5 }).length === 1, "그 뒤 답이 나왔는데도 값이 다르면 경고(고른 값이 안 먹었거나 다시 바뀜)");
+  ok(picked({ effort: "low" }).length === 1, "고른 값과 다시 열 때 값이 다르면 경고(다른 창이 바꿈)");
+  ok(picked({ model: "claude-fable-5-1" }).length === 1, "다른 모델에서 고른 기록이면 경고");
   const mx = D({ trail: { last: { ...last, effort: "max" }, change: null }, reopen: { level: "xhigh", source: "user" } });
   ok(mx.length === 1 && /저장되지 않는 값/.test(mx[0].ko), "max 는 저장 불가라 돌아간다고 알림");
   ok(D({ trail: { last: { ...last, ts: now - fresh - 1 }, change: null }, reopen: { level: "medium", source: "user" } }).length === 0, "옛 답은 비교 안 함");

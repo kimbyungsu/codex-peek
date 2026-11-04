@@ -88,7 +88,9 @@ export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: strin
   const { trail, reopen, pick, nowMs, freshMs } = inp;
   const last = trail.last;
   if (!last || nowMs - last.ts >= freshMs) return out; // 옛 답은 비교하지 않는다(모델 경고와 같은 신선도)
-  if (reopen && reopen.level !== last.effort) {
+  // 이 창에서 마지막 답 뒤에 고른 값은 다음 답부터 적용된다 — 방금 직접 고른 값을 경고하지 않는다
+  const justPicked = !!pick && !!reopen && normModelKey(pick.model) === normModelKey(last.model) && pick.effort === reopen.level && pick.ts >= last.ts;
+  if (reopen && reopen.level !== last.effort && !justPicked) {
     const lv = reopen.level, cur = last.effort, here = reopen.source !== "user";
     const whereKo = here ? "이 프로젝트에 고정된 값" : "저장된 값", whereEn = here ? "the value pinned to this project" : "the saved value";
     const ko = cur === "max"
