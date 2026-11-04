@@ -275,11 +275,22 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
   try { raceR = Race.run(); } finally { fs.readFileSync = realRead7; }
   ok(raceR === false && !fs.existsSync(M.projectLocalFile(wsRace)) && Race.picks.length === 0, "★읽는 사이 파일이 바뀌면 앞 저장의 값을 적지 않음");
   ok(Race.run() === true && pinned(wsRace).json.modelSettings["claude-opus-5-5"].effortLevel === "xhigh", "★다음 확인에서 새 내용과 새 시각으로 적음");
+  // 포커스를 얻기 전 다른 창의 선택 + 그 뒤 선택과 무관한 재저장(검증 5판 재현: 설치기가 훅만 다시 저장)
+  const wsRe = mkProj();
+  const Re = mkWindow(wsRe, { start: now - 60000, end: null });
+  Re.focusNow(); Re.run();
+  setEffort("medium", "low", "fable"); // 다른 창의 선택
+  const refresh = new Function("readSettingsLayer", "readClaudeChoices", "claudeSettingsFile", "st", `let lastSeenClaudeChoices = st.last; (${pick(outSrc, "function refreshSeenClaudeChoices(").replace(/cc_effort_1\./g, "")})(); st.last = lastSeenClaudeChoices;`);
+  refresh(M.readSettingsLayer, M.readClaudeChoices, () => settingsFile, Re.st); // 이 창이 포커스를 얻는 순간
+  Re.focusNow();
+  const later9 = new Date(Date.now() + 2000);
+  fs.utimesSync(settingsFile, later9, later9); // 내용은 그대로 다시 저장된 셈
+  ok(Re.run() === false && !fs.existsSync(M.projectLocalFile(wsRe)) && Re.picks.length === 0, "★포커스 전 다른 창의 선택은 그 뒤 파일이 다시 저장돼도 내 선택으로 안 적음");
   // 창을 떠난 뒤 일어난 변경
   const wsD = mkProj();
   const D = mkWindow(wsD, { start: now - 60000, end: now - 30000 });
   D.focusNow();
-  setEffort("medium", "low", "fable");
+  setEffort("high", "low", "fable"); // 앞 값과 달라야 함
   ok(D.run() === false && !fs.existsSync(M.projectLocalFile(wsD)), "★창을 떠난 뒤 일어난 변경은 안 적음");
   // 끈 상태
   const wsC = mkProj();
@@ -350,7 +361,8 @@ console.log("[8] 배선");
   ok((ext.match(/maybePinClaudeChoice\(\)/g) || []).length === 2, "★그 밖에서는 부르지 않음(정의+폴링 1곳 — 포커스 없는 창의 감시 이벤트로 쓰지 않음)");
   ok((ext.match(/focusEndMs = null; claimCcFocusOwner\(\);/g) || []).length === 2, "★포커스를 얻을 때(시작·전환) 표식을 적음");
   ok(/if \(scan\.trail\.last && trailMatchesActual\(scan\.trail, scan\.actual\)\) ccEffort = /.test(ext), "★경고도 최신 답과 같은 기록일 때만");
-  ok(/if \(l0\.state === "read"\) lastSeenClaudeChoices = readClaudeChoices\(l0\.json\);/.test(ext), "★시작 때 값은 고른 것으로 보지 않음(스냅샷)");
+  ok(/lastSeenSettingsModel = readClaudeSettingsModel\(\);\n  refreshSeenClaudeChoices\(\);/.test(ext), "★시작 때 값은 고른 것으로 보지 않음(스냅샷)");
+  ok(/if \(e\.focused\) \{ focusStartMs = Date\.now\(\); focusEndMs = null; claimCcFocusOwner\(\); refreshSeenClaudeChoices\(\); \}/.test(ext), "★포커스를 얻는 순간 관찰값을 새로 읽음");
   ok(/for \(const d of ccEffort\) bothD\(d\.sig, d\.ko, d\.en\);/.test(ext), "경고를 기존 경보 통로로 보냄");
   ok(/reopenEffortFor\(scan\.trail\.last\.model, \{ local: readSettingsLayer\(projectLocalFile\(ws\)\), project: readSettingsLayer\(projectSharedFile\(ws\)\), user: readSettingsLayer\(claudeSettingsFile\(\)\) \}, process\.env\.CLAUDE_CODE_EFFORT_LEVEL\)/.test(ext), "다시 열 때 값은 세 파일+환경 변수로 계산");
   ok(/startModel \? startModel\.model : readClaudeSettingsModel\(\)/.test(ext), "★프로젝트 모델 값이 있으면 모델 경고도 그 값 기준(고정 프로젝트 거짓 경고 방지)");

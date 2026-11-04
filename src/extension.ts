@@ -4339,6 +4339,11 @@ let lastPinPollMs = 0;
 const CC_FOCUS_OWNER_FILE = path.join(BRIDGE_DIR, "cc-focus-owner.json");
 const CC_WINDOW_ID = String(process.pid);
 function claimCcFocusOwner(): void { atomicWrite(CC_FOCUS_OWNER_FILE, JSON.stringify({ id: CC_WINDOW_ID, ts: Date.now() })); }
+// 포커스를 얻는 순간 관찰값을 새로 읽는다 — 그 전에 다른 창이 고른 값은 이후 차이로 나타나지 않는다(파일이 선택과 무관하게 다시 저장돼도 내 선택으로 보지 않게)
+function refreshSeenClaudeChoices(): void {
+  const l = readSettingsLayer(claudeSettingsFile());
+  if (l.state === "read") lastSeenClaudeChoices = readClaudeChoices(l.json);
+}
 function isCcFocusOwner(): boolean {
   try { return JSON.parse(fs.readFileSync(CC_FOCUS_OWNER_FILE, "utf8")).id === CC_WINDOW_ID; } catch { return false; }
 }
@@ -11086,9 +11091,9 @@ export function activate(context: vscode.ExtensionContext): void {
   //   '변경' 이벤트에서만 귀속). 이후 포커스 변화를 추적해 '설정 변경이 내 포커스 구간에서 일어났나'를 판정한다.
   if (vscode.window.state.focused) { focusStartMs = Date.now(); focusEndMs = null; claimCcFocusOwner(); }
   lastSeenSettingsModel = readClaudeSettingsModel();
-  { const l0 = readSettingsLayer(claudeSettingsFile()); if (l0.state === "read") lastSeenClaudeChoices = readClaudeChoices(l0.json); } // 시작 때 값은 고른 것이 아니다 — 이후 변경만 본다
+  refreshSeenClaudeChoices(); // 시작 때 값은 고른 것이 아니다 — 이후 변경만 본다
   context.subscriptions.push(vscode.window.onDidChangeWindowState((e) => {
-    if (e.focused) { focusStartMs = Date.now(); focusEndMs = null; claimCcFocusOwner(); }
+    if (e.focused) { focusStartMs = Date.now(); focusEndMs = null; claimCcFocusOwner(); refreshSeenClaudeChoices(); }
     else if (focusStartMs !== null && focusEndMs === null) focusEndMs = Date.now();
   }));
   context.subscriptions.push(vscode.commands.registerCommand("codexBridge.installHooks", () => { void runHookInstallFlow(); }));
