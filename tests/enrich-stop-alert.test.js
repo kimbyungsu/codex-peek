@@ -24,8 +24,8 @@ let pass = 0, fail = 0;
 const ok = (c, n) => { (c ? pass++ : fail++); console.log((c ? "  ✅ " : "  ❌ ") + n); };
 const LOCK_DIR = path.join(process.env.CODEX_BRIDGE_HOME, "project-map-locks");
 const isDead = (pid) => { try { process.kill(pid, 0); return false; } catch (e) { return !!(e && e.code === "ESRCH"); } };
-// 끝난 프로그램 번호 — 자식 실행이 막힌 환경이면 실제로 ESRCH 가 나오는 번호를 찾아 쓴다(검증 1판 보고: 자식 생성 제한으로 전제가 깨짐)
-const deadPid = () => { try { const r = cp.spawnSync(process.execPath, ["-e", "0"], { windowsHide: true }); if (r && r.pid && isDead(r.pid)) return r.pid; } catch { /* 아래로 */ } for (let p = 4194300; p > 100000; p -= 4097) if (isDead(p)) return p; return 0; };
+// 끝난 프로그램 번호 — 방금 끝난 자식의 번호는 다른 프로그램이 곧바로 받을 수 있어(전체 시험 3회 간헐 실패 · 프로그램을 계속 띄우면 재현) 아무도 안 쓰는 큰 번호를 먼저 쓴다. 없으면 자식 실행으로 얻는다.
+const deadPid = () => { for (let p = 4194300; p > 100000; p -= 4097) if (isDead(p)) return p; try { const r = cp.spawnSync(process.execPath, ["-e", "0"], { windowsHide: true }); if (r && r.pid && isDead(r.pid)) return r.pid; } catch { /* 없음 */ } return 0; };
 // 살아 있는 '다른' 프로그램 — 자식 실행이 막히면 부모 프로세스 번호(살아 있음)를 쓴다
 const liveOther = (ms) => { try { const c = cp.spawn(process.execPath, ["-e", "setTimeout(function(){}, " + ms + ")"], { windowsHide: true, stdio: "ignore" }); if (c && c.pid) return { pid: c.pid, kill() { try { c.kill(); } catch { /* 무해 */ } } }; } catch { /* 아래로 */ } return { pid: process.ppid, kill() {} }; };
 const evs = (kind) => (CL.readIntegrityEvents() || []).filter((e) => e && e.kind === kind);
