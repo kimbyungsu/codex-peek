@@ -1,6 +1,6 @@
 // Claude 설정 모델 읽기(readClaudeSettingsModel) 규칙 검증.
 // ⚠ extension.ts는 vscode 의존 + 고정 경로(~/.claude/settings.json)에 직접 접근하므로, 여기선 동일 규칙(순수 함수)을 검증한다.
-// 생각강도(effortLevel/env)는 더 이상 읽지 않는다 — Claude의 실제 런타임 생각강도가 어디에도 기록되지 않아 '설정 vs 실제' 비교가
+// 이 함수는 모델만 읽는다. 생각강도 판정은 src/cc-effort.ts(tests/cc-effort.test.js).
 // 불가능하기 때문(과거 '무효값' 검사는 opus의 max를 오탐해 제거). settings.json은 읽기만 하고 쓰지 않는다(두뇌설정 카드 폐기).
 const assert = require("assert");
 
