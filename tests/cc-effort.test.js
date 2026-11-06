@@ -418,5 +418,43 @@ console.log("[9] 화면 — 산출물 코드 실행");
   ok(run({ contract: { harnessMode: "codex-codex" }, ccProjectPin: { enabled: true, items: ["x"], error: "" } }).ro.children.length === 0, "구현 담당이 Codex 면 표시 안 함");
 }
 
+console.log("[차례 경계] 강도가 달라진 기록은 그 차례 안에서만 '직전 답'이다(사용자 실보고 2026-11-07)");
+{
+  const prompt = (o = {}) => JSON.stringify({ type: "user", cwd: WS, isSidechain: false, origin: { kind: "human" }, message: { role: "user", content: [{ type: "text", text: "질문" }] }, ...o });
+  const tail = (lines, prev) => M.parseEffortTrail(lines.join("\n"), WS, normWs, prev);
+  const a = (m, effort = "xhigh") => line({ effort, timestamp: T(m) });
+  const same = tail([a(1, "medium"), a(2), a(3), JSON.stringify({ type: "user", cwd: WS, toolUseResult: {}, message: { content: [{ type: "tool_result", content: "결과" }] } }), a(4)]);
+  ok(same.change && same.change.from === "medium" && same.change.to === "xhigh", "같은 차례 안에서는 답이 이어져도(도구 결과 포함) 달라진 기록을 유지");
+  const next = tail([a(1, "medium"), a(2), prompt(), a(3)]);
+  ok(next.change === null && next.last.effort === "xhigh", "★다음 사람 말이 오면 달라진 기록을 지움");
+  const reported = tail([prompt(), a(1, "medium"), prompt(), a(2), a(3), prompt(), a(4), a(5)]);
+  const now = Date.parse(T(6));
+  const opts = { trail: reported, reopen: { level: "xhigh", source: "local" }, pick: null, nowMs: now, freshMs: 7 * 24 * 3600 * 1000 };
+  ok(reported.change === null && M.ccEffortDrifts(opts).length === 0, "★실보고 순서(medium 시험 1회 → xhigh 로 계속)는 경고 없음 — 저장값도 xhigh 면 침묵");
+  const turn = tail([prompt(), a(1, "medium"), prompt(), a(2), a(3)]);
+  const shown = M.ccEffortDrifts({ ...opts, trail: turn });
+  ok(shown.length === 1 && /직전 답은 강도 'medium'/.test(shown[0].ko), "바뀐 그 차례에는 지금처럼 안내");
+  ok(M.ccEffortDrifts({ ...opts, trail: turn, pick: { model: "claude-opus-5-5", effort: "xhigh", ts: Date.parse(T(1)) } }).length === 0, "그 차례라도 이 창에서 고른 값이면 안내 안 함");
+  const again = tail([a(1, "medium"), a(2), prompt(), a(3), prompt(), a(4, "high")]);
+  ok(again.change && again.change.from === "xhigh" && again.change.to === "high", "지운 뒤 다시 바뀌면 새 변화를 잡음");
+  const part = tail([a(1, "medium"), a(2)]);
+  ok(part.change && tail([prompt()], part).change === null && tail([prompt()], part).last.effort === "xhigh", "★이어 읽기 — 앞 조각의 기록도 사람 말에서 지움(마지막 답은 유지)");
+  const keeps = [
+    ["도구 결과", JSON.stringify({ type: "user", cwd: WS, toolUseResult: { x: 1 }, origin: { kind: "human" }, message: { content: [{ type: "text", text: "x" }] } })],
+    ["도구 결과(칸 없는 모양)", JSON.stringify({ type: "user", cwd: WS, message: { content: [{ type: "tool_result", content: "x" }] } })],
+    ["안내문", prompt({ isMeta: true })],
+    ["압축 요약", prompt({ isCompactSummary: true })],
+    ["곁가지", prompt({ isSidechain: true })],
+    ["작업 알림", prompt({ origin: { kind: "task-notification" } })],
+    ["빈 글", JSON.stringify({ type: "user", cwd: WS, message: { content: "" } })],
+  ];
+  for (const [name, l] of keeps) ok(tail([a(1, "medium"), a(2), l]).change !== null, `${name}은(는) 차례를 넘기지 않음`);
+  ok(tail([a(1, "medium"), a(2), JSON.stringify({ type: "user", cwd: WS, message: { content: "옛 판 질문" } })]).change === null, "origin 칸이 없는 옛 판의 사람 말도 차례를 넘김");
+  ok(tail([a(1, "medium"), a(2), prompt({ cwd: "D:/other" })]).change === null, "★차례 중 작업 폴더가 바뀌어도 사람 말이면 차례를 넘김");
+  ok(tail([a(1, "medium"), a(2), '{"type":"user","message":{"content":"잘린 줄']).change !== null, "조각 경계로 잘린 줄은 건너뜀");
+  ok(M.isHumanPrompt(null) === false && M.isHumanPrompt({ type: "assistant" }) === false, "사람 말 판별은 다른 줄을 거름");
+  ok(M.isHumanPrompt({ type: "user", toolUseResult: { x: 1 }, message: { content: [{ type: "text", text: "x" }] } }) === false, "도구 결과 칸이 있으면 글이 섞여도 사람 말이 아님(사전 필터와 별개로 판별 자체가 거름)");
+}
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

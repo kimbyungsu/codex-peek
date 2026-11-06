@@ -11,16 +11,29 @@ export type EffortLast = { model: string; effort: string; ts: number };
 export type EffortChange = { model: string; from: string; to: string; ts: number };
 export type EffortTrail = { last: EffortLast | null; change: EffortChange | null };
 
-// 대화 기록 조각에서 '마지막 답의 강도'와 '같은 모델에서 강도가 달라진 마지막 지점'을 찾는다. 증분 판독이라 앞 조각의 결과(prev)를 이어받는다.
+// 사람이 실제로 보낸 말인가 — 도구 결과·안내문·요약·작업 알림·곁가지는 차례를 넘기지 않는다. 옛 판에는 origin 칸이 없어 '없음'도 사람으로 본다.
+export function isHumanPrompt(o: any): boolean {
+  if (!o || o.type !== "user" || o.isSidechain || o.isMeta || o.isCompactSummary || o.toolUseResult !== undefined) return false;
+  if (o.origin && o.origin.kind !== "human") return false;
+  const c = o.message && o.message.content;
+  return typeof c === "string" ? c.length > 0 : Array.isArray(c) && c.some((b: any) => b && b.type === "text");
+}
+
+// 대화 기록 조각에서 '마지막 답의 강도'와 '이번 차례에 강도가 달라진 지점'을 찾는다. 증분 판독이라 앞 조각의 결과(prev)를 이어받는다.
+// ★달라진 지점은 다음 사람 말에서 지운다(사용자 실보고 2026-11-07): 지우지 않으면 며칠 전 한 번 바꾼 기록이 '직전 답'이라는 문구로 창을 다시 열 때마다 되살아난다.
+//  대화 파일 하나가 한 세션이고 작업 폴더는 차례 중에도 바뀌므로, 사람 말은 폴더와 무관하게 차례 경계로 본다.
 // 곁가지 답·합성 답·다른 폴더 답·강도 칸 없는 답은 건너뛴다(칸이 없는 판이면 침묵으로 수렴).
 export function parseEffortTrail(text: string, ws: string, normWs: (p: string) => string, prev?: EffortTrail | null): EffortTrail {
   const want = normWs(ws);
   let last = prev ? prev.last : null;
   let change = prev ? prev.change : null;
   for (const s of String(text).split(/\r?\n/)) {
-    if (!s || s[0] !== "{" || s.indexOf('"type":"assistant"') < 0 || s.indexOf('"effort":"') < 0) continue; // 빠른 사전 필터
+    if (!s || s[0] !== "{") continue;
+    const maybeUser = s.indexOf('"type":"user"') >= 0 && s.indexOf('"toolUseResult"') < 0;
+    if (!maybeUser && (s.indexOf('"type":"assistant"') < 0 || s.indexOf('"effort":"') < 0)) continue; // 빠른 사전 필터
     let o: any;
     try { o = JSON.parse(s); } catch { continue; } // 조각 경계로 잘린 줄
+    if (o && o.type === "user") { if (isHumanPrompt(o)) change = null; continue; }
     if (!o || o.type !== "assistant" || o.isSidechain) continue;
     if (normWs(String(o.cwd || "")) !== want) continue;
     const model = o.message && o.message.model;
