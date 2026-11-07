@@ -206,7 +206,10 @@ t("E11 — 정찰 건강 리포트: 갈라진 묶음 목록(묶음당 앞 4문�
     let html = "";
     const vscode = { window: { showInformationMessage() {}, showWarningMessage() {}, createWebviewPanel: () => ({ webview: { set html(v) { html = v; }, get html() { return html; } } }) }, ViewColumn: { Beside: 2 } };
     const ml = { health: { entries: 0 }, timeline: [], dropped: 0, aliasGroups: groups };
-    new Function("vscode", "tE", "readMapLedgerUncached", "effectiveScoutGate", "scoutTargetFor", "normWs", "ledger_events_1", "bridgeCmd", body + "\nreturn openScoutHealthReport;")(vscode, (ko) => ko, () => ml, () => ({ eff: "plan", raw: null }), () => ({ repo: "C:/r" }), (x) => x, LE, () => "node bridge")("C:/r");
+    // [UI 개편 묶음 7] 안내는 대시보드에서 고른 테마로 감싼다(src/ui-pages.ts) — 빌드된 모듈 그대로 넘기고 화면 설정은 기본값
+    const UP = require("../out/ui-pages.js"), UT = require("../out/ui-theme.js");
+    new Function("vscode", "tE", "readMapLedgerUncached", "effectiveScoutGate", "scoutTargetFor", "normWs", "ledger_events_1", "bridgeCmd", "ui_pages_1", "ui_theme_1", "loadUiPrefs", body + "\nreturn openScoutHealthReport;")(vscode, (ko) => ko, () => ml, () => ({ eff: "plan", raw: null }), () => ({ repo: "C:/r" }), (x) => x, LE, () => "node bridge", UP, UT, () => UT.DEFAULT_UI_PREFS)("C:/r");
+    assert.ok(/<div class="app guide t-vscode a-default">/.test(html), "고른 테마 틀로 감쌈(묶음 7)");
     return html;
   };
   const many = Array.from({ length: 22 }, (_, k) => ({ n: k === 0 ? 6 : 2, texts: k === 0 ? ["<script>x</script> a.js ↔ b.js", "2", "3", "4"] : ["x", "y"] }));

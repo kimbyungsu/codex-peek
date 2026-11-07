@@ -1,0 +1,2180 @@
+{
+ "markup": {
+  "verifySetup": {
+   "name": "검증 설정",
+   "from": "id=\"tab-setup\"",
+   "to": "id=\"tab-sessions\"",
+   "texts": [
+    [
+     "검증 설정",
+     "Verify setup"
+    ],
+    [
+     "이 프로젝트에만 적용돼요. 운용 방식을 누르면 실제 운용이 바뀌고, 그 방식에 저장된 값이 나와요.",
+     "Applies to this project only. Pressing a mode switches the actual mode and shows the values saved for it."
+    ],
+    [
+     "운용",
+     "Mode"
+    ],
+    [
+     "작업 깊이(적용값) — 누르면 설정 위치로 이동",
+     "Track depth (applied) — click to jump to the setting"
+    ],
+    [
+     "깊이",
+     "Depth"
+    ],
+    [
+     "2트랙",
+     "2-track"
+    ],
+    [
+     "3트랙",
+     "3-track"
+    ],
+    [
+     "검증 방식",
+     "How to verify"
+    ],
+    [
+     "언제 검증할까요",
+     "When to verify"
+    ],
+    [
+     "꺼짐<small>강제 안 함</small>",
+     "Off<small>not forced</small>"
+    ],
+    [
+     "코드 변경 시<small>편집한 턴</small>",
+     "On code change<small>edited turns</small>"
+    ],
+    [
+     "플랜 확정/코드 변경<small>플랜·편집 턴</small>",
+     "Plan confirm/code<small>plan·edit turns</small>"
+    ],
+    [
+     "모든 턴<small>매 응답</small>",
+     "Every turn<small>all replies</small>"
+    ],
+    [
+     "자세히",
+     "Details"
+    ],
+    [
+     "검증 모드 — <b>언제</b> Codex 검증→보고를 강제할지",
+     "Verify mode — <b>when</b> to force the Codex verify→report loop"
+    ],
+    [
+     "Codex에게 검증받기 — 끄면 검증만 안 함(Claude 규칙은 별개)",
+     "Get verified by Codex — turning this off only disables verification (Claude rules are separate)"
+    ],
+    [
+     "플랜 확정 = 플랜 모드(shift+Tab)에서 세운 계획을 확정·제출하는 그 턴(ExitPlanMode). 플랜 모드 '내내'가 아니라 확정하는 '순간'이에요. '플랜 확정/코드 변경'은 이 플랜 확정 턴이거나 파일을 바꾼 턴에 검증을 강제합니다.",
+     "Plan confirm = the turn that submits the plan (ExitPlanMode) — the moment of confirming, not the whole plan mode. 'Plan confirm/code' forces verification on that turn or on file-changing turns."
+    ],
+    [
+     "'플랜 확정'이 뭐야?",
+     "What is 'plan confirm'?"
+    ],
+    [
+     "검증이 필요한 턴은 선택한 모드가 정해요. 모든 턴=매 답변, 코드 변경 시=파일을 만든/고친 턴, 플랜 확정/코드 변경=플랜을 확정했거나 파일을 고친 턴. 그 턴엔 Codex 검증 결과를 반영해 보고해야 끝낼 수 있어요.",
+     "The selected mode decides which turns require verification. Every turn = all replies; on code change = turns that create/modify files; plan confirm/code = plan-confirm or file-changing turns. Those turns can only finish after reporting with Codex verification."
+    ],
+    [
+     "언제 검증되나?",
+     "When is it verified?"
+    ],
+    [
+     "얼마나 넓게 볼까요",
+     "How widely to look"
+    ],
+    [
+     "무결성<small>넓게 탐색 (기본)</small>",
+     "Integrity<small>wide search (default)</small>"
+    ],
+    [
+     "핵심<small>직접 영향 중심</small>",
+     "Core<small>direct impact</small>"
+    ],
+    [
+     "검증 강도 — <b>어떻게</b> 검증할지 (P-12)",
+     "Verify intensity — <b>how</b> to verify (P-12)"
+    ],
+    [
+     "무결성 — 기본",
+     "Integrity — default"
+    ],
+    [
+     "관련 호출부·경합·회귀·문서까지 넓게 탐색",
+     "Searches widely across call sites, races, regressions, and docs"
+    ],
+    [
+     "모든 결함 부재를 보증하지는 않음",
+     "does not guarantee absence of all defects"
+    ],
+    [
+     "핵심 — 직접 영향 중심",
+     "Core — direct impact"
+    ],
+    [
+     "선언된 요구·직접 영향 중심으로 좁게·빠르게",
+     "Focuses narrowly and quickly on the declared requirements and their direct impact"
+    ],
+    [
+     "범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정",
+     "residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)"
+    ],
+    [
+     "핵심의 비차단 지적 세 갈래(v2.4):",
+     "Core's three non-blocking finding lanes (v2.4):"
+    ],
+    [
+     "[주의]",
+     "[caution]"
+    ],
+    [
+     "보안·데이터 인접 — 재판단(지금 고침/승격해 보관함)",
+     "security/data-adjacent — re-judged (fix now / escalate & park)"
+    ],
+    [
+     "[보완]",
+     "[notes]"
+    ],
+    [
+     "자명·국소 — 그 루프에서 일괄+확인 1회",
+     "obvious & local — batched in that loop + one confirmation"
+    ],
+    [
+     "[백로그]",
+     "[backlog]"
+    ],
+    [
+     "범위 밖 제안 — 보관함·갚을 의무 없음",
+     "out-of-scope — parked, no repayment duty"
+    ],
+    [
+     "ⓘ 전환하면 언제부터 적용되나",
+     "ⓘ When does switching take effect"
+    ],
+    [
+     "프로필·언어 선택은 이후 시작되는 검증(ask)부터 즉시 적용됩니다 — 이미 진행 중인 턴의 주입 지침은 바뀌지 않아 한 턴 안에서 규약이 섞일 수 있으니, 턴 전체 일관성이 필요하면 다음 프롬프트를 보내기 전에 전환하세요. 핵심으로 작업했다면 push·배포 전에 무결성 승격 검증 1회를 권장합니다.",
+     "Profile/language choices apply immediately to verifications (asks) started afterwards — directives already injected into the current turn do not change, so protocols can mix within one turn; switch before your next prompt if you need whole-turn consistency. If you worked in Core, one Integrity escalation verification before push/deploy is recommended."
+    ],
+    [
+     "한 지시에 몇 번까지 검증할까요",
+     "How many rounds per instruction"
+    ],
+    [
+     "왕복 상한 추천값",
+     "Round cap presets"
+    ],
+    [
+     "Claude 값 따름",
+     "Follow Claude value"
+    ],
+    [
+     "2 소형 수정",
+     "2 small fix"
+    ],
+    [
+     "3 일상 개발 (권장)",
+     "3 daily dev (recommended)"
+    ],
+    [
+     "5 대형·복잡",
+     "5 large/complex"
+    ],
+    [
+     "무제한",
+     "Unlimited"
+    ],
+    [
+     "직접",
+     "Custom"
+    ],
+    [
+     "무제한",
+     "unlimited"
+    ],
+    [
+     "실시간 검증에는 이렇게 보여요",
+     "How Live Verify will show it"
+    ],
+    [
+     "검증 왕복 상한 — 한 번의 지시(사용자 턴)당 검증을 몇 번까지 돌지",
+     "Verification round cap — how many verify round-trips per instruction (user turn)"
+    ],
+    [
+     "클릭=자동 입력 — 직접 숫자를 적어도 돼요(저장 후 다음 지시부터)",
+     "click to fill — manual entry works too (applies from the next instruction after saving)"
+    ],
+    [
+     "빈값",
+     "empty"
+    ],
+    [
+     "무제한(기본)",
+     "unlimited (default)"
+    ],
+    [
+     "숫자 n",
+     "number n"
+    ],
+    [
+     "지시당 n회까지",
+     "up to n per instruction"
+    ],
+    [
+     "마지막 회차",
+     "final round"
+    ],
+    [
+     "예고 부착",
+     "notice attached"
+    ],
+    [
+     "초과",
+     "beyond cap"
+    ],
+    [
+     "기계적 거부",
+     "mechanically refused"
+    ],
+    [
+     "ⓘ 상한에 걸리면 어떻게 되나",
+     "ⓘ What happens at the cap"
+    ],
+    [
+     "마지막 검증 지적만 수용·처리 / 근거 있는 반박 / 영수증 있는 보관함 / 사용자 판단으로 나눕니다. 앞의 세 갈래는 구현 담당이 정리하고, 구현자가 대신 정할 수 없는 선택이 있을 때만 질문 하나로 묶습니다. 질문이 없어 자동 정리돼도 검증 통과는 아닙니다. 저장한 상한 변경은 다음 지시부터 적용되며, 내부 기록이 실패한 왕복은 '미집계'로 표시됩니다(절대 상한 아님 — 무제한일 땐 세지 않고 표시도 없음).",
+     "Only the latest findings are split into accepted-and-handled, evidence-backed rebuttal, receipt-backed parking, or user decision. The implementer closes the first three and asks one combined question only for a choice it cannot make. Automatic triage is still not a verification pass. Saved cap changes apply from the next instruction; rounds with failed bookkeeping are shown as untracked (not an absolute cap — unlimited mode is not counted or shown)."
+    ],
+    [
+     "정찰도 함께 돌릴까요",
+     "Run recon too"
+    ],
+    [
+     "2트랙<small>구현↔검증 (기본)</small>",
+     "2-track<small>implement↔verify (default)</small>"
+    ],
+    [
+     "3트랙<small>+정찰 (관찰)</small>",
+     "3-track<small>+recon (advisory)</small>"
+    ],
+    [
+     "트랙 — 구현·검증 흐름에 <b>정찰(영향 미리보기·관찰 일지)</b>을 더할지",
+     "Track — add <b>recon (impact preview · field journal)</b> to the implement·verify flow"
+    ],
+    [
+     "정찰(3트랙) = 4단계 흐름 — ①변경 감지(기계·AI 없음): 지금 고치는 파일+예전에 같이 바뀌던 파일 힌트 ②영향지도(정찰 AI 호출): 이 변경이 어디까지 번질지 미리보기 ③관찰 일지(자동·추가 LLM 없음): 검증을 지나며 맞은 것/틀린 것이 저절로 쌓임 ④확정 교범(👤 선택): 원할 때만 도장 찍어 저장소 문서로 — 안 써도 ①~③은 자동. 관찰(advisory) 중심 — 단 하나의 예외는 플랜 게이트(3트랙 기본 켜짐): 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청(세션당 2회까지·이후 통과·언제든 끌 수 있음), 그 외에는 아무것도 막거나 강제하지 않음. 외부로 나가는 경로는 네 갈래 — Codex 검증 시(요청문+자동 동봉이 쓰시던 codex CLI 경유) / DeepSeek 키 등록 시(②의 꾸러미+연결 점검 1회, 키 등록=동의) / Claude 정찰 실행 시(같은 꾸러미가 쓰시던 Claude CLI 경유 — 별도 결제 없음 · 클로드-코덱스 모드의 기본 담당) / Codex 정찰 선택·실행 시(같은 꾸러미가 쓰시던 codex CLI 경유 — 검증과 분리된 독립 실행·계정 사용량 범위). 이 설정은 프로젝트별 저장.",
+     "Recon (3-track) = a 4-step flow — ① change sensing (machine, no AI): files you're editing + hints of files that changed together before ② impact map (scout AI call): preview how far this change reaches ③ field journal (auto, no extra LLM): right/wrong accrues by itself through verification ④ field manual (👤 optional): stamp items into repo docs only when you want — ①–③ run without it. Advisory-centred — the one exception is the plan gate (on by default in 3-track): if the map is missing/stale it asks for a map before plan confirmation (up to 2×/session, then passes · can be turned off anytime); everything else blocks/forces nothing. Data leaves via four routes — whenever a Codex verification is sent (the request plus automatic attachments through your existing codex CLI) / with a DeepSeek key (②'s package plus one connection check; key registration = consent) / when the Claude scout runs (the same package via your existing Claude CLI — no separate billing · the default in Claude↔Codex mode) / when the Codex scout is selected and runs (the same package via your existing codex CLI — one independent run separate from verification, within your account usage). Saved per project."
+    ],
+    [
+     "정찰이란? (4단계 흐름)",
+     "What is recon? (the 4-step flow)"
+    ],
+    [
+     "규칙과 수칙",
+     "Rules and rulebook"
+    ],
+    [
+     "Claude 규칙",
+     "Claude Rules"
+    ],
+    [
+     "→ Claude에게",
+     "→ to Claude"
+    ],
+    [
+     "Claude가 지킬 행동규칙 — 검증과 별개",
+     "Behavior rules Claude must follow — separate from verification"
+    ],
+    [
+     "이 문장들은 글로 시키지 않습니다 — 종료·판단 관문이 실제로 막고, 그 자리에서 알려줍니다.",
+     "These sentences are no longer given as prose — the stop/judgment gates enforce them and say so on the spot."
+    ],
+    [
+     "규칙",
+     "Rules"
+    ],
+    [
+     "· 기본 원칙 말고, 이 프로젝트에만 필요한 것",
+     "· not the baseline — only what this project needs"
+    ],
+    [
+     "예) 이 레포에선 ○○ 라이브러리·패턴 쓰지 마라&#10;예) 보고는 기술용어 빼고 예시로 정리해라&#10;예) 플랜 모드로 쓸 때: 영향받는 호출부·마이그레이션 순서를 플랜에 포함해라",
+     "e.g.) Do not use the ○○ library/pattern in this repo&#10;e.g.) Report with examples, not jargon&#10;e.g.) In plan mode: include affected call sites & migration order in the plan"
+    ],
+    [
+     "선택",
+     "optional"
+    ],
+    [
+     "⏎ 한 줄 = 규칙 1개",
+     "⏎ one line = one rule"
+    ],
+    [
+     "∅ 비우면 이 칸의 규칙만 안 붙음",
+     "∅ empty = this box injects nothing"
+    ],
+    [
+     "체크리스트 강제 — 각 규칙마다 [준수/위반+근거] 달게 함",
+     "Enforce checklist — require [complies/violated + reason] per rule"
+    ],
+    [
+     "☑ 켜짐 → 답변 끝에 <code>[계약점검] 1) 준수 — &lt;근거&gt; / 2) 위반 — &lt;근거&gt;</code> 형식으로 규칙별 자가보고를 강제 · ☐ 꺼짐 → 규칙 텍스트만 주입",
+     "☑ on → forces a per-rule self-report block <code>[Contract Check] 1) complies — &lt;reason&gt;</code> at the end of each answer · ☐ off → injects rule text only"
+    ],
+    [
+     "넣는 시점 — 이 규칙을 <b>언제</b> Claude에 넣을지",
+     "Injection timing — <b>when</b> to inject these rules into Claude"
+    ],
+    [
+     "꺼짐<small>안 넣음</small>",
+     "Off<small>never</small>"
+    ],
+    [
+     "플랜 모드<small>플랜 때만</small>",
+     "Plan mode<small>plan only</small>"
+    ],
+    [
+     "항상<small>매 턴</small>",
+     "Always<small>every turn</small>"
+    ],
+    [
+     "플랜 모드 = Claude Code에서 shift+Tab으로 켜는 '계획 먼저 세우기' 모드. '플랜 모드'를 고르면 그 모드로 일할 때만 이 규칙이 들어갑니다.",
+     "Plan mode = Claude Code's plan-first mode (shift+Tab). Choosing 'Plan mode' injects these rules only while working in that mode."
+    ],
+    [
+     "플랜 모드란?",
+     "What is plan mode?"
+    ],
+    [
+     "'코드 변경 시'가 없는 이유: 코드 변경은 턴이 끝나야 아는 신호라, 턴 시작에 넣는 이 축에선 못 씁니다. 검증 모드와 무관한 별도 축이에요.",
+     "Why no 'on code change' here: code changes are only known when a turn ends, so a turn-start injection can't use it. This axis is independent of verify mode."
+    ],
+    [
+     "'코드 변경 시'가 없는 이유",
+     "Why no 'on code change'?"
+    ],
+    [
+     "Codex 규칙",
+     "Codex rules"
+    ],
+    [
+     "Codex 검증 때마다 붙는 이 프로젝트 규칙",
+     "this project's rules attached to every Codex verification"
+    ],
+    [
+     "Codex 규칙",
+     "Codex Rules"
+    ],
+    [
+     "· 기본 검증원칙 말고, 이 프로젝트에서 특히 볼 것 · Codex 검증 때마다 붙음",
+     "· not the baseline — what to focus on in this project · attached to every Codex verification"
+    ],
+    [
+     "예) 동시성·레이스 컨디션을 중점으로 봐라&#10;예) 결제·정산은 중복 청구·반올림 오차·롤백까지 확인해라&#10;예) 단순 포맷·스타일 지적은 검증에서 빼라",
+     "e.g.) Focus on concurrency & race conditions&#10;e.g.) For payments: check double-charging, rounding, rollback&#10;e.g.) Exclude pure formatting/style nits from verification"
+    ],
+    [
+     "체크리스트 강제 — 검증 답에 규칙별 [준수/위반+근거] 달게 함",
+     "Enforce checklist — require [complies/violated + reason] per rule in verification answers"
+    ],
+    [
+     "☑ 켜짐 → Codex 검증 답에도 규칙별 <code>[계약점검]</code> 자가보고 강제 · ☐ 꺼짐 → 규칙 텍스트만 붙음",
+     "☑ on → Codex answers must include a per-rule <code>[Contract Check]</code> self-report · ☐ off → rule text only"
+    ],
+    [
+     "수칙서",
+     "Rulebook"
+    ],
+    [
+     "지도 담당",
+     "Map roles"
+    ],
+    [
+     "한눈에 보기",
+     "At a glance"
+    ],
+    [
+     "누구에게 · 뭐가 · 언제 들어가나",
+     "who gets what, and when"
+    ],
+    [
+     "누구에게 · 뭐가 · 언제 들어가나 — 지금 저장된 설정 기준이에요(저장하면 바뀐 곳이 깜빡여요).",
+     "Who gets what, and when — based on saved settings (changes flash on save)."
+    ],
+    [
+     "검증을 켜면 <b>흐름 단계마다 '단계별 기본 원칙'</b>이 적용돼요",
+     "With verification on, the <b>stage baselines</b> apply at each step of the flow"
+    ],
+    [
+     "지금 검증",
+     "verify now"
+    ],
+    [
+     "각 단계에 들어가는 문구는 설정 화면의 '단계별 기본 원칙'에서 편집해요",
+     "Edit each step's text in Settings → Stage Baselines"
+    ],
+    [
+     "① Claude→Codex 넘길 때",
+     "① When Claude hands off to Codex"
+    ],
+    [
+     "· 전달 원칙",
+     "· transmission principles"
+    ],
+    [
+     "② Codex가 검증할 때",
+     "② When Codex verifies"
+    ],
+    [
+     "· 검증 기본원칙 + Codex 규칙",
+     "· verification baseline + Codex rules"
+    ],
+    [
+     "③ Codex 답을 되짚을 때",
+     "③ When re-judging Codex's answer"
+    ],
+    [
+     "· 재판단 원칙",
+     "· re-judgment principles"
+    ],
+    [
+     "④ 정찰이 지도를 그릴 때",
+     "④ When the scout draws a map"
+    ],
+    [
+     "· 정찰 기본 원칙 (3트랙)",
+     "· scout baseline (3-track)"
+    ],
+    [
+     "구현·검증",
+     "Implement · verify"
+    ],
+    [
+     "2·3트랙 공통",
+     "2- and 3-track"
+    ],
+    [
+     "Claude<br>규칙",
+     "Claude<br>rules"
+    ],
+    [
+     "넣는 시점",
+     "inject when"
+    ],
+    [
+     "항상",
+     "always"
+    ],
+    [
+     "구현",
+     "implement"
+    ],
+    [
+     "검증 맡김",
+     "verify when"
+    ],
+    [
+     "안 함",
+     "off"
+    ],
+    [
+     "검증",
+     "verify"
+    ],
+    [
+     "수칙",
+     "Rules"
+    ],
+    [
+     "누가 · 어디서 판단하고 누가 정하나",
+     "who judges where, and who decides"
+    ],
+    [
+     "📖 수칙 흐름 자세히 보기 (새탭)",
+     "📖 Rules flow in detail (new tab)"
+    ],
+    [
+     "🗣 사용자 말",
+     "🗣 Your words"
+    ],
+    [
+     "대화에서 하신 말",
+     "said in the chat"
+    ],
+    [
+     "검증이 통과하거나 왕복 상한에 닿아 한 묶음이 끝날 때(최소 10분 간격) 모아 둔 말을 살펴봐요.",
+     "When a verification bundle closes (pass or round cap; at least 10 minutes apart) the collected words are looked at."
+    ],
+    [
+     "검증 묶음이<br><b>끝날 때</b>",
+     "when a verify bundle<br><b>closes</b>"
+    ],
+    [
+     "구현 대화가 직접 하지 않아요 — 그 말이 나온 대화와 같은 회사의 별도 1회 실행이 성격만 나눠요(어디에도 직접 쓰지 않음).",
+     "Not done by the implementer chat itself — a separate one-off run of the same company as the chat the words came from only sorts them (writes nothing anywhere)."
+    ],
+    [
+     "⚙ 분류",
+     "⚙ Classify"
+    ],
+    [
+     "같은 프로젝트에서 같은 회사의 구현 대화가 다음 사용자 차례에 받아요(원래 대화로만 가는 것은 아니에요). 두 번 받고도 판단하지 않으면 '구현 담당 미처리'로 끝나요. '일하는 방식'에 관한 말은 대시보드 알림만, '다시 강조'는 자료로만 가요.",
+     "The implementer chat of the same company in this project receives it on the next user turn (not necessarily the original chat). If it receives it twice without deciding, it ends as 'left undecided'. Words about working style only become a dashboard notice; re-emphasis goes as material only."
+    ],
+    [
+     "판정 기준 후보만<br><b>다음 차례에</b>",
+     "boundary candidates<br><b>next turn</b>"
+    ],
+    [
+     "🧑 구현 대화",
+     "🧑 Implementer chat"
+    ],
+    [
+     "올림 / 안 올림",
+     "raise / skip"
+    ],
+    [
+     "올린 것만",
+     "raised only"
+    ],
+    [
+     "📒 검증 장부",
+     "📒 Verify ledgers"
+    ],
+    [
+     "반복 지적·미사용 수칙",
+     "repeats · unused rules"
+    ],
+    [
+     "조건이<br><b>차면</b>",
+     "when conditions<br><b>are met</b>"
+    ],
+    [
+     "구현 대화·검증 대화가 아니라 별도 1회 실행이에요. 장부만 읽고 수칙 넣기·빼기를 제안할 뿐, 수칙서를 바꾸지 않아요. 신호가 없거나 같은 입력이면 부르지 않아요.",
+     "Not the implementer or verifier chat — a separate one-off run. It reads ledgers only and proposes adding/removing rules; it never changes the rulebook. No signal or the same input = not called."
+    ],
+    [
+     "⚙ 정리 담당",
+     "⚙ Curator"
+    ],
+    [
+     "넣기·빼기<br><b>제안</b>",
+     "add / remove<br><b>proposals</b>"
+    ],
+    [
+     "📥 제안함",
+     "📥 Proposals"
+    ],
+    [
+     "승인 대기",
+     "awaiting you"
+    ],
+    [
+     "↓ 👤 사용자 도장",
+     "↓ 👤 your stamp"
+    ],
+    [
+     "📘 수칙서",
+     "📘 Rulebook"
+    ],
+    [
+     "사용자만 바꿈",
+     "only you change it"
+    ],
+    [
+     "📘 승인된 수칙",
+     "📘 Approved rules"
+    ],
+    [
+     "항상 적용분은 그대로",
+     "always-on ones as is"
+    ],
+    [
+     "검증<br><b>요청마다</b>",
+     "every verify<br><b>request</b>"
+    ],
+    [
+     "'관련될 때만 적용되는 수칙' 중 이번 작업에 맞는 것만 골라요 — 그 차례 구현 담당과 같은 회사의 별도 1회 실행. 그 칸이 비어 있으면 실행하지 않아요.",
+     "Picks only the 'apply when relevant' rules that fit this work — a separate one-off run of the same company as that turn's implementer. Not run when that box is empty."
+    ],
+    [
+     "⚙ 서고 선별",
+     "⚙ Rule selection"
+    ],
+    [
+     "관련분만<br><b>함께 보냄</b>",
+     "relevant ones<br><b>attached</b>"
+    ],
+    [
+     "🔍 검증 대화",
+     "🔍 Verifier chat"
+    ],
+    [
+     "이 기준으로 판정",
+     "judges by them"
+    ],
+    [
+     "Codex · 검증 두뇌 설정",
+     "Codex · verify brain"
+    ],
+    [
+     "🧑 대화 = 사람과 주고받는 세션(구현 담당·검증 담당) · ⚙ 별도 1회 실행 = 대화가 아닌 한 번짜리 실행 — 구현·검증 대화에 끼어들지 않고 결과만 장부에 남겨요 · 👤 수칙서는 사용자 도장으로만 바뀌어요 · 구현 대화에도 승인된 수칙이 '알림'으로 가지만 판정은 검증 대화가 해요",
+     "🧑 chat = a session you talk with (implementer, verifier) · ⚙ separate one-off run = not a chat; a single run that never joins the implementer/verifier chats and only leaves results in the ledgers · 👤 the rulebook changes only with your stamp · the implementer chat also receives approved rules as a notice, but the verifier chat does the judging"
+    ],
+    [
+     "정찰",
+     "Recon"
+    ],
+    [
+     "3트랙만",
+     "3-track only"
+    ],
+    [
+     "증거 봉투 꾸림",
+     "packs evidence"
+    ],
+    [
+     "정찰(3트랙)",
+     "recon (3-track)"
+    ],
+    [
+     "직접/자동 지시 실행 시",
+     "on direct/auto-directive runs"
+    ],
+    [
+     "정찰자",
+     "Scout"
+    ],
+    [
+     "영향지도 ⚡LLM",
+     "impact map ⚡LLM"
+    ],
+    [
+     "지도 반환",
+     "returns map"
+    ],
+    [
+     "게시판+Claude",
+     "board + Claude"
+    ],
+    [
+     "영향지도<br>게시판",
+     "impact-map<br>board"
+    ],
+    [
+     "● 토글을 바꿨어요 — <b>저장</b>해야 실제로 적용됩니다",
+     "● Toggles changed — press <b>Save</b> to actually apply"
+    ],
+    [
+     "바꾼 내용은 저장해야 적용돼요. 상한은 다음 지시부터 적용돼요.",
+     "Changes apply after saving. The round cap applies from the next instruction."
+    ],
+    [
+     "저장하지 않은 계약 변경을 버리고 현재 모드의 저장값을 다시 불러옵니다",
+     "Discard unsaved contract edits and reload the saved values for the current mode"
+    ],
+    [
+     "되돌리기",
+     "Revert"
+    ],
+    [
+     "저장",
+     "Save"
+    ],
+    [
+     "· 위 Claude 규칙 · Codex 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 켜고 끄는 즉시 저장)",
+     "· saves the Claude rules, Codex rules and verify mode together (checklist enforcement saves instantly on toggle)"
+    ]
+   ]
+  },
+  "sessions": {
+   "name": "세션·연결",
+   "from": "id=\"tab-sessions\"",
+   "to": "id=\"tab-map\"",
+   "texts": [
+    [
+     "Codex 세션 연결",
+     "Codex Session Link"
+    ],
+    [
+     "첫 발화로 식별",
+     "identified by first message"
+    ],
+    [
+     "Claude 모드 검증 세션으로 되돌리기",
+     "Return to Claude-mode verifier"
+    ]
+   ]
+  },
+  "map": {
+   "name": "프로젝트 지도",
+   "from": "id=\"tab-map\"",
+   "to": "id=\"tab-stats\"",
+   "texts": [
+    [
+     "프로젝트 지도",
+     "Project Map"
+    ],
+    [
+     "3트랙 지도 운영 현황 — 상태·자동 보강·선택 대기·비용",
+     "3-track map operations — state · auto-enrichment · pending choices · costs"
+    ],
+    [
+     "2트랙에서는 지도를 쓰지 않아요 — '검증 설정'에서 3트랙을 켜면 여기가 채워져요.",
+     "2-track does not use maps — turn on 3-track in Verify Setup to fill this panel."
+    ],
+    [
+     "왜-이렇게-됐나 색인 — 자동 등재",
+     "Why-it-became-this index — automatic entries"
+    ],
+    [
+     "검증에서 확정된 결정이 자동으로 실리는 목록이에요. 참고 표시일 뿐 아무것도 강제하지 않으며, 원문이 바뀌면 스스로 빠집니다. 잘못 실렸으면 숨길 수 있고 언제든 되돌릴 수 있어요.",
+     "Decisions confirmed through verification are listed here automatically. It is reference-only, enforces nothing, and drops out by itself when the source text changes. You can hide wrong entries and undo anytime."
+    ],
+    [
+     "프로젝트 지도 운영 현황",
+     "Project Map operations"
+    ],
+    [
+     "1. 현재 지도 상태",
+     "1. Current map state"
+    ],
+    [
+     "현재 확인 대상",
+     "items checked now"
+    ],
+    [
+     "최신 근거",
+     "current evidence"
+    ],
+    [
+     "근거 파일이 바뀌어 갱신 필요",
+     "source files changed — refresh needed"
+    ],
+    [
+     "현재 확인할 자료 부족",
+     "not enough evidence to check now"
+    ],
+    [
+     "검증 근거가 맞지 않아 임시 제외",
+     "temporarily excluded because verification evidence does not match"
+    ],
+    [
+     "2. 최근 자동 의미 보강",
+     "2. Recent automatic semantic enrichment"
+    ],
+    [
+     "사람 확인 없이 끝난 고유 작업 묶음",
+     "unique job groups finished without human review"
+    ],
+    [
+     "고유 작업 묶음",
+     "unique job groups"
+    ],
+    [
+     "관찰된 실행",
+     "observed runs"
+    ],
+    [
+     "시작·종료 기록이 모두 있는 실행",
+     "runs with both start and terminal records"
+    ],
+    [
+     "자동 완료 비율은 지도 정확도나 수정 항목 성공률이 아니라, 시작한 고유 작업 묶음이 사람 확인 없이 종결됐는지를 보여줍니다. 종료 기록 없음은 실제 중단 확정이 아니라 마지막 통계 기록이 없다는 뜻입니다.",
+     "The automatic completion ratio is not map accuracy or per-edit success. It shows whether started unique job groups finished without human review. A missing terminal record does not prove interruption; it means the last statistics record is absent."
+    ],
+    [
+     "3. 현재 선택·복구 대기",
+     "3. Current choices and recovery"
+    ],
+    [
+     "사용자 선택 대기",
+     "waiting for a user choice"
+    ],
+    [
+     "명시 재시도 대기",
+     "waiting for explicit retry"
+    ],
+    [
+     "손상 복구 필요",
+     "corruption recovery needed"
+    ],
+    [
+     "조사 정보",
+     "investigation notes"
+    ],
+    [
+     "현재 스냅샷이며 자동 완료 비율의 분자·분모에는 넣지 않습니다.",
+     "This is a current snapshot and is not included in the automatic completion numerator or denominator."
+    ],
+    [
+     "4. 목적별 외부 호출·사용량",
+     "4. External calls and usage by purpose"
+    ],
+    [
+     "5. 자료 범위와 한계",
+     "5. Data coverage and limits"
+    ],
+    [
+     "화면은 최근 28일, 원장은 60일 보존합니다. 로컬에서 기록에 성공한 사건만 보여주며 서비스 청구서와 다를 수 있습니다. 토큰 합은 실제 토큰을 확인할 수 있었던 호출만 포함합니다.",
+     "The screen covers the last 28 days and the logs are kept for 60 days. Only events successfully recorded locally are shown, so this can differ from a service bill. Token totals include only calls whose real token counts were available."
+    ],
+    [
+     "3트랙 기여 — 정찰이 검증에 실제로 보탠 것 (관찰 신호 · 누적)",
+     "3-track contribution — what recon actually fed into verification (observed signals · cumulative)"
+    ],
+    [
+     "지도가 발견해 기억에 올린 결합",
+     "couplings maps discovered & remembered"
+    ],
+    [
+     "다음 지도 자료에 실려 재사용된 횟수",
+     "times re-fed into the next map's material"
+    ],
+    [
+     "검증·사용자가 실제 확인(신뢰 승격 재료)",
+     "actually confirmed by verify/user"
+    ],
+    [
+     "틀림 판명(재실수 방지 각주행) · 복권",
+     "judged wrong (mistake guard) · rehabilitated"
+    ],
+    [
+     "ⓘ 정직 고지: 이건 '2트랙이었다면 놓쳤을 것'의 증명이 아니라, 정찰→검증→기억 루프가 실제로 돌았는지의 관찰 신호예요. '검증 지적이 동봉 지도를 짚었는지' 대조와 '게이트 차단→플랜 수정' 추적은 기록을 새로 심어야 해서 후속입니다.",
+     "ⓘ Honest note: this doesn't prove 'what 2-track would have missed' — it observes whether the recon→verify→memory loop actually ran. Matching verify findings against attached maps, and gate-block→plan-change tracking, need new recording and come later."
+    ]
+   ]
+  },
+  "stats": {
+   "name": "검증 통계",
+   "from": "id=\"tab-stats\"",
+   "to": "id=\"tab-adv\"",
+   "texts": [
+    [
+     "검증 통계",
+     "Verify Stats"
+    ],
+    [
+     "이 폴더에서 코덱스 검증이 어떻게 흘러왔는지 — 최근 흐름·통과율·막고 풀린 전환",
+     "How Codex verification has gone in this folder — recent flow · pass rate · fail→pass turnarounds"
+    ],
+    [
+     "아직 이 폴더에 검증 기록이 없어요. 검증이 쌓이면 여기에 통계가 보여요.",
+     "No verification records in this folder yet. Stats appear here as verifications accumulate."
+    ],
+    [
+     "최근 7일 검증",
+     "verifications (7d)"
+    ],
+    [
+     "완전통과율 (7일)",
+     "clean pass rate (7d)"
+    ],
+    [
+     "보완이상 비율 (7일)",
+     "notes-or-worse (7d)"
+    ],
+    [
+     "실패·보류→통과 전환 (7일)",
+     "fail/hold→pass turnarounds (7d)"
+    ],
+    [
+     "최근 28일 검증 결과 분포",
+     "Verdict distribution (28d)"
+    ],
+    [
+     "검증 결과 분포",
+     "verdict distribution"
+    ],
+    [
+     "최근 14일 검증 추이",
+     "14-day trend"
+    ],
+    [
+     "(아래부터 완전통과·통과보완·보류·실패·표지누락 5색, 높이=24시간 구간별 검증량)",
+     "(bottom-up: pass·pass(notes)·hold·fail·no-verdict, height = verifications per 24h window)"
+    ],
+    [
+     "검증 활동",
+     "Verification activity"
+    ],
+    [
+     "(최근 4주 · 세로 요일 / 가로 0~23시 · 색이 진할수록 그 시간대 검증이 많음 — 아래 범례)",
+     "(last 4 weeks · rows = weekday, columns = hour 0–23 · darker = more verifications — legend below)"
+    ],
+    [
+     "연결된 코덱스 세션 토큰",
+     "Linked Codex session tokens"
+    ],
+    [
+     "(이 검증 대화 세션의 누적 사용량 · 참고)",
+     "(cumulative usage of the linked verify session · reference)"
+    ],
+    [
+     "클로드 작업 토큰",
+     "Claude work tokens"
+    ],
+    [
+     "(이 폴더 · 최근 28일 · 검증과 별개인 작업 비용)",
+     "(this folder · last 28d · work cost, separate from verification)"
+    ],
+    [
+     "모델·추론강도별 검증 토큰",
+     "Verify tokens by model·effort"
+    ],
+    [
+     "(최근 28일 · 이 검증 1회분 합 · rollout 마지막 턴 기준 근사)",
+     "(28d · per-verification token sums · approx. from last rollout turn)"
+    ],
+    [
+     "검증모드별",
+     "By verify mode"
+    ],
+    [
+     "(최근 28일 · 검증을 띄운 모드 플랜/코드/올웨이즈)",
+     "(28d · which mode triggered the verification)"
+    ],
+    [
+     "프로젝트별 검증 비교",
+     "Per-project comparison"
+    ],
+    [
+     "(최근 28일 · 모든 폴더 · 이 폴더 통계와 별개 · 막대=검증 건수, 완전통과율 병기)",
+     "(28d · all folders · separate from this folder's stats · bar = count, clean-pass % alongside)"
+    ],
+    [
+     "검증 강도 프로필 효과",
+     "Verify profile effect"
+    ],
+    [
+     "(최근 28일 · 실효 판정 기준 · 로컬 관찰 통계(best-effort) — 감사 기록 아님)",
+     "(28d · effective verdicts · local best-effort observation — not an audit log)"
+    ]
+   ]
+  },
+  "settings": {
+   "name": "설정",
+   "from": "id=\"tab-adv\"",
+   "to": "</main>",
+   "texts": [
+    [
+     "설정",
+     "Settings"
+    ],
+    [
+     "설정 구분",
+     "Settings sections"
+    ],
+    [
+     "화면",
+     "Appearance"
+    ],
+    [
+     "모델",
+     "Models"
+    ],
+    [
+     "검증 원칙",
+     "Verify principles"
+    ],
+    [
+     "대기시간",
+     "Timeout"
+    ],
+    [
+     "언어",
+     "Language"
+    ],
+    [
+     "모든 프로젝트와 창에 함께 적용돼요.",
+     "Applies to all projects and windows."
+    ],
+    [
+     "테마",
+     "Theme"
+    ],
+    [
+     "강조색",
+     "Accent"
+    ],
+    [
+     "글자 대비",
+     "Text contrast"
+    ],
+    [
+     "보통",
+     "Normal"
+    ],
+    [
+     "높게",
+     "High"
+    ],
+    [
+     "줄 간격",
+     "Spacing"
+    ],
+    [
+     "여유 있게",
+     "Comfortable"
+    ],
+    [
+     "촘촘하게",
+     "Compact"
+    ],
+    [
+     "시작하기",
+     "Getting started"
+    ],
+    [
+     "시작하기 다시 보기",
+     "Show Getting Started again"
+    ],
+    [
+     "미리보기 (예시)",
+     "Preview (example)"
+    ],
+    [
+     "통과",
+     "pass"
+    ],
+    [
+     "지적 없음",
+     "No findings"
+    ],
+    [
+     "41분 전",
+     "41m ago"
+    ],
+    [
+     "Codex가 3/5회차를 검증하고 있어요",
+     "Codex is verifying round 3/5"
+    ],
+    [
+     "1분 12초째",
+     "1m 12s so far"
+    ],
+    [
+     "지도 자동 보강이 멈췄어요",
+     "Map auto-enrichment stopped"
+    ],
+    [
+     "다시 시도",
+     "Retry"
+    ],
+    [
+     "검증을 시작할 수 없어요",
+     "Verification cannot start"
+    ],
+    [
+     "바뀐 내용 확인",
+     "Review changes"
+    ],
+    [
+     "누르면 바로 적용되고 저장돼요. 상태 색과 판정 칩은 테마와 강조색을 바꿔도 뜻이 같아요.",
+     "Changes apply and save right away. Status colors and verdict chips keep their meaning in every theme and accent."
+    ],
+    [
+     "강조색은 버튼·링크·선택 표시에만 쓰여요.",
+     "The accent is used only for buttons, links and selection."
+    ],
+    [
+     "코덱스 두뇌 설정",
+     "Codex Brain Settings"
+    ],
+    [
+     "이 프로젝트에서 코덱스가 쓰는 모델·생각강도 (진행 중 대화에도 적용)",
+     "model & reasoning effort Codex uses in this project (applies to the ongoing session too)"
+    ],
+    [
+     "지금 쓰는 값(최근 기록):",
+     "Current values (latest record):"
+    ],
+    [
+     "Claude 모드 설정으로 되돌리기",
+     "Return to Claude-mode settings"
+    ],
+    [
+     "모델",
+     "Model"
+    ],
+    [
+     "이 프로젝트에서 코덱스가 쓸 모델 — 계정에서 받은 목록(없으면 기본값)",
+     "Model Codex uses in this project — list comes from your account (default if empty)"
+    ],
+    [
+     "생각강도",
+     "Reasoning"
+    ],
+    [
+     "두뇌 설정 저장",
+     "Save brain settings"
+    ],
+    [
+     "선택은 <b>다음 코덱스 응답부터</b> 적용 · 비우면 코덱스 기본값 · 코덱스에 말 걸 때마다 자동으로 다시 실어줌",
+     "Applies from the <b>next Codex response</b> · empty = Codex default · re-sent automatically on every Codex call"
+    ],
+    [
+     "도우미 모델·키",
+     "Helper models & keys"
+    ],
+    [
+     "별도 1회 실행 도우미(수칙 분류·서고 선별·정리 담당 · 3트랙의 정찰·의미 보강)가 쓰는 키·모델 — 전역 설정(모든 프로젝트 공통)",
+     "keys & models used by the separate one-off helper runs (rule classification · rule selection · curator · 3-track recon & enrichment) — global (shared by all projects)"
+    ],
+    [
+     "DeepSeek API 키",
+     "DeepSeek API key"
+    ],
+    [
+     "· 3트랙에서 탐색 담당·의미 보강 담당을 DeepSeek 으로 고를 때만 필요(3트랙에서는 정리 담당도 탐색 담당을 따름 · 2트랙에서는 쓰이지 않음) — 키 없이도 변경 감지와 모드 기본 담당(클로드-코덱스=Claude 정찰·별도 과금 없음 / 코덱스-코덱스=Codex 정찰)의 영향지도는 동작해요",
+     "· only needed when you pick DeepSeek as the scout or the enrichment provider in 3-track (in 3-track the curator follows the scout too · never used in 2-track) — change sensing and impact maps by the mode's default scout (Claude↔Codex = Claude scout, no separate billing / Codex↔Codex = Codex scout) work without it"
+    ],
+    [
+     "키는 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/deepseek.json</code>)에만 저장되고 저장소(GitHub)에는 절대 들어가지 않아요. 자료 꾸러미 전송은 <b>지도 생성이 실행될 때만</b> 일어나요 — 당신이 직접 실행하거나, <b>키 등록=동의 모델</b>에 따라 3트랙 자동 지시를 받은 구현 담당(운용 모드에 따라 Claude 또는 구현 Codex)이 실행(조건: 지도가 없거나 낡았을 때 그 상태에 1회 지시 — 확장·훅 자체는 전송하지 않음). <b>연결 점검</b>(꾸러미 아님 — 접속 확인용 요청 1회)은 탐색 담당을 DeepSeek 으로 새로 고를 때만 보내요. 의미 보강·정리 담당을 DeepSeek 이 맡을 때 보내는 것은 PRIVACY 에 따로 적혀 있어요. 대시보드를 보는 것만으로는 전송 없음. 발동 조건과 전송·제외 내용은 PRIVACY에 명시돼 있어요.",
+     "The key is stored only in this machine's bridge home (<code>~/.codex-bridge/deepseek.json</code>) and never enters the repo (GitHub). The evidence package is sent <b>only when map generation runs</b> — you run it directly, or under the <b>key-registration=consent model</b> the implementer of the current mode (Claude, or an implementer Codex) runs it on the 3-track auto-directive (issued once per missing/stale-map state — the extension/hooks themselves never transmit). The <b>connection check</b> (not a package — a single reachability request) is sent only when you newly pick DeepSeek as the scout. What is sent when DeepSeek handles enrichment or curation is listed separately in PRIVACY. Viewing the dashboard sends nothing. Trigger conditions and what is sent/excluded are documented in PRIVACY."
+    ],
+    [
+     "저장",
+     "Save"
+    ],
+    [
+     "키 삭제",
+     "Remove key"
+    ],
+    [
+     "Codex 정찰 모델·추론 강도",
+     "Codex scout model · reasoning effort"
+    ],
+    [
+     "· Codex 가 맡는 별도 1회 실행 전부에 함께 적용 — 수칙 쪽(2·3트랙): Codex 대화에서 나온 말의 분류 · Codex 차례의 서고 선별 · 정리 담당(코덱스-코덱스 모드의 2트랙, 또는 3트랙에서 탐색 담당=Codex) / 3트랙 쪽: 정찰(탐색 담당=Codex) · 의미 보강(정밀형·자동형의 Codex 쪽 — 판정 단계와 준비 점검 포함 · 기본형·경제형이어도 결과가 부딪치거나 판정이 필요한 항목은 Codex 가 해소 판정). 따로 나뉜 설정은 없어요. 검증 대화의 두뇌 설정과는 별개예요(도우미는 싸게, 검증은 강하게 조합 가능 · 단 여기를 낮추면 위 Codex 도우미가 모두 같이 낮아져요)",
+     "· shared by every separate one-off run Codex does — rules side (2- and 3-track): classifying words from a Codex chat · rule selection on a Codex turn · the curator (2-track in Codex↔Codex mode, or 3-track with scout = Codex) / 3-track side: scouting (scout = Codex) · enrichment (Precision and the Codex side of Auto — incl. the adjudication step and readiness check · even in Default/Economy, Codex adjudicates conflicting results or items needing a ruling). There are no separate settings. Separate from the verifier chat's brain settings (cheap helpers + strong verifier is a valid combo — but lowering this lowers every Codex helper above)"
+    ],
+    [
+     "전역 설정(모든 프로젝트 공통)이고 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/scout-codex.json</code>)에만 저장돼요 — 비밀값이 아니라 모델 이름과 추론 강도뿐이에요. <b>'기본'=쓰시는 codex 기본값 그대로</b>(아무것도 안 바꿈). 목록은 검증 두뇌 설정과 같은 계정 캐시에서 와요 — 저장해 둔 값이 목록에서 사라져도 '저장된 값' 항목으로 보존돼 조용히 바뀌지 않아요.",
+     "Global (shared by all projects), stored only in this machine's bridge home (<code>~/.codex-bridge/scout-codex.json</code>) — not a secret: just a model name and a reasoning effort. <b>'Default' = your codex defaults as-is</b> (changes nothing). The list comes from the same account cache as the verification brain settings — a saved value missing from the list is kept as a 'saved value' entry, never silently changed."
+    ],
+    [
+     "Codex 정찰이 쓸 모델 — 계정에서 받은 목록(비우면 codex 기본값)",
+     "Model the Codex scout uses — list from your account (empty = codex default)"
+    ],
+    [
+     "추론 강도",
+     "Reasoning"
+    ],
+    [
+     "초기화",
+     "Reset"
+    ],
+    [
+     "검증 흐름 단계마다 들어가는 고정 기준이에요. 필요할 때만 편집하세요(기본값 내장 · 되돌리기 가능).",
+     "Fixed baselines injected at each step of the verify flow. Edit only when needed (defaults built in · restorable)."
+    ],
+    [
+     "단계별 기본 원칙",
+     "Stage Baselines"
+    ],
+    [
+     "고정 기준 · 기본값 내장",
+     "fixed baseline · defaults built-in"
+    ],
+    [
+     "· 검증 흐름 3단계의 기본값 (필요할 때만 편집)",
+     "· defaults for the 3 verification stages (edit only if needed)"
+    ],
+    [
+     "⚠ <b>전역 공통값입니다.</b> 위 <b>Claude·Codex 규칙</b>(프로젝트마다 따로 적용)과 달리, 이건 하네스의 기본 동작을 보장하는 <b>전역 기준</b>이라 <b>여기서 고쳐 저장하면 모든 프로젝트에 공통으로 적용</b>됩니다. 평소엔 손댈 필요 없고, 잘못 고쳐도 아래 <b>기본값 복원</b>으로 되돌아갑니다.",
+     "⚠ <b>This is a global value.</b> Unlike the <b>Claude/Codex rules</b> above (per-project), this is the <b>global baseline</b> that guarantees the harness's core behavior — <b>editing and saving here applies to every project</b>. Normally you never need to touch it, and <b>Restore defaults</b> below always brings it back."
+    ],
+    [
+     "① 전달 원칙",
+     "① Transmission principles"
+    ],
+    [
+     "→ Claude에게 · Claude가 Codex에 넘길 때 · 검증 ON일 때만",
+     "→ to Claude · when handing off to Codex · only while verify is ON"
+    ],
+    [
+     "② 검증 기본원칙",
+     "② Verification baseline"
+    ],
+    [
+     "→ Codex에게 · Codex 검증 때마다",
+     "→ to Codex · on every Codex verification"
+    ],
+    [
+     "③ 재판단 원칙",
+     "③ Re-judgment principles"
+    ],
+    [
+     "→ Claude에게 · Codex 답을 되짚을 때 · 검증 ON일 때만",
+     "→ to Claude · when re-judging Codex's answer · only while verify is ON"
+    ],
+    [
+     "④ 정찰 기본 원칙",
+     "④ Scout baseline"
+    ],
+    [
+     "→ 정찰 AI에게 · 지도를 그리기 직전 · 3트랙일 때만 (Claude 정찰·DeepSeek 정찰·Codex 정찰 공통)",
+     "→ to the scout AI · right before drawing a map · 3-track only (all scouts)"
+    ],
+    [
+     "수정하면 이후 지도 기록에 '기본 프롬프트 아님' 서명이 남아요 — 나중에 명중률을 잴 때 기본 프롬프트 지도와 섞이지 않게 구분하는 표시입니다(자동으로 뭘 빼거나 막지는 않아요).",
+     "Editing marks later map records as 'non-default prompt' — a marker so future hit-rate measurements can keep them apart from default-prompt maps (nothing is auto-excluded or blocked)."
+    ],
+    [
+     "④-형식 계약",
+     "④ Format contract"
+    ],
+    [
+     "잠금",
+     "locked"
+    ],
+    [
+     "· 지도의 ①~⑥ 구획·high 표기는 기계가 그대로 읽는 배선이라 수정 불가 — 내용은 공개",
+     "· the map's ①~⑥ sections and 'high' tags are machine-read wiring — not editable, shown for transparency"
+    ],
+    [
+     "단계별 기본 원칙 저장",
+     "Save stage baselines"
+    ],
+    [
+     "기본값 복원",
+     "Restore defaults"
+    ],
+    [
+     "저장하지 않은 편집을 버리고 저장된 값을 다시 불러옵니다",
+     "Discard unsaved edits and reload the saved values"
+    ],
+    [
+     "되돌리기",
+     "Revert"
+    ],
+    [
+     "검증 대기시간",
+     "Verify Timeout"
+    ],
+    [
+     "실제 내구 검증 작업의 deadline — 입력한 시간 그대로 대기 (전역·모든 프로젝트 공통)",
+     "the durable verification job's real deadline — waits exactly the configured duration (global, all projects)"
+    ],
+    [
+     "코덱스 검증이 이 시간을 넘기면 실패로 처리합니다. 깊은 추론이 길어지면 늘리세요(1~60분).",
+     "Verification longer than this is treated as failed. Raise it for deep reasoning (1–60 min)."
+    ],
+    [
+     "분 · 기본 8",
+     "min · default 8"
+    ],
+    [
+     "대기시간 저장",
+     "Save timeout"
+    ],
+    [
+     "코덱스가 답하는 데 이 시간보다 오래 걸리면 검증이 실패로 끝나요. 추론이 8분을 넘는 경우가 있으면 늘려 두세요.",
+     "If Codex takes longer than this, the verification ends as failed. Raise it if reasoning ever exceeds 8 minutes."
+    ],
+    [
+     "전역 언어 — 화면·주입 지침·규칙 칸의 언어예요(모든 프로젝트 공통).",
+     "Global language — for the screens, injected directives and rule boxes (shared by all projects)."
+    ],
+    [
+     "전역 언어 — UI·주입 지침·규칙 슬롯의 언어(모든 프로젝트 공통)",
+     "Global language — UI · injected directives · rule slots (shared by all projects)"
+    ]
+   ]
+  }
+ },
+ "script": {
+  "sessions": [
+   {
+    "from": "const mkRow = (c, hidden) => {",
+    "to": "// 두뇌 설정(모델·생각강도)",
+    "texts": [
+     [
+      "★구현 · 현재 대화 자동 고정",
+      "★implementer · current conversation auto-pinned"
+     ],
+     [
+      "★검증 · Claude 모드와 동일",
+      "★verifier · same as Claude mode"
+     ],
+     [
+      "★전용 검증",
+      "★dedicated verifier"
+     ],
+     [
+      "★검증",
+      "★verifier"
+     ],
+     [
+      "⚠ 연결된 세션의 대화 파일을 찾을 수 없어요(지워졌거나 옮겨졌을 수 있음) — 아래에서 다른 세션을 연결하세요",
+      "⚠ The linked session's conversation file was not found (it may have been deleted or moved) — link another session below"
+     ],
+     [
+      "마지막 사용 ",
+      "last used "
+     ],
+     [
+      "복원",
+      "Restore"
+     ],
+     [
+      "삭제",
+      "Delete"
+     ],
+     [
+      "영구 삭제 (대화 파일이 지워지며 되돌릴 수 없음)",
+      "Permanently delete (removes the conversation file · irreversible)"
+     ],
+     [
+      "전용 검증으로 교체",
+      "Use as dedicated verifier"
+     ],
+     [
+      "검증 연결",
+      "Link verifier"
+     ],
+     [
+      "숨김",
+      "Hide"
+     ],
+     [
+      "목록에서 숨기기 (원본 파일은 보존 · 복원 가능)",
+      "Hide from list (file preserved · restorable)"
+     ],
+     [
+      "⚠ 찾은 Codex 세션이 없습니다 — 지금 이 위치를 보고 있어요:",
+      "⚠ No Codex sessions found — currently looking at:"
+     ],
+     [
+      "세션 폴더: ",
+      "sessions dir: "
+     ],
+     [
+      "(있음·비어있음)",
+      "(exists · empty)"
+     ],
+     [
+      "(폴더 없음)",
+      "(missing)"
+     ],
+     [
+      "(출처: ",
+      "(source: "
+     ],
+     [
+      "codex 실행파일: ",
+      "codex binary: "
+     ],
+     [
+      "여기에 당신의 Codex 대화가 없다면, codex가 세션을 다른 곳에 저장하는 것입니다. 터미널에서 'codex doctor'의 CODEX_HOME과 위 경로를 비교해, 다르면 설정 codexBridge.codexPath(또는 환경변수 CODEX_HOME)로 맞춰 주세요.",
+      "If your Codex conversations are not here, codex stores sessions elsewhere. Compare CODEX_HOME from codex doctor in a terminal with the path above; if different, set codexBridge.codexPath (or the CODEX_HOME env var)."
+     ],
+     [
+      "숨긴 세션 ",
+      null
+     ]
+    ]
+   }
+  ],
+  "map": [
+   {
+    "from": "function renderMapOps(d){",
+    "to": "function renderStats(vs,mapOn){",
+    "texts": [
+     [
+      "현재 확인할 자료가 없습니다.",
+      "No current data is available."
+     ],
+     [
+      "프로젝트 지도를 읽어 현재 근거 상태를 확인했습니다.",
+      "Project Map was read and its current evidence state was checked."
+     ],
+     [
+      "아직 프로젝트 지도 기준으로 전환되지 않았습니다.",
+      "This repository has not yet switched to the Project Map baseline."
+     ],
+     [
+      "지도를 읽을 수 없어 확인이 필요합니다.",
+      "The map could not be read and needs attention."
+     ],
+     [
+      "이번 판독에서는 현재 지도 상태를 확인할 수 없습니다.",
+      "The current map state could not be determined in this read."
+     ],
+     [
+      " 유효 항목이 5개 미만이라 비율은 숨기고 건수만 표시합니다.",
+      " With fewer than 5 valid items, ratios are hidden and only counts are shown."
+     ],
+     [
+      " · 비율은 5건부터",
+      " · ratio from 5 cases"
+     ],
+     [
+      "판독 불가",
+      "unreadable"
+     ],
+     [
+      "최근 기록",
+      "Recent records"
+     ],
+     [
+      "자동 실행 원장을 읽을 수 없습니다.",
+      "The automation log could not be read."
+     ],
+     [
+      "현재 확인할 자료가 없습니다.",
+      "No data is available now."
+     ],
+     [
+      "지도에 반영하고 끝남",
+      "applied to the map and finished"
+     ],
+     [
+      "바꿀 것 없이 끝남",
+      "finished with nothing to change"
+     ],
+     [
+      "확인 대기",
+      "waiting for review"
+     ],
+     [
+      "나중 처리로 보관",
+      "parked for later"
+     ],
+     [
+      "외부 모델 호출 실패",
+      "external model call failed"
+     ],
+     [
+      "처리 오류",
+      "processing error"
+     ],
+     [
+      "소유 프로세스 종료 확인",
+      "owner process confirmed stopped"
+     ],
+     [
+      "진행 중",
+      "running"
+     ],
+     [
+      "실행 상태 확인 불가",
+      "run state unavailable"
+     ],
+     [
+      "종료 기록 없음",
+      "terminal record missing"
+     ],
+     [
+      "다른 실행이 처리 중",
+      "another run was active"
+     ],
+     [
+      "실행할 일 없음",
+      "nothing to run"
+     ],
+     [
+      "고유 작업의 최신 상태",
+      "Latest state of unique jobs"
+     ],
+     [
+      "기록 없음",
+      "no records"
+     ],
+     [
+      "실행 상태",
+      "Run states"
+     ],
+     [
+      "이미 최신",
+      "already current"
+     ],
+     [
+      "대기표가 교체됨",
+      "queue replaced"
+     ],
+     [
+      "이미 나중 처리로 보관됨",
+      "already parked"
+     ],
+     [
+      "추가 사유 없음",
+      "no additional reason"
+     ],
+     [
+      "그 밖의 정상 사유",
+      "other normal reason"
+     ],
+     [
+      "실행할 일 없음의 사유",
+      "Reasons nothing ran"
+     ],
+     [
+      "이 기록만 숨기기",
+      "Hide this entry"
+     ],
+     [
+      "이번 사건에서 실린 이 기록만 숨겨요 — 같은 자리에 새 확정이 오면 다시 실립니다.",
+      "Hides only this entry from this event — a new confirmation at the same spot will list again."
+     ],
+     [
+      "이 자리 전체 숨기기",
+      "Hide this spot entirely"
+     ],
+     [
+      "이 문서 자리의 자동 등재를 모두 숨겨요 — 아래 '다시 보이기'로 되돌릴 수 있어요.",
+      "Hides all automatic entries for this document spot — undo below with 'Show again'."
+     ],
+     [
+      "자동 ",
+      null
+     ],
+     [
+      "자리 전체 숨김",
+      "spot hidden entirely"
+     ],
+     [
+      "한 기록 숨김",
+      "one entry hidden"
+     ],
+     [
+      "다시 보이기",
+      "Show again"
+     ],
+     [
+      "자료 없음",
+      "no data"
+     ],
+     [
+      "필요",
+      "needed"
+     ],
+     [
+      "없음",
+      "none"
+     ],
+     [
+      "이 숫자는 담당을 부른 횟수예요 — 그 답이 채택됐다는 뜻은 아니에요.",
+      "This counts provider calls — it does not mean the answers were accepted."
+     ],
+     [
+      "기록된 모델: ",
+      "Recorded models: "
+     ],
+     [
+      "지금 설정한 모델로 고정됩니다: ",
+      "Fixed to the model set right now: "
+     ],
+     [
+      " (호출이 모델을 알려주지 않아 기록엔 안 남아요 · 지난 호출은 그때 설정을 따랐어요)",
+      " (the call does not report a model, so records have none · past calls followed the setting at that time)"
+     ],
+     [
+      "지금은 기본값으로 고정됩니다 (따로 지정 안 함 · 호출이 모델을 알려주지 않아 기록엔 안 남아요 · 지난 호출은 그때 설정을 따랐어요)",
+      "Right now it is fixed to the default (nothing specified · the call does not report a model, so records have none · past calls followed the setting at that time)"
+     ],
+     [
+      "기록",
+      "Records"
+     ],
+     [
+      "호출 0회",
+      "0 calls"
+     ],
+     [
+      "0회인 이유",
+      "Why zero"
+     ],
+     [
+      "이 판정은 자동 보강이 도는 중에만 생겨요. ",
+      "This adjudication only happens while auto-enrichment runs. "
+     ],
+     [
+      "자동 보강 상태를 읽지 못했어요.",
+      "Auto-enrichment state could not be read."
+     ],
+     [
+      "이 창의 판독기가 이전 판이라 자동 보강 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요.",
+      "This window's reader is the previous version and cannot read the auto-enrichment records — reload the window and check again."
+     ],
+     [
+      "자동 보강 기록을 읽지 못했어요(손상 여부 확인이 필요해요).",
+      "The auto-enrichment records could not be read (check for damage)."
+     ],
+     [
+      " · 다음 자동 계기: ",
+      " · next automatic trigger: "
+     ],
+     [
+      " — 지금 하실 일은 정찰 구역의 자동 보강 줄에 있어요.",
+      " — what to do now is on the auto-enrich line in the recon area."
+     ],
+     [
+      " · 같은 일을 자동으로 반복하지 않으므로, 정찰 구역의 '다시 시도'를 눌러야 다시 진행돼요.",
+      " · it never retries on its own — press Retry in the recon area to resume it."
+     ],
+     [
+      "자동 보강이 멈췄어요: ",
+      "Auto-enrichment stopped: "
+     ],
+     [
+      " · 마지막 시도: ",
+      " · last attempt: "
+     ],
+     [
+      "자동 보강이 담당 시도가 기록된 뒤 멈췄어요: ",
+      "Auto-enrichment stopped after an attempt was recorded: "
+     ],
+     [
+      "자동 보강이 담당을 부르기 전에 멈췄어요: ",
+      "Auto-enrichment stopped before calling any provider: "
+     ],
+     [
+      "자동 보강이 다음 실행을 시작하지 못했어요: ",
+      "Auto-enrichment could not start its next run: "
+     ],
+     [
+      "자동 보강이 이미 끝난 뒤로 새로 실행할 일이 없었어요.",
+      "Auto-enrichment already finished and nothing new needed running."
+     ],
+     [
+      "자동 보강이 진행 중으로 표시돼 있는데 아직 이 목적의 기록은 없어요.",
+      "Auto-enrichment is marked as in progress, but this purpose has no records yet."
+     ],
+     [
+      "이 목적으로 담당을 부른 기록이 아직 없어요.",
+      "No provider call has been recorded for this purpose yet."
+     ],
+     [
+      "사용량",
+      "Usage"
+     ],
+     [
+      "외부 호출 원장을 읽을 수 없습니다.",
+      "The external-call log could not be read."
+     ],
+     [
+      "영향지도 생성",
+      "Impact-map generation"
+     ],
+     [
+      "전역 준비 점검 (현재 프로젝트 비용과 분리)",
+      "Global readiness checks (separate from current-project usage)"
+     ],
+     [
+      "의미 보강",
+      "Semantic enrichment"
+     ],
+     [
+      "검증 담당 판정",
+      "Verifier adjudication"
+     ],
+     [
+      "외부 호출 원장",
+      "External-call log"
+     ],
+     [
+      "판독 불가 — 0건으로 해석하지 않음",
+      "unreadable — not interpreted as zero records"
+     ],
+     [
+      "외부 호출 기록",
+      "External-call records"
+     ],
+     [
+      "새 형식 ",
+      null
+     ],
+     [
+      "자동 실행 원장",
+      "Automation log"
+     ],
+     [
+      "자동 실행 기록",
+      "Automation records"
+     ],
+     [
+      "유효 행 ",
+      null
+     ],
+     [
+      "자동 실행 판독 한계",
+      "Automation interpretation limits"
+     ],
+     [
+      "작업 세대 미상 ",
+      null
+     ],
+     [
+      "자료 범위",
+      "Data coverage"
+     ]
+    ]
+   }
+  ],
+  "stats": [
+   {
+    "from": "function renderStats(vs,mapOn){",
+    "to": "var safeTop = function(fn){",
+    "texts": [
+     [
+      "완전통과",
+      "pass"
+     ],
+     [
+      "통과(보완)",
+      "pass (notes)"
+     ],
+     [
+      "보류",
+      "hold"
+     ],
+     [
+      "실패",
+      "fail"
+     ],
+     [
+      "판정표지 누락",
+      "no verdict line"
+     ],
+     [
+      "코덱스가 답은 했지만 \\\\'통과/실패\\\\' 결론 줄을 안 적은 답 — 통과율 계산엔 안 넣어요",
+      "Codex answered but wrote no verdict line — excluded from pass-rate math"
+     ],
+     [
+      "최근",
+      "now"
+     ],
+     [
+      "최근 24시간",
+      "last 24h"
+     ],
+     [
+      "일 전 24시간 구간",
+      "d ago, 24h window"
+     ],
+     [
+      "시",
+      ""
+     ],
+     [
+      "적음",
+      "less"
+     ],
+     [
+      "많음",
+      "more"
+     ],
+     [
+      "완전통과=깨끗이 통과 · 통과(보완)=통과지만 보완의견(재판단 적용 잦음) · 보류=판단 보류 · 실패=수정 필요 · 판정표지 누락=코덱스가 답은 했지만 '통과/실패' 결론 줄을 안 적은 경우(통과율 계산에선 빼요). 보완이상 비율=검증이 그냥 통과시키지 않은 비율. 도넛·가로막대=28일, 막대=14일, 히트맵=4주.",
+      "pass = clean pass · pass (notes) = passed with supplements (often re-judged) · hold = no conclusion · fail = fix required · no verdict line = Codex answered without a verdict line (excluded from pass rate). notes-or-worse = share not passed cleanly. Donut/bars = 28d, trend = 14d, heatmap = 4 weeks."
+     ],
+     [
+      "핵심",
+      "core"
+     ],
+     [
+      "무결성",
+      "integrity"
+     ],
+     [
+      "(프로필 미상 — 구 기록)",
+      "(unknown — legacy rows)"
+     ],
+     [
+      "초",
+      "s"
+     ],
+     [
+      "실행 실패 ",
+      null
+     ],
+     [
+      "건",
+      " runs"
+     ],
+     [
+      "실효 실패",
+      "eff-fail"
+     ],
+     [
+      "실효 보류",
+      "eff-hold"
+     ],
+     [
+      "범위 밖이라 메모로 낮춤",
+      "out-of-scope→note"
+     ],
+     [
+      "기계 정정",
+      "corrected"
+     ],
+     [
+      "평균 소요",
+      "avg dur"
+     ],
+     [
+      "회",
+      ""
+     ],
+     [
+      " (표본 부족 ",
+      null
+     ],
+     [
+      "캠페인당 평균 왕복",
+      "avg rounds/campaign"
+     ],
+     [
+      "핵심 전용",
+      "core-only"
+     ],
+     [
+      "무결성 전용",
+      "integrity-only"
+     ],
+     [
+      "혼합 ",
+      null
+     ],
+     [
+      "상한 집계 커버리지",
+      "cap coverage"
+     ],
+     [
+      "행 추적",
+      " rows tracked"
+     ],
+     [
+      "미집계 ",
+      null
+     ],
+     [
+      "불완전 캠페인 ",
+      null
+     ],
+     [
+      "회차 손상 ",
+      null
+     ],
+     [
+      "실행 실패(판정 없음)",
+      "exec failures (no verdict)"
+     ],
+     [
+      "모델 실행",
+      "run"
+     ],
+     [
+      "세션 미결속",
+      "unresolved"
+     ],
+     [
+      "증명 거부",
+      "proof"
+     ],
+     [
+      "후처리",
+      "postprocess"
+     ],
+     [
+      "아직 프로필 기록이 있는 검증이 없어요.",
+      "No profile-tagged verifications yet."
+     ],
+     [
+      "최근 핵심 검증 이후 무결성 검증 기록이 없어요(마지막 무결성: ",
+      null
+     ],
+     [
+      "최근 핵심 검증 이후 무결성 검증 기록이 있어요.",
+      "An integrity verification is recorded after the latest core verification."
+     ],
+     [
+      "(프로필 기록이 없는 이전 검증 ",
+      null
+     ],
+     [
+      "연결된 코덱스 세션이 없거나 토큰 기록을 아직 못 읽었어요.",
+      "No linked Codex session, or token records could not be read yet."
+     ],
+     [
+      "총 토큰",
+      "total"
+     ],
+     [
+      "입력",
+      "input"
+     ],
+     [
+      "출력",
+      "output"
+     ],
+     [
+      "캐시 입력(재사용)",
+      "cached input (reused)"
+     ],
+     [
+      "이 폴더에 연결된 코덱스 세션이 지금까지 쓴 누적 토큰. 그 세션이 여러 폴더를 오갔다면 합산값이에요. '입력'에는 캐시 재사용분이 포함돼요(별도 카드는 그중 캐시 몫).",
+      "Cumulative tokens used by the Codex session linked to this folder. If the session moved across folders, this is the combined total. 'input' includes cached reuse (the separate card shows the cached share of it)."
+     ],
+     [
+      "연결된 코덱스 구현 세션이 없거나 토큰 기록을 아직 못 읽었어요.",
+      "No linked Codex implementer session, or token records could not be read yet."
+     ],
+     [
+      "이 프로젝트의 구현 역할로 고정된 Codex 세션 누적 토큰입니다. 검증 세션 토큰과 분리해 표시합니다.",
+      "Cumulative tokens of the Codex session pinned to the implementer role for this project, shown separately from verifier tokens."
+     ],
+     [
+      "이 폴더의 최근 28일 클로드 토큰 기록이 없어요.",
+      "No Claude token records for this folder in the last 28 days."
+     ],
+     [
+      "사용자 턴수",
+      "user turns"
+     ],
+     [
+      "캐시 읽기(재사용)",
+      "cache read (reused)"
+     ],
+     [
+      "캐시 생성",
+      "cache write"
+     ],
+     [
+      "턴수는 사용자가 보낸 질문 수예요(도구 왕복·시스템 줄은 안 셈). 총 토큰 = 입력+출력+캐시 — 대부분은 매 응답마다 이전 맥락을 다시 읽는 '캐시 읽기'라 실제 비용 체감보다 커 보여요(캐시는 단가가 훨씬 낮음).",
+      "Turns = questions you sent (tool round-trips and system lines are not counted). Total = input + output + cache — mostly 'cache read' (prior context re-read on every response), so it looks larger than the felt cost (cached tokens are much cheaper)."
+     ],
+     [
+      "아직 검증 기록이 없어요.",
+      "No verification records yet."
+     ],
+     [
+      "(미상)",
+      "(unknown)"
+     ]
+    ]
+   }
+  ],
+  "settings": [
+   {
+    "from": "function renderReasonButtons(slug){",
+    "to": "function lblIM(im){",
+    "texts": [
+     [
+      "저장된 값(현재 목록에 없음)",
+      "saved value (not in current list)"
+     ],
+     [
+      "기본",
+      "default"
+     ]
+    ]
+   },
+   {
+    "from": "function renderScSeg(slug){",
+    "to": "function fmtTok(n){",
+    "texts": [
+     [
+      "저장된 값(현재 목록에 없음)",
+      "saved value (not in current list)"
+     ],
+     [
+      "기본",
+      "default"
+     ],
+     [
+      "저장됨 ✓ (다음 Codex 도우미 실행부터 적용 — 분류·서고 선별·정리 담당·정찰·의미 보강 중 Codex 가 맡는 것)",
+      "Saved ✓ (applies from the next Codex helper run — whichever of classification · rule selection · curator · scouting · enrichment Codex handles)"
+     ],
+     [
+      "초기화됨 ✓ (codex 기본값으로)",
+      "Reset ✓ (back to codex defaults)"
+     ],
+     [
+      "저장하지 않은 변경(또는 저장 대기)이 있어요 — 언어를 바꾸면 편집 중인 내용이 사라집니다. '저장' 또는 '되돌리기' 후에 전환하세요.",
+      "There are unsaved edits (or a save in flight) — switching language would discard them. Save or Revert first."
+     ],
+     [
+      "저장하지 않은 계약 변경(또는 저장 대기)이 있어요 — '저장' 또는 '되돌리기' 후에 모드를 전환하세요.",
+      "There are unsaved contract edits (or a save in flight) — Save or Revert before switching modes."
+     ]
+    ]
+   },
+   {
+    "from": "// 두뇌 설정(모델·생각강도)",
+    "to": "// 스크롤 복원(②의 나머지 반쪽)",
+    "texts": [
+     [
+      "미상",
+      "unknown"
+     ],
+     [
+      " · 생각강도 ",
+      " · reasoning "
+     ],
+     [
+      "연결된 세션 없음",
+      "no linked session"
+     ],
+     [
+      "(코덱스 기본값)",
+      "(Codex default)"
+     ],
+     [
+      " (저장된 값 · 현재 목록에 없음)",
+      " (saved · not in current list)"
+     ]
+    ]
+   }
+  ],
+  "verifySetup": [
+   {
+    "file": "src/ui-setup.ts",
+    "texts": [
+     [
+      "검증을 강제하지 않아요.",
+      "Verification is not forced."
+     ],
+     [
+      "파일을 고친 차례에 보고 전 검증을 받아요.",
+      "Turns that change files are verified before reporting."
+     ],
+     [
+      "플랜을 확정하거나 파일을 고친 차례에 검증을 받아요.",
+      "Turns that confirm a plan or change files are verified."
+     ],
+     [
+      "모든 응답에서 보고 전 검증을 받아요.",
+      "Every reply is verified before reporting."
+     ],
+     [
+      "관련 호출부·겹침·되돌림·문서까지 넓게 찾아요. 빠뜨린 게 전혀 없다는 보증은 아니에요.",
+      "Searches widely — call sites, overlaps, regressions, docs. Not a guarantee that nothing was missed."
+     ],
+     [
+      "선언한 요구와 직접 영향 중심으로 좁고 빠르게 봐요. 범위 밖 위험은 남을 수 있어요.",
+      "Looks narrowly and quickly at the stated requirements and direct impact. Out-of-scope risk may remain."
+     ],
+     [
+      "구현·검증에 정찰을 더해 영향 지도를 만들어요. 운용 방식과 상관없이 같은 값이에요.",
+      "Adds recon to implement·verify and builds an impact map. Same value in both modes."
+     ],
+     [
+      "구현과 검증만 돌아요. 프로젝트 지도는 쓰지 않아요. 운용 방식과 상관없이 같은 값이에요.",
+      "Only implement and verify run. No project map. Same value in both modes."
+     ],
+     [
+      "Claude ↔ Codex 값을 따라요. 지금은 ",
+      null
+     ],
+     [
+      "지금은 한 지시에 ",
+      null
+     ],
+     [
+      "이 운용 방식만 횟수 제한 없이 돌아요.",
+      "This mode alone runs without a round limit."
+     ],
+     [
+      "횟수 제한 없이 돌아요(기본값).",
+      "No round limit (default)."
+     ],
+     [
+      "마지막",
+      "last"
+     ],
+     [
+      "… 계속",
+      "… more"
+     ],
+     [
+      "회차 1/",
+      null
+     ],
+     [
+      "회차 1 · 상한 없음",
+      "round 1 · no cap"
+     ],
+     [
+      "상한에 닿으면 마지막 지적을 수용·반박·보관으로 정리하고, 구현 담당이 정할 수 없는 것만 질문으로 올려요. 이렇게 끝나면 '통과'가 아니라 '상한 도달'로 표시돼요.",
+      "At the cap, the last findings are sorted into accept · rebut · park, and only what the implementer cannot decide is asked. It ends as 'cap reached', not 'pass'."
+     ],
+     [
+      "횟수로 멈추지 않아요. 다음 지시가 오면 회차를 처음부터 다시 세요.",
+      "It never stops on a count. The count restarts with the next instruction."
+     ],
+     [
+      "비어 있음",
+      "empty"
+     ],
+     [
+      "답마다 준수 표시",
+      "per-reply compliance check"
+     ],
+     [
+      "준수 표시 안 함",
+      "no compliance check"
+     ],
+     [
+      "항상 넣음",
+      "always injected"
+     ],
+     [
+      "플랜 모드 때만",
+      "plan mode only"
+     ],
+     [
+      "안 넣음",
+      "not injected"
+     ],
+     [
+      " · 검증 답에 준수 표시",
+      " · compliance check in answers"
+     ],
+     [
+      " · 검증 때마다 붙어요",
+      " · attached to every verification"
+     ],
+     [
+      "비어 있음 · 기본 검증 원칙만 붙어요",
+      "empty · only the baseline verification principles"
+     ],
+     [
+      "승인된 수칙서 없음",
+      "no approved rulebook"
+     ],
+     [
+      " · 제안 대기 ",
+      null
+     ],
+     [
+      "항상 적용 ",
+      "always "
+     ],
+     [
+      " · 관련될 때 ",
+      " · when relevant "
+     ],
+     [
+      " · 제안 대기 ",
+      " · pending "
+     ],
+     [
+      "탐색 담당 · 의미 보강 · 자동 보강 다시 시도",
+      "scout · enrichment · auto-enrich retry"
+     ],
+     [
+      "3트랙일 때만 써요",
+      "used in 3-track only"
+     ]
+    ]
+   }
+  ]
+ }
+}

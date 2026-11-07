@@ -15,6 +15,7 @@ import { UI_ICONS, overviewScript, uiShellCss } from "./ui-shell";
 import { verifyScript, uiVerifyCss } from "./ui-verify";
 import { setupScript, uiSetupCss } from "./ui-setup";
 import { advScript, uiAdvCss } from "./ui-adv";
+import { uiPagesCss, themedGuideHtml } from "./ui-pages";
 import { recentVerifs, RecentVerifs } from "./ui-recent";
 import { liveRounds, LiveRounds, JobHead, readJobHeads, readAnswer } from "./ui-live";
 import { maskKey, isPlausibleKey, mergeDeepseekConfig } from "./deepseek-config";
@@ -2564,7 +2565,7 @@ function openReconGuide(): void {
   const panel = vscode.window.createWebviewPanel("codexBridgeReconGuide", tE("정찰 구조 안내", "Recon Structure Guide"), vscode.ViewColumn.Beside, { enableScripts: false });
   const card = (color: string, badge: string, nameKo: string, nameEn: string, rows: [string, string][]) =>
     `<div class="card" style="border-top:3px solid ${color}"><div class="cbadge" style="color:${color}">${badge}</div><h2>${tE(nameKo, nameEn)}</h2>${rows.map(([k, v]) => `<div class="crow"><b>${k}</b><span>${v}</span></div>`).join("")}</div>`;
-  panel.webview.html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+  panel.webview.html = themedGuideHtml(`<!DOCTYPE html><html><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
 <style>
 body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);padding:18px;max-width:980px}
@@ -2641,7 +2642,7 @@ ${tE("①(변경 감지)의 힌트만 동작하고, ②③④는 계속 비어 �
 <b>${tE("Q. 데이터는 어디로 가나요?", "Q. Where does data go?")}</b>
 ${tE("전부 이 컴퓨터의 브릿지 홈에 남습니다. 외부로 나가는 경로는 네 갈래 — ⑴ Codex 검증을 보낼 때(2트랙의 기본 동작): 검증 요청문과 자동 동봉(지도 조각[지도 있을 때]·결합 확인 문안[일지 후보 있으면 지도 없어도]·하네스 기본 지침)이 쓰시던 codex CLI를 통해 Codex 서비스로 전달 ⑵ DeepSeek 키 등록 시: ① DeepSeek 정찰 '실행 순간'의 증거 꾸러미(민감 범주 파일은 내용도 이름도 가려짐) ② 탐색 담당을 DeepSeek 으로 새로 고를 때 연결 점검 요청 1회(꾸러미 아님) ③ 3트랙에서 탐색 담당이 DeepSeek일 때 정리 담당 실행 순간의 정리 재료(승인 수칙 문안·보관 서고 전체·장부 집계·결정 질문 — 탐색 담당 선택=동의) ⑶ Claude 정찰 실행 시(클로드-코덱스 모드의 기본 담당): 같은 꾸러미가 쓰시던 Claude CLI를 통해 Claude 서비스로 전달(별도 결제 없음 · Claude 가 정리 담당일 때 — 클로드-코덱스 모드의 2트랙, 또는 3트랙 탐색 담당=Claude — 정리 재료도 같은 경로) ⑷ Codex 정찰 선택·실행 시: 같은 꾸러미가 쓰시던 codex CLI를 통해 Codex 서비스로 전달(검증과 분리된 독립 실행 1회·읽기 전용 강제 — 계정 사용량 범위 · Codex 가 정리 담당일 때 — 코덱스-코덱스 모드의 2트랙, 또는 3트랙 탐색 담당=Codex — 정리 재료도 같은 경로). 상세는 PRIVACY.md.", "Everything stays in the bridge home on this machine. Data leaves via four routes — ⑴ whenever you send a Codex verification (the core of 2-track): the verification request plus its automatic attachments (map slice · coupling check lines · harness base directives) travel through your existing codex CLI to the Codex service ⑵ with a DeepSeek key: ① the evidence package at the moment the DeepSeek scout runs (sensitive-category files excluded by content and by name) ② a single connection check when you newly pick DeepSeek as the scout (not a package) ③ in 3-track when the scout is DeepSeek, the curation material at the moment the curator runs (approved rule wording · the whole archive · ledger aggregates · decision questions — choosing the scout is the consent) ⑶ when the Claude scout runs (the default in Claude↔Codex mode): the same package travels through your existing Claude CLI to the Claude service (no separate billing · when Claude is the curator — 2-track in Claude↔Codex mode, or 3-track with scout = Claude — the curation material takes the same route) ⑷ when the Codex scout is selected and runs: the same package travels through your existing codex CLI to the Codex service (one independent run separate from verification, forced read-only — within your account usage · when Codex is the curator — 2-track in Codex↔Codex mode, or 3-track with scout = Codex — the curation material takes the same route). Details in PRIVACY.md.")}
 </div>
-</body></html>`;
+</body></html>`, uiAppClass(loadUiPrefs())); // [UI 개편 묶음 7] 대시보드에서 고른 테마·글자 규칙(src/ui-pages.ts)
 }
 
 // Project MAP 의미 보강 모드 안내 — 모드 행의 짧은 이름만으로 비용·실패·자동 배정 차이를 추측하게 하지 않는다.
@@ -2670,7 +2671,7 @@ function openMapModeGuide(): void {
   const mode = (color: string, titleKo: string, titleEn: string, provider: string, fitKo: string, fitEn: string, behaviorKo: string, behaviorEn: string, costKo: string, costEn: string) => `
     <section class="mode" style="border-top-color:${color}"><h2>${tE(titleKo, titleEn)}</h2><div class="provider">${provider}</div>
       <dl><dt>${tE("이럴 때", "Good fit")}</dt><dd>${tE(fitKo, fitEn)}</dd><dt>${tE("실제 동작", "What happens")}</dt><dd>${tE(behaviorKo, behaviorEn)}</dd><dt>${tE("사용량", "Usage")}</dt><dd>${tE(costKo, costEn)}</dd></dl></section>`;
-  panel.webview.html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+  panel.webview.html = themedGuideHtml(`<!DOCTYPE html><html><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
 <style>
 body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);padding:20px;max-width:940px;line-height:1.45}h1{font-size:18px;margin-bottom:4px}.sub,.note{color:var(--vscode-descriptionForeground);font-size:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:10px;margin:16px 0}.mode{border:1px solid var(--vscode-panel-border);border-top:3px solid;border-radius:7px;padding:12px;background:var(--vscode-editorWidget-background)}h2{font-size:14px;margin:0}.provider{font-size:11px;color:var(--vscode-descriptionForeground);margin:2px 0 9px}dl{margin:0;font-size:12px}dt{font-weight:700;margin-top:7px}dd{margin:1px 0}.flow{border:1px dashed var(--vscode-panel-border);border-radius:7px;padding:12px;margin-top:14px;font-size:12px}.ex{display:grid;grid-template-columns:110px 1fr;gap:5px 10px;margin-top:8px}.ex b{color:var(--vscode-descriptionForeground)}.warn{color:var(--vscode-editorWarning-foreground);font-weight:600}
@@ -2693,7 +2694,7 @@ ${excerptOptionNote ? `<p class="note">${tE("발췌 범위 —", "Excerpt scope 
 ${priorRule ? `<p class="note">${tE("다시 묻기 —", "Re-asking —")} ${priorRule}</p>` : ""}
 <p class="note">${tE("어떤 모델로 도나 —", "Which model runs —")} ${modelNoteG}</p>
 <p class="note"><span class="warn">${tE("준비 점검은 실제 호출입니다.", "Readiness checking makes real calls.")}</span> ${tE("모드를 고를 때(확인 창 뒤 · 고른 담당 중 아직 준비 안 된 것만), '🔎 다시 점검'을 누를 때, 고른 담당의 설정이 바뀌어 다시 확인이 필요할 때(자동 · 결과는 알림) DeepSeek 소형 요청 최대 2회(형식 교정 1회 포함)와 Codex 실행 1회를 사용합니다. 모드 선택은 저장될 수 있어도, 준비되지 않은 담당으로 작업을 조용히 강행하지는 않습니다.", "Checks run when you pick a mode (after a confirm dialog · only providers not yet ready), when you press '🔎 Re-check', and automatically when a chosen provider's settings change (result shown as a notification) — up to two small DeepSeek requests (including one format repair) and one Codex run. A mode selection may be saved, but work is never silently forced through an unready provider.")}</p>
-</body></html>`;
+</body></html>`, uiAppClass(loadUiPrefs())); // [UI 개편 묶음 7] 대시보드에서 고른 테마·글자 규칙(src/ui-pages.ts)
 }
 
 // [2026-10-18 사용자 요청] 수칙 흐름 안내 — '누가 · 어디서(구현 대화/검증 대화/별도 1회 실행/사용자) · 어떤 모델로 판단하고 누가 정하나'와 2·3트랙 차이.
@@ -2722,7 +2723,7 @@ function openRulesFlowGuide(): void {
     `<div class="card" style="border-top:3px solid ${color}"><div class="ic">${icon}</div><h3>${tE(nameKo, nameEn)}</h3><div>${tE(bodyKo, bodyEn)}</div></div>`;
   const row = (cells: string[]) => `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
   const panel = vscode.window.createWebviewPanel("codexBridgeRulesFlowGuide", tE("수칙 흐름 안내", "Rules Flow Guide"), vscode.ViewColumn.Beside, { enableScripts: false });
-  panel.webview.html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+  panel.webview.html = themedGuideHtml(`<!DOCTYPE html><html><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
 <style>
 body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);padding:18px;max-width:980px;line-height:1.5}
@@ -2800,7 +2801,7 @@ ${row([tE("DeepSeek", "DeepSeek"), tE("쓰이지 않음", "not used"), tE("탐�
 ${row([tE("설정 'Codex 정찰 모델·추론 강도'", "Settings 'Codex scout model · reasoning effort'"), tE("Codex 쪽 수칙 도우미(분류 · 선별 · 정리 담당)가 씀", "used by Codex-side rule helpers (classify · select · curator)"), tE("+ 정찰 · 의미 보강(어느 방식이든 결과가 부딪치거나 판정이 필요하면 Codex 가 해소 판정)", "+ recon · enrichment (whatever the mode, Codex adjudicates conflicting results or items needing a ruling)")])}
 </table>
 <p class="note">${tE("왜 정리 담당만 트랙에 따라 회사가 바뀌나 — 3트랙에서 정리 담당은 원래 '탐색 담당의 추가 역할'이라 탐색 담당과 같은 회사가 맡아요(고른 Codex 두뇌 설정이나 DeepSeek 을 그대로 씀). 2트랙에는 탐색 담당 줄이 없으므로, 숨은 선택이 답할 회사를 정하지 않게 운용 모드의 구현 담당 회사가 맡아요. Claude 가 맡을 때는 모델·추론 강도를 따로 정할 수 없어요(Claude Code 기본 모델).", "Why only the curator's company depends on the track — in 3-track the curator is originally an extra role of the scout, so the scout's company handles it (reusing the Codex brain settings or DeepSeek you chose). 2-track has no scout row, so the run mode's implementer company handles it instead of a hidden choice. When Claude handles it, model and effort cannot be set separately (Claude Code's default model).")}</p>
-</body></html>`;
+</body></html>`, uiAppClass(loadUiPrefs())); // [UI 개편 묶음 7] 대시보드에서 고른 테마·글자 규칙(src/ui-pages.ts)
 }
 
 // 정찰 건강 리포트 — 대시보드 포화 대응(사용자 지시 2026-07-09): 관찰 신호의 확장판은 현황에 더 얹지 않고 새탭으로.
@@ -2842,7 +2843,7 @@ ${h.reinterpreted > 0 ? stat(h.reinterpreted, "재해석 강등", "reinterpreted
   const aliasBlock = ag.length
     ? `<div class="sub">${tE(`같은 두 파일 사이의 연결(같은 끝점·같은 방향)이 서로 다른 문장으로 따로 쌓인 묶음 ${ag.length}개 — 문장마다 확인·반박이 나뉘어 쌓여 신호가 약하게 보일 수 있어요. 자동으로 합치지 않습니다.`, `${ag.length} group(s) where the same link between two files (same endpoints, same direction) is recorded as different sentences — confirms and refutes accrue per sentence, so the signal can look weaker. They are not merged automatically.`)}</div><table>${ag.slice(0, 20).map((g) => `<tr><td class="ty">${esc(g.n)}${tE("건", "")}</td><td>${g.texts.map((x) => esc(x)).join("<br>")}${g.n > g.texts.length ? `<br><span class="ts">${tE(`… 외 ${g.n - g.texts.length}건`, `… ${g.n - g.texts.length} more`)}</span>` : ""}</td></tr>`).join("")}</table>${ag.length > 20 ? `<div class="sub">${tE(`… 외 ${ag.length - 20}묶음`, `… ${ag.length - 20} more group(s)`)}</div>` : ""}`
     : `<div class="sub">${tE("없음 — 같은 연결이 다른 문장으로 따로 쌓인 묶음이 없어요.", "None — no link is recorded under more than one sentence.")}</div>`;
-  panel.webview.html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+  panel.webview.html = themedGuideHtml(`<!DOCTYPE html><html><head><meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
 <style>
 body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);padding:18px;max-width:900px}
@@ -2875,7 +2876,7 @@ ${aliasBlock}
 ${tl ? `<table>${tl}</table>` : `<div class="sub">${tE("아직 기록된 사건이 없어요 — 정찰 지도가 결합을 제안하면 자동으로 쌓입니다.", "No events recorded yet — they accrue automatically once scout maps propose couplings.")}</div>`}
 ${ml.dropped ? `<div class="sub">${tE(`ⓘ 판독 불가 기록 ${ml.dropped}줄은 건너뜀(집계에 안 섞임)`, `ⓘ ${ml.dropped} unreadable record line(s) skipped (not counted)`)}</div>` : ""}
 <div class="limits">${tE("<b>읽는 법(한계 고지)</b> — 이 수치는 관측치이고 편향은 양방향일 수 있어요. 검증 답변의 '결합반박 #id' 표지는 자동으로 반박 이력에 기록되며, 그중 실제 두 경로 인용·이번 턴 취급 흔적·요청 ID 조건을 통과한 것만 항목을 '틀림 판명'으로 내립니다. 평문 속 암시는 추측하지 않아 반박 이력이 적게 잡힐 수 있고, 반대로 근거 미충족 표기도 이력 수에는 남습니다. 지도에 실려 검증자에게 노출된 항목은 확인이 잘 잡힙니다(검증이 안 돌면 확인 기회 자체가 없음). '재사용 항목 중 확인 이력'은 선후 인과를 주장하지 않습니다. 지도는 후보 목록이지 안전 보장이 아니에요 — 지도 밖 독립 확인을 유지하세요.", "<b>How to read this (limits)</b> — these are observations and the bias can go both ways. An explicit '결합반박 #id' marker is recorded in dispute history automatically; only markers that also pass the two-path citation, current-turn handling, and request-ID checks demote an item to 'disputed'. Implied refutations in ordinary prose are not guessed, so dispute history may be undercounted, while explicit markers that fail evidence checks still remain in the history count. Items exposed to the verifier via map attachment get confirmed more easily (and without verification runs there is no chance to confirm at all). 'Reused items with a confirm' makes no order/causality claim. Maps are candidate lists, not safety guarantees — keep independent checks beyond the map.")}</div>
-</body></html>`;
+</body></html>`, uiAppClass(loadUiPrefs())); // [UI 개편 묶음 7] 대시보드에서 고른 테마·글자 규칙(src/ui-pages.ts)
 }
 
 // 두뇌 '실제 답' 평시 정보 문구 — 결정 실험(2026-07-08)의 산물: 앱 UI 두 곳(빠른메뉴 줄 라벨 vs 모델 피커 체크마크)이
@@ -6568,6 +6569,7 @@ class Dashboard {
   ${uiVerifyCss()}
   ${uiSetupCss()}
   ${uiAdvCss()}
+  ${uiPagesCss()}
 </style></head>
 <body><div class="app ${uiAppClass(loadUiPrefs())}" id="appShell">
 <aside class="sidebar">
@@ -6947,13 +6949,13 @@ class Dashboard {
 
   </div><!-- /tab-setup -->
   <div id="tab-sessions" class="tab-panel">
-  <h2 class="sec base accent-rose">${t("Codex 세션 연결", "Codex Session Link")} <span class="sub2" id="cwsLabel">${t("첫 발화로 식별", "identified by first message")}</span></h2>
+  <div class="pghead"><h1>${t("Codex 세션 연결", "Codex Session Link")}</h1><p class="pgsub" id="cwsLabel">${t("첫 발화로 식별", "identified by first message")}</p></div><!-- [UI 개편 묶음 7] 다른 화면과 같은 머리(큰 제목+한 줄 설명) · 배치는 그대로 -->
   <div id="verifierInheritance" class="modeinherit" style="display:none"><span id="verifierInheritanceText"></span> <button type="button" id="resetModeVerifier" class="secondary" style="display:none;margin-left:6px">${t("Claude 모드 검증 세션으로 되돌리기", "Return to Claude-mode verifier")}</button></div>
   <div id="cands"></div>
   <div id="hiddenWrap"></div>
   </div><!-- /tab-sessions -->
   <section id="tab-map" class="tab-panel">
-  <h2 class="sec accent-teal">${t("프로젝트 지도", "Project Map")} <span class="sub2">${t("3트랙 지도 운영 현황 — 상태·자동 보강·선택 대기·비용", "3-track map operations — state · auto-enrichment · pending choices · costs")}</span></h2>
+  <div class="pghead"><h1>${t("프로젝트 지도", "Project Map")}</h1><p class="pgsub">${t("3트랙 지도 운영 현황 — 상태·자동 보강·선택 대기·비용", "3-track map operations — state · auto-enrichment · pending choices · costs")}</p></div><!-- [UI 개편 묶음 7] -->
   <div class="muted" id="mapPanelOff" style="display:none">${t("2트랙에서는 지도를 쓰지 않아요 — '검증 설정'에서 3트랙을 켜면 여기가 채워져요.", "2-track does not use maps — turn on 3-track in Verify Setup to fill this panel.")}</div>
       <div class="map-ops-card" id="provCard" style="display:none"><!-- 경위 v2 2차 — 트랙 무관(2트랙 수확도 대상)이라 scoutImpact 밖 -->
         <h4>${t("왜-이렇게-됐나 색인 — 자동 등재", "Why-it-became-this index — automatic entries")}</h4>
@@ -7020,7 +7022,7 @@ class Dashboard {
   </section>
 
   <section id="tab-stats" class="tab-panel">
-    <h2 class="sec base accent-yellow">${t("검증 통계", "Verify Stats")} <span class="sub2">${t("이 폴더에서 코덱스 검증이 어떻게 흘러왔는지 — 최근 흐름·통과율·막고 풀린 전환", "how Codex verification has gone in this folder — recent flow · pass rate · fail→pass turnarounds")}</span></h2>
+    <div class="pghead"><h1>${t("검증 통계", "Verify Stats")}</h1><p class="pgsub">${t("이 폴더에서 코덱스 검증이 어떻게 흘러왔는지 — 최근 흐름·통과율·막고 풀린 전환", "How Codex verification has gone in this folder — recent flow · pass rate · fail→pass turnarounds")}</p></div><!-- [UI 개편 묶음 7] -->
     <div id="statsEmpty" class="muted" style="display:none">${t("아직 이 폴더에 검증 기록이 없어요. 검증이 쌓이면 여기에 통계가 보여요.", "No verification records in this folder yet. Stats appear here as verifications accumulate.")}</div>
     <div id="statsBody" class="card" style="display:none">
       <div class="stat-cards">

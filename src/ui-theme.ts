@@ -149,7 +149,8 @@ export const CHART_DARK = { pass: "#89d185", notes: "#d7ba7d", hold: "#d18616", 
 export const CHART_LIGHT = { pass: "#388a34", notes: "#bf8803", hold: "#a85715", fail: "#e51400" };
 const chartBlock = (c: typeof CHART_DARK): string => `--chPass:${c.pass};--chNotes:${c.notes};--chHold:${c.hold};--chFail:${c.fail}`;
 
-export function uiThemeCss(): string {
+// 색 정의만 — 테마·강조색·글자 대비·그래프 색과 VS Code 색 이름 대응(.app 안에서만 효력). 대시보드(uiThemeCss)와 안내 새 탭이 함께 쓴다
+export function uiTokenCss(): string {
   const themes = UI_THEMES.map((t) => `.app.t-${t.id}{${t.tokens ? tokenBlock(t.tokens) : vscodeTokens}}`).join("\n  ")
     + `\n  ${editorLight(".app.t-vscode")}{${vscodeLightTokens}}`
     // 고대비는 버튼 배경 값이 검정일 수 있어 글자색·바탕색을 뒤집는다 — 기본 강조색일 때만(강조색을 고르면 그 색이 이긴다). acc0 은 '기본' 견본이 안 보이는 일을 막는다.
@@ -160,13 +161,7 @@ export function uiThemeCss(): string {
     // VS Code 따라가기는 밝기를 편집기에서 받는다(VS Code 가 body 에 달아 주는 vscode-light) — 밝은 편집기에서 어두운 쪽 링크 색을 쓰면 글자가 안 보인다.
     return `.app.a-${a.id}{--u-acc:${d.acc};--u-acc-fg:${d.fg};--u-link:${d.link}}body .app.a-${a.id}.s-light,${editorLight(`.app.t-vscode.a-${a.id}`)}{--u-acc:${l.acc};--u-acc-fg:${l.fg};--u-link:${l.link}}`;
   }).join("\n  ");
-  const swatches = UI_ACCENTS.filter((a) => a.dark && a.light).map((a) => {
-    const d = a.dark as NonNullable<UiAccent["dark"]>, l = a.light as NonNullable<UiAccent["light"]>;
-    return `.a-swatch-${a.id}{background:${d.acc}}.s-light .a-swatch-${a.id},${editorLight(`.t-vscode .a-swatch-${a.id}`)}{background:${l.acc}}`;
-  }).join("\n  ");
-  return `
-  /* ── 화면 규칙(src/ui-theme.ts) — 아래는 위 규칙을 덮는다 ── */
-  body{--cap-fg:var(--vscode-foreground);--cap-bg:var(--vscode-editor-background);--cap-side:var(--vscode-sideBar-background,var(--vscode-editor-background));--cap-btn:var(--vscode-button-background);--cap-btnfg:var(--vscode-button-foreground);--cap-link:var(--vscode-textLink-foreground);--cap-blue:var(--vscode-charts-blue,#3794ff);--cap-orange:var(--vscode-charts-orange,#d18616);--cap-red:var(--vscode-charts-red,#f14c4c)}
+  return `  body{--cap-fg:var(--vscode-foreground);--cap-bg:var(--vscode-editor-background);--cap-side:var(--vscode-sideBar-background,var(--vscode-editor-background));--cap-btn:var(--vscode-button-background);--cap-btnfg:var(--vscode-button-foreground);--cap-link:var(--vscode-textLink-foreground);--cap-blue:var(--vscode-charts-blue,#3794ff);--cap-orange:var(--vscode-charts-orange,#d18616);--cap-red:var(--vscode-charts-red,#f14c4c)}
   ${themes}
   ${accents}
   .app.c-high,${editorLight(".app.t-vscode.c-high")}{--u-fg2:var(--u-fg);--u-fg3:color-mix(in srgb,var(--u-fg) ${UI_HIGH_FG3}%,var(--u-bg));--u-line:var(--u-line2)}
@@ -184,7 +179,17 @@ export function uiThemeCss(): string {
     --vscode-dropdown-background:var(--u-bg);--vscode-dropdown-foreground:var(--u-fg);--vscode-dropdown-border:var(--u-line2);
     --vscode-button-background:var(--u-acc);--vscode-button-foreground:var(--u-acc-fg);--vscode-button-secondaryBackground:transparent;--vscode-button-secondaryForeground:var(--u-fg);
     --vscode-textCodeBlock-background:var(--u-raised);--vscode-textBlockQuote-background:var(--u-surface);--vscode-inputOption-activeBackground:var(--u-raised);
-    color:var(--u-fg);background:var(--u-bg);font-size:13px;line-height:1.5}
+    color:var(--u-fg);background:var(--u-bg);font-size:13px;line-height:1.5}`;
+}
+
+export function uiThemeCss(): string {
+  const swatches = UI_ACCENTS.filter((a) => a.dark && a.light).map((a) => {
+    const d = a.dark as NonNullable<UiAccent["dark"]>, l = a.light as NonNullable<UiAccent["light"]>;
+    return `.a-swatch-${a.id}{background:${d.acc}}.s-light .a-swatch-${a.id},${editorLight(`.t-vscode .a-swatch-${a.id}`)}{background:${l.acc}}`;
+  }).join("\n  ");
+  return `
+  /* ── 화면 규칙(src/ui-theme.ts) — 아래는 위 규칙을 덮는다 ── */
+${uiTokenCss()}
   /* 구역 제목: 상자 없이 글자로만 — 내용보다 무거워지지 않게 */
   h1{font-size:20px;font-weight:600;letter-spacing:0}
   h2{font-size:14px;font-weight:600;letter-spacing:0}

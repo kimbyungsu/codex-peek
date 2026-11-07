@@ -167,14 +167,17 @@ function openGuide(rfOut) {
   let panel = null, opts = null;
   const vscode = { ViewColumn: { Beside: 2 }, window: { createWebviewPanel: (id, title, col, o) => { opts = o; panel = { title, webview: {} }; return panel; } } };
   const req = () => ({ rulesFlowFor: () => { if (rfOut instanceof Error) throw rfOut; return rfOut; } });
-  new Function("vscode", "tE", "loadLangExt", "require", "path", "BRIDGE_DIR", "dashboardWorkspace", "readScoutCodexPrefsExt", "readDeepseekView", guideSrc + "\nopenRulesFlowGuide();")(
-    vscode, (ko) => ko, () => "ko", req, path, "/tmp/bridge", () => "D:/w", () => ({ model: "gpt<x>", reasoning: "high" }), () => ({ hasKey: false, masked: "", model: "deepseek-v4-flash" }));
+  // [UI 개편 묶음 7] 안내는 대시보드에서 고른 테마로 감싼다(src/ui-pages.ts) — 빌드된 모듈 그대로 넘기고 화면 설정은 기본값
+  const UP = require(path.join(ROOT, "out", "ui-pages.js")), UT = require(path.join(ROOT, "out", "ui-theme.js"));
+  new Function("vscode", "tE", "loadLangExt", "require", "path", "BRIDGE_DIR", "dashboardWorkspace", "readScoutCodexPrefsExt", "readDeepseekView", "ui_pages_1", "ui_theme_1", "loadUiPrefs", guideSrc + "\nopenRulesFlowGuide();")(
+    vscode, (ko) => ko, () => "ko", req, path, "/tmp/bridge", () => "D:/w", () => ({ model: "gpt<x>", reasoning: "high" }), () => ({ hasKey: false, masked: "", model: "deepseek-v4-flash" }), UP, UT, () => UT.DEFAULT_UI_PREFS);
   return { html: panel.webview.html, opts };
 }
 t("안내 새탭 — 지금 이 프로젝트(2트랙·코덱스-코덱스·정리 담당 Codex·운용 모드를 따름) · 계기 숫자=브릿지 자료 · 모델명 이스케이프 · 스크립트 없음", () => {
   const { html, opts } = openGuide({ helpers: { mode: "codex-codex", track: 2, impl: "codex", curator: { arm: "codex", source: "mode" } }, proposals: { nextCheck: nc0 } });
   assert.strictEqual(opts.enableScripts, false);
   assert.ok(!/<script/i.test(html) && /default-src 'none'/.test(html));
+  assert.ok(/<body[^>]*><div class="app guide t-vscode a-default">/.test(html) && /<\/div><\/body><\/html>$/.test(html), "고른 테마 틀로 감쌈(묶음 7)");
   assert.ok(/2트랙 · 코덱스-코덱스/.test(html) && /정리 담당 = <b>Codex<\/b>\(gpt&lt;x&gt; · high · 운용 모드를 따름 · 고를 수 없음\)/.test(html), "지금 이 프로젝트 줄");
   assert.ok(!html.includes("gpt<x>"), "동적 값 이스케이프");
   assert.ok(/사용자 말 분류 = <b>말이 나온 대화의 회사<\/b> · 서고 선별 = <b>그 차례 구현 담당의 회사<\/b>\(이 모드의 구현 담당 = Codex · Claude → Claude Code 기본 모델 · Codex → gpt&lt;x&gt; · high\)/.test(html), "분류·선별=규칙(단정 없음 — 1판 blocker)");

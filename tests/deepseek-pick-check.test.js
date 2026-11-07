@@ -168,8 +168,11 @@ const guideSrc = between(OUT, "function openMapModeGuide() {", "\nfunction ");
 function guideHtml(en, sc, dsModel) {
   let html = "";
   const vscode = { ViewColumn: { Beside: 2 }, window: { createWebviewPanel: () => ({ webview: { set html(v) { html = v; }, get html() { return html; } } }) } };
-  new Function("vscode", "tE", "loadLangExt", "require", "path", "BRIDGE_DIR", "readScoutCodexPrefsExt", "readDeepseekView", guideSrc + "\nopenMapModeGuide();")(
-    vscode, (ko, enT) => (en ? enT : ko), () => (en ? "en" : "ko"), require, path, path.join(__dirname, "no-such-bridge-home"), () => sc, () => ({ hasKey: true, masked: "", model: dsModel }));
+  // [UI 개편 묶음 7] 안내는 대시보드에서 고른 테마로 감싼다(src/ui-pages.ts) — 빌드된 모듈 그대로 넘기고 화면 설정은 기본값
+  const UP = require(path.join(ROOT, "out", "ui-pages.js")), UT = require(path.join(ROOT, "out", "ui-theme.js"));
+  new Function("vscode", "tE", "loadLangExt", "require", "path", "BRIDGE_DIR", "readScoutCodexPrefsExt", "readDeepseekView", "ui_pages_1", "ui_theme_1", "loadUiPrefs", guideSrc + "\nopenMapModeGuide();")(
+    vscode, (ko, enT) => (en ? enT : ko), () => (en ? "en" : "ko"), require, path, path.join(__dirname, "no-such-bridge-home"), () => sc, () => ({ hasKey: true, masked: "", model: dsModel }), UP, UT, () => UT.DEFAULT_UI_PREFS);
+  assert.ok(/<div class="app guide t-vscode a-default">/.test(html), "고른 테마 틀로 감쌈(묶음 7)");
   return html;
 }
 t("안내 새 탭 — 지금 설정 값으로 모델 출처를 보여 주고(이름은 안전 표시) 점검 시점을 실제대로 설명", () => {
