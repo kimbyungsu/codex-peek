@@ -7,16 +7,21 @@
 const HANGUL = /[가-힣]/;
 
 // 코드 조각에서 글자(따옴표로 적힌 것)를 차례로 — 주석과 정규식은 건너뛴다
+// '/' 가 나눗셈인지 정규식 시작인지는 앞에 온 것으로 가른다: 값(이름 · 숫자 · 글자 · ')' · ']') 뒤면 나눗셈, 연산자 · 여는 괄호 ·
+// 키워드(return 등) 뒤면 정규식. 두 예외 — 뒤붙이 증감(n++ / 2)은 값이라 나눗셈, if·while·for·with 의 조건 괄호 ')' 뒤는 문장 시작이라 정규식.
 function literals(code) {
   const out = [];
   const n = code.length;
-  let i = 0, prev = ""; // prev = 앞의 의미 있는 글자(나눗셈 / 정규식 구분)
+  const parens = []; // 여는 괄호마다 '조건 괄호(if·while·for·with)인가'
+  let i = 0, prev = ""; // prev = 앞의 의미 있는 글자(나눗셈 / 정규식 구분) · 조건 괄호가 닫히면 "kw)"
   while (i < n) {
     const c = code[i];
     if (c === "\\") { i += 2; prev = "x"; continue; } // 바깥 템플릿 안의 이스케이프(\` \${ 등)
     if (c === "/" && code[i + 1] === "/") { const e = code.indexOf("\n", i); i = e < 0 ? n : e; continue; }
     if (c === "/" && code[i + 1] === "*") { const e = code.indexOf("*/", i + 2); i = e < 0 ? n : e + 2; continue; }
-    if (c === "/" && (prev === "" || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev) || /\b(return|typeof|case|in|of)$/.test(code.slice(Math.max(0, i - 12), i).trimEnd()))) {
+    const back = c === "/" ? code.slice(Math.max(0, i - 16), i).trimEnd() : "";
+    const postfix = /[\w$)\]]\s*(\+\+|--)$/.test(back);
+    if (c === "/" && !postfix && (prev === "" || prev === "kw)" || /[(,=:[!&|?{};+\-*%<>~^]/.test(prev) || /(^|[^\w$.])(return|typeof|case|in|of|void|delete|throw)$/.test(back))) {
       let j = i + 1, cls = false;
       while (j < n && code[j] !== "\n") { const d = code[j]; if (d === "\\") { j += 2; continue; } if (d === "[") cls = true; else if (d === "]") cls = false; else if (d === "/" && !cls) break; j++; }
       i = j + 1; prev = "x"; continue;
@@ -27,6 +32,8 @@ function literals(code) {
       out.push({ text: code.slice(i + 1, j), start: i, end: j + 1 });
       i = j + 1; prev = "x"; continue;
     }
+    if (c === "(") parens.push(/(^|[^\w$.])(if|while|for|with)\s*$/.test(code.slice(Math.max(0, i - 12), i)));
+    if (c === ")") { prev = parens.pop() ? "kw)" : ")"; i++; continue; }
     if (!/\s/.test(c)) prev = c;
     i++;
   }
@@ -49,8 +56,10 @@ function codeTexts(code) {
 
 // 마크업 구역의 한글 글자 — ${t("한글", "영문")} 짝(영문이 식이면 null) + t() 밖에 그대로 적힌 한글(HTML 주석 제외)
 const T_CALL = /\$\{t\(\s*"((?:[^"\\]|\\.)*)"(?:\s*,\s*"((?:[^"\\]|\\.)*)"\s*\))?/g;
-function markupTexts(region) {
+function markupTexts(region0) {
   const out = [];
+  // HTML 주석은 먼저 같은 길이의 빈칸으로 — 주석으로 막은 t() 는 화면에 안 나오므로 글자가 아니다(위치는 그대로)
+  const region = region0.replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, " "));
   for (const m of region.matchAll(T_CALL)) if (HANGUL.test(m[1])) out.push({ pair: [m[1], m[2] === undefined ? null : m[2]], start: m.index });
   // t() 밖: 태그 사이 글 조각마다(${...} 식 · HTML 주석 · 태그는 경계) 한글이 든 것 — 위치는 원문 그대로(start = 조각 첫 글자)
   let i = 0, piece = "", at = -1;

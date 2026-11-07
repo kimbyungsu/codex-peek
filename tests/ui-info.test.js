@@ -122,6 +122,14 @@ console.log("[4] 목록의 모든 항목은 지우면 이 시험이 잡는다(�
     const q = reg.indexOf('"', it.start) + 1, cut = reg.slice(0, q) + reg.slice(q + p[0].length);
     ok(L.shortfall(fixed.markup[k].texts, L.markupTexts(cut).map((x) => x.pair)).some((x) => L.key(x.pair) === L.key(p)), `두 번 나오는 글자 「${p[0]}」 하나만 지워도 잡음`);
   } else ok(false, "두 번 나오는 마크업 글자를 찾음");
+  // 마크업을 HTML 주석으로 막아 지우는 편집도 잡는다(Codex 2회차 반례: 검증 통계 제목을 <!-- --> 로) — 다섯 화면마다 첫 t() 를 막아 봄
+  const commented = Object.entries(fixed.markup).map(([k, v]) => {
+    const reg = R[k].text, it = L.markupTexts(reg).find((x) => !x.raw);
+    const e = reg.indexOf("}", it.start) + 1;
+    const cut = reg.slice(0, it.start) + "<!-- " + reg.slice(it.start, e) + " -->" + reg.slice(e);
+    return L.shortfall(v.texts, L.markupTexts(cut).map((x) => x.pair)).some((x) => L.key(x.pair) === L.key(it.pair)) ? null : v.name;
+  });
+  ok(commented.every((x) => x === null), `다섯 화면 모두 첫 글자를 HTML 주석으로 막으면 잡음${commented.some(Boolean) ? " — 놓침: " + commented.filter(Boolean).join(", ") : ""}`);
 }
 
 console.log("[5] 뽑기 규칙이 실제로 그렇게 읽는다(작은 표본)");
@@ -134,6 +142,64 @@ console.log("[5] 뽑기 규칙이 실제로 그렇게 읽는다(작은 표본)")
   const m = L.markupTexts('<div>${t("가", "A")} 그대로 적은 글 <!-- 주석 글 --><b title="${t("나", "B")}">${x}</b></div>').map((x) => x.pair[0]);
   ok(m.join("|") === "가|나|그대로 적은 글", "마크업: t() 짝과 그대로 적은 한글 · HTML 주석 제외 — " + m.join("|"));
   ok(L.shortfall([["가", "A"], ["가", "A"]], [["가", "A"]]).length === 1 && L.shortfall([["가", null]], [["가", "A"]]).length === 1, "같은 글자는 수까지 · 영문이 식이었던 것이 바뀌면 잡음");
+  // Codex 2회차 반례 — 뒤붙이 증감 뒤 나눗셈 · 조건 괄호 뒤 정규식 · 주석으로 막은 t()
+  const k2 = (s) => L.codeTexts(s).map((x) => x.pair[0]).join("|");
+  ok(k2('let n=4; const ratio=n++ / 2; const label="진행 상태";') === "진행 상태", "n++ / 2 는 나눗셈 — 뒤 글자를 놓치지 않음");
+  ok(k2('if (ready) /"가짜 글자"/.test(input); x = "진짜";') === "진짜" && k2('while (f(a)) /"가짜"/.test(z); y = (p) / 2 + "나";') === "나", "if·while 조건 괄호 뒤 / 는 정규식, 그냥 괄호 뒤 / 는 나눗셈");
+  ok(L.markupTexts('<!-- <h1>${t("가", "A")}</h1> -->${t("나", "B")}').map((x) => x.pair[0]).join("|") === "나", "HTML 주석으로 막은 t() 는 글자가 아님");
+}
+
+console.log("[6] 독립 대조 — 뽑기와 다른 방법(줄 단위)으로 실제 화면 코드를 다시 읽어 뽑기가 빠뜨린 글자가 없는지");
+{
+  // 뽑기(_ui-info-lib.js)가 어긋나면(나눗셈·정규식 오판 등) 그 뒤 글자가 통째로 안 뽑힌다 — 목록 순회([4])로는 못 찾으므로
+  // 줄마다 '주석 밖에 한글이 있는데 그 줄에 걸친 뽑힌 글자가 없음'을 센다. 이 읽기는 따옴표·주석만 아는 단순 읽기라 뽑기와 독립이다.
+  // 줄 안 정규식에 적힌 한글(/[가-힣]/ 같은 것)은 화면 글자가 아니라 뽑기가 안 뽑는 게 맞다 — 그런 줄은 정규식 모양으로 따로 센다.
+  // got = 뽑기 결과([{start, end}] — 한글 글자만). 기본은 지금 뽑기 규칙
+  function extracted(code) { const lit = L.literals(code); return L.codeTexts(code).map((g) => lit.find((y) => y.start === g.start)); }
+  function orphanLines(code, got = extracted(code)) {
+    const lineOf = (pos) => code.slice(0, pos).split("\n").length;
+    const covered = new Set(), perLine = new Map();
+    for (const x of got) {
+      for (let a = lineOf(x.start), b = lineOf(x.end - 1); a <= b; a++) covered.add(a);
+      perLine.set(lineOf(x.start), (perLine.get(lineOf(x.start)) || 0) + 1);
+    }
+    const vis = (t) => L.HANGUL.test(t.replace(/\/\*[\s\S]*?\*\//g, ""));
+    const lines = code.split("\n"), miss = [];
+    let inBlock = false;
+    lines.forEach((ln, idx) => {
+      let keep = "", j = 0, quoted = 0; // quoted = 이 줄에서 독립 읽기가 센 한글 따옴표 글자 수
+      while (j < ln.length) {
+        if (inBlock) { const e = ln.indexOf("*/", j); if (e < 0) { j = ln.length; break; } inBlock = false; j = e + 2; continue; }
+        const ch = ln[j];
+        if (ch === '"' || ch === "'") { let k = j + 1; while (k < ln.length && ln[k] !== ch) { if (ln[k] === "\\") k++; k++; } if (vis(ln.slice(j + 1, k))) quoted++; keep += ln.slice(j, k + 1); j = k + 1; continue; }
+        if (ln.startsWith("/*", j)) { inBlock = true; j += 2; continue; }
+        if (ln.startsWith("//", j)) break;
+        keep += ch; j++;
+      }
+      const got1 = perLine.get(idx + 1) || 0, text = ln.trim().slice(0, 70);
+      // ① 이 줄 따옴표 한글 글자를 뽑기가 그보다 적게 뽑음(같은 줄에 다른 글자가 뽑혔어도 잡음) — 뽑기가 더 뽑는 쪽(글자틀 · 정규식 내용)은 잃는 게 아니라 셈 안 함
+      if (quoted > got1) miss.push({ line: idx + 1, regexOnly: false, text: `${text} (따옴표 한글 ${quoted} · 뽑힘 ${got1})` });
+      // ② 따옴표 밖 한글이 있는데 이 줄에 걸친 뽑힌 글자가 없음 — 정규식 안 한글만 있는 줄은 따로 셈
+      else if (L.HANGUL.test(keep) && !covered.has(idx + 1)) miss.push({ line: idx + 1, regexOnly: /\/[^/\n]*[가-힣][^/\n]*\/[gimsuy]*/.test(keep) && !/"[^"]*[가-힣]/.test(keep), text });
+    });
+    return miss;
+  }
+  let total = 0; const bad = [], skipped = [];
+  for (const s of SRCS) {
+    const m = orphanLines(s.text);
+    total += m.length;
+    for (const x of m) (x.regexOnly ? skipped : bad).push(`${s.name}:${x.line} ${x.text}`);
+  }
+  for (const x of skipped) console.log("     (정규식 안 한글만 있어 제외: " + x + ")");
+  ok(bad.length === 0, `줄마다 따옴표 한글 글자보다 적게 뽑힌 줄 0개 · 따옴표 밖 한글이 있는데 뽑힌 글자가 없는 줄 0개(정규식 안 한글만 있는 줄 ${total - bad.length}개는 제외)${bad.length ? " — " + bad.slice(0, 3).join(" | ") : ""}`);
+  // 이 대조가 실제로 잡는지 — 뽑기가 어떤 이유로든 글자 하나를 빠뜨린 결과를 넣으면 그 줄을 잡아야 한다
+  const probe = 'a = 1;\nconst r = n++ / 2; const label = "진행 상태";\n// "주석 글"\nb = "둘째";';
+  ok(orphanLines(probe).length === 0, "지금 뽑기 규칙으로는 표본에 빠진 줄이 없음(n++ / 2 뒤 글자 포함 · 주석 줄은 셈 안 함)");
+  const dropped = orphanLines(probe, extracted(probe).filter((x) => !probe.slice(x.start, x.end).includes("진행")));
+  ok(dropped.length === 1 && dropped[0].line === 2, "뽑기가 글자 하나를 빠뜨리면 독립 대조가 그 줄(2번째)을 잡음");
+  const two = 'x = 1;\ny = T("첫째 글", "first") + T("둘째 글", "second");\n';
+  const dropped2 = orphanLines(two, extracted(two).filter((x) => !two.slice(x.start, x.end).includes("둘째")));
+  ok(orphanLines(two).length === 0 && dropped2.length === 1 && dropped2[0].line === 2, "같은 줄의 다른 글자가 뽑혔어도 하나를 빠뜨리면 잡음(줄마다 수 대조)");
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
