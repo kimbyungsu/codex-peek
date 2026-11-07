@@ -52,6 +52,8 @@ console.log("[1] 회차별 결과 계산 — 지금 지시 · 상한 칸 · 판�
   ok(r.typicalMs === 100000 && r.verifier && r.verifier.model === "gpt-x" && r.verifier.effort === "high", "보통 걸리는 시간=이 폴더 최근 검증 중앙값(3건 이상) · 모델=마지막 검증 " + JSON.stringify([r.typicalMs, r.verifier]));
   const two = UL.liveRounds(inp({ verdictsRaw: [row({ ts: iso(50), campaignId: C1, verifyRound: 1, budget: 5, verdict: "fail", durationMs: 100000 }), row({ ts: iso(40), campaignId: C1, verifyRound: 2, budget: 5, verdict: "pass", durationMs: 200000 })].join("\n"), camp }));
   ok(two.typicalMs === null, "표본 2건이면 '보통 걸리는 시간'을 말하지 않음");
+  const even = UL.liveRounds(inp({ verdictsRaw: [1000, 2000, 100000, 200000].map((ms, k) => row({ ts: iso(60 - k), campaignId: C1, verifyRound: k + 1, budget: 5, verdict: "pass", durationMs: ms })).join("\n"), camp }));
+  ok(even.typicalMs === 51000, "짝수 표본의 중앙값=가운데 두 값의 평균(1000·2000·100000·200000 → 51000) " + even.typicalMs);
   ok(r.rounds[0].itemsFrom === "ledger" && r.rounds[0].items.map((i) => i.title + ":" + i.state).join("|") === "막는 지적 A:fix-fact|보완 지적 B:", "답 원문이 없으면 장부 제목으로 · 처리는 그 회차에 정한 것만(asOfRound) " + JSON.stringify(r.rounds[0].items));
   // 진행 중 작업이 있으면 그 지시 · 그 회차
   const act = UL.liveRounds(inp({ verdictsRaw: verdicts, findings, camp, jobs: [head({ id: "ask-run", state: "running", verifyRound: 4, startedAt: now - 70000, finishedAt: null, selected: 2 })] }));
@@ -105,7 +107,17 @@ console.log("[2] 답 원문 — 요약 · 지적 목록(파일 위치) · 판정
   ok(x.items[1].note === "보관 영수증", "처리 근거 글도 함께(마우스를 올리면 보임)");
   fs.writeFileSync(path.join(dir, "ask-a2.out"), answer("본문\n\n[지적 목록 v2]\n{깨진 줄\n[지적 목록 끝]\n검증: 실패"));
   const r2 = UL.liveRounds(inp({ verdictsRaw: verdicts, findings, jobs: [head({ id: "ask-a2" })], answerOf: (id) => UL.readAnswer(dir, id, CL0.parseFindingsBlock) }));
-  ok(r2.rounds[0].itemsFrom === "ledger" && r2.rounds[0].items.length === 2, "블록이 손상이면 장부 제목으로(조용히 빈 목록 금지)");
+  ok(r2.rounds[0].itemsFrom === "ledger" && r2.rounds[0].items.length === 2 && r2.rounds[0].listBroken === true, "블록이 손상이면 장부 제목으로 + '목록을 읽을 수 없음' 표시");
+  ok(x.listBroken === false, "정상 블록=읽을 수 있음");
+  // 작성부는 손상된 목록을 장부에 일부만 올리지 않는다 → 장부가 비어 있는 손상 회차가 평소에 생긴다(1회차 검증 지적 · 실제 사례: 빈 대괄호 [] 한 줄)
+  fs.writeFileSync(path.join(dir, "ask-a3.out"), answer("본문입니다. 지적 목록 형식을 틀렸습니다.\n\n[지적 목록 v2]\n[]\n[지적 목록 끝]\n검증: 통과"));
+  const r3 = UL.liveRounds(inp({ verdictsRaw: verdicts, findings: [], jobs: [head({ id: "ask-a3" })], answerOf: (id) => UL.readAnswer(dir, id, CL0.parseFindingsBlock) }));
+  ok(r3.rounds[0].listBroken === true && r3.rounds[0].itemsFrom === "none" && r3.rounds[0].findings === 0, "★손상 블록+빈 장부=지적 수 모름(listBroken) — '지적 없음' 아님 " + JSON.stringify([r3.rounds[0].listBroken, r3.rounds[0].itemsFrom]));
+  fs.writeFileSync(path.join(dir, "ask-a4.out"), answer("본문만 있고 지적 목록 블록이 없습니다.\n\n검증: 통과"));
+  const r4 = UL.liveRounds(inp({ verdictsRaw: verdicts, findings: [], jobs: [head({ id: "ask-a4" })], answerOf: (id) => UL.readAnswer(dir, id, CL0.parseFindingsBlock) }));
+  ok(r4.rounds[0].listBroken === true, "목록 블록이 아예 없는 답도 지적 수 모름");
+  const r5 = UL.liveRounds(inp({ verdictsRaw: verdicts, findings: [], jobs: [head({ id: "ask-none" })], answerOf: (id) => UL.readAnswer(dir, id, CL0.parseFindingsBlock) }));
+  ok(r5.rounds[0].answer === false && r5.rounds[0].listBroken === false, "답 원문 파일이 없으면 '목록 손상'이 아니라 '원문 없음'");
   ok(UL.campaignStartOf("cl:s:2026-11-07T11:00:00.000Z") === Date.parse("2026-11-07T11:00:00.000Z") && UL.campaignStartOf("x") === null, "지시 시작 시각 판독");
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
 }
@@ -174,7 +186,7 @@ function stage(lang) {
   });
   return { byId, moves };
 }
-const R = (no, o) => Object.assign({ no, status: "empty", verdict: null, outcome: "", findings: 0, blockers: 0, tagsUncertain: false, summary: "", items: [], itemsFrom: "none", tech: "", answer: false, ts: null }, o || {});
+const R = (no, o) => Object.assign({ no, status: "empty", verdict: null, outcome: "", findings: 0, blockers: 0, tagsUncertain: false, summary: "", items: [], itemsFrom: "none", listBroken: false, tech: "", answer: false, ts: null }, o || {});
 const LR = (o) => Object.assign({ campaignId: C1, startedAt: Date.parse("2026-11-07T11:00:00Z"), cap: 5, running: { round: 3, startedAt: Date.now() - 72000, state: "running", selected: 0 }, typicalMs: 100000, verifier: { model: "gpt-x", effort: "high" },
   rounds: [
     R(1, { status: "done", verdict: "fail", findings: 2, blockers: 2, summary: "1회차 요약", items: [{ tag: "blocker", title: "막는 지적 A", file: "src/a.ts", line: 12, state: "fix-fact", note: "근거" }], itemsFrom: "answer", tech: "[인용 대조] 1회차", answer: true }),
@@ -229,7 +241,7 @@ console.log("[5] 회차별 결과 — 칸·고른 회차·지적·안내 줄");
   ok(btns[3].disabled && btns[4].disabled && !btns[2].disabled, "아직 안 쓴 회차는 누를 수 없음");
   ok(btns[1].className.includes("sel") && txt(s.byId.vRoundSum) === "2회차 요약", "처음 고른 회차=판정이 나온 마지막 회차");
   ok(/한 지시에 5회까지 · 바꾸기/.test(txt(s.byId.vCapLink)) && /^지금 지시 · /.test(txt(s.byId.vCampMeta)), "상한 바꾸기 링크 · '지금 지시 · 시작 시각'");
-  ok(s.byId.vRoundItems.children.length === 2 && /장부의 제목/.test(txt(s.byId.vRoundItems.children[1])), "답 원문의 목록을 못 읽은 회차는 그렇다고 말함");
+  ok(s.byId.vRoundItems.children.length === 2 && /답 원문 파일이 없어 장부의 제목으로/.test(txt(s.byId.vRoundItems.children[1])), "답 원문이 없는 회차는 장부 제목으로 보인다고 말함");
   btns[0].click();
   const b0 = s.byId.vRounds.children[0];
   ok(b0.className.includes("sel") && txt(s.byId.vRoundSum) === "1회차 요약", "1회차를 누르면 그 회차로");
@@ -248,6 +260,13 @@ console.log("[5] 회차별 결과 — 칸·고른 회차·지적·안내 줄");
   ok(s.byId.vRounds.children.map((b) => b.querySelector(".vrt").textContent).join(",") === "실행 실패,기록 없음,지적 3", "실행 실패·기록 없음·등급 모름이면 막음 수 대신 지적 수");
   s.byId.vRounds.children[0].click();
   ok(/실행되지 못했어요\(timeout\)/.test(txt(s.byId.vRoundSum)), "실행 실패 회차=사유 · 판정으로 안 셈");
+  // 지적 목록을 읽지 못한 회차 — 지적 수를 모른다고 말함(1회차 검증 지적)
+  UV.renderVerifyV2(base({ live: null, liveRounds: LR({ running: null, cap: 2, rounds: [R(1, { status: "done", verdict: "inconclusive", answer: true, summary: "본문", listBroken: true }), R(2, { status: "done", verdict: "pass", answer: false })] }) }));
+  ok(s.byId.vRounds.children[0].querySelector(".vrt").textContent === "목록 판독 불가", "★목록 손상 회차 칸=목록 판독 불가('지적 없음' 아님)");
+  s.byId.vRounds.children[0].click();
+  ok(s.byId.vRoundItems.children.length === 1 && /지적 수를 확정할 수 없어요/.test(txt(s.byId.vRoundItems.children[0])) && s.byId.vRoundItems.children[0].className === "vfnote act", "★목록 손상 회차 상세=지적 수 모름 안내(주황)");
+  s.byId.vRounds.children[1].click();
+  ok(txt(s.byId.vRoundSum) === "이 회차의 답 원문 파일을 찾지 못했어요 — 전체 대화에서 원문을 볼 수 있어요." && s.byId.vRounds.children[1].querySelector(".vrt").textContent === "지적 없음", "답 원문이 없을 때 원인을 지어내지 않음(7일 정리 단정 없음)");
   s = stage("ko");
   UV.renderVerifyV2(base({ liveRounds: LR({ campaignId: null, rounds: [], running: null }) }));
   ok(s.byId.vRounds.children.length === 0 && /아직 이 폴더의 검증 기록이 없어요/.test(txt(s.byId.vRoundSum)), "기록 없음 안내");

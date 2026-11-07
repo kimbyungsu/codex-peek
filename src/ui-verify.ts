@@ -127,6 +127,7 @@ export function vRoundLabel(r: any, cap: number | null): string {
   if (r.status === "run-failed") return T("실행 실패", "run failed");
   if (r.status === "no-record") return T("기록 없음", "no record");
   if (r.status === "empty") return "—";
+  if (r.listBroken) return T("목록 판독 불가", "list unreadable"); // 지적 수를 모른다 — '지적 없음'으로 말하지 않음
   if (r.blockers > 0 && !r.tagsUncertain) return T("막음 " + r.blockers, r.blockers + " blocking");
   if (r.findings > 0) return T("지적 " + r.findings, r.findings + " finding" + (r.findings > 1 ? "s" : ""));
   return T("지적 없음", "no findings");
@@ -192,9 +193,10 @@ export function vRoundDetail(r: any, lr: any): void {
   else if (r.status === "run-failed") s = T("이 회차는 검증이 실행되지 못했어요(" + (r.outcome || "실패") + ") — 판정으로 세지 않아요.", "This round could not run (" + (r.outcome || "failed") + ") — not counted as a verdict.");
   else if (r.status === "no-record") s = T("이 회차는 예약됐지만 판정 기록이 없어요.", "This round was reserved but has no verdict record.");
   else if (r.summary) s = r.summary;
-  else s = r.answer ? T("답 첫 문단이 비어 있어요 — 전체 대화에서 원문을 볼 수 있어요.", "The answer's first paragraph is empty — see the full conversation.") : T("이 회차의 답 원문 파일은 7일이 지나 정리됐어요 — 전체 대화에서 원문을 볼 수 있어요.", "This round's answer file was cleaned up after 7 days — see the full conversation.");
+  else s = r.answer ? T("답 첫 문단이 비어 있어요 — 전체 대화에서 원문을 볼 수 있어요.", "The answer's first paragraph is empty — see the full conversation.") : T("이 회차의 답 원문 파일을 찾지 못했어요 — 전체 대화에서 원문을 볼 수 있어요.", "This round's answer file was not found — see the full conversation.");
   sum.textContent = s;
   const list: any[] = r && Array.isArray(r.items) ? r.items : [];
+  if (r && r.listBroken) items.appendChild(el("div", "vfnote act", T("Codex 답의 지적 목록을 읽지 못했어요(형식 손상 또는 목록 없음) — 지적 수를 확정할 수 없어요. 전체 대화에서 원문을 확인하세요.", "Could not read the findings list in the Codex answer (malformed or missing) — the number of findings is unknown. Check the original in the full conversation.") + (list.length ? T(" 아래는 장부에 남은 제목이에요.", " Below are the titles left in the ledger.") : "")));
   list.forEach((f) => {
     const row = el("div", "vfi");
     const tg = el("span", "vft " + (f.tag === "blocker" ? "bad" : f.tag === "주의" ? "act" : ""), vTagLabel(f.tag));
@@ -208,7 +210,7 @@ export function vRoundDetail(r: any, lr: any): void {
     row.appendChild(stv);
     items.appendChild(row);
   });
-  if (r && r.itemsFrom === "ledger") items.appendChild(el("div", "vfnote", T("답 원문의 지적 목록을 읽지 못해 장부의 제목으로 보여요(파일 위치 없음).", "Shown from the ledger titles because the answer's findings list was unreadable (no file locations).")));
+  if (r && r.itemsFrom === "ledger" && !r.listBroken) items.appendChild(el("div", "vfnote", T("답 원문 파일이 없어 장부의 제목으로 보여요(파일 위치 없음).", "Shown from the ledger titles because the answer file is not available (no file locations).")));
   if (tech) tech.textContent = r && r.tech ? r.tech : T("이 회차의 판정 아래 안내 줄이 없어요(답 원문 파일 없음 또는 아직 결과 없음).", "No notes below the verdict for this round (no answer file, or no result yet).");
 }
 
@@ -325,6 +327,7 @@ export function uiVerifyCss(): string {
   .vfw{margin-top:2px;font-family:var(--vscode-editor-font-family,Consolas,monospace);font-size:12px;line-height:18px;color:var(--u-fg3);overflow-wrap:anywhere}
   .vfs{font-size:12px;line-height:18px;color:var(--u-fg2);white-space:nowrap}
   .vfnote{padding:8px 14px;border-top:1px solid var(--u-line);font-size:12px;color:var(--u-fg3)}
+  .vfnote.act{color:var(--u-act)}
   .vmore{margin:24px 0}
   .vbtns{display:flex;flex-wrap:wrap;gap:8px}
   .vbtn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--u-line2);border-radius:6px;background:transparent;color:var(--u-fg);font:inherit;font-weight:500;cursor:pointer}

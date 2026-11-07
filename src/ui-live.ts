@@ -17,6 +17,8 @@ export type LiveRound = {
   summary: string;            // Codex 답의 첫 문단(답 원문이 남아 있을 때)
   items: LiveItem[];          // 지적 목록 — 답 원문의 지적 블록, 없거나 손상이면 장부 제목
   itemsFrom: "answer" | "ledger" | "none";
+  listBroken: boolean;        // 답 원문은 있는데 그 안의 지적 목록을 읽을 수 없음(형식 손상·목록 없음) — 지적 수를 확정할 수 없다
+                              // (작성부는 손상된 목록을 장부에 일부만 올리지 않으므로 장부가 비어 있어도 '지적 없음'이 아니다)
   tech: string;               // 답 원문의 판정 아래 안내 줄(원문 그대로)
   answer: boolean;            // 답 원문 파일이 남아 있음
   ts: number | null;          // 판정 시각
@@ -96,7 +98,8 @@ export function liveRounds(inp: LiveInput): LiveRounds {
   rows.sort((a, b) => a._ts - b._ts);
   const accepted = rows.filter((o) => (typeof o.outcome === "string" && o.outcome ? o.outcome : "accepted") === "accepted");
   const durs = accepted.slice(-20).map((o) => Number(o.durationMs)).filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
-  const typicalMs = durs.length >= 3 ? durs[Math.floor(durs.length / 2)] : null;
+  const half = Math.floor(durs.length / 2);
+  const typicalMs = durs.length < 3 ? null : durs.length % 2 ? durs[half] : Math.round((durs[half - 1] + durs[half]) / 2); // 중앙값(짝수면 가운데 두 값의 평균)
   const lastM = accepted.slice().reverse().find((o) => typeof o.model === "string" && o.model);
   const verifier = lastM ? { model: String(lastM.model), effort: typeof lastM.effort === "string" ? lastM.effort : "" } : null;
 
@@ -136,7 +139,7 @@ export function liveRounds(inp: LiveInput): LiveRounds {
 
   const rounds: LiveRound[] = [];
   for (let no = 1; no <= maxNo; no++) {
-    const base: LiveRound = { no, status: "empty", verdict: null, outcome: "", findings: 0, blockers: 0, tagsUncertain: false, summary: "", items: [], itemsFrom: "none", tech: "", answer: false, ts: null };
+    const base: LiveRound = { no, status: "empty", verdict: null, outcome: "", findings: 0, blockers: 0, tagsUncertain: false, summary: "", items: [], itemsFrom: "none", listBroken: false, tech: "", answer: false, ts: null };
     const row = byRound.get(no);
     if (running && running.round === no) { rounds.push(Object.assign(base, { status: "running" as const })); continue; }
     if (!row) { rounds.push(Object.assign(base, { status: (no <= counted ? "no-record" : "empty") as LiveRound["status"] })); continue; }
@@ -163,7 +166,7 @@ export function liveRounds(inp: LiveInput): LiveRounds {
           const st = stateOf(id);
           return { tag: TAGS.has(f.tag) ? f.tag : String(f.tag || ""), title: String(f.title || ""), file: typeof f.file === "string" ? f.file : "", line: Number.isInteger(f.line) ? f.line : null, state: st.state, note: st.note };
         });
-      }
+      } else r.listBroken = true; // 손상·목록 없음·판독기 없음 — 장부가 비어 있어도 '지적 없음'으로 말하지 않는다
     }
     if (r.itemsFrom === "none" && list.length) {
       r.itemsFrom = "ledger";
@@ -219,7 +222,8 @@ export function readAnswer(dir: string, jobId: string, parse: ((t: string) => an
   try {
     const out = fs.readFileSync(f, "utf8");
     let block: Answer["block"] = null;
-    try { const b = parse ? parse(splitAnswer(out).body) : null; block = b && b.present ? { ok: !!b.ok, findings: Array.isArray(b.findings) ? b.findings : [] } : null; } catch { block = null; }
+    // 목록이 아예 없는 답(present=false)도 '읽을 수 없음'으로 둔다 — 지적 수를 모르기는 손상과 같다
+    try { const b = parse ? parse(splitAnswer(out).body) : null; block = b ? { ok: !!(b.present && b.ok), findings: b.present && Array.isArray(b.findings) ? b.findings : [] } : null; } catch { block = null; }
     ans = { out, block };
   } catch { ans = null; }
   ansCache.set(f, { key, ans });
