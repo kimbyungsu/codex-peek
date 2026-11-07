@@ -87,6 +87,19 @@ console.log("[1] 지난 검증 기록 계산 — 검증 장부 × 지적 계보 
     { type: "close", findingId: "f-c", campaignId: "cM", round: 2, closeReason: "reclassified" },
   ], ws, normWs, now, 30).rows[1];
   ok(unk.findings === 2 && unk.blockers === 1 && unk.tagsUncertain === true, "막는 지적이 아니던 지적이 재분류됐는데 새 등급 기록이 없으면 '모름'으로 둠(지어내지 않음) " + JSON.stringify(unk));
+  // 미완 수정의 계보 줄(대상=원 지적 · effectiveTag=새 지적 등급)은 원 지적의 등급 이력이 아님 — 다음 회차에 둘을 다시 인용해도 제출 순서와 무관
+  const three = [1, 2, 3].map((n) => line({ ts: iso(30 - n), workspace: "d:/work/proj", verdict: "fail", campaignId: "cN", verifyRound: n })).join("\n");
+  const baseN = [
+    { type: "finding", findingId: "f-a", campaignId: "cN", round: 1, tag: "blocker", title: "막는 지적 A" },
+    { type: "finding", findingId: "f-b", campaignId: "cN", round: 2, tag: "보완", prevId: "f-a", title: "보완 지적 B" },
+    { type: "finding", findingId: "f-c", campaignId: "cN", round: 2, tag: "blocker", title: "따로 막는 지적 C" },
+    { type: "occurrence", findingId: "f-a", prevId: "f-a", subjectId: "f-a", subjectIds: ["f-a"], campaignId: "cN", round: 2, effectiveTag: "보완" },
+  ];
+  const linBA = UR.recentVerifs(three, baseN.concat([{ type: "occurrence", findingId: "f-a", prevId: "f-a", subjectId: "f-b", subjectIds: ["f-b", "f-a"], campaignId: "cN", round: 3, effectiveTag: "보완" }]), ws, normWs, now, 30).rows;
+  const linAB = UR.recentVerifs(three, baseN.concat([{ type: "occurrence", findingId: "f-a", prevId: "f-a", subjectId: "f-a", subjectIds: ["f-a", "f-b"], campaignId: "cN", round: 3, effectiveTag: "blocker" }]), ws, normWs, now, 30).rows;
+  ok(linBA[1].findings === 2 && linBA[1].blockers === 1 && linBA[1].title === "따로 막는 지적 C", "계보 줄이 있는 회차=새 지적 B(보완)+C(막음) " + JSON.stringify(linBA[1]));
+  ok(linBA[2].findings === 2 && linBA[2].blockers === 1 && linBA[2].title === "막는 지적 A" && !linBA[2].tagsUncertain, "B→A 순으로 다시 인용돼도 원 지적 A 는 막는 지적 그대로 " + JSON.stringify(linBA[2]));
+  ok(linAB[2].findings === 2 && linAB[2].blockers === 1 && linAB[2].title === "막는 지적 A" && !linAB[2].tagsUncertain, "A→B 순도 같은 결과 " + JSON.stringify(linAB[2]));
   const many = Array.from({ length: 45 }, (_, i) => line({ ts: iso(100 - i), workspace: ws, verdict: "pass", campaignId: "m" + i, verifyRound: 1 })).join("\n");
   const rm = UR.recentVerifs(many, [], ws, normWs, now, 30);
   ok(rm.rows.length === 30 && rm.rows[29].ts === now - 56 * 60000, "최근 30건만(가장 최근 것이 끝)");

@@ -47,16 +47,31 @@ export function recentVerifs(verdictsRaw: string, findings: any[], ws: string | 
   const firstRec = new Map<string, any>();
   for (const r of recs) if (r.type === "finding" && r.findingId) firstRec.set(idKey(r.campaignId, String(r.findingId)), r);
 
+  // 고치다 만 지적을 새 제목으로 다시 내면(prevId 만 인용) 장부 작성부는 그 회차에 새 지적(finding · prevId=P)과 앞 지적의 계보 줄(occurrence ·
+  // 대상 P · effectiveTag=새 지적의 등급)을 함께 쓴다 — 같은 제출 한 건이다. 같은 회차에 prevId=P 인 새 지적이 있으면 그 계보 줄은
+  // P 의 재등장으로 세지 않고(아래 집계), P 의 등급 이력에도 넣지 않는다(새 지적의 등급이므로).
+  const childPrev = new Map<string, Set<string>>();
+  for (const r of recs) {
+    if (r.type !== "finding" || !r.prevId) continue;
+    const k = roundKey(r); const set = childPrev.get(k) || new Set<string>(); set.add(String(r.prevId)); childPrev.set(k, set);
+  }
+
   // 지적별 등급 이력 — 장부 작성부(bridge/codex-bridge.js)는 회차마다 뿌리당 occurrence 한 줄을 쓰고, 그 줄의 effectiveTag 는
   // 첫 인용 대상(subjectId)의 등급뿐이다(occAdd 가 첫 레코드를 보존). 그래서 등급은 지적마다 따로 따라간다:
   // 처음 기록 등급 → 그 지적이 첫 인용 대상이던 회차의 실효 등급 → 재분류 종결(바뀜)·강등 종결(막는 지적 아님).
+  // 계보 줄과 같은 지적의 직접 인용이 한 회차에 겹치면 그 줄은 어느 쪽 것인지 장부만으로 가를 수 없어 이력에 넣지 않는다 —
+  // 직접 인용으로 등급이 바뀌었다면 작성부가 재분류·강등 종결을 따로 쓰므로 그 변화는 종결 쪽으로 따라간다.
   type Ev = { round: number; set?: string; changed?: boolean; demoted?: boolean };
   const hist = new Map<string, Ev[]>();
   const push = (k: string, e: Ev) => { const a = hist.get(k); if (a) a.push(e); else hist.set(k, [e]); };
   for (const r of recs) {
     const rd = Number(r.round);
     if (r.type === "finding" && r.findingId) push(idKey(r.campaignId, String(r.findingId)), { round: rd, set: String(r.tag || "") });
-    else if (r.type === "occurrence" && r.subjectId && r.effectiveTag) push(idKey(r.campaignId, String(r.subjectId)), { round: rd, set: String(r.effectiveTag) });
+    else if (r.type === "occurrence" && r.subjectId && r.effectiveTag) {
+      const lin = childPrev.get(roundKey(r));
+      if (lin && lin.has(String(r.subjectId))) continue; // 미완 수정의 계보 줄 — effectiveTag 는 새 지적의 등급
+      push(idKey(r.campaignId, String(r.subjectId)), { round: rd, set: String(r.effectiveTag) });
+    }
     else if (r.type === "close" && r.findingId && (r.closeReason === "reclassified" || r.closeReason === "demoted")) push(idKey(r.campaignId, String(r.findingId)), { round: rd, changed: r.closeReason === "reclassified", demoted: r.closeReason === "demoted" });
   }
   const step = (tag: string | null, e: Ev): string | null => e.set !== undefined ? e.set : e.demoted ? NOT_BLOCKER : e.changed ? (tag === "blocker" ? NOT_BLOCKER : null) : tag;
@@ -69,13 +84,6 @@ export function recentVerifs(verdictsRaw: string, findings: any[], ws: string | 
     return tag;
   };
 
-  // 고치다 만 지적을 새 제목으로 다시 내면(prevId 만 인용) 장부 작성부는 그 회차에 새 지적(finding · prevId=P)과 앞 지적의 계보 줄(occurrence ·
-  // 대상 P)을 함께 쓴다 — 같은 제출 한 건이므로, 같은 회차에 prevId=P 인 새 지적이 있으면 계보 줄 쪽 P 는 세지 않는다.
-  const childPrev = new Map<string, Set<string>>();
-  for (const r of recs) {
-    if (r.type !== "finding" || !r.prevId) continue;
-    const k = roundKey(r); const set = childPrev.get(k) || new Set<string>(); set.add(String(r.prevId)); childPrev.set(k, set);
-  }
   const byRound = new Map<string, any[]>();
   const add = (k: string, f: any) => { const list = byRound.get(k); if (list) list.push(f); else byRound.set(k, [f]); };
   for (const r of recs) {
