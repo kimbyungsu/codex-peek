@@ -68,6 +68,25 @@ console.log("[1] 지난 검증 기록 계산 — 검증 장부 × 지적 계보 
   const rl = UR.recentVerifs(lin, linF, ws, normWs, now, 30).rows;
   ok(rl[1].findings === 1 && rl[1].blockers === 1 && rl[1].title === "다시 쓴 지적", "미완 수정(새 제목)=한 건 — 새 지적과 계보 줄을 두 번 세지 않음 " + JSON.stringify(rl[1]));
   ok(rl[2].findings === 3 && rl[2].blockers === 2 && rl[2].title === "다시 쓴 지적", "한 줄에 여러 지적이 인용되면 각각 셈(subjectIds) · 막는 지적 제목 먼저 " + JSON.stringify(rl[2]));
+  // 한 줄에 묶인 지적들의 등급 — 그 줄의 effectiveTag 는 첫 인용 대상(subjectId)의 것뿐(작성부 occAdd 가 첫 레코드를 보존) · 나머지는 지적마다 이력으로
+  const two = [1, 2, 3].map((n) => line({ ts: iso(20 - n), workspace: "d:/work/proj", verdict: "fail", campaignId: "cM", verifyRound: n })).join("\n");
+  const baseM = [
+    { type: "finding", findingId: "f-a", campaignId: "cM", round: 1, tag: "blocker", title: "원 지적 A" },
+    { type: "finding", findingId: "f-b", campaignId: "cM", round: 2, tag: "blocker", prevId: "f-a", title: "자식 지적 B" },
+    { type: "occurrence", findingId: "f-a", subjectId: "f-a", subjectIds: ["f-a"], campaignId: "cM", round: 2, effectiveTag: "blocker" },
+    { type: "close", findingId: "f-a", campaignId: "cM", round: 3, closeReason: "reclassified" },
+  ];
+  const ordA = UR.recentVerifs(two, baseM.concat([{ type: "occurrence", findingId: "f-a", subjectId: "f-a", subjectIds: ["f-a", "f-b"], campaignId: "cM", round: 3, effectiveTag: "보완" }]), ws, normWs, now, 30).rows[2];
+  const ordB = UR.recentVerifs(two, baseM.concat([{ type: "occurrence", findingId: "f-a", subjectId: "f-b", subjectIds: ["f-b", "f-a"], campaignId: "cM", round: 3, effectiveTag: "blocker" }]), ws, normWs, now, 30).rows[2];
+  ok(ordA.findings === 2 && ordA.blockers === 1 && ordA.title === "자식 지적 B" && !ordA.tagsUncertain, "원 지적=보완 재분류가 먼저 묶여도 막는 지적 1건·그 제목 " + JSON.stringify(ordA));
+  ok(ordB.findings === 2 && ordB.blockers === 1 && ordB.title === "자식 지적 B" && !ordB.tagsUncertain, "막는 지적이 먼저 묶여도 재분류된 원 지적은 막는 지적이 아님 " + JSON.stringify(ordB));
+  const unk = UR.recentVerifs(two, [
+    { type: "finding", findingId: "f-c", campaignId: "cM", round: 1, tag: "보완", title: "보완 지적" },
+    { type: "finding", findingId: "f-d", campaignId: "cM", round: 1, tag: "blocker", title: "막는 지적" },
+    { type: "occurrence", findingId: "f-d", subjectId: "f-d", subjectIds: ["f-d", "f-c"], campaignId: "cM", round: 2, effectiveTag: "blocker" },
+    { type: "close", findingId: "f-c", campaignId: "cM", round: 2, closeReason: "reclassified" },
+  ], ws, normWs, now, 30).rows[1];
+  ok(unk.findings === 2 && unk.blockers === 1 && unk.tagsUncertain === true, "막는 지적이 아니던 지적이 재분류됐는데 새 등급 기록이 없으면 '모름'으로 둠(지어내지 않음) " + JSON.stringify(unk));
   const many = Array.from({ length: 45 }, (_, i) => line({ ts: iso(100 - i), workspace: ws, verdict: "pass", campaignId: "m" + i, verifyRound: 1 })).join("\n");
   const rm = UR.recentVerifs(many, [], ws, normWs, now, 30);
   ok(rm.rows.length === 30 && rm.rows[29].ts === now - 56 * 60000, "최근 30건만(가장 최근 것이 끝)");
@@ -216,6 +235,9 @@ console.log("[4] 지난 검증 기록 — 막대·요약·최근 3건");
   const s2 = stage("ko");
   US.renderOverviewV2(base({ recentVerifs: { rows: [{ ts: Date.now() - 120 * 60000, verdict: "fail", findings: 2, blockers: 1, title: "설정이 사라짐" }], counts: { pass: 0, notes: 0, hold: 0, fail: 1, none: 0 } } }));
   ok(cells(s2.byId.ovRecent.children[0])[2] === "막는 지적 1건", "막는 지적이 있으면 그 수를 먼저");
+  const s2u = stage("ko");
+  US.renderOverviewV2(base({ recentVerifs: { rows: [{ ts: Date.now() - 120 * 60000, verdict: "fail", findings: 2, blockers: 1, tagsUncertain: true, title: "막는 지적" }], counts: { pass: 0, notes: 0, hold: 0, fail: 1, none: 0 } } }));
+  ok(cells(s2u.byId.ovRecent.children[0])[2] === "지적 2건", "등급을 모르는 지적이 섞이면 막는 지적 수를 말하지 않고 지적 수만");
   const s3 = stage("ko");
   US.renderOverviewV2(base());
   ok(txt(s3.byId.ovStripSum) === "아직 검증 기록이 없어요" && s3.byId.ovRecent.children.length === 0, "기록 없음");

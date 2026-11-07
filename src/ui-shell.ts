@@ -241,7 +241,8 @@ export function ovRecentRows(d: any): void {
     const quiet = !r.title;
     const title = r.title || (r.verdict === "pass" ? T("지적 없음", "No findings") : T("지적 기록 없음", "No findings recorded"));
     row.appendChild(el("span", "vt" + (quiet ? " quiet" : ""), title));
-    row.appendChild(el("span", "vm", r.blockers > 0 ? T("막는 지적 " + r.blockers + "건", r.blockers + " blocking") : (r.findings > 0 ? T("지적 " + r.findings + "건", r.findings + " finding(s)") : "")));
+    // 장부만으로 등급을 알 수 없는 지적이 섞이면(tagsUncertain) 막는 지적 수를 말하지 않고 지적 수만
+    row.appendChild(el("span", "vm", r.blockers > 0 && !r.tagsUncertain ? T("막는 지적 " + r.blockers + "건", r.blockers + " blocking") : (r.findings > 0 ? T("지적 " + r.findings + "건", r.findings + " finding(s)") : "")));
     row.appendChild(el("span", "va", uiAgo(r.ts)));
     row.addEventListener("click", () => uiGoTab("verify", "#conv"));
     box.appendChild(row);
