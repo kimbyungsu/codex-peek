@@ -24,9 +24,21 @@ export function sLines(id: string): number {
   return String(t.value || "").split(/\r?\n/).filter((x: string) => x.trim()).length;
 }
 
+// 카드가 그려진 운용 방식 — 바꾼 내용이 있는 동안 바깥에서 운용이 바뀌어도 카드는 원래 방식에 묶여 있고(저장도 그쪽),
+// 요약·미리보기도 그 방식을 따른다(옛 카드 상태기 cardM.renderedMode — 아직 없으면 지금 운용)
+export function sCodexCard(d: any): boolean {
+  try {
+    if (typeof cardM !== "undefined" && cardM && typeof cardM.renderedMode === "function") {
+      const m = cardM.renderedMode();
+      if (m === "codex-codex" || m === "claude-codex") return m === "codex-codex";
+    }
+  } catch (e) { /* 초기화 전 — 지금 운용으로 */ }
+  return !!(d && d.contract && d.contract.harnessMode === "codex-codex");
+}
+
 // 상한 초안 — 빈칸은 Claude↔Codex 면 무제한, Codex↔Codex 면 'Claude 값 따름'
 export function sCap(d: any): { raw: string; n: number; inherit: boolean } {
-  const cc = !!(d && d.contract && d.contract.harnessMode === "codex-codex");
+  const cc = sCodexCard(d);
   const v = $("vBudget");
   const raw = v ? String(v.value || "").trim() : "";
   if (raw === "" && cc) {
@@ -39,7 +51,7 @@ export function sCap(d: any): { raw: string; n: number; inherit: boolean } {
 
 // 검증 방식 카드 — 고른 값마다 한 줄 설명 · 상한 미리보기 · 추천 버튼 켜짐
 export function sCard(d: any): void {
-  const cc = !!(d && d.contract && d.contract.harnessMode === "codex-codex");
+  const cc = sCodexCard(d);
   const put = (id: string, s: string) => { const e = $(id); if (e) e.textContent = s; };
   const vm = sOn("segVerify", "data-vm");
   put("vsVmNote", vm === "off" ? T("검증을 강제하지 않아요.", "Verification is not forced.")
@@ -130,7 +142,7 @@ export function bindSetupOnce(): void {
   tab.addEventListener("change", again);
 }
 
-const WEBVIEW_FNS = [sOn, sLines, sCap, sCard, sRules, sSaveBar, renderSetupV2, bindSetupOnce];
+const WEBVIEW_FNS = [sOn, sLines, sCodexCard, sCap, sCard, sRules, sSaveBar, renderSetupV2, bindSetupOnce];
 export function setupScript(): string { return WEBVIEW_FNS.map((f) => f.toString()).join("\n"); }
 
 declare function cardDirtyNow(): boolean;

@@ -97,6 +97,21 @@ console.log("[1] 검증 방식 카드 — 고른 값 설명 · 상한 미리보�
   ok(s.byId.vsCapCells.children.length === 11 && /25회차까지/.test(txt(s.byId.vsCapCells.children[10])) && s.byId.vbPresets.children.every((b) => b.className === ""), "상한이 크면 10칸+'… N회차까지' · 추천값 아니면 켜진 버튼 없음");
   s = stage("en"); SU.renderSetupV2(D());
   ok(txt(s.byId.vsVmNote) === "Every reply is verified before reporting." && txt(s.byId.vsCapBadge) === "round 1/5", "영문");
+  // 바꾼 내용이 있는 동안 바깥에서 운용이 바뀌면 카드는 원래 방식에 묶인다(옛 카드 상태기 renderedMode · 저장도 그쪽) — 요약도 그 방식을 따른다(1회차 검증 지적)
+  s = stage("ko", { vb: "" }); global.cardM = { renderedMode: () => "claude-codex", saving: () => false };
+  SU.renderSetupV2(D({ contract: { harnessMode: "codex-codex", verifyBudget: 5 } }));
+  ok(txt(s.byId.vsCapNote) === "횟수 제한 없이 돌아요(기본값)." && s.byId.vbPresets.children[0].style.display === "none" && s.byId.vbPresets.children[4].className === "on" && txt(s.byId.vsCapBadge) === "회차 1 · 상한 없음", "★Claude↔Codex 에 묶인 빈칸 초안=무제한(바깥 운용이 Codex↔Codex 여도)");
+  s = stage("ko", { vb: "" }); global.cardM = { renderedMode: () => "codex-codex", saving: () => false };
+  SU.renderSetupV2(D({ contract: { harnessMode: "claude-codex", verifyBudget: 5 } }));
+  ok(/^Claude ↔ Codex 값을 따라요\. 지금은 한 지시에 5회까지예요\.$/.test(txt(s.byId.vsCapNote)) && s.byId.vbPresets.children[0].className === "on" && txt(s.byId.vsCapBadge) === "회차 1/5", "★Codex↔Codex 에 묶인 빈칸 초안='Claude 값 따름'(바깥 운용이 Claude↔Codex 여도)");
+  s = stage("ko", { vb: "" }); global.cardM = { renderedMode: () => null, saving: () => false };
+  SU.renderSetupV2(D({ contract: { harnessMode: "codex-codex", verifyBudget: 5 } }));
+  ok(s.byId.vbPresets.children[0].className === "on", "카드를 아직 안 그렸으면 지금 운용으로");
+  s = stage("ko", { vb: "" }); global.cardM = { renderedMode: () => { throw new Error("초기화 전"); } };
+  SU.renderSetupV2(D({ contract: { harnessMode: "codex-codex", verifyBudget: 5 } }));
+  ok(s.byId.vbPresets.children[0].className === "on", "상태기 예외면 지금 운용으로(화면을 죽이지 않음)");
+  delete global.cardM;
+  ok(src.includes("var renderedMode = null; // 카드가 렌더된 모드 슬롯(저장·라벨의 권위)") && src.includes("renderedMode: function(){ return renderedMode; },"), "(전제) 옛 카드 상태기가 renderedMode 를 내놓음");
 }
 
 console.log("[2] 규칙과 수칙 줄 요약 — 접힌 채로 보이는 한 줄");
@@ -192,6 +207,7 @@ console.log("[7] 접힌 줄 안의 자리로 이동하면 그 줄을 먼저 펼�
   let scrolled = 0; inner.scrollIntoView = () => { scrolled++; }; inner.closest = () => tab;
   gotoEl(inner);
   ok(det.open === true && scrolled === 1, "닫힌 상자를 열고 그 자리로");
+  ok(src.includes('const fm = $("fmSection"); if (fm) gotoEl(fm);') && !/\$\("fmSection"\); if \(fm\) fm\.scrollIntoView/.test(src), "저장 성공 뒤 '한눈에 보기' 도안으로 갈 때도 접힌 줄을 펼침(1회차 검증 지적)");
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

@@ -8574,7 +8574,7 @@ class Dashboard {
         if ((crm.imCh || crm.vmCh) && appVM !== null) {  // 넣는시점/검증모드가 바뀐 저장만 도안으로 스크롤+펄스
           clearTimeout(pendingScroll);
           pendingScroll = setTimeout(() => {
-            const fm = $("fmSection"); if (fm) fm.scrollIntoView({ behavior: "smooth", block: "center" });
+            const fm = $("fmSection"); if (fm) gotoEl(fm); // [UI 개편 묶음 5] 도안이 접힌 '한눈에 보기' 안에 있으므로 펼친 뒤 이동(gotoEl)
             if (crm.imCh) flashNode($("faInject"));
             if (crm.vmCh) { flashNode($("faVerify")); flashNode($("sbTransmit")); flashNode($("sbVerify")); flashNode($("sbRejudge")); }
           }, 60);
