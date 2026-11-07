@@ -397,7 +397,7 @@ console.log("[8] 배선");
 console.log("[9] 화면 — 산출물 코드 실행");
 {
   const i = outSrc.indexOf('    var pinRo = $("ccPinRo"), pinD = d.ccProjectPin;');
-  const j = outSrc.indexOf("\n    // statusline: 검증 모드 배지", i);
+  const j = outSrc.indexOf("\n    // [UI 개편 묶음 4] 담당 칸 아래 줄", i); // 묶음 4 에서 상태 줄 그리기가 vStatusLine 으로 옮겨 가며 바뀐 주석(그 앞까지가 '이 프로젝트 고정' 줄)
   ok(i > 0 && j > i, "(전제) 조각 추출");
   const seg = outSrc.slice(i, j);
   const mk = () => { const o = { children: [], style: {}, attrs: {}, listeners: {}, textContent: "", appendChild(c) { this.children.push(c); return c; }, replaceChildren() { this.children = []; }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(k, f) { this.listeners[k] = f; } }; return o; };

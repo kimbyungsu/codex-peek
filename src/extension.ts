@@ -12,7 +12,9 @@ import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer
 import { parseGitLog, suggest as scopeSuggest, ScopeSuggestion } from "./scope-ledger";
 import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UI_PREF_FIELDS, UiPrefs, composeUiPrefs, isValidUiPref, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
 import { UI_ICONS, overviewScript, uiShellCss } from "./ui-shell";
+import { verifyScript, uiVerifyCss } from "./ui-verify";
 import { recentVerifs, RecentVerifs } from "./ui-recent";
+import { liveRounds, LiveRounds, JobHead, readJobHeads, readAnswer } from "./ui-live";
 import { maskKey, isPlausibleKey, mergeDeepseekConfig } from "./deepseek-config";
 import { observeBridgeStale, bridgeWriteStale, FileIdent } from "./bridge-stale";
 import { appendApproved, parseApprovedFromMap, normSig } from "./map-ledger";
@@ -227,6 +229,7 @@ interface BridgeState {
   live: LiveStage | null;      // 검증 파이프라인 라이브 단계(없으면 대기) — 상태바·진행 스트립
   verifyTimeoutMin: number;    // 검증(codex) 대기시간(분) — 저장값 또는 기본 8. 브릿지 verifyTimeoutMin과 같은 규칙.
   recentVerifs: RecentVerifs;  // 개요 '지난 검증 기록' — 최근 30회 판정+첫 지적 제목(src/ui-recent.ts)
+  liveRounds: LiveRounds;      // 실시간 검증 '회차별 결과' — 지금 지시의 회차 칸(src/ui-live.ts)
   verifyStats: VerifyStats;    // 탭2 검증 통계(기간별 분포·전환·히트맵) — verify-stats.ts computeVerifyStats 결과
   codexTokens: CodexTokens | null; // 연결 코덱스 세션 누적 토큰(없으면 null) — 검증 비용 카드
   implementerTokens: CodexTokens | null; // Codex↔Codex 구현 세션 누적 토큰. Claude↔Codex에서는 null.
@@ -2344,18 +2347,48 @@ function readVerifyStats(ws: string | null, now = Date.now()) {
   return computeVerifyStats(raw, now, ws, normWs);
 }
 // 개요 '지난 검증 기록' — 검증 장부와 지적 계보 장부를 캠페인·회차로 묶는다(src/ui-recent.ts). 두 파일이 안 바뀌면 다시 읽지 않는다.
-function readRecentVerifs(ws: string | null): RecentVerifs {
-  if (!ws) return recentVerifs("", [], null, normWs, Date.now());
+// 검증 장부 원문 + 이 폴더 지적 계보 장부 — 개요 '지난 검증 기록'과 실시간 검증 '회차별 결과'가 같은 판독을 나눠 쓴다
+function readVerifyLedgers(ws: string): { key: string; raw: string; fl: any[] } {
   const CL = bridgeLib();
   let fFile = "";
   try { if (CL && typeof CL.findingsLedgerFileFor === "function") fFile = String(CL.findingsLedgerFileFor(ws)); } catch { fFile = ""; }
-  return cachedRead("rv|" + normWs(ws) + "|" + fileCacheKey(VERDICTS_FILE) + "|" + (fFile ? fileCacheKey(fFile) : "-"), 60000, () => {
+  const key = normWs(ws) + "|" + fileCacheKey(VERDICTS_FILE) + "|" + (fFile ? fileCacheKey(fFile) : "-");
+  return cachedRead("vl|" + key, 60000, () => {
     let raw = "";
     try { raw = fs.readFileSync(VERDICTS_FILE, "utf8"); } catch { /* 아직 검증 기록 없음 */ }
     let fl: any[] = [];
     try { if (CL && typeof CL.readFindingsLedger === "function") fl = CL.readFindingsLedger(ws) || []; } catch { fl = []; }
-    return recentVerifs(raw, fl, ws, normWs, Date.now());
+    return { key, raw, fl };
   });
+}
+function readRecentVerifs(ws: string | null): RecentVerifs {
+  if (!ws) return recentVerifs("", [], null, normWs, Date.now());
+  const L = readVerifyLedgers(ws);
+  return cachedRead("rv|" + L.key, 60000, () => recentVerifs(L.raw, L.fl, ws, normWs, Date.now()));
+}
+// [UI 개편 묶음 4] 실시간 검증 '회차별 결과' — 지금 지시의 회차 칸(src/ui-live.ts)
+function readLiveRounds(ws: string | null, contract: any): LiveRounds {
+  const cc = !!(contract && contract.harnessMode === "codex-codex");
+  const fb = contract ? Number(cc ? contract.codexVerifyBudget : contract.verifyBudget) : NaN;
+  const fallbackCap = Number.isInteger(fb) && fb >= 0 ? fb : null;
+  const CL = bridgeLib();
+  const jobsDir = path.join(BRIDGE_DIR, "ask-jobs");
+  const base = { verdictsRaw: "", findings: [] as any[], ws, normWs, now: Date.now(), camp: null, jobs: [] as JobHead[], answerOf: () => null, normTitle: (t: string) => t, fallbackCap };
+  if (!ws) return liveRounds(base);
+  try {
+    const L = readVerifyLedgers(ws);
+    let campFile = "";
+    try { if (CL && typeof CL.campaignFileFor === "function") campFile = String(CL.campaignFileFor(ws)); } catch { campFile = ""; }
+    const jobs = readJobHeads(jobsDir).filter((j) => normWs(j.workspace) === normWs(ws));
+    const jobSig = jobs.map((j) => j.id + ":" + j.state).sort().join(",");
+    return cachedRead("lr|" + L.key + "|" + (campFile ? fileCacheKey(campFile) : "-") + "|" + jobSig + "|" + fallbackCap, 60000, () => {
+      let camp: { campaignId: string; count: number; budget: number } | null = null;
+      try { const o = JSON.parse(fs.readFileSync(campFile, "utf8")); if (o && o.schema === "vcamp-1" && typeof o.campaignId === "string" && o.campaignId) camp = { campaignId: o.campaignId, count: Number(o.count), budget: Number(o.budget) }; } catch { camp = null; }
+      const parse = CL && typeof CL.parseFindingsBlock === "function" ? (t: string) => CL.parseFindingsBlock(t) : null;
+      const normTitle = CL && typeof CL.normBacklogTitle === "function" ? (t: string) => String(CL.normBacklogTitle(t)) : (t: string) => t;
+      return liveRounds(Object.assign({}, base, { verdictsRaw: L.raw, findings: L.fl, camp, jobs, answerOf: (id: string) => readAnswer(jobsDir, id, parse), normTitle }));
+    });
+  } catch { return liveRounds(base); }
 }
 // 정찰(3트랙) 비용 판독 — scout-usage.jsonl(러너·ping이 append) → 28일 정찰 방식별 합계. 프로젝트별 원칙 동일.
 function readScoutCosts(ws: string | null, now = Date.now()): ScoutCosts {
@@ -3379,6 +3412,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     live: computeLiveStage(linkedId),
     verifyTimeoutMin: clampVerifyTimeout(links.settings?.verifyTimeoutMin),
     recentVerifs: readRecentVerifs(ws),
+    liveRounds: readLiveRounds(ws, contract),
     verifyStats: readVerifyStats(ws), // 탭2 검증 통계(기간별 분포·전환·히트맵) — 이 폴더(ws) 기준
     codexTokens,                      // 연결 코덱스 세션 누적 토큰(검증 비용 카드)
     implementerTokens,
@@ -6529,6 +6563,7 @@ class Dashboard {
   @media (prefers-reduced-motion: reduce){.attnpulse{animation:none}}
   ${uiThemeCss()}
   ${uiShellCss()}
+  ${uiVerifyCss()}
 </style></head>
 <body><div class="app ${uiAppClass(loadUiPrefs())}" id="appShell">
 <aside class="sidebar">
@@ -6614,66 +6649,96 @@ class Dashboard {
   </section>
   </div><!-- /tab-overview -->
   <div id="tab-verify" class="tab-panel">
-  <div class="hero">
-    <div class="agent claude"><div class="mono c" id="implMono">C</div><div class="nm" id="implName">Claude</div><div class="ro">${t("구현 · implement", "implement")}</div><div class="ro" id="ccActualRo" title="${t("구현 세션 기록의 실제 모델·생각강도", "actual model and effort from the implementer session log")}"></div><div class="ro" id="ccPinRo" title="${t("이 창에서 모델·강도를 고르면 이 프로젝트 값으로 저장돼, 다른 프로젝트에서 바꿔도 다시 열 때 유지됩니다", "Models and effort you pick in this window are saved for this project, so they stay when you reopen it even if another project changes them")}"></div></div>
-    <div class="link" id="linkViz"><div class="bar"></div><div class="emo" id="linkEmo">●</div><div class="st" id="linkState">${t("연결 없음", "Not linked")}</div></div>
-    <div class="agent codex"><div class="mono x">Cx</div><div class="nm">Codex</div><div class="ro">${t("검증 · verify", "verify")}</div><div class="ro" id="cxActualRo" title="${t("연결된 검증 세션 기록의 최근 실제 모델·생각강도", "latest actual model & effort from the linked verify session log")}"></div></div>
-    <div class="agent scout" id="heroScout" style="display:none"><div class="mono s">S</div><div class="nm">${t("탐색자", "Scout")}</div><div class="ro">${t("영향지도 · 3트랙", "impact map · 3-track")}</div><div class="ro" id="scoutActualRo" title="${t("마지막 정찰 실행(지도 생성) — 비용 장부 기준(지도 보관 30장 정리와 무관)", "last scout run (map generation) — from the usage ledger (independent of the 30-map archive pruning)")}"></div></div>
-  </div>
-  <div id="status" class="statusline"></div>
-
-  <div id="liveStrip" class="livestrip" style="display:none">
-    <div class="lsflow">
-      <span class="lsbox claude" id="lsClaude">Claude</span>
-      <span class="lsarrow" id="lsArrow">⟷</span>
-      <span class="lsbox codex" id="lsCodex">Codex</span>
+  <!-- [UI 개편 묶음 4] 목업 Verify 순서 — 칸 이름은 옛 화면 것을 그대로 새 자리에(정보 보존 시험 tests/ui-inventory): liveStrip=단계 표시 · lsClaude/lsCodex/lsArrow=구현·Codex 검증·답 반영 단계 · lsStage=맨 위 아래 줄 · status=담당 칸 아래 줄 · linkViz/linkEmo/linkState=검증 칸의 연결 표시 -->
+  <section class="vnow" aria-label="${t("지금 상태", "Now")}">
+    <h1 class="vh1"><span class="vdot" id="vDot" aria-hidden="true"></span><span id="vHeadline">–</span></h1>
+    <p class="vsub" id="lsStage"></p>
+  </section>
+  <ol class="vsteps" id="liveStrip" aria-label="${t("검증 단계", "Verification steps")}"><li id="lsClaude" class="vstep"><div class="vsd"><span class="vsdot"></span><span class="vsln"></span></div><div class="vsl"></div><div class="vss"></div></li><li id="vStepSel" class="vstep"><div class="vsd"><span class="vsdot"></span><span class="vsln"></span></div><div class="vsl"></div><div class="vss"></div></li><li id="lsCodex" class="vstep"><div class="vsd"><span class="vsdot"></span><span class="vsln"></span></div><div class="vsl"></div><div class="vss"></div></li><li id="lsArrow" class="vstep"><div class="vsd"><span class="vsdot"></span><span class="vsln"></span></div><div class="vsl"></div><div class="vss"></div></li></ol>
+  <section class="vagents" aria-label="${t("담당", "Roles")}">
+    <div class="vcard">
+      <div class="vck">${t("구현", "Implement")}</div>
+      <div class="vcn"><span class="mono c" id="implMono">C</span><span id="implName">Claude</span></div>
+      <div class="vcr" id="ccActualRo" title="${t("구현 세션 기록의 실제 모델·생각강도", "actual model and effort from the implementer session log")}"></div>
+      <div class="vcr" id="ccPinRo" title="${t("이 창에서 모델·강도를 고르면 이 프로젝트 값으로 저장돼, 다른 프로젝트에서 바꿔도 다시 열 때 유지됩니다", "Models and effort you pick in this window are saved for this project, so they stay when you reopen it even if another project changes them")}"></div>
     </div>
-    <div class="lsstage" id="lsStage"></div>
-  </div>
-
-  <h2 class="sec base accent-yellow">${t("Codex 검증 대화", "Codex Verify Conversation")} <span class="sub2">${t("실제 주고받은 내용 — 검증이 진짜 일어났는지 눈으로 확인", "the actual exchange — see for yourself that verification really happened")}</span></h2>
+    <div class="vcard">
+      <div class="vck">${t("검증", "Verify")}</div>
+      <div class="vcn"><span class="mono x">Cx</span><span>Codex</span></div>
+      <div class="vcr" id="cxActualRo" title="${t("연결된 검증 세션 기록의 최근 실제 모델·생각강도", "latest actual model & effort from the linked verify session log")}"></div>
+      <div class="vcr"><span class="link" id="linkViz"><span class="emo" id="linkEmo">●</span><span class="st" id="linkState">${t("연결 없음", "Not linked")}</span></span><span class="vmono" id="vLinkId"></span> · <button type="button" class="linklike" id="vGoSessions">${t("세션·연결", "Sessions")}</button></div>
+    </div>
+    <div class="vcard" id="heroScout" style="display:none">
+      <div class="vck">${t("탐색 · 3트랙일 때만", "Scout · 3-track only")}</div>
+      <div class="vcn"><span class="mono s">S</span><span>${t("탐색자", "Scout")}</span></div>
+      <div class="vcr" id="scoutActualRo" title="${t("마지막 정찰 실행(지도 생성) — 비용 장부 기준(지도 보관 30장 정리와 무관)", "last scout run (map generation) — from the usage ledger (independent of the 30-map archive pruning)")}"></div>
+    </div>
+    <p class="vline statusline" id="status"></p>
+  </section>
+  <section class="vrounds" id="vRoundsSec" aria-label="${t("회차별 결과", "Results by round")}">
+    <div class="vhrow"><h2>${t("회차별 결과", "Results by round")}</h2><span class="vmeta" id="vCampMeta"></span><button type="button" class="linklike" id="vCapLink"></button></div>
+    <div class="vrgrid" id="vRounds"></div>
+    <div class="vrdetail" id="vRoundDetail"><div class="vrsum" id="vRoundSum"></div><div id="vRoundItems"></div></div>
+  </section>
+  <section class="vmore" aria-label="${t("자세히", "Details")}">
+    <div class="vbtns"><button type="button" class="vbtn" id="vConvBtn" aria-expanded="false">${t("전체 대화", "Full conversation")}${UI_ICONS.down}</button><button type="button" class="vbtn" id="vTechBtn" aria-expanded="false">${t("기술 정보", "Technical notes")}${UI_ICONS.down}</button></div>
+    <details id="vConvBox"><summary>${t("Codex 검증 대화", "Codex Verify Conversation")}</summary>
+    <p class="hint">${t("Codex 검증 대화 — 실제 주고받은 내용 그대로예요. 검증이 진짜 일어났는지 눈으로 확인할 수 있어요.", "Codex verify conversation — the actual exchange, as is. See for yourself that verification really happened.")}</p>
   <div id="conv"></div>
+    </details>
+    <pre class="vtech" id="vTech" style="display:none"></pre>
+  </section>
+  <section class="vrec" id="vRecSec" aria-label="${t("기록", "Records")}">
+  <h2>${t("기록", "Records")}</h2>
+  <div class="vreclist">
   <details id="chSec" class="backlog-fold" style="display:none">
-    <summary class="sec accent-rose">${t("근거 재확인 — 인용 판독 되묻기", "Evidence Recheck — re-asking about cited reads")} <span class="sub2" id="chSummary"></span></summary>
+    <summary><span class="vrt9">${t("근거 재확인", "Evidence recheck")}</span><span class="sub2" id="chSummary"></span><span class="chev">${UI_ICONS.chev}</span></summary>
     <div class="card">
+      <div class="hint"><b>${t("인용 판독 되묻기", "Re-asking about cited reads")}</b></div>
       <div class="hint">${t("검증 답이 인용한 파일을 그 검증 기록에서 <b>읽은 흔적으로 확인하지 못하면</b>(노란 '근거 의심' 경고), 브릿지가 같은 검증 세션에 <b>재확인 요청을 최대 1회</b> 보낼 수 있어요(마감 임박·발송할 안전 구간 없음 등이면 안 보냄) — 그 파일의 지정 구간 원문을 되돌려 받아 경고 시점에 봉인해 둔 지문과 대조합니다. <b>전 항목이 일치해야 경고가 자동으로 사라지고</b>, 일부만 일치·불일치·무응답이면 경고가 남아요(검증자가 확인을 놓쳤다는 기록). 그 사이 파일이 바뀌었으면 '판정 불가'로 분류해 억울한 기록을 남기지 않아요. 이 카드는 그 재확인 기록의 열람 전용 — 어떤 판정도 바꾸지 않습니다. 추가 비용: 발송된 경고당 최대 Codex 호출 1회.", "When a cited file <b>shows no read trace</b> in that verification's log (the yellow evidence-suspicion warning), the bridge may send <b>at most one recheck request</b> to the same verifier session (skipped near the deadline or when no safe span can be sent) — asking it to return the raw bytes of a sealed span, compared against the fingerprint frozen at alert time. <b>The warning clears automatically only when every item matches</b>; partial matches, mismatches or no answer keep it (a record that the verifier missed the check). If the file changed in between, it's classed 'indeterminate' — no unfair record. This card is read-only and never changes any verdict. Extra cost: at most one Codex call per dispatched warning.")}</div>
       <div id="chList" style="margin-top:6px"></div>
     </div>
   </details>
 
   <details id="ruleCheckSec" class="backlog-fold" style="display:none">
-    <summary class="sec accent-rose">${t("규칙 자가점검 — 내가 적은 규칙을 구현자가 지켰다고 스스로 적은 기록", "Rule Self-check — what the implementer wrote against your rules")} · <span class="sub2" id="rcSummary"></span></summary>
+    <summary><span class="vrt9">${t("규칙 자가점검", "Rule self-check")}</span><span class="sub2" id="rcSummary"></span><span class="chev">${UI_ICONS.chev}</span></summary>
     <div class="card">
+      <div class="hint"><b>${t("내가 적은 규칙을 구현자가 지켰다고 스스로 적은 기록", "What the implementer wrote against your rules")}</b></div>
       <div class="hint">${t("체크리스트 옵션이 켜져 있으면 구현자는 답을 끝낼 때 규칙마다 '준수/위반/해당없음+근거' 한 줄을 적어야 합니다(안 적으면 규칙 원문을 다시 받고 돌아감). 하네스는 내용을 판정하지 않고 <b>적었는지만</b> 봅니다 — 아래는 최근 30턴의 자가 기록 집계(위반 표기는 허용·미기재=상한 해제로 끝난 턴). 판단은 사용자 몫입니다.", "With the checklist option on, the implementer must end each reply with one line per rule (complies/violated/n/a + reason); otherwise the rules are resent and the reply is bounced. The harness never judges content — only whether the lines exist. Below: the last 30 turns of self-reports (violated is allowed; missing = turn ended by the repeat cap). Judgment is yours.")}</div>
       <div id="rcList" style="margin-top:6px"></div>
     </div>
   </details>
 
   <details id="closeoutSec" class="backlog-fold" style="display:none">
-    <summary class="sec accent-rose">${t("검증 상한 마감 기록 — 검증 횟수를 다 쓴 작업을 구현 담당이 어떻게 정리했는지", "Verification Cap Closeouts — how the implementer wrapped up work that used every verification round")} · <span class="sub2" id="coSummary"></span></summary>
+    <summary><span class="vrt9">${t("상한 마감 기록", "Cap closeouts")}</span><span class="sub2" id="coSummary"></span><span class="chev">${UI_ICONS.chev}</span></summary>
     <div class="card">
+      <div class="hint"><b>${t("검증 횟수를 다 쓴 작업을 구현 담당이 어떻게 정리했는지", "How the implementer wrapped up work that used every verification round")}</b></div>
       <div class="hint">${t("검증 횟수를 다 쓰면 구현 담당은 마지막 검증 지적을 <b>고친 것 · 반박해 닫은 것 · 보관함으로 옮긴 것 · 사용자 결정이 필요한 것</b>으로 나눠 이 기록으로 제출해요. 답 화면에는 요약 한 줄만 남고 자세한 내용은 여기 있어요. 이 기록은 <b>검증 통과가 아니에요</b> — 응답을 마칠 때 지금 상태로 다시 검사되고, 제출 뒤 파일이 바뀌거나 보관함·결정 목록이 바뀌면 다시 제출해야 끝나요.", "When every verification round is used, the implementer sorts the last findings into <b>fixed · rebutted and closed · moved to the parking lot · needs your decision</b> and submits this record. The reply shows only a one-line summary; the details are here. This record is <b>not a verification pass</b> — it is checked again against the current state when the reply finishes, and must be resubmitted if files change afterwards or the parking lot / decision list changes.")}</div>
       <div id="coList" style="margin-top:6px"></div>
     </div>
   </details>
 
   <details id="decisionsSec" class="backlog-fold" style="display:none">
-    <summary class="sec accent-rose">${t("결정 장부 — 사용자가 정할 것", "Decision Ledger — for you to decide")} · <span class="sub2" id="dcSummary"></span></summary>
+    <summary><span class="vrt9">${t("결정 장부", "Decision ledger")}</span><span class="sub2" id="dcSummary"></span><span class="chev">${UI_ICONS.chev}</span></summary>
     <div class="card">
+      <div class="hint"><b>${t("사용자가 정할 것", "For you to decide")}</b></div>
       <div class="hint">${t("구현자가 스스로 정할 수 없는 것만 여기 올라와요(제품 방향·위험 감수·범위). 각 항목의 <b>답하기</b> 줄 명령으로 고르거나 '네가 정해라'로 넘기면 다음 검증부터 반영돼요 — 이 카드는 읽기 전용(이 PC 로컬 장부).", "Only what the implementer cannot decide alone lands here (product direction, accepted risk, scope). Answer with the <b>answer</b> command in each item (choose, or delegate); it applies from the next verification — this card is read-only (local ledger).")}</div>
       <div id="dcList" style="margin-top:6px"></div>
     </div>
   </details>
 
   <details id="backlogSec" class="backlog-fold" style="display:none">
-    <summary class="sec accent-rose">${t("검증 확장 제안·판단 대기 — 보관함", "Verification-expansion Proposals & Pending Judgments — parking lot")} <span class="sub2">${t("핵심 프로필 전용", "core profile only")}</span> · <span class="sub2" id="blSummary"></span></summary>
+    <summary><span class="vrt9">${t("보관함", "Parking lot")}</span><span class="sub2" id="blSummary"></span><span class="chev">${UI_ICONS.chev}</span></summary>
     <div class="card">
+      <div class="hint"><b>${t("검증 확장 제안·판단 대기 — 핵심 프로필 전용", "Verification-expansion proposals & pending judgments — core profile only")}</b></div>
       <div class="hint">${t("<b>핵심 프로필 전용</b> — 무결성 프로필 검증에서는 지적이 여기로 유입되지 않아요(자동 등록·기록 규약 모두 핵심 전용 — 직접 명령으로 수동 등록만 가능). 검증이 낸 지적 중 <b>이번 작업 범위를 넘는 제안</b>(새 시나리오 방어·구조 재설계·커버리지 확장 등)이 여기 보관돼요 — 이론적 구멍을 계속 메우는 무한 검증 루프를 끊기 위한 주차장입니다(핵심 프로필 v2.4). <b>보관 항목엔 갚을 의무가 없고</b>, 채택할 때만 작업이 됩니다. 사용자 판단을 기다리도록 승격된 [주의] 항목도 여기에 함께 기록돼요. 즉시 고칠 자명한 보완([보완])은 애초에 여기 들어오지 않아요(그 루프에서 바로 반영). '검토 기한' 표시는 오래됐거나(30일+) 자주 재발견(3회+)된 항목 — 기한이 아니라 '채택 후보로 한번 살펴보라'는 환기예요.", "<b>Core profile only</b> — integrity-profile verifications never feed this parking lot (both auto-record and the recording protocol are core-only; manual CLI registration is the only other way in). Findings that go <b>beyond this work's scope</b> (new scenario hardening, redesign proposals, coverage expansion) are parked here — a parking lot that cuts the endless loop of patching theoretical holes (core profile v2.4). <b>Parked items carry no repayment duty</b>; they become work only when adopted. '[caution]' items escalated to await your judgment are also recorded here. Obvious mechanical notes ([notes]) never land here (they are applied in-loop). 'review due' marks old (30d+) or often-rediscovered (3×+) items — not a deadline, just a nudge to consider adoption.")}</div>
       <div id="blList" style="margin-top:6px"></div>
       <div class="hint">${t("처분은 CLI: <code>" + bridgeCmd("codex-bridge.js") + " backlog done|dismiss &lt;id&gt;</code> · 목록: <code>backlog list</code> · 이 카드는 읽기 전용(이 PC 로컬 장부)", "Dispose via CLI: <code>" + bridgeCmd("codex-bridge.js") + " backlog done|dismiss &lt;id&gt;</code> · list: <code>backlog list</code> · this card is read-only (local ledger of this PC)")}</div>
     </div>
   </details>
 
+  </div><!-- /vreclist -->
+  </section>
   </div><!-- /tab-verify -->
   <div id="tab-setup" class="tab-panel">
   <div class="setup-modes">
@@ -7849,7 +7914,9 @@ class Dashboard {
   // 개요·상단 줄 — 함수 원문은 src/ui-shell.ts(시험이 같은 함수를 직접 부른다). renderOverview 를 합산 함수 바로 뒤에 두어 합산 함수만 잘라 시험할 수 있게 한다.
   function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }
   ${overviewScript()}
+  ${verifyScript()}
   bindShellOnce();
+  bindVerifyOnce();
   // 화면 테마 — 목록은 src/ui-theme.ts 가 단일 출처(JSON 주입). 적용은 #appShell 클래스뿐이고 색은 CSS 가 맡는다.
   var UI_THEMES = ${JSON.stringify(UI_THEMES.map((x) => ({ id: x.id, scheme: x.scheme })))};
   var UI_ACCENT_IDS = ${JSON.stringify(UI_ACCENTS.map((x) => x.id))};
@@ -8523,7 +8590,7 @@ class Dashboard {
           msn.textContent=T("⚠ 자동 전환됨: ","⚠ Auto-switched: ")+mLbl(msw.from)+" → "+mLbl(msw.to)+T(" · 질문 시작 호스트 기준 · 의도와 다르면 위 버튼으로 되돌리세요"," · prompt-host rule · revert with the buttons above if unintended");
           msn.style.display=""; } else msn.style.display="none"; });
       $("heroTitle").textContent=cc?T("Codex ⇄ Codex 구현·검증","Codex ⇄ Codex implement & verify"):T("Claude ⇄ Codex 자동 연결·검증","Claude ⇄ Codex auto link & verify");
-      $("implMono").textContent=cc?"Cx":"C";$("implName").textContent=cc?"Codex":"Claude";$("lsClaude").textContent=cc?T("Codex 구현","Codex implementer"):"Claude";
+      $("implMono").textContent=cc?"Cx":"C";$("implName").textContent=cc?"Codex":"Claude"; // 단계 표시 1칸(lsClaude)의 이름은 renderVerifyV2 가 운용 방식에 따라 쓴다(묶음 4)
       $("implRulesTitle").textContent=ccCard?T("Codex 구현 규칙","Codex Implementer Rules"):T("Claude 규칙","Claude Rules");
       $("implRulesTo").textContent=ccCard?T("→ 구현 Codex에게","→ to implementer Codex"):T("→ Claude에게","→ to Claude");
       $("implRulesDesc").textContent=ccCard?T("구현 Codex가 지킬 행동규칙 — 검증 역할과 별개","Behavior rules for the implementer Codex — separate from the verifier role"):T("Claude가 지킬 행동규칙 — 검증과 별개","Behavior rules Claude must follow — separate from verification");
@@ -9947,19 +10014,9 @@ class Dashboard {
         if (pinD.items.length) { const unpinB = el("button","linklike",T(" 풀기"," unpin")); unpinB.style.padding = "0 0 0 4px"; unpinB.style.fontSize = "12px"; unpinB.addEventListener("click", function(){ vscode.postMessage({type:"ccUnpin", ws:d.workspace||""}); }); pinRo.appendChild(unpinB); }
       }
     }
-    // statusline: 검증 모드 배지 + 연결 요약
-    const st = $("status"); st.replaceChildren();
+    // [UI 개편 묶음 4] 담당 칸 아래 줄: 작업 폴더 · 연결 세션 주제 · 전체 번호(검증 모드는 상단 칩) — src/ui-verify.ts vStatusLine
     const vm = (d.contract && (d.contract.harnessMode==="codex-codex" ? d.contract.codexVerifyMode : d.contract.verifyMode)) || "off"; // 현재 운용 모드의 슬롯 스위치(분리 2026-07-15)
-    const vmTxt = (UI_EN ? {off:"verify off", code:"verify on code change", plancode:"verify on plan+code", always:"verify every turn"} : {off:"검증 꺼짐", code:"코드 변경 시 검증", plancode:"플랜+코드 검증", always:"모든 턴 검증"})[vm] || vm;
-    st.appendChild(el("span","badge b-"+vm, vmTxt));
-    if (d.workspace) st.appendChild(el("span","wschip", d.workspace));
-    if (!d.workspace) st.appendChild(el("span","muted",T("· 워크스페이스가 열려있지 않음","· no workspace open")));
-    else if (linked) {
-      st.appendChild(el("span","muted","· " + (d.linkedSnippet || T("(주제 미상)","(topic unknown)"))));
-      st.appendChild(el("span","id", d.linkedId));
-    } else {
-      st.appendChild(el("span","muted",T("· 아래에서 Codex 세션을 골라 연결 (미연결 시 ask는 보고만)","· pick a Codex session below to link (unlinked ask only reports)")));
-    }
+    safe(function(){ vStatusLine(d, linked); });
     const cws = $("cwsLabel"); if (cws) cws.textContent = d.workspace ? (T("검증 세션 선택 → ","verifier selection → ") + d.workspace + T(" 에 연결","")) : T("열린 워크스페이스 없음","no workspace open");
     safe(function(){
       const cc=d.contract&&d.contract.harnessMode==="codex-codex";
@@ -10088,25 +10145,8 @@ class Dashboard {
     }
     });
 
-    // 검증 진행 스트립: 라이브 단계가 있으면 [Claude]⟷[Codex] 방향+활성 박스+단계칩. (완료/대기면 숨김)
-    safe(function(){
-    const ls = $("liveStrip");
-    if (ls) {
-      const lv = d.live;
-      if (!lv || lv.key === "done") { ls.style.display="none"; }
-      else {
-        const toCodex = (lv.key === "codex-req" || lv.key === "codex-gen");
-        const toClaude = (lv.key === "rejudge");
-        $("lsArrow").textContent = toCodex ? T("▶▶▶ 검증중","▶▶▶ verifying") : toClaude ? T("반영중 ◀◀◀","applying ◀◀◀") : "⟷";
-        $("lsArrow").className = "lsarrow " + (toCodex ? "tocodex" : toClaude ? "toclaude" : "");
-        $("lsClaude").className = "lsbox claude" + ((lv.key==="claude"||toClaude) ? " on" : "");
-        $("lsCodex").className = "lsbox codex" + (toCodex ? " on" : "");
-        const sg = $("lsStage"); sg.replaceChildren();
-        sg.appendChild(el("span","lschip "+lv.key, lv.label + (lv.round>1 ? T(" · "+lv.round+"라운드"," · round "+lv.round) : "")));
-        ls.style.display="";
-      }
-    }
-    });
+    // [UI 개편 묶음 4] 진행 표시는 실시간 검증 맨 위 상태·단계 표시로 — 옛 진행 띠 자리에서 같은 갱신마다 부른다(src/ui-verify.ts)
+    safe(function(){ renderVerifyV2(d); });
 
     const conv = $("conv"); conv.replaceChildren();
     if (!d.linkedId) conv.appendChild(el("div","card muted",T("아직 연결된 Codex 세션이 없어요. 아래에서 세션을 연결하면, 구현↔검증으로 실제 주고받은 대화가 여기에 그대로 표시됩니다(눈으로 검증 확인).","No Codex session linked yet. Link one below and the actual implement↔verify exchange shows here (verify with your own eyes).")));

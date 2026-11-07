@@ -8,6 +8,7 @@ declare function T(ko: string, en: string): string;
 declare function el(tag: string, cls?: string | null, text?: string | null): any;
 declare function $(id: string): any;
 declare function decideActs(d: any): any[];
+declare function vGoRound(camp: string | null, no: number | null): void;
 declare function lblVM(vm: string): string;
 declare function gotoEl(t: any): void;
 declare function flashNode(n: any): void;
@@ -244,7 +245,7 @@ export function ovRecentRows(d: any): void {
     // 장부만으로 등급을 알 수 없는 지적이 섞이면(tagsUncertain) 막는 지적 수를 말하지 않고 지적 수만
     row.appendChild(el("span", "vm", r.blockers > 0 && !r.tagsUncertain ? T("막는 지적 " + r.blockers + "건", r.blockers + " blocking") : (r.findings > 0 ? T("지적 " + r.findings + "건", r.findings + " finding(s)") : "")));
     row.appendChild(el("span", "va", uiAgo(r.ts)));
-    row.addEventListener("click", () => uiGoTab("verify", "#conv"));
+    row.addEventListener("click", () => { if (typeof vGoRound === "function") vGoRound(r.campaignId || null, r.round || null); else uiGoTab("verify", "#conv"); }); // 그 회차로 바로(묶음 4 · src/ui-verify.ts)
     box.appendChild(row);
   });
 }

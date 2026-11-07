@@ -303,7 +303,7 @@ console.log("[7] 웹뷰에 들어가는 함수 원문 — 이 파일의 다른 �
   const s = stage("ko");
   fns.renderOverviewV2(base({ decisions: { open: 1, items: [] } }));
   ok(txt(s.byId.ovHeadline) === "정할 것이 1건 있어요", "원문만으로 실행해도 같은 결과");
-  ok(src.includes("function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }\n  ${overviewScript()}\n  bindShellOnce();") && src.includes("  ${uiThemeCss()}\n  ${uiShellCss()}\n</style></head>"), "extension.ts 가 함수 원문·골격 CSS 를 넣음");
+  ok(src.includes("function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }\n  ${overviewScript()}\n  ${verifyScript()}\n  bindShellOnce();\n  bindVerifyOnce();") && src.includes("  ${uiThemeCss()}\n  ${uiShellCss()}\n  ${uiVerifyCss()}\n</style></head>"), "extension.ts 가 함수 원문·골격 CSS 를 넣음(개요·실시간 검증)");
 }
 
 console.log("[8] 화면 틀 — 메뉴·상단·개요 칸");
@@ -313,7 +313,7 @@ console.log("[8] 화면 틀 — 메뉴·상단·개요 칸");
   ok(ov.indexOf('id="ovHeadline"') < ov.indexOf('id="ovCardsSec"') && ov.indexOf('id="ovCardsSec"') < ov.indexOf('id="ovStrip"') && ov.indexOf('id="ovStrip"') < ov.indexOf('id="ovMapRow"'), "순서=지금 상태 → 정할 것 → 지난 검증 기록 → 이 프로젝트(목업 Main·OverviewAction)");
   ok(/<details id="ovRulesRow">[\s\S]*id="ovRulesFlow"[\s\S]*<\/details>/.test(ov) && /<details id="ovMemRow">[\s\S]*id="ovMemory"[\s\S]*<\/details>/.test(ov), "수칙 4칸·실린 기억 원문은 줄을 눌러 펼침(정보 보존)");
   ok(src.includes('<span id="bannerHome" hidden></span>'), "경보 띠 원래 자리 표식");
-  ok(/recentVerifs: readRecentVerifs\(ws\),/.test(src) && /cachedRead\("rv\|" \+ normWs\(ws\) \+ "\|" \+ fileCacheKey\(VERDICTS_FILE\) \+ "\|" \+ \(fFile \? fileCacheKey\(fFile\) : "-"\)/.test(src), "상태 자료=두 장부(두 파일이 안 바뀌면 다시 읽지 않음)");
+  ok(/recentVerifs: readRecentVerifs\(ws\),/.test(src) && /const key = normWs\(ws\) \+ "\|" \+ fileCacheKey\(VERDICTS_FILE\) \+ "\|" \+ \(fFile \? fileCacheKey\(fFile\) : "-"\);\n  return cachedRead\("vl\|" \+ key/.test(src) && /cachedRead\("rv\|" \+ L\.key/.test(src), "상태 자료=두 장부(두 파일이 안 바뀌면 다시 읽지 않음 · 실시간 검증과 같은 판독)");
 }
 
 // ── 실제 장부 파일로 확장을 띄워 상태 자료 확인 ──

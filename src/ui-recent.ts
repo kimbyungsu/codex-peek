@@ -9,6 +9,7 @@ export type RecentVerifRow = {
   verdict: RecentVerdict;     // 실효 판정(기계 판독 정정이 있으면 그 값 — 통계 화면과 같은 권위)
   round: number | null;       // 이 지시 안의 검증 회차
   budget: number | null;      // 그 지시의 회차 상한(0=무제한 · null=모름)
+  campaignId: string | null;  // 그 지시(캠페인) — 개요 줄을 누르면 실시간 검증의 그 회차로 간다
   title: string;              // 그 회차의 첫 지적 제목(막는 지적 먼저) — 없으면 빈 문자열
   findings: number;           // 그 회차에 나온 지적 수(처음 나온 것+다시 나온 것)
   blockers: number;           // 그중 막는 지적(blocker)으로 확인된 수
@@ -40,7 +41,40 @@ export function recentVerifs(verdictsRaw: string, findings: any[], ws: string | 
   }
   picked.sort((a, b) => a.ts - b.ts || a.seq - b.seq);
   const last = picked.slice(-Math.max(1, limit));
+  const roundOf = findingsByRound(findings);
 
+  const out: RecentVerifs = { rows: [], counts: { pass: 0, notes: 0, hold: 0, fail: 0, none: 0 } };
+  for (const { ts, o } of last) {
+    const verdict = effectiveVerdict(o);
+    const round = Number.isInteger(o.verifyRound) && o.verifyRound > 0 ? o.verifyRound : null;
+    const budget = Number.isInteger(o.budget) && o.budget >= 0 ? o.budget : null;
+    const campaignId = typeof o.campaignId === "string" && o.campaignId ? o.campaignId : null;
+    const sum = summarizeRound(campaignId !== null && round !== null ? roundOf(campaignId, round) : []);
+    out.rows.push({ ts, verdict, round, budget, campaignId, title: sum.title, findings: sum.findings, blockers: sum.blockers, tagsUncertain: sum.tagsUncertain });
+    if (verdict === "pass") out.counts.pass++;
+    else if (verdict === "pass-notes") out.counts.notes++;
+    else if (verdict === "inconclusive") out.counts.hold++;
+    else if (verdict === "fail") out.counts.fail++;
+    else out.counts.none++;
+  }
+  return out;
+}
+
+// 실효 판정 — 기계 판독 정정이 있으면 그 값(통계 화면과 같은 권위) · 모르는 값은 null
+export function effectiveVerdict(o: any): RecentVerdict {
+  const raw = String((o && (o.machineEffective || o.verdict)) || "");
+  return KNOWN.has(raw) ? (raw as RecentVerdict) : null;
+}
+
+export type RoundFinding = { findingId: string; title: string; tag: string | null };
+// 한 회차의 지적 목록 요약 — 첫 지적 제목(막는 지적 먼저)·지적 수·막는 지적 수·등급 모름 여부
+export function summarizeRound(list: RoundFinding[]): { title: string; findings: number; blockers: number; tagsUncertain: boolean } {
+  const first = list.slice().sort((a, b) => (TAG_RANK[String(a.tag)] ?? 9) - (TAG_RANK[String(b.tag)] ?? 9))[0];
+  return { title: first ? String(first.title || "").trim() : "", findings: list.length, blockers: list.filter((f) => f.tag === "blocker").length, tagsUncertain: list.some((f) => f.tag === null) };
+}
+
+// 지적 계보 장부(이 폴더 것)를 캠페인·회차별 지적 목록으로 — 처음 나온 것+다시 나온 것, 같은 지적은 한 번(등급은 지적마다 그 회차 값)
+export function findingsByRound(findings: any[]): (campaignId: string, round: number) => RoundFinding[] {
   const recs = (Array.isArray(findings) ? findings : []).filter((r) => r && typeof r.campaignId === "string" && Number.isFinite(Number(r.round)));
   const idKey = (camp: string, id: string) => camp + "|" + id;
   const roundKey = (r: any) => r.campaignId + "#" + Number(r.round);
@@ -103,23 +137,9 @@ export function recentVerifs(verdictsRaw: string, findings: any[], ws: string | 
     }
   }
 
-  const out: RecentVerifs = { rows: [], counts: { pass: 0, notes: 0, hold: 0, fail: 0, none: 0 } };
-  for (const { ts, o } of last) {
-    const raw = String(o.machineEffective || o.verdict || "");
-    const verdict: RecentVerdict = KNOWN.has(raw) ? (raw as RecentVerdict) : null;
-    const round = Number.isInteger(o.verifyRound) && o.verifyRound > 0 ? o.verifyRound : null;
-    const budget = Number.isInteger(o.budget) && o.budget >= 0 ? o.budget : null;
-    const fs9 = (typeof o.campaignId === "string" && round !== null) ? (byRound.get(o.campaignId + "#" + round) || []) : [];
-    const seen = new Set<string>(); const uniq: any[] = [];
-    for (const f of fs9) { const id = String(f.findingId || f.title || ""); if (seen.has(id)) continue; seen.add(id); uniq.push(f); }
-    const blockers = uniq.filter((f) => f.tag === "blocker");
-    const first = uniq.slice().sort((a, b) => (TAG_RANK[String(a.tag)] ?? 9) - (TAG_RANK[String(b.tag)] ?? 9))[0];
-    out.rows.push({ ts, verdict, round, budget, title: first ? String(first.title || "").trim() : "", findings: uniq.length, blockers: blockers.length, tagsUncertain: uniq.some((f) => f.tag === null) });
-    if (verdict === "pass") out.counts.pass++;
-    else if (verdict === "pass-notes") out.counts.notes++;
-    else if (verdict === "inconclusive") out.counts.hold++;
-    else if (verdict === "fail") out.counts.fail++;
-    else out.counts.none++;
-  }
-  return out;
+  return (campaignId: string, round: number): RoundFinding[] => {
+    const seen = new Set<string>(); const uniq: RoundFinding[] = [];
+    for (const f of byRound.get(campaignId + "#" + round) || []) { const id = String(f.findingId || f.title || ""); if (seen.has(id)) continue; seen.add(id); uniq.push(f); }
+    return uniq;
+  };
 }
