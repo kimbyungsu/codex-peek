@@ -39,7 +39,7 @@ ok(ext.includes("달라지는 것:") && ext.includes("유지되는 것:") && ext
   "ko/en 모달에 변경점과 유지점 명시");
 
 console.log("[3] 화면 계약 — 충돌만 선택·조사 정보·복구 2단");
-ok(ext.includes('id="intentBox"') && ext.includes("MAP 대기 선택") && ext.includes("MAP choices & recovery"),
+ok(ext.includes('id="intentBox"') && ext.includes("MAP 대기 선택") && ext.includes("Project Map choices & recovery"),
   "3트랙 대시보드 구역 ko/en");
 ok(ext.includes("conflictCards") && ext.includes("information") && ext.includes("조사 필요(선택 버튼 없음)") && ext.includes("서로 반대인 정책"),
   "반대 정책은 선택 카드·조사 항목은 정보 행");

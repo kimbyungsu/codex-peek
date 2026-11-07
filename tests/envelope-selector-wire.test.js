@@ -356,7 +356,7 @@ async function runWorkerAndWait(file, ms) {
     assert.ok(!/\.filter\(\(x: any\) => typeof x === "string" && \/\^\[0-9a-f\]\{16\}\$\/\.test\(x\)\)\.slice\(0, 12\)/.test(ext) && ext.includes("한 초안에 최대 96건"), "★13건+ 올림이 '형식 오류'로 위장되던 slice(0,12) 잔재 제거+정직한 상한 문구(4d 실보고 버그)");
     assert.ok(ext.includes("도장이 따로 필요해요"), "혼합 요청=호스트 순서 안내 유지(형식 오류로 위장 금지 — 재편 B: 새 표면은 혼합을 만들지 않지만 방어는 존속)");
     assert.ok(ext.includes("readVerifyEnvelopeArchive(repo9)") && ext.includes("arc?: { state: string; count: number; max: number }"), "서고 현황(arc) 카드 동봉+상태 타입");
-    assert.ok(ext.includes("d.live.round>0 ?") && !ext.includes("d.live.round||1") && !ext.includes("(d.live.round || 1)"), "★round 0='회차 1' 오표기 금지(선별/준비 표기 — 확인검증 blocker)");
+    { const shell9 = fs.readFileSync(path.join(__dirname, "..", "src", "ui-shell.ts"), "utf8"); assert.ok(shell9.includes("live.round > 0 ?") && !/round\s*\|\|\s*1/.test(ext + shell9), "★round 0='회차 1' 오표기 금지(선별/준비 표기 — 확인검증 blocker · 개요·메뉴 배지=src/ui-shell.ts)"); }
     assert.ok(ext.includes("lib.phaseFileFor === \"function\"") , "진행 판독=이 창 ws 전용 기록 우선(타 프로젝트 덮어쓰기 소거 봉합)");
     t("extension 결선 소스 핀: selecting 라벨·목적지 세그·혼합 거부·서고 현황·round0 표기·ws별 진행 판독");
   }

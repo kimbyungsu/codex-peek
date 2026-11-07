@@ -290,7 +290,7 @@ console.log("[6] 상시 표출(2026-08-16 사용자 결정) — '사람 조치�
   ok(/humanAction: enrichHumanActionState\(job9, rvSnap, c9\.st, g9, gJob0\)/.test(ext), "상태 계산 — 게이트+판정 결속 함수 단일 호출(같은 푸시 준비 스냅샷+현재·job 결속 grant)");
   ok(!/optedIn0 \?/.test(ext), "선게이트 삼항식 잔재 0(판정을 가리는 경로 소멸)");
   ok(/mapReadiness: \(rvSnap = /.test(ext), "준비 스냅샷 보관(재계산 없이 같은 값 사용)");
-  ok(/var acts9=decideActs\(d\);/.test(ext), "개요가 순수 합산 함수를 실제로 사용");
+  ok(/const acts = decideActs\(d\);/.test(fs.readFileSync(path.join(ROOT, "src", "ui-shell.ts"), "utf8")) && ext.includes("function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }"), "개요가 순수 합산 함수를 실제로 사용(개요 렌더=src/ui-shell.ts)");
 }
 
 console.log(`결과: ${pass} 통과 / ${fail} 실패`);

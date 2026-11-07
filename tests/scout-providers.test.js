@@ -227,9 +227,9 @@ ok(extP6b.includes('if (ev.data.target === "scoutCodex") scLock(false);'), "잠�
 ok(extP6b.includes("전역 설정(모든 프로젝트 공통)이고") && extP6b.includes("Global (shared by all projects)"), "전역 명시 ko/en(사용자 결정 — 프로젝트별 분리 안 함)");
 // 2026-07-28: 사용량 카드가 같은 값을 재사용해 판독을 const 하나로 묶었다 — 실리는 값은 동일(readScoutCodexPrefsExt 산출물).
 ok(extP6b.includes("const scoutCodexPrefs = readScoutCodexPrefsExt()") && /\n\s*scoutCodex: scoutCodexPrefs,/.test(extP6b), "payload에 현재값(비밀 아님 — 그대로 표시·판독은 한 곳)");
-ok(extP6b.includes("모델·추론 강도 옵션은 ⚙️ 고급설정에 있어요") && extP6b.includes("options live in ⚙️ Advanced"), "대시보드 codex 선택 시 고급설정 안내(사용자 제안 채택)");
+ok(extP6b.includes("모델·추론 강도 옵션은 ⚙️ 설정에 있어요") && extP6b.includes("options live in ⚙️ Settings"), "대시보드 codex 선택 시 고급설정 안내(사용자 제안 채택)");
 // 2026-07-23 사용자 요청 ③ — 탐색 담당에서 고급설정 원클릭 이동(딥시크 무키/유키·코덱스 3분기 전부)
-ok((extP6b.match(/note\.appendChild\(advBtn\(\)\)/g) || []).length === 4 && extP6b.includes("⚙️ 고급설정 열기") && extP6b.includes("⚙️ Open Advanced"), "고급설정 바로가기 버튼 — 딥시크(키 유/무)·코덱스 3분기+재클릭 안내까지 4곳");
+ok((extP6b.match(/note\.appendChild\(advBtn\(\)\)/g) || []).length === 4 && extP6b.includes("⚙️ 설정 열기") && extP6b.includes("⚙️ Open Settings"), "고급설정 바로가기 버튼 — 딥시크(키 유/무)·코덱스 3분기+재클릭 안내까지 4곳");
 ok(extP6b.includes('.tabbtn[data-tab=\\"adv\\"]'), "바로가기=탭 버튼 로컬 클릭(호스트 왕복 없음)");
 ok(extP6b.includes('if(arm==="deepseek"||arm==="codex") note.appendChild(advBtn());'), "재클릭(이미 선택됨) 안내가 바로가기를 지우지 않게 재부착(1차 blocker③)");
 ok(extP6b.includes("(편집 중 값 · 현재 목록에 없음)") && extP6b.includes("(editing · not in current list)"), "dirty 편집값도 목록 밖 보존 옵션(캐시 갱신으로 빈 값 강등→오저장 차단 — 1차 blocker① ab-2)");

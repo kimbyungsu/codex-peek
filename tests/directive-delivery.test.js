@@ -230,7 +230,9 @@ t("소스 계약 — 이어 쓰기/새 세션 배선 순서·판정 하단 상�
   const wsEmpty = fs.mkdtempSync(path.join(os.tmpdir(), "dlv-empty-"));
   assert.strictEqual(CB.v2DirectiveFor(wsEmpty, "ko"), CB.v2StaticDirective("ko"), "no data → v2 directive = static prose only (byte-identical to before)");
   const ext = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
-  assert.ok(ext.includes('dl9.indexOf("[규약 전달]")===0') && ext.includes("규약 전문 전송") && ext.includes("directives not resent"), "dashboard card title + overview badge derive from the same status line");
+  // [화면 개편 묶음 3 · 2026-11-07] 개요 기록 줄은 요청문 첫머리 대신 첫 지적 제목을 보여 준다(docs/UI-REDESIGN-2026-11-07.md §4-1) —
+  // 전달 상태 줄('[규약 전달] … 전문 전송/재전송 없음')은 실시간 검증 접힘 제목에 같은 문자열 그대로 남는다.
+  assert.ok(ext.includes('dl9.indexOf("[규약 전달]")===0') && ext.includes("접힘 제목에 그대로 병기"), "dashboard card title derives from the same status line (Live Verify fold title keeps the full delivery line)");
 });
 
 delete process.env.CODEX_BRIDGE_ASK_JOB_ID;

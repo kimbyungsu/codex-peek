@@ -109,7 +109,7 @@ const readmeEn = fs.readFileSync(path.join(ROOT, "docs", "README.en.md"), "utf8"
 ok(/단방향 16자리 저장소 키/.test(privacy) && /프롬프트·응답·오류 전문은 저장하지/.test(privacy), "PRIVACY — 새 사용량 행은 원 경로·본문·오류 전문을 저장하지 않음");
 ok(/시작·실행 종결·고유 작업 세대 종결/.test(privacy) && /“종료 기록 없음”/.test(privacy), "PRIVACY — 자동 실행 기록 종류와 중단 비단정");
 ok(/화면은 28일만 집계/.test(readmeKo) && /2트랙에서는 카드뿐 아니라 두 통계 파일과 지도 판독도 실행하지/.test(readmeKo), "README ko — 기간과 2트랙 0판독");
-ok(/screen covers 28 days, logs are kept for 60 days/.test(readmeEn) && /two statistics logs and Project MAP reader are not read/.test(readmeEn), "README en — 같은 기간과 2트랙 0판독");
+ok(/screen covers 28 days, logs are kept for 60 days/.test(readmeEn) && /two statistics logs and Project Map reader are not read/.test(readmeEn), "README en — 같은 기간과 2트랙 0판독");
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

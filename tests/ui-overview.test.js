@@ -1,0 +1,314 @@
+// 화면 개편 묶음 2·3(메뉴·상단·개요 — docs/UI-REDESIGN-2026-11-07.md) — 계산 함수와 웹뷰 함수를 빌드 산출물에서 직접 불러 실제로 실행한다.
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const Module = require("module");
+
+const ROOT = path.join(__dirname, "..");
+const UR = require(path.join(ROOT, "out", "ui-recent.js"));
+const US = require(path.join(ROOT, "out", "ui-shell.js"));
+const src = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8").replace(/\r\n?/g, "\n");
+const outExt = fs.readFileSync(path.join(ROOT, "out", "extension.js"), "utf8");
+
+let pass = 0, fail = 0;
+const ok = (c, n) => { (c ? pass++ : fail++); console.log((c ? "  ✅ " : "  ❌ ") + n); };
+process.on("uncaughtException", (e) => { console.error("시험 코드 예외:", e && e.stack); process.exit(2); });
+
+const normWs = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const now = Date.parse("2026-11-07T12:00:00Z");
+const iso = (minAgo) => new Date(now - minAgo * 60000).toISOString();
+const line = (o) => JSON.stringify(o);
+
+console.log("[1] 지난 검증 기록 계산 — 검증 장부 × 지적 계보 장부");
+{
+  const ws = "D:\\work\\proj";
+  const rows = [
+    line({ ts: iso(50), workspace: "d:/work/proj", outcome: "accepted", verdict: "fail", campaignId: "c1", verifyRound: 1, budget: 5 }),
+    line({ ts: iso(40), workspace: "D:\\work\\proj\\", outcome: "accepted", verdict: "fail", campaignId: "c1", verifyRound: 2, budget: 5 }),
+    line({ ts: iso(35), workspace: "d:/other", outcome: "accepted", verdict: "pass", campaignId: "x", verifyRound: 1 }),
+    line({ ts: iso(30), workspace: "d:/work/proj", outcome: "run-error", verdict: "fail", campaignId: "c1", verifyRound: 3 }),
+    "{깨진 줄",
+    line({ ts: iso(20), workspace: "d:/work/proj", verdict: "pass-notes", machineEffective: "fail", campaignId: "c2", verifyRound: 1, budget: 0 }),
+    line({ ts: iso(10), workspace: "d:/work/proj", outcome: "accepted", verdict: "pass", campaignId: "c1", verifyRound: 3, budget: 5 }),
+    line({ ts: iso(-60), workspace: "d:/work/proj", outcome: "accepted", verdict: "pass", campaignId: "c9", verifyRound: 1 }),
+    line({ ts: iso(5), workspace: "d:/work/proj", outcome: "accepted", verdict: "weird", campaignId: "c3", verifyRound: 1 }),
+  ].join("\n");
+  const findings = [
+    { type: "finding", findingId: "f-a", campaignId: "c1", round: 1, tag: "보완", title: "문구가 어긋남" },
+    { type: "finding", findingId: "f-b", campaignId: "c1", round: 1, tag: "blocker", title: "설정이 사라짐" },
+    { type: "occurrence", findingId: "f-b", campaignId: "c1", round: 2, effectiveTag: "blocker" },
+    { type: "finding", findingId: "f-c", campaignId: "c2", round: 1, tag: "백로그", title: "범위 밖 제안" },
+    { type: "finding", findingId: "f-d", campaignId: "c2", round: 1, tag: "주의", title: "키가 기록에 남음" },
+    { type: "close", findingId: "f-b", campaignId: "c1", round: 3 },
+  ];
+  const r = UR.recentVerifs(rows, findings, ws, normWs, now, 30);
+  ok(r.rows.length === 5, `이 폴더·정상 판정·현재 이전 기록만 5건(다른 폴더·실행 실패·미래 시각·깨진 줄 제외) — ${r.rows.length}`);
+  ok(r.rows.map((x) => x.ts).every((t, i, a) => i === 0 || t >= a[i - 1]), "오래된 것 → 최근 것 순");
+  const [r1, r2, r3, r4, r5] = r.rows;
+  ok(r1.verdict === "fail" && r1.title === "설정이 사라짐" && r1.findings === 2 && r1.blockers === 1, "1회차: 막는 지적 제목이 먼저 · 지적 2 · 막음 1");
+  ok(r2.verdict === "fail" && r2.title === "설정이 사라짐" && r2.findings === 1 && r2.blockers === 1, "2회차: 앞 회차 지적이 다시 나온 것도 세고 제목은 처음 기록에서");
+  ok(r3.verdict === "fail" && r3.title === "키가 기록에 남음" && r3.findings === 2 && r3.blockers === 0 && r3.budget === 0, "기계 판독 정정(실효 판정)이 우선 · 막음 없으면 주의 > 보완 > 백로그 순 · 상한 0(무제한) 보존");
+  ok(r4.verdict === "pass" && r4.title === "" && r4.findings === 0 && r4.round === 3, "지적 없는 통과는 제목 비움(종결 기록은 지적으로 세지 않음)");
+  ok(r5.verdict === null, "모르는 판정은 '표지 없음'");
+  ok(JSON.stringify(r.counts) === JSON.stringify({ pass: 1, notes: 0, hold: 0, fail: 3, none: 1 }), "합계가 줄과 같음 " + JSON.stringify(r.counts));
+  ok(UR.recentVerifs(rows, findings, null, normWs, now).rows.length === 0, "폴더 없는 창은 아무 기록도 보이지 않음");
+  const many = Array.from({ length: 45 }, (_, i) => line({ ts: iso(100 - i), workspace: ws, verdict: "pass", campaignId: "m" + i, verifyRound: 1 })).join("\n");
+  const rm = UR.recentVerifs(many, [], ws, normWs, now, 30);
+  ok(rm.rows.length === 30 && rm.rows[29].ts === now - 56 * 60000, "최근 30건만(가장 최근 것이 끝)");
+}
+
+// ── 웹뷰 함수 실행용 작은 화면 대역 ──
+function mkEl(tag) {
+  const e = {
+    tagName: String(tag).toUpperCase(), className: "", style: {}, children: [], attrs: {}, listeners: {}, parentNode: null, _text: "", _html: null, id: "", type: "", title: "",
+    get childNodes() { return this.children; },
+    get firstChild() { return this.children[0] || null; },
+    get nextSibling() { if (!this.parentNode) return null; const s = this.parentNode.children; return s[s.indexOf(this) + 1] || null; },
+    get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); },
+    set textContent(v) { this.children.forEach((c) => { c.parentNode = null; }); this.children = []; this._text = String(v); },
+    set innerHTML(v) { this._html = String(v); },
+    get innerHTML() { return this._html || ""; },
+    appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); this.children.push(c); c.parentNode = this; return c; },
+    removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; return c; },
+    insertBefore(c, ref) { if (c.parentNode) c.parentNode.removeChild(c); const i = ref ? this.children.indexOf(ref) : -1; if (i < 0) this.children.push(c); else this.children.splice(i, 0, c); c.parentNode = this; return c; },
+    replaceChildren(...k) { this.children.forEach((c) => { c.parentNode = null; }); this.children = []; this._text = ""; k.forEach((c) => this.appendChild(c)); },
+    setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    addEventListener(k, f) { (this.listeners[k] = this.listeners[k] || []).push(f); },
+    click() { (this.listeners.click || []).forEach((f) => f()); },
+    get classList() { const self = this; return { contains: (c) => self.className.split(/\s+/).includes(c), add: (c) => { if (!self.classList.contains(c)) self.className = (self.className + " " + c).trim(); }, remove: (c) => { self.className = self.className.split(/\s+/).filter((x) => x !== c).join(" "); }, toggle: (c, on) => { (on ? self.classList.add : self.classList.remove)(c); } }; },
+  };
+  return e;
+}
+const all = (e, out = []) => { out.push(e); e.children.forEach((c) => all(c, out)); return out; };
+function stage(lang) {
+  const byId = {};
+  const mk = (id, tag = "div", parent) => { const e = mkEl(tag); e.id = id; byId[id] = e; if (parent) parent.appendChild(e); return e; };
+  const main = mk("shell", "main");
+  mk("integrityBanner", "div", main); mk("bridgeStaleBanner", "div", main); mk("bannerHome", "span", main);
+  byId.integrityBanner.style.display = "none"; byId.bridgeStaleBanner.style.display = "none";
+  const ov = mk("tab-overview", "div", main); ov.className = "tab-panel active";
+  ["ovHeadline", "ovSubline", "ovVerify", "ovDecide"].forEach((id) => mk(id, "div", ov));
+  const sec = mk("ovCardsSec", "section", ov); mk("ovActionEmpty", "div", sec); mk("ovActionList", "div", sec);
+  ["ovStrip", "ovStripSum", "ovRecent", "ovMapRow", "ovMap", "ovRulesSum", "ovMemSum", "ovBacklogSum", "movedRulesSum", "movedRulesList", "ovMemory", "ovRecentAll", "ovBacklogRow"].forEach((id) => mk(id, "div", ov));
+  const bar = mk("ovMapBar", "span", ov); bar.appendChild(mkEl("i"));
+  mk("movedRulesFold", "details", ov);
+  ["ovNavBadge", "vNavBadge", "tbWs", "ovMode", "tbChipTrack", "tbChipVm", "tbChip"].forEach((id) => mk(id, "span", main));
+  const T = (ko, en) => (lang === "en" ? en : ko);
+  const b3 = outExt.indexOf("function decideActs(d){"), e3 = outExt.indexOf("function renderOverview(d){", b3);
+  const decideActs = new Function("T", outExt.slice(b3, e3) + "\nreturn decideActs;")(T);
+  const lv = outExt.slice(outExt.indexOf("function lblVM(vm){"), outExt.indexOf("\n", outExt.indexOf("function lblVM(vm){")));
+  const lblVM = new Function("T", lv + "\nreturn lblVM;")(T);
+  const moves = [];
+  Object.assign(global, {
+    T, lblVM, decideActs, $: (id) => byId[id] || null,
+    el: (tag, cls, text) => { const e = mkEl(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; },
+    gotoEl: (t) => moves.push(["goto", t && t.id]), flashNode: (t) => moves.push(["flash", t && t.id]), markAttn() {}, attnUntil: 0, ATTN_MS: 6000,
+    document: { createElement: mkEl, querySelector: (q) => (q[0] === "#" ? byId[q.slice(1)] || null : null), querySelectorAll: () => [] },
+  });
+  return { byId, moves };
+}
+const R0 = { rows: [], counts: { pass: 0, notes: 0, hold: 0, fail: 0, none: 0 } };
+const base = (o) => Object.assign({ contract: { harnessMode: "claude-codex", verifyMode: "always", verifyBudget: 5, scoutMode: "off" }, live: null, integrity: [], backlog: null, recentVerifs: R0, decisions: null, envelope: null, enrich: null, usedMemory: null, rulesFlow: null, mapCurrent: null }, o || {});
+const txt = (e) => e.textContent;
+
+console.log("[2] 맨 위 한 줄 — 지금 상태(지난 기록과 분리)");
+{
+  let s = stage("ko");
+  const rv = { rows: [{ ts: Date.now() - 3 * 60000, verdict: "fail", round: 1, budget: 5, title: "옛 실패", findings: 1, blockers: 1 }], counts: { pass: 0, notes: 0, hold: 0, fail: 1, none: 0 } };
+  US.renderOverviewV2(base({ recentVerifs: rv }));
+  ok(txt(s.byId.ovHeadline) === "지금 조치할 것이 없어요" && txt(s.byId.ovSubline) === "마지막 검증은 3분 전에 끝났어요.", "평상시: 지난 실패가 있어도 맨 위는 지금 조치할 것만(설계 §3-3)");
+  ok(s.byId.ovCardsSec.style.display === "none", "정할 것·경보가 없으면 카드 칸은 자리를 차지하지 않음");
+  s = stage("ko");
+  US.renderOverviewV2(base({ contract: { harnessMode: "claude-codex", verifyMode: "off", verifyBudget: 5 } }));
+  ok(txt(s.byId.ovHeadline) === "검증이 꺼져 있어요" && /검증 없이 돌아가요/.test(txt(s.byId.ovSubline)), "검증 꺼짐");
+  s = stage("ko");
+  US.renderOverviewV2(base({ contract: { harnessMode: "claude-codex", verifyMode: "off", verifyBudget: 5 }, live: { key: "codex-gen", round: 2 } }));
+  ok(txt(s.byId.ovHeadline) === "지금 조치할 것이 없어요" && txt(s.byId.ovSubline) === "Codex가 검증하고 있어요 · 회차 2/5" && s.byId.ovSubline.className === "ovsub prog", "진행 표시는 검증 꺼짐 설정보다 먼저(파란 줄)");
+  ok(txt(s.byId.vNavBadge) === "회차 2/5" && s.byId.vNavBadge.style.display === "", "메뉴 배지=회차 N/상한");
+  s = stage("ko");
+  US.renderOverviewV2(base({ contract: { harnessMode: "codex-codex", verifyMode: "always", codexVerifyMode: "always", verifyBudget: 5, codexVerifyBudget: 0 }, live: { key: "codex-gen", round: 3 } }));
+  ok(txt(s.byId.ovSubline) === "Codex가 검증하고 있어요 · 회차 3" && txt(s.byId.vNavBadge) === "회차 3", "무제한(0)이면 분모 생략 · Codex↔Codex 는 그 칸의 상한");
+  s = stage("ko");
+  US.renderOverviewV2(base({ live: { key: "selecting", round: 0 } }));
+  ok(/수칙 고르는 중$/.test(txt(s.byId.ovSubline)) && txt(s.byId.vNavBadge) === "선별", "회차 예약 전 단계는 회차를 쓰지 않음");
+}
+
+console.log("[3] 정할 것 카드 — 합계와 같은 목록 · 경보 띠는 카드 칸 맨 위로");
+{
+  const s = stage("ko");
+  const d = base({ decisions: { open: 2, items: [] }, envelope: { cands: [{ status: "proposed" }] }, integrity: [{ ack: false, severity: "warning", kind: "brain-drift" }], backlog: { caution: 25, cautionDue: 0, backlog: 100 } });
+  US.renderOverviewV2(d);
+  ok(txt(s.byId.ovHeadline) === "정할 것이 4건 있어요" && txt(s.byId.ovNavBadge) === "4" && txt(s.byId.ovDecide) === "4", "합계=결정 2+수칙 후보 1+미확인 경보 1");
+  const cards = s.byId.ovActionList.children.filter((c) => c.tagName === "ARTICLE");
+  ok(cards.length === 2, "카드 2장 — 경보는 카드로 다시 그리지 않음(경보 띠가 그 자리) " + cards.length);
+  const titles = cards.map((c) => c.children[1].children[0].textContent);
+  ok(titles.includes("결정 장부 · 2건") && titles.some((x) => /^수칙서 후보/.test(x)), "카드 제목=합산 항목 이름(여러 건이면 건수) " + titles.join(" | "));
+  ok(cards.every((c) => /^ovcard act$/.test(c.className)), "사용자가 정할 일=주황 카드");
+  const relax = s.byId.ovActionList.children.find((c) => c.className === "ovrelax");
+  ok(relax && /보관함 판단 대기 25건/.test(txt(relax)), "기한 없는 보관함=합계 밖 '여유' 줄");
+  s.byId.integrityBanner.style.display = "";
+  US.placeAlertBanners();
+  ok(s.byId.ovCardsSec.children.map((c) => c.id).join() === "ovActionEmpty,integrityBanner,bridgeStaleBanner,ovActionList", "개요에서는 경보 띠 두 개가 제목 아래 카드 칸 맨 위(카드 목록 앞) " + s.byId.ovCardsSec.children.map((c) => c.id).join());
+  s.byId["tab-overview"].className = "tab-panel";
+  US.placeAlertBanners();
+  const main = s.byId.shell.children;
+  ok(main.indexOf(s.byId.integrityBanner) === 0 && main.indexOf(s.byId.bridgeStaleBanner) === 1 && main.indexOf(s.byId.bannerHome) === 2, "다른 화면에서는 원래 자리(본문 맨 위·원래 순서)");
+  s.byId["tab-overview"].className = "tab-panel active";
+  US.placeAlertBanners();
+  ok(s.byId.ovCardsSec.style.display === "", "경보 띠만 있어도 카드 칸이 보임");
+  // 진행 중 안내(합계 밖)
+  const s2 = stage("ko");
+  US.renderOverviewV2(base({ integrity: [{ ack: false, severity: "info", kind: "enrich-parked", pending: "running" }] }));
+  const pc = s2.byId.ovActionList.children.find((c) => c.attrs["data-enrich-pending"]);
+  ok(pc && pc.attrs["data-enrich-pending"] === "running" && /ovcard prog/.test(pc.className) && txt(s2.byId.ovDecide) === "0" && txt(s2.byId.ovHeadline) === "지금 조치할 것이 없어요", "자동 보강 다시 시도 중=파란 안내 카드 · 합계 0");
+  // 카드 이동 — 대상 자리로
+  const s3 = stage("ko");
+  US.renderOverviewV2(base({ decisions: { open: 1, items: [] } }));
+  const dsec = mkEl("div"); dsec.id = "decisionsSec"; s3.byId.decisionsSec = dsec;
+  s3.byId.ovActionList.children[0].children[2].children[0].click();
+  ok(s3.moves.some((m) => m[0] === "goto" && m[1] === "decisionsSec"), "카드 '이동'=그 자리로(결정 장부)");
+}
+
+console.log("[4] 지난 검증 기록 — 막대·요약·최근 3건");
+{
+  const s = stage("ko");
+  const rows = [
+    { ts: Date.now() - 300 * 60000, verdict: "pass", findings: 0, blockers: 0, title: "" },
+    { ts: Date.now() - 120 * 60000, verdict: "fail", findings: 2, blockers: 1, title: "설정이 사라짐" },
+    { ts: Date.now() - 60 * 60000, verdict: "inconclusive", findings: 0, blockers: 0, title: "" },
+    { ts: Date.now() - 41 * 60000, verdict: "pass", findings: 0, blockers: 0, title: "" },
+    { ts: Date.now() - 3 * 60000, verdict: "pass-notes", findings: 2, blockers: 0, title: "릴리스 노트 문구" },
+  ];
+  US.renderOverviewV2(base({ recentVerifs: { rows, counts: { pass: 2, notes: 1, hold: 1, fail: 1, none: 0 } } }));
+  ok(s.byId.ovStrip.children.length === 5 && s.byId.ovStrip.children[1].style.background === "var(--chFail)" && s.byId.ovStrip.children[1].style.height === "24px", "막대=기록 수 · 판정 색(그래프 색과 같은 칸)");
+  ok(txt(s.byId.ovStripSum) === "최근 5회 · 통과 2 · 보완 1 · 보류 1 · 실패 1", "요약(보류는 있을 때만) " + txt(s.byId.ovStripSum));
+  const rr = s.byId.ovRecent.children;
+  ok(rr.length === 3, "최근 3건");
+  const cells = (r) => r.children.map((c) => c.textContent);
+  ok(JSON.stringify(cells(rr[0])) === JSON.stringify(["보완", "릴리스 노트 문구", "지적 2건", "3분 전"]), "맨 위=가장 최근 · 보완 칩 · 첫 지적 제목 · 지적 수 " + cells(rr[0]).join("|"));
+  ok(JSON.stringify(cells(rr[1])) === JSON.stringify(["통과", "지적 없음", "", "41분 전"]) && /quiet/.test(rr[1].children[1].className), "통과=지적 없음(흐린 글자)");
+  ok(cells(rr[2])[0] === "보류" && cells(rr[2])[1] === "지적 기록 없음", "보류 칩 · 제목 없으면 '지적 기록 없음'");
+  ok(rr[0].children[0].children[0].className === "ovchip notes", "판정 칩 4색 고정(D-2026-08-09) 칸");
+  const s2 = stage("ko");
+  US.renderOverviewV2(base({ recentVerifs: { rows: [{ ts: Date.now() - 120 * 60000, verdict: "fail", findings: 2, blockers: 1, title: "설정이 사라짐" }], counts: { pass: 0, notes: 0, hold: 0, fail: 1, none: 0 } } }));
+  ok(cells(s2.byId.ovRecent.children[0])[2] === "막는 지적 1건", "막는 지적이 있으면 그 수를 먼저");
+  const s3 = stage("ko");
+  US.renderOverviewV2(base());
+  ok(txt(s3.byId.ovStripSum) === "아직 검증 기록이 없어요" && s3.byId.ovRecent.children.length === 0, "기록 없음");
+}
+
+console.log("[5] 이 프로젝트 — 지도·수칙·실린 기억·보관함");
+{
+  let s = stage("ko");
+  US.renderOverviewV2(base());
+  ok(s.byId.ovMapRow.style.display === "none", "2트랙=지도 줄 없음");
+  s = stage("ko");
+  US.renderOverviewV2(base({ contract: { harnessMode: "claude-codex", verifyMode: "always", scoutMode: "on" }, mapCurrent: { source: "v2", health: { fresh: 12, total: 13 } }, enrich: { humanAction: "action" } }));
+  ok(txt(s.byId.ovMap) === "자동 보강 멈춤 · 13칸 중 12칸 최신" && s.byId.ovMap.className === "ps act" && s.byId.ovMapBar.children[0].style.width === "92%" && s.byId.ovMapBar.style.visibility === "", "3트랙=지도 칸 수·최신 비율 막대 · 보강 멈춤이면 주황 글자");
+  s = stage("ko");
+  US.renderOverviewV2(base({ contract: { harnessMode: "claude-codex", verifyMode: "always", scoutMode: "on" } }));
+  ok(/^자료 없음/.test(txt(s.byId.ovMap)) && s.byId.ovMapBar.style.visibility === "hidden", "지도 자료가 없으면 막대 자리만 남김(화살표 위치 고정)");
+  s = stage("ko");
+  US.renderOverviewV2(base({ rulesFlow: { core: { st: "ok", count: { total: 19 } }, archive: { state: "active", count: 2 }, proposals: { pending: 1 } }, usedMemory: { ts: new Date().toISOString(), items: [{ path: "a.ts" }], couplings: 3 }, backlog: { caution: 25, cautionDue: 2, backlog: 100 } }));
+  ok(txt(s.byId.ovRulesSum) === "항상 적용 19 · 관련될 때 2 · 제안 대기 1", "수칙 요약 " + txt(s.byId.ovRulesSum));
+  ok(txt(s.byId.ovMemSum) === "지난 검증에 지도 조각 1개 · 결합 확인 3건", "실린 기억 요약");
+  ok(txt(s.byId.ovBacklogSum) === "주의 25 · 백로그 100 · 검토 기한 2건" && s.byId.ovBacklogSum.className === "ps act", "보관함 요약(검토 기한이 있으면 주황)");
+  ok(/마지막 동봉 기록/.test(txt(s.byId.ovMemory)) && /a\.ts/.test(txt(s.byId.ovMemory)), "펼치면 실린 기억 원문 줄");
+  s = stage("ko");
+  US.renderOverviewV2(base({ rulesFlow: { core: { st: "ok", count: { total: 19 } }, archive: { state: "broken", count: 0 }, proposals: { pending: 0 } } }));
+  ok(/수칙 파일 확인 필요/.test(txt(s.byId.ovRulesSum)) && s.byId.ovRulesSum.className === "ps act", "보관 수칙 파일 이상=주황 안내");
+}
+
+console.log("[6] 영문 화면 · 상단 줄");
+{
+  const s = stage("en");
+  const rows = [{ ts: Date.now() - 3 * 60000, verdict: "pass-notes", findings: 1, blockers: 0, title: "Wording drift" }];
+  US.renderOverviewV2(base({ decisions: { open: 1, items: [] }, recentVerifs: { rows, counts: { pass: 0, notes: 1, hold: 0, fail: 0, none: 0 } }, contract: { harnessMode: "claude-codex", verifyMode: "always", scoutMode: "on" }, mapCurrent: { source: "v2", health: { fresh: 3, total: 4 } }, backlog: { caution: 2, cautionDue: 0, backlog: 1 }, usedMemory: null, rulesFlow: { core: { st: "ok", count: { total: 5 } }, archive: { state: "none" }, proposals: { pending: 0 } } }));
+  US.renderShellTop({ workspace: "D:\\프로그래밍\\에이전트 활용", contract: { harnessMode: "claude-codex", verifyMode: "always", scoutMode: "on" } });
+  const shown = all(s.byId.shell).map((e) => e._text).join(" ");
+  ok(txt(s.byId.ovHeadline) === "1 thing needs your call", "영문 맨 위 줄");
+  ok(!/[가-힣]/.test(shown.replace("에이전트 활용", "").replace(/D:\\[^ ]*/, "")), "영문 화면에 한글 문구 없음(폴더 이름 제외)");
+  ok(txt(s.byId.tbWs) === "에이전트 활용" && s.byId.tbWs.title === "D:\\프로그래밍\\에이전트 활용" && txt(s.byId.ovMode) === "Claude ↔ Codex" && txt(s.byId.tbChipTrack) === "3-track" && txt(s.byId.tbChipVm) === "every turn verification", "상단 칩=운용·트랙·검증 시점 · 폴더 이름만(전체 경로는 풍선 글)");
+  const k = stage("ko");
+  US.renderShellTop({ workspace: "/home/u/proj/", contract: { harnessMode: "codex-codex", verifyMode: "always", codexVerifyMode: "off", scoutMode: "off" } });
+  ok(txt(k.byId.tbWs) === "proj" && txt(k.byId.ovMode) === "Codex ↔ Codex" && txt(k.byId.tbChipTrack) === "2트랙" && txt(k.byId.tbChipVm) === "검증 꺼짐", "Codex↔Codex 는 그 칸의 검증 시점 · 끝의 / 무시");
+}
+
+console.log("[7] 웹뷰에 들어가는 함수 원문 — 이 파일의 다른 값에 기대지 않음");
+{
+  const script = US.overviewScript();
+  ok(!/exports\.|require\(|ui_theme_1|ui_shell_1|\bVERDICT_CHIPS\b|\bUI_ICONS\b/.test(script), "모듈 값 참조 없음(웹뷰에서 그대로 돎)");
+  const names = ["uiAgo", "uiGoTab", "renderShellTop", "uiVerdictChip", "renderOverviewV2", "ovHeadline", "ovCards", "syncCardsSec", "placeAlertBanners", "ovRecentRows", "ovProjectRows", "ovMovedRules", "ovMemoryBody", "bindShellOnce"];
+  ok(names.every((n) => script.includes("function " + n + "(")), "필요한 함수가 모두 들어감");
+  const fns = new Function(script + "\nreturn { " + names.join(", ") + " };")();
+  const s = stage("ko");
+  fns.renderOverviewV2(base({ decisions: { open: 1, items: [] } }));
+  ok(txt(s.byId.ovHeadline) === "정할 것이 1건 있어요", "원문만으로 실행해도 같은 결과");
+  ok(src.includes("function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }\n  ${overviewScript()}\n  bindShellOnce();") && src.includes("  ${uiThemeCss()}\n  ${uiShellCss()}\n</style></head>"), "extension.ts 가 함수 원문·골격 CSS 를 넣음");
+}
+
+console.log("[8] 화면 틀 — 메뉴·상단·개요 칸");
+{
+  const ov = src.slice(src.indexOf('<div id="tab-overview" class="tab-panel active">'), src.indexOf("</div><!-- /tab-overview -->"));
+  for (const id of ["ovHeadline", "ovSubline", "ovCardsSec", "ovActionList", "ovStrip", "ovStripSum", "ovRecent", "ovRecentAll", "ovMapRow", "ovMap", "ovMapBar", "ovRulesRow", "ovRulesSum", "ovRulesFlow", "ovMemRow", "ovMemSum", "ovMemory", "ovBacklogRow", "ovBacklogSum", "rfCore", "rfArchive", "rfProposals", "rfCurator", "rfGoSetup"]) ok(ov.includes('id="' + id + '"'), "개요 칸 " + id);
+  ok(ov.indexOf('id="ovHeadline"') < ov.indexOf('id="ovCardsSec"') && ov.indexOf('id="ovCardsSec"') < ov.indexOf('id="ovStrip"') && ov.indexOf('id="ovStrip"') < ov.indexOf('id="ovMapRow"'), "순서=지금 상태 → 정할 것 → 지난 검증 기록 → 이 프로젝트(목업 Main·OverviewAction)");
+  ok(/<details id="ovRulesRow">[\s\S]*id="ovRulesFlow"[\s\S]*<\/details>/.test(ov) && /<details id="ovMemRow">[\s\S]*id="ovMemory"[\s\S]*<\/details>/.test(ov), "수칙 4칸·실린 기억 원문은 줄을 눌러 펼침(정보 보존)");
+  ok(src.includes('<span id="bannerHome" hidden></span>'), "경보 띠 원래 자리 표식");
+  ok(/recentVerifs: readRecentVerifs\(ws\),/.test(src) && /cachedRead\("rv\|" \+ normWs\(ws\) \+ "\|" \+ fileCacheKey\(VERDICTS_FILE\) \+ "\|" \+ \(fFile \? fileCacheKey\(fFile\) : "-"\)/.test(src), "상태 자료=두 장부(두 파일이 안 바뀌면 다시 읽지 않음)");
+}
+
+// ── 실제 장부 파일로 확장을 띄워 상태 자료 확인 ──
+console.log("[9] 실제 장부 → 상태 자료(가짜 VS Code 위에서 확장 실행)");
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ui-overview-test-"));
+  const home = path.join(tmp, "home"), bridge = path.join(home, ".codex-bridge"), ws = path.join(tmp, "ws");
+  fs.mkdirSync(path.join(bridge, "stats"), { recursive: true }); fs.mkdirSync(ws, { recursive: true });
+  for (const f of fs.readdirSync(path.join(ROOT, "bridge"))) { const p = path.join(ROOT, "bridge", f); if (fs.statSync(p).isFile()) fs.copyFileSync(p, path.join(bridge, f)); }
+  process.env.USERPROFILE = home; process.env.HOME = home; process.env.HOMEDRIVE = ""; process.env.HOMEPATH = home; process.env.CODEX_BRIDGE_HOME = bridge;
+  const CL = require(path.join(bridge, "contract-lib.js"));
+  const t1 = new Date(Date.now() - 20 * 60000).toISOString(), t2 = new Date(Date.now() - 5 * 60000).toISOString();
+  fs.writeFileSync(path.join(bridge, "stats", "verdicts.jsonl"), [
+    { ts: t1, workspace: ws, outcome: "accepted", verdict: "fail", campaignId: "cA", verifyRound: 1, budget: 3 },
+    { ts: t2, workspace: ws, outcome: "accepted", verdict: "pass", campaignId: "cA", verifyRound: 2, budget: 3 },
+    { ts: t2, workspace: path.join(tmp, "other"), outcome: "accepted", verdict: "fail", campaignId: "cB", verifyRound: 1 },
+  ].map((o) => JSON.stringify(o)).join("\n") + "\n");
+  const ff = CL.findingsLedgerFileFor(ws); fs.mkdirSync(path.dirname(ff), { recursive: true });
+  fs.writeFileSync(ff, JSON.stringify({ type: "finding", findingId: "f-1", campaignId: "cA", round: 1, tag: "blocker", title: "실제 장부의 막는 지적" }) + "\n");
+  let html = "", onMessage = null; const posted = []; const commands = {};
+  const webview = { get html() { return html; }, set html(v) { html = v; }, cspSource: "self", postMessage(m) { posted.push(m); return Promise.resolve(true); }, onDidReceiveMessage(cb) { onMessage = cb; return { dispose() {} }; }, asWebviewUri: (u) => u };
+  const panel = { webview, reveal() {}, dispose() {}, onDidDispose() { return { dispose() {} }; }, onDidChangeViewState() { return { dispose() {} }; }, visible: true, active: true, viewColumn: 1 };
+  const uri = (p) => ({ fsPath: p, path: p, scheme: "file", toString: () => p });
+  const over = {
+    "workspace.workspaceFolders": [{ uri: uri(ws), name: "ws", index: 0 }],
+    "workspace.getConfiguration": () => ({ get: (k, d) => d, update: () => Promise.resolve(), has: () => false, inspect: () => undefined }),
+    "workspace.getWorkspaceFolder": () => ({ uri: uri(ws), name: "ws", index: 0 }),
+    "env.language": "ko", "env.appName": "Visual Studio Code", "env.appRoot": tmp, "env.uiKind": 1, "version": "1.129.1",
+    "window.createWebviewPanel": () => panel, "window.state": { focused: false }, "window.activeTextEditor": undefined, "window.visibleTextEditors": [], "window.terminals": [],
+    "window.showInformationMessage": () => Promise.resolve(undefined), "window.showWarningMessage": () => Promise.resolve(undefined), "window.showErrorMessage": () => Promise.resolve(undefined), "window.showQuickPick": () => Promise.resolve(undefined), "window.showInputBox": () => Promise.resolve(undefined),
+    "commands.registerCommand": (id, cb) => { commands[id] = cb; return { dispose() {} }; }, "commands.executeCommand": () => Promise.resolve(undefined), "commands.getCommands": () => Promise.resolve([]),
+    "extensions.getExtension": () => undefined, "extensions.all": [],
+    "Uri.file": uri, "Uri.joinPath": (b, ...p) => uri(path.join(b.fsPath, ...p)), "Uri.parse": (s) => uri(s),
+    "ViewColumn": { Beside: -2, Active: -1, One: 1, Two: 2 }, "StatusBarAlignment": { Left: 1, Right: 2 }, "ConfigurationTarget": { Global: 1, Workspace: 2 },
+  };
+  const stub = (name) => new Proxy(function () {}, {
+    get(t, k) { if (k === "then") return undefined; if (k === Symbol.toPrimitive) return () => ""; if (k === Symbol.iterator) return function* () {}; if (typeof k === "symbol") return undefined; const full = name ? name + "." + k : k; if (Object.prototype.hasOwnProperty.call(over, full)) return over[full]; return stub(full); },
+    apply() { return stub(name + "()"); }, construct() { return stub("new " + name); }, set() { return true; },
+  });
+  const noProc = { status: 1, stdout: "", stderr: "", pid: 0, error: new Error("막음"), on() { return this; }, once() { return this; }, kill() {}, unref() {}, stdin: { write() {}, end() {} } };
+  const cpStub = Object.assign({}, require("child_process"), { spawn: () => Object.assign({}, noProc, { stdout: { on() {}, setEncoding() {} }, stderr: { on() {}, setEncoding() {} } }), spawnSync: () => noProc, execSync: () => { throw new Error("막음"); }, execFileSync: () => { throw new Error("막음"); }, exec: (c, o, cb) => { const f = typeof o === "function" ? o : cb; if (f) f(new Error("막음"), "", ""); return noProc; }, execFile: (c, a, o, cb) => { const f = [a, o, cb].find((x) => typeof x === "function"); if (f) f(new Error("막음"), "", ""); return noProc; }, fork: () => noProc });
+  const loadOrig = Module._load;
+  Module._load = function (req, parent, isMain) { if (req === "vscode") return stub(""); if (req === "child_process") return cpStub; return loadOrig.call(this, req, parent, isMain); };
+  process.removeAllListeners("uncaughtException"); process.on("uncaughtException", () => {}); process.on("unhandledRejection", () => {});
+  const ext = require(path.join(ROOT, "out", "extension.js"));
+  ext.activate({ subscriptions: [], extensionUri: uri(ROOT), extensionPath: ROOT, extension: { packageJSON: { version: "test" } }, globalState: { get: (k, d) => d, update: () => Promise.resolve(), keys: () => [] }, workspaceState: { get: (k, d) => d, update: () => Promise.resolve(), keys: () => [] }, globalStorageUri: uri(path.join(tmp, "gs")), storageUri: uri(path.join(tmp, "st")), asAbsolutePath: (p) => path.join(ROOT, p), environmentVariableCollection: stub("evc") });
+  commands["codexBridge.openDashboard"]();
+  onMessage({ type: "ready", boot: true });
+  const st = (posted.filter((m) => m && m.type === "data").pop() || {}).data || {};
+  const rv = st.recentVerifs || { rows: [] };
+  ok(rv.rows.length === 2 && rv.rows[0].verdict === "fail" && rv.rows[0].title === "실제 장부의 막는 지적" && rv.rows[0].blockers === 1 && rv.rows[1].verdict === "pass", "실제 파일 두 개를 묶어 이 폴더 것만(다른 폴더 제외) " + JSON.stringify(rv.rows.map((r) => r.verdict + ":" + r.title)));
+  ok(/class="tabbtn active" data-tab="overview"><span class="sb-ico"><svg class="ic"/.test(html) && html.includes('id="tbChip"') && html.includes("function renderOverviewV2(d)"), "실제 화면 HTML 에 새 메뉴·상단 칩·개요 함수");
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+}
+
+console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
+process.exit(fail ? 1 : 0);

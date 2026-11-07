@@ -356,7 +356,7 @@ console.log("[5] 정기 처리와 화면 계산 나누기 — 컴파일 산출�
     const mkWs = (tag) => { const w = fs.mkdtempSync(path.join(os.tmpdir(), "perfup_" + tag + "_")); fs.writeFileSync(CL.contractFileFor(w, "ko"), JSON.stringify({ scoutMode: "on" })); return w; };
     const useWs = (w) => { vs.workspace.workspaceFolders = [{ uri: { fsPath: w }, name: "w", index: 0 }]; };
     const reset = (o) => Object.assign(CO(), { mode: null, runCode: 0, stayLegacy: false, pending: false, ledger: "absent", assess: 0, run: 0, ack: 0 }, o);
-    const mapInfos = () => infos.filter((m) => m.includes("Project MAP")).length;
+    const mapInfos = () => infos.filter((m) => m.includes("프로젝트 지도") || m.includes("Project Map")).length; // 메뉴 이름 변경(D-2026-11-07-ui-redesign) — 알림 문구도 새 이름
     const lastLedger = () => { const d = posted[posted.length - 1]; return d && d.data ? d.data.mapLedger : null; };
     ok(CO() && CO().run === 0 && mapInfos() === 0, "(전제) 위 단언들은 진짜 판정을 거쳐 전환·고지 0회");
     { // ① 옛 장부 확정층 + 동의할 내용 없음 — 패널이 숨어 있어도 전환·고지·수신 확인이 한 번씩

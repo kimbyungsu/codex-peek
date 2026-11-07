@@ -196,10 +196,10 @@ ok(/판정·복권 증거 이벤트\(반박·대체·소멸·사람 재확인·�
 ok(/반박 뒤 재확인\(사람 1회·검증 2회\)이 쌓이면 복권/.test(ext) && /rehabilitated if re-confirmed after \(1 human \/ 2 verify\)/.test(ext), "가이드 — 복권 경로 반영(틀림=영구 제외 서술 폐기)");
 const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
 const readmeEn = fs.readFileSync(path.join(ROOT, "docs", "README.en.md"), "utf8");
-ok(/3트랙 기여\(관찰 신호\)/.test(readme) && /Project MAP 운영 현황/.test(readme) && /목적별 외부 호출·사용량/.test(readme), "README ko — 통계 절에 기여 카드·P10 목적별 사용량");
+ok(/3트랙 기여\(관찰 신호\)/.test(readme) && /프로젝트 지도 운영 현황/.test(readme) && /목적별 외부 호출·사용량/.test(readme), "README ko — 통계 절에 기여 카드·P10 목적별 사용량");
 ok(/단계별 기본 원칙\*\* 섹션에서/.test(readme) && /④ 정찰 기본 원칙/.test(readme) && !/🔒 기본 지침\*\* 섹션/.test(readme), "README ko — 옛 명칭 정리+④칸 안내");
 ok(/scout-baseline\.en\.json/.test(readme) && /지도 원문 언어도 전역 언어를 따릅니다/.test(readme), "README ko — 언어 절에 정찰 슬롯·지도 언어");
-ok(/3-track contribution card/.test(readmeEn) && /Project MAP operations/.test(readmeEn) && /per-language slots/.test(readmeEn), "README en — 대응 절 갱신");
+ok(/3-track contribution card/.test(readmeEn) && /Project Map operations/.test(readmeEn) && /per-language slots/.test(readmeEn), "README en — 대응 절 갱신");
 
 console.log("[7] 리팩토링(감사 D 반영 잠금) — 고아 제거·version 실사용·러너 i18n");
 ok(!/m\?\.type === "saveScoutBaseline"/.test(ext) && !/target: "scoutBase"/.test(ext), "고아 메시지 핸들러(웹뷰가 더는 안 보내는 saveScoutBaseline/reset) 제거");

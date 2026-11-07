@@ -327,7 +327,7 @@ console.log("[7] 옛 테마 잔재·글자 크기 다섯 단계");
 {
   ok(!/\.app\.themed|--tAccA|--tWidget|function applyTheme|curTheme/.test(src), "옛 테마 CSS·스크립트 제거");
   ok(!/saveUiThemeExt|loadUiTheme\b/.test(src), "옛 저장·읽기 함수 제거");
-  ok(src.indexOf("${uiThemeCss()}\n</style></head>") > 0, "새 규칙이 스타일 맨 끝(앞 규칙을 덮음)");
+  ok(src.indexOf("${uiThemeCss()}\n  ${uiShellCss()}\n</style></head>") > 0, "새 규칙이 스타일 맨 끝(앞 규칙을 덮음 · 골격 규칙이 그 뒤)");
   const start = src.indexOf("this.htmlLang = uiLang;"), end = src.indexOf("export function activate(", start);
   ok(start > 0 && end > start, "대시보드 구간을 찾음");
   const dash = src.slice(start, end);

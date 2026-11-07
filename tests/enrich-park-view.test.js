@@ -534,7 +534,7 @@ console.log("[6c] 개요 — 자동 보강 멈춤 항목 문구=카드 단계 ·
   ok(!enrichAct(DA(dOf(P, {}, "precision", null))), "사람 몫이 아니면(확장 판정 null) 개요 항목 없음(종전 그대로)");
   ok(!/[가-힣]/.test(enrichAct(DAE(dOf(P, { precision: { ok: false } }, "precision", "action"))).label), "영어 개요 항목에 한글 없음");
   // 클릭 배선 — 마감 시각을 정하고, 첫 단계 버튼이면 반짝임(아니면 종전 깜빡임) · 대체 위치
-  ok(/if\(a9\.attn\) attnUntil=Date\.now\(\)\+ATTN_MS;/.test(ext) && /var t0=document\.querySelector\(a9\.el\)\|\|\(a9\.elAlt\?document\.querySelector\(a9\.elAlt\):null\);/.test(ext) && /if\(a9\.attn&&t0\.getAttribute&&t0\.getAttribute\("data-attn"\)\) markAttn\(t0\); else flashNode\(t0\);/.test(ext), "개요 클릭=반짝임 마감 시각 설정 → 첫 단계 버튼으로 이동·반짝임(없으면 설정 줄 깜빡임)");
+  { const sh9 = fs.readFileSync(path.join(ROOT, "src", "ui-shell.ts"), "utf8"); ok(sh9.includes("if (a9.attn) attnUntil = Date.now() + ATTN_MS;") && sh9.includes("const t0 = document.querySelector(a9.el) || (a9.elAlt ? document.querySelector(a9.elAlt) : null);") && sh9.includes('if (a9.attn && t0.getAttribute && t0.getAttribute("data-attn")) markAttn(t0); else flashNode(t0);'), "개요 클릭=반짝임 마감 시각 설정 → 첫 단계 버튼으로 이동·반짝임(없으면 설정 줄 깜빡임)"); }
   ok(/var ATTN_MS=6000, attnUntil=0;/.test(ext), "반짝임 유지 6초");
 }
 
@@ -757,19 +757,19 @@ console.log("[6f] 경보 기준(§6 · 사용자 결정 2026-11-01 '할 일 있�
     ok(/warn/.test(ib.className) && /근거 의심 1건/.test(tx) && !/자동 보강 알림/.test(tx) && pl.length === 1 && pl[0].attrs["data-enrich-pending"] === "running", "다른 경고와 함께면 노란 띠는 그 경고만 세고, 진행 중 안내는 같은 목록에 한 줄로 붙음"); }
   { const ib = runBanner([gate(EV, "running", true)], (ko, en) => en); const tx = walk9(ib); ok(/Auto-enrichment — retrying \(waiting for the result\)/.test(tx) && !/[가-힣]/.test(tx.replace(/\([^)]*\d{4}[^)]*\)/g, "")), "영어 화면 경보 띠에 한글 없음"); }
   // 개요 — 할 일 합산 밖 안내 줄
-  const iO = outSrc.indexOf("  function renderOverview(d){");
-  ok(iO > 0, "(전제) 개요 함수");
+  const US9 = require(path.join(ROOT, "out", "ui-shell.js")); // 개요 렌더=src/ui-shell.ts(웹뷰에 함수 원문 그대로 들어감)
+  ok(typeof US9.renderOverviewV2 === "function" && outSrc.includes("function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }"), "(전제) 개요 함수");
   const runOverview = (integrity) => {
     const els = {}; const $ = (id) => (els[id] = els[id] || mkEl9("div"));
     const el = (tag, cls, text) => { const e = mkEl9(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const ro = new Function("document", "$", "T", "el", "decideActs", "gotoEl", "flashNode", "markAttn", "attnUntil", "ATTN_MS", "stepsText", "enrichParkLines", pick(outSrc, "function renderOverview(") + "\nreturn renderOverview;")({ createElement: mkEl9, querySelector: () => null }, $, (ko) => ko, el, () => [], () => {}, () => {}, () => {}, 0, 6000, () => "", () => null);
-    try { ro({ integrity, contract: null, live: null, backlog: null, turns: [] }); } catch (e) { /* 개요의 다른 칸이 대역 밖일 수 있음 — 할 일 목록은 앞에서 그려짐 */ }
+    Object.assign(global, { document: { createElement: mkEl9, querySelector: () => null, querySelectorAll: () => [] }, $, T: (ko) => ko, el, decideActs: () => [], gotoEl() {}, flashNode() {}, markAttn() {}, attnUntil: 0, ATTN_MS: 6000, lblVM: (v) => v });
+    try { US9.renderOverviewV2({ integrity, contract: null, live: null, backlog: null, turns: [] }); } catch (e) { /* 개요의 다른 칸이 대역 밖일 수 있음 — 할 일 목록은 앞에서 그려짐 */ }
     return els;
   };
   { const els = runOverview([evR]); const box = els.ovActionList; const pl = box ? findAttr9(box, "data-enrich-pending") : [];
-    ok(pl.length === 1 && pl[0].attrs["data-enrich-pending"] === "running" && /진행 중 · 자동 보강 다시 시도 중 — 결과를 기다리는 중\(하실 일 없음 · 위 합산 제외\)/.test(walk9(pl[0])) && els.ovDecide && els.ovDecide.textContent === "0",
+    ok(pl.length === 1 && pl[0].attrs["data-enrich-pending"] === "running" && /자동 보강을 다시 시도하고 있어요/.test(walk9(pl[0])) && /하실 일은 없고, 위 합계에도 세지 않아요/.test(walk9(pl[0])) && els.ovDecide && els.ovDecide.textContent === "0",
       "★개요: 다시 시도 중 안내 줄(할 일 합산 0 그대로) (" + (box ? walk9(box).slice(0, 160) : "목록 없음") + ")"); }
-  { const els = runOverview([evS]); const pl = els.ovActionList ? findAttr9(els.ovActionList, "data-enrich-pending") : []; ok(pl.length === 1 && pl[0].attrs["data-enrich-pending"] === "scheduled" && /예정 · 자동 보강이 스스로 다시 시도할 예정/.test(walk9(pl[0])), "개요: 다시 시도 예정 안내 줄"); }
+  { const els = runOverview([evS]); const pl = els.ovActionList ? findAttr9(els.ovActionList, "data-enrich-pending") : []; ok(pl.length === 1 && pl[0].attrs["data-enrich-pending"] === "scheduled" && /자동 보강이 스스로 다시 시도할 예정이에요/.test(walk9(pl[0])), "개요: 다시 시도 예정 안내 줄"); }
   { const els = runOverview([{ ...evR, ack: true }]); const pl = els.ovActionList ? findAttr9(els.ovActionList, "data-enrich-pending") : []; ok(pl.length === 0, "개요: 확인한 것은 안내 줄 없음"); }
   // 상태바 — 경보가 빠진 자리에 안내(글자·설명 · 표시 요소 키에 포함)
   ok(/const pendKind: "running" \| "scheduled" \| null = /.test(ext) && /pend: \(mode === "linked" \|\| mode === "unlinked"\) \? pendKind : null,/.test(ext), "상태바: 안내 종류를 표시 요소 키에 담음(바뀌면 즉시 갱신)");

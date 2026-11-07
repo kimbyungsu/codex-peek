@@ -236,7 +236,7 @@ t("설치 정합 — SessionStart 훅·session-start.js가 설치기·hook-setup
   const ci = fs.readFileSync(INJECT, "utf8");
   assert.ok(ci.includes("buildVerifyDirectiveSlim(c.verifyMode, undefined, c.verifyProfile, progress9)") && ci.includes("if (dlvPlan.mode === \"full\") parts.push(claudeStaticBlock(sp9, lang));") && ci.includes("writeAnchors(JSON.stringify({ ...anchorBase, directive: dlvPlan.record }))"), "injector wiring");
   const ext = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
-  assert.ok(ext.includes("훅으로 옮긴 규칙 ") && ext.includes("DIRECTIVE_MOVED"), "dashboard fold reads the same ledger");
+  assert.ok(fs.readFileSync(path.join(__dirname, "..", "src", "ui-shell.ts"), "utf8").includes("훅으로 옮긴 규칙 ") && ext.includes("DIRECTIVE_MOVED"), "dashboard fold reads the same ledger (fold text lives in src/ui-shell.ts since the 2026-11-07 overview redesign)");
 });
 
 console.log(`\n결과: ${n} 통과 / 0 실패`);
