@@ -10,7 +10,7 @@ import { localizeIntegrityDetail } from "./integrity-i18n";
 import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
 import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord } from "./cc-effort";
 import { parseGitLog, suggest as scopeSuggest, ScopeSuggestion } from "./scope-ledger";
-import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UiPrefs, normalizeUiPrefs, isValidUiPrefs, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
+import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UiPrefs, normalizeUiPrefs, mergeUiPref, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
 import { maskKey, isPlausibleKey, mergeDeepseekConfig } from "./deepseek-config";
 import { observeBridgeStale, bridgeWriteStale, FileIdent } from "./bridge-stale";
 import { appendApproved, parseApprovedFromMap, normSig } from "./map-ledger";
@@ -125,9 +125,9 @@ function loadUiPrefs(): UiPrefs {
   try { return normalizeUiPrefs(JSON.parse(fs.readFileSync(UI_THEME_FILE, "utf8"))); }
   catch { return normalizeUiPrefs(null); } // 없음/손상 → 기본(VS Code 따라가기)
 }
-function saveUiPrefsExt(raw: any): boolean {
-  if (!isValidUiPrefs(raw)) return false;
-  return atomicWrite(UI_THEME_FILE, JSON.stringify(normalizeUiPrefs(raw)));
+function saveUiPrefExt(field: unknown, value: unknown): boolean {
+  const next = mergeUiPref(loadUiPrefs(), field, value); // 고른 칸만 바꾸고 나머지는 지금 파일 값 유지(다른 창 변경 보호)
+  return next ? atomicWrite(UI_THEME_FILE, JSON.stringify(next)) : false;
 }
 // 첫 실행 초기화: language.json이 없으면 VS Code UI 언어로 정해 '저장'까지 한다(auto를 동적으로 계속 해석하지 않고
 // 첫 실행 값 고정 — 프로젝트/창 이동 시 예측 가능, Codex 검증 권고). 이미 있으면 손대지 않음.
@@ -5823,7 +5823,7 @@ class Dashboard {
         }
         if (m?.type === "saveUiTheme") {
           // 화면 테마 — 전역 파일 저장(모든 창 공유). 웹뷰가 즉시 적용하므로 응답은 state 재푸시로 충분.
-          saveUiPrefsExt(m);
+          saveUiPrefExt(m.field, m.value);
           this.post();
           return;
         }
@@ -7901,9 +7901,9 @@ class Dashboard {
   applyUiPrefs(uiPrefs); // 부팅 즉시 — 저장된 값으로 시작(깜빡임 방지)
   function pickUiPref(ev, attr, field){
     var b=ev.target.closest("["+attr+"]"); if(!b) return;
-    var p={theme:uiPrefs.theme, accent:uiPrefs.accent, contrast:uiPrefs.contrast, density:uiPrefs.density}; p[field]=b.getAttribute(attr);
+    var v=b.getAttribute(attr), p={theme:uiPrefs.theme, accent:uiPrefs.accent, contrast:uiPrefs.contrast, density:uiPrefs.density}; p[field]=v;
     applyUiPrefs(p); // 즉시 적용(눈으로 확인) 후 저장 — 실패해도 화면은 이미 반영, 다음 푸시가 저장값으로 수렴
-    vscode.postMessage({type:"saveUiTheme", theme:p.theme, accent:p.accent, contrast:p.contrast, density:p.density});
+    vscode.postMessage({type:"saveUiTheme", field:field, value:v}); // 고른 칸만 보낸다 — 이 화면이 기억하는 다른 칸은 다른 창에서 이미 바뀌었을 수 있다
   }
   [["themeGrid","data-theme","theme"],["accentGrid","data-accent","accent"],["contrastSeg","data-contrast","contrast"],["densitySeg","data-density","density"]].forEach(function(w){
     var g=$(w[0]); if(g) g.addEventListener("click", function(ev){ pickUiPref(ev, w[1], w[2]); });
@@ -9247,7 +9247,7 @@ class Dashboard {
                 const lb=document.createElement("span"); lb.style.fontWeight="600"; lb.textContent=r9[0]+": "; ln.appendChild(lb);
                 ln.appendChild(document.createTextNode(r9[1])); det9.appendChild(ln);
               });
-              if(rec9){ const rl=document.createElement("div"); rl.style.cssText="padding-left:10px;opacity:.75;font-size:12px"; rl.textContent=T("기록: ","Records: ")+rec9.replace(/^ · /,""); det9.appendChild(rl); }
+              if(rec9){ const rl=document.createElement("div"); rl.style.cssText="padding-left:10px;color:var(--vscode-descriptionForeground);font-size:12px"; rl.textContent=T("기록: ","Records: ")+rec9.replace(/^ · /,""); det9.appendChild(rl); }
               st9.appendChild(det9);
             } else st9.textContent=msg+rec9;
             const reTitle9=(jp==="parked"&&en9.job&&en9.job.lastFailure&&["response","validation","conversion"].includes(String(en9.job.lastFailure.stage||"")))

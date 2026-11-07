@@ -77,6 +77,14 @@ export function isValidUiPrefs(raw: any): boolean {
     && (raw.contrast === "normal" || raw.contrast === "high") && (raw.density === "comfy" || raw.density === "compact");
 }
 
+// 한 칸만 바꾸는 저장 — 나머지 칸은 저장 순간의 파일 값을 그대로 둔다. 화면이 기억하는 값을 통째로 쓰면, 다른 창에서 방금 바꾼 칸이 옛 값으로 되돌아간다.
+const UI_PREF_FIELDS = ["theme", "accent", "contrast", "density"];
+export function mergeUiPref(current: UiPrefs, field: unknown, value: unknown): UiPrefs | null {
+  if (typeof field !== "string" || !UI_PREF_FIELDS.includes(field)) return null;
+  const next = { ...current, [field]: value };
+  return isValidUiPrefs(next) ? next : null;
+}
+
 export function uiSchemeOf(themeId: string): Scheme {
   const t = UI_THEMES.find((x) => x.id === themeId);
   return t ? t.scheme : "auto";
@@ -94,6 +102,8 @@ const tokenBlock = (o: Record<string, string>): string => Object.keys(o).map((k)
 // 밝은 편집기는 기본 글자(#616161 등)가 이미 옅어서 같은 비율로 섞으면 글자가 안 읽힌다 — 보조 글자 비율을 올리고 상태 색은 검정 쪽으로 당긴다.
 export const VSCODE_MIX = { surface: 4, hover: 8, raised: 13, line: 14, line2: 28, fg2: 84, fg3: 72, prog: 70, act: 65, bad: 50, tintBg: 10, tintLine: 30 };
 export const VSCODE_MIX_LIGHT = { fg2: 100, fg3: 92, prog: 70, act: 65, bad: 75, tintBg: 8 };
+// 글자 대비 높게 — 보조 글자 비율은 어느 테마의 평소 값보다도 높아야 한다.
+export const UI_HIGH_FG3 = 96;
 const m = VSCODE_MIX;
 const ml = VSCODE_MIX_LIGHT;
 // VS Code 가 body 에 달아 주는 밝기 표시 — 고대비 밝은 테마도 밝은 쪽이다.
@@ -155,7 +165,7 @@ export function uiThemeCss(): string {
   body{--cap-fg:var(--vscode-foreground);--cap-bg:var(--vscode-editor-background);--cap-side:var(--vscode-sideBar-background,var(--vscode-editor-background));--cap-btn:var(--vscode-button-background);--cap-btnfg:var(--vscode-button-foreground);--cap-link:var(--vscode-textLink-foreground);--cap-blue:var(--vscode-charts-blue,#3794ff);--cap-orange:var(--vscode-charts-orange,#d18616);--cap-red:var(--vscode-charts-red,#f14c4c)}
   ${themes}
   ${accents}
-  .app.c-high{--u-fg2:var(--u-fg);--u-fg3:color-mix(in srgb,var(--u-fg) 82%,var(--u-bg));--u-line:var(--u-line2)}
+  .app.c-high,${editorLight(".app.t-vscode.c-high")}{--u-fg2:var(--u-fg);--u-fg3:color-mix(in srgb,var(--u-fg) ${UI_HIGH_FG3}%,var(--u-bg));--u-line:var(--u-line2)}
   .app.s-dark{${chartBlock(CHART_DARK)}}
   .app.s-light{${chartBlock(CHART_LIGHT)}}
   ${editorLight(".app.t-vscode")}{--chHold:${CHART_LIGHT.hold}}
@@ -176,6 +186,12 @@ export function uiThemeCss(): string {
   h2{font-size:14px;font-weight:600;letter-spacing:0}
   h2.sec,summary.sec{--accent:var(--u-fg);margin:28px 0 10px;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font-size:14px;font-weight:600;letter-spacing:0;gap:8px}
   h2 .sub2,summary.sec .sub2{font-size:12px;color:var(--u-fg3)}
+  /* 옅은 글자는 불투명도 대신 보조 글자색으로 — 불투명도는 바탕과 섞여 글자 대비를 떨어뜨린다(비활성 버튼만 예외) */
+  .mchip span,.mchip.no b,.mlrow .mltxt .f,.mlactions .mf,.mhist .w,.rmini,.rarw,.mlb.no,.pfm.z,.sbrow.off,.lsbox{opacity:1;color:var(--u-fg3)}
+  .lsbox.on{color:var(--u-fg)}
+  button.del{opacity:1}
+  /* 코드 조각은 진한 바탕(raised)이라 옅은 안내 문장 안에서도 글자색을 따로 정한다 */
+  code{color:var(--u-fg2)}
   /* 입력칸: 글자 입력·숫자·비밀번호도 여러 줄 입력칸과 같은 색 */
   input[type=text],input[type=password],input[type=number],input:not([type]){box-sizing:border-box;background:var(--u-bg);color:var(--u-fg);border:1px solid var(--u-line2);border-radius:5px;padding:4px 8px;font:inherit}
   input::placeholder,textarea::placeholder{color:var(--u-fg3);opacity:1}
@@ -209,7 +225,7 @@ export function uiThemeCss(): string {
   .seg button{color:var(--u-fg2)}
   .seg button.on{background:var(--u-raised);color:var(--u-fg);font-weight:500}
   .seg button small{opacity:1;color:var(--u-fg3)}
-  .seg button.on small{color:var(--u-fg2)}
+  .seg button.on small{opacity:1;color:var(--u-fg2)}
   /* 버튼: 주 버튼=강조색, 보조 버튼=선 — 평소에도 버튼으로 보이게(PERF-UI §4). 호버는 배경만 바뀌고 글자는 그대로 */
   button.secondary{background:transparent;color:var(--u-fg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--u-fg) 40%,transparent);font-weight:500}
   button.secondary:hover{background:var(--u-raised);box-shadow:inset 0 0 0 1px var(--u-acc)}

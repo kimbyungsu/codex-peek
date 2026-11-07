@@ -46,6 +46,11 @@ console.log("[2] 읽기·저장 값 규칙");
   ok(UT.isValidUiPrefs(good), "정상 저장 요청 통과");
   const badOnes = [null, {}, { ...good, theme: "colorful" }, { ...good, theme: "없는것" }, { ...good, accent: "red" }, { ...good, contrast: "x" }, { ...good, density: undefined }];
   ok(badOnes.every((x) => !UT.isValidUiPrefs(x)), "옛 이름·모르는 값·빠진 칸은 저장 거부");
+  const cur = { theme: "paper", accent: "teal", contrast: "normal", density: "comfy" };
+  ok(JSON.stringify(UT.mergeUiPref(cur, "density", "compact")) === JSON.stringify({ ...cur, density: "compact" }), "한 칸 저장은 그 칸만 바꿈");
+  const refused = [["theme", "colorful"], ["theme", "없는것"], ["accent", "red"], ["contrast", 1], ["density", null], ["extra", "x"], ["__proto__", {}], ["constructor", "x"], [undefined, "paper"], [3, "paper"]];
+  ok(refused.every(([f, v]) => UT.mergeUiPref(cur, f, v) === null), "모르는 칸·모르는 값은 거부");
+  ok(JSON.stringify(cur) === JSON.stringify({ theme: "paper", accent: "teal", contrast: "normal", density: "comfy" }) && !Object.prototype.polluted, "거부해도 원래 값이 그대로");
 }
 
 // ── 빌드된 확장을 가짜 VS Code 위에서 띄운다(집 폴더는 임시 폴더, 외부 실행 차단) ──
@@ -109,15 +114,16 @@ console.log("[3] 실제 저장·읽기 — 확장을 띄워 메시지를 보낸�
   ok(stateNow().uiPrefs.theme === "vscode", "깨진 파일 → 기본");
   const good = { theme: "linen", accent: "violet", contrast: "high", density: "compact" };
   fs.writeFileSync(THEME_FILE, JSON.stringify(good));
-  onMessage({ type: "saveUiTheme", theme: "없는것", accent: "default", contrast: "normal", density: "comfy" });
-  ok(JSON.parse(fs.readFileSync(THEME_FILE, "utf8")).theme === "linen", "모르는 테마 저장 요청은 파일을 안 바꿈");
-  onMessage({ type: "saveUiTheme", theme: "colorful", accent: "default", contrast: "normal", density: "comfy" });
-  ok(JSON.parse(fs.readFileSync(THEME_FILE, "utf8")).theme === "linen", "옛 이름 저장 요청도 거부");
-  const next = { theme: "midnight", accent: "teal", contrast: "normal", density: "comfy" };
-  onMessage({ type: "saveUiTheme", ...next, junk: "버림" });
-  const saved = JSON.parse(fs.readFileSync(THEME_FILE, "utf8"));
-  ok(JSON.stringify(saved) === JSON.stringify(next), "정상 저장 — 네 칸만 파일에 남음");
+  const bad = [{ field: "theme", value: "없는것" }, { field: "theme", value: "colorful" }, { field: "accent", value: "red" }, { field: "__proto__", value: {} }, { field: "extra", value: "x" }, { theme: "paper", accent: "default", contrast: "normal", density: "comfy" }, {}];
+  for (const b of bad) onMessage({ type: "saveUiTheme", ...b });
+  ok(JSON.stringify(JSON.parse(fs.readFileSync(THEME_FILE, "utf8"))) === JSON.stringify(good), "모르는 칸·값·옛 이름·칸 없는 요청은 파일을 안 바꿈");
+  onMessage({ type: "saveUiTheme", field: "theme", value: "midnight", junk: "버림" });
+  const next = { ...good, theme: "midnight" };
+  ok(JSON.stringify(JSON.parse(fs.readFileSync(THEME_FILE, "utf8"))) === JSON.stringify(next), "정상 저장 — 고른 칸만 바뀌고 네 칸만 파일에 남음");
   ok(JSON.stringify(stateNow().uiPrefs) === JSON.stringify(next), "저장 값이 다음 상태에 실림(다른 창 동기화 재료)");
+  fs.writeFileSync(THEME_FILE, '{"theme":"colorful"}');
+  onMessage({ type: "saveUiTheme", field: "density", value: "compact" });
+  ok(JSON.stringify(JSON.parse(fs.readFileSync(THEME_FILE, "utf8"))) === JSON.stringify({ theme: "vscode", accent: "default", contrast: "normal", density: "compact" }), "옛 값 파일에서 칸을 고르면 옮긴 값에 합쳐 저장");
 }
 
 console.log("[4] 첫 화면 클래스와 웹뷰 적용 함수가 같은 규칙을 쓴다");
@@ -149,9 +155,87 @@ console.log("[4] 첫 화면 클래스와 웹뷰 적용 함수가 같은 규칙�
   }
   ok(combos === 100 && mismatch.length === 0, `100조합 모두 첫 화면과 같은 클래스·다른 클래스 보존${mismatch.length ? " — " + mismatch[0] : ""}`);
   ok(wrongOn.length === 0, `고른 칸 표시·aria-pressed 일치${wrongOn.length ? " — " + wrongOn[0] : ""}`);
+  // 두 창: 웹뷰의 실제 고르기 함수 → 실제 저장 처리. 동기화 전 B창은 옛 값을 기억한 채 다른 칸을 고른다.
+  const ps = h.indexOf("function pickUiPref(ev, attr, field){"), pe = h.indexOf('[["themeGrid","data-theme","theme"]', ps);
+  ok(ps > 0 && pe > ps, "웹뷰 고르기 함수를 찾음");
+  const windowPick = (remembered) => new Function("applyUiPrefs", "vscode", "uiPrefs", h.slice(ps, pe) + "\nreturn pickUiPref;")(() => {}, { postMessage: (m) => onMessage(m) }, remembered);
+  const clickOn = (attr, val) => ({ target: { closest: (q) => (q === "[" + attr + "]" ? { getAttribute: () => val } : null) } });
+  const start = { theme: "vscode", accent: "default", contrast: "normal", density: "comfy" };
+  fs.writeFileSync(THEME_FILE, JSON.stringify(start));
+  windowPick({ ...start })(clickOn("data-accent", "teal"), "data-accent", "accent"); // A창
+  windowPick({ ...start })(clickOn("data-density", "compact"), "data-density", "density"); // B창 — accent 를 아직 default 로 기억
+  ok(JSON.stringify(JSON.parse(fs.readFileSync(THEME_FILE, "utf8"))) === JSON.stringify({ ...start, accent: "teal", density: "compact" }), "다른 창에서 저장한 칸이 옛 값으로 되돌아가지 않음");
 }
 
-console.log("[5] 글자 대비 4.5:1 — 실제 쓰는 조합");
+// CSS 규칙을 실제 우선순위대로 풀어 색을 구한다 — 값만 맞고 규칙이 밀려 안 먹는 일을 잡는다.
+function parseRules(css) {
+  const s = css.replace(/\/\*[\s\S]*?\*\//g, ""); const rules = []; let i = 0, order = 0;
+  while (i < s.length) {
+    const open = s.indexOf("{", i); if (open < 0) break;
+    const head = s.slice(i, open).trim();
+    let depth = 1, j = open + 1; while (j < s.length && depth) { if (s[j] === "{") depth++; else if (s[j] === "}") depth--; j++; }
+    const body = s.slice(open + 1, j - 1); i = j;
+    if (head.startsWith("@")) continue;
+    const decls = {}; for (const d of body.split(";")) { const k = d.indexOf(":"); if (k > 0) decls[d.slice(0, k).trim()] = d.slice(k + 1).trim(); }
+    rules.push({ sels: head.split(",").map((x) => x.trim()), decls, order: order++ });
+  }
+  return rules;
+}
+const SEL = /^(?:body((?:\.[\w-]+)*) )?\.app((?:\.[\w-]+)*)$/;
+const classesOf = (x) => (x || "").split(".").filter(Boolean);
+function cascade(rules, bodyCls, appCls) {
+  const out = {};
+  for (const r of rules) for (const sel of r.sels) {
+    const m = sel.match(SEL); if (!m) continue;
+    const b = classesOf(m[1]), a = classesOf(m[2]);
+    if (!b.every((c) => bodyCls.includes(c)) || !a.every((c) => appCls.includes(c))) continue;
+    const spec = 1000 * (b.length + a.length + 1) + (sel.startsWith("body") ? 1 : 0);
+    for (const [k, v] of Object.entries(r.decls)) { const cur = out[k]; if (!cur || spec > cur.spec || (spec === cur.spec && r.order >= cur.order)) out[k] = { spec, order: r.order, value: v }; }
+  }
+  return out;
+}
+function colorOf(expr, vars, caps, seen = []) {
+  const x = String(expr).trim();
+  if (x.startsWith("#")) return x.length === 4 ? "#" + [...x.slice(1)].map((c) => c + c).join("") : x;
+  if (x.startsWith("rgba(")) return x;
+  let m = x.match(/^var\((--[\w-]+)\)$/);
+  if (m) {
+    if (m[1].startsWith("--cap-")) { if (!caps[m[1]]) throw new Error("편집기 값 없음 " + m[1]); return caps[m[1]]; }
+    if (seen.includes(m[1])) throw new Error("순환 참조 " + m[1]);
+    if (!vars[m[1]]) throw new Error("칸 없음 " + m[1]);
+    return colorOf(vars[m[1]].value, vars, caps, [...seen, m[1]]);
+  }
+  m = x.match(/^color-mix\(in srgb,(.+) (\d+)%,(.+)\)$/);
+  if (m) return mix(colorOf(m[1], vars, caps, seen), Number(m[2]), colorOf(m[3], vars, caps, seen));
+  throw new Error("못 읽는 값 " + x);
+}
+const TOKENS = ["side", "bg", "surface", "hover", "raised", "line", "line2", "fg", "fg2", "fg3", "acc", "acc-fg", "link", "prog", "act", "bad", "prog-bg", "prog-line", "act-bg", "act-line", "bad-bg", "bad-line"];
+// VS Code 1.129.1 설치본의 테마 파일·기본값에서 확인한 값
+const EDITORS = {
+  "Dark 2026": { body: ["vscode-dark"], kind: "dark", fg: "#bfbfbf", bg: "#121314", side: "#191a1b", link: "#48a0c7", btn: "#297aa0", btnfg: "#ffffff", blue: "#57a3f8", orange: "#cd861a", red: "#ef8773" },
+  "Light 2026": { body: ["vscode-light"], kind: "light", fg: "#202020", bg: "#ffffff", side: "#fafafd", link: "#0069cc", btn: "#0069cc", btnfg: "#ffffff", blue: "#1a5cff", orange: "#d18616", red: "#ad0707" },
+  "Dark Modern": { body: ["vscode-dark"], kind: "dark", fg: "#cccccc", bg: "#1f1f1f", side: "#181818", link: "#4daafc", btn: "#0078d4", btnfg: "#ffffff", blue: "#3794ff", orange: "#d18616", red: "#f14c4c" },
+  "Dark+": { body: ["vscode-dark"], kind: "dark", fg: "#cccccc", bg: "#1e1e1e", side: "#252526", link: "#3794ff", btn: "#0e639c", btnfg: "#ffffff", blue: "#3794ff", orange: "#d18616", red: "#f14c4c" },
+  "Light Modern": { body: ["vscode-light"], kind: "light", fg: "#3b3b3b", bg: "#ffffff", side: "#f8f8f8", link: "#005fb8", btn: "#005fb8", btnfg: "#ffffff", blue: "#1a85ff", orange: "#d18616", red: "#e51400" },
+  "Light+": { body: ["vscode-light"], kind: "light", fg: "#616161", bg: "#ffffff", side: "#f3f3f3", link: "#006ab1", btn: "#007acc", btnfg: "#ffffff", blue: "#1a85ff", orange: "#d18616", red: "#e51400" },
+  "High Contrast": { body: ["vscode-high-contrast"], kind: "dark", hc: true, fg: "#ffffff", bg: "#000000", side: "#000000", link: "#21a6ff", btn: "#000000", btnfg: "#ffffff", blue: "#3794ff", orange: "#d18616", red: "#f14c4c" },
+  "High Contrast Light": { body: ["vscode-high-contrast", "vscode-high-contrast-light"], kind: "light", hc: true, fg: "#292929", bg: "#ffffff", side: "#ffffff", link: "#0f4a85", btn: "#0f4a85", btnfg: "#ffffff", blue: "#1a85ff", orange: "#d18616", red: "#e51400" },
+};
+const capsOf = (e) => ({ "--cap-fg": e.fg, "--cap-bg": e.bg, "--cap-side": e.side, "--cap-btn": e.btn, "--cap-btnfg": e.btnfg, "--cap-link": e.link, "--cap-blue": e.blue, "--cap-orange": e.orange, "--cap-red": e.red });
+const RULES = parseRules(UT.uiThemeCss());
+const tokensFor = (editor, prefs) => {
+  const e = EDITORS[editor];
+  const vars = cascade(RULES, e.body, ["app", ...UT.uiAppClass(prefs).split(" ")]);
+  const o = {}; for (const k of TOKENS) o[k] = colorOf("var(--u-" + k + ")", vars, capsOf(e));
+  return o;
+};
+const allContexts = () => {
+  const out = [];
+  for (const t of UT.UI_THEMES) for (const editor of t.id === "vscode" ? Object.keys(EDITORS) : ["Dark Modern", "Light Modern"]) for (const a of UT.UI_ACCENTS) for (const contrast of ["normal", "high"]) out.push({ t, editor, a, contrast, prefs: { theme: t.id, accent: a.id, contrast, density: "comfy" } });
+  return out;
+};
+
+console.log("[5] 글자 대비 4.5:1 — 실제 규칙을 풀어 계산");
 {
   let n = 0, worst = 99, worstName = ""; const fails = [];
   const check = (t, name, fg, bg) => { n++; const r = cr(fg, bg); if (r < worst) { worst = r; worstName = t + " " + name; } if (r < 4.5) fails.push(`${t} ${name} ${r.toFixed(2)}`); };
@@ -165,59 +249,33 @@ console.log("[5] 글자 대비 4.5:1 — 실제 쓰는 조합");
     check(t, "prog/배지@raised", o.prog, over(o["prog-bg"], o.raised));
     check(t, "버튼 글자", o["acc-fg"], o.acc);
   };
-  const dark = UT.UI_THEMES.filter((t) => t.scheme === "dark"), light = UT.UI_THEMES.filter((t) => t.scheme === "light");
-  for (const t of [...dark, ...light]) pairs(t.id, t.tokens);
-  ok(n === 220, `고정 테마 네 개 조합 ${n}개 계산`);
-  // VS Code 따라가기 — 기본 제공 테마 여덟 개(값은 VS Code 1.129.1 설치본의 테마 파일과 기본값에서 확인)로 CSS 와 같은 비율을 계산
-  const M = UT.VSCODE_MIX, L = UT.VSCODE_MIX_LIGHT;
-  const vsTokens = (e) => {
-    const isLight = e.kind === "light";
-    const tok = { side: e.side, bg: e.bg, fg: e.fg, link: e.link, acc: e.hc ? e.fg : e.btn, "acc-fg": e.hc ? e.bg : e.btnfg };
-    for (const k of ["surface", "hover", "raised", "line", "line2"]) tok[k] = mix(e.fg, M[k], e.bg);
-    tok.fg2 = mix(e.fg, isLight ? L.fg2 : M.fg2, e.bg); tok.fg3 = mix(e.fg, isLight ? L.fg3 : M.fg3, e.bg);
-    const ink = isLight ? "#000000" : e.fg, pct = isLight ? L : M;
-    tok.prog = mix(e.blue, pct.prog, ink); tok.act = mix(e.orange, pct.act, ink); tok.bad = mix(e.red, pct.bad, ink);
-    for (const [k, c] of [["prog", e.blue], ["act", e.orange], ["bad", e.red]]) { tok[k + "-bg"] = mix(c, isLight ? L.tintBg : M.tintBg, e.bg); tok[k + "-line"] = mix(c, M.tintLine, e.bg); }
-    return tok;
-  };
-  const EDITORS = {
-    "Dark 2026": { kind: "dark", fg: "#bfbfbf", bg: "#121314", side: "#191a1b", link: "#48a0c7", btn: "#297aa0", btnfg: "#ffffff", blue: "#57a3f8", orange: "#cd861a", red: "#ef8773" },
-    "Light 2026": { kind: "light", fg: "#202020", bg: "#ffffff", side: "#fafafd", link: "#0069cc", btn: "#0069cc", btnfg: "#ffffff", blue: "#1a5cff", orange: "#d18616", red: "#ad0707" },
-    "Dark Modern": { kind: "dark", fg: "#cccccc", bg: "#1f1f1f", side: "#181818", link: "#4daafc", btn: "#0078d4", btnfg: "#ffffff", blue: "#3794ff", orange: "#d18616", red: "#f14c4c" },
-    "Dark+": { kind: "dark", fg: "#cccccc", bg: "#1e1e1e", side: "#252526", link: "#3794ff", btn: "#0e639c", btnfg: "#ffffff", blue: "#3794ff", orange: "#d18616", red: "#f14c4c" },
-    "Light Modern": { kind: "light", fg: "#3b3b3b", bg: "#ffffff", side: "#f8f8f8", link: "#005fb8", btn: "#005fb8", btnfg: "#ffffff", blue: "#1a85ff", orange: "#d18616", red: "#e51400" },
-    "Light+": { kind: "light", fg: "#616161", bg: "#ffffff", side: "#f3f3f3", link: "#006ab1", btn: "#007acc", btnfg: "#ffffff", blue: "#1a85ff", orange: "#d18616", red: "#e51400" },
-    "High Contrast": { kind: "dark", hc: true, fg: "#ffffff", bg: "#000000", side: "#000000", link: "#21a6ff", btn: "#000000", btnfg: "#ffffff", blue: "#3794ff", orange: "#d18616", red: "#f14c4c" },
-    "High Contrast Light": { kind: "light", hc: true, fg: "#292929", bg: "#ffffff", side: "#ffffff", link: "#0f4a85", btn: "#0f4a85", btnfg: "#ffffff", blue: "#1a85ff", orange: "#d18616", red: "#e51400" },
-  };
-  const before = n;
-  for (const [name, e] of Object.entries(EDITORS)) { const tok = vsTokens(e); pairs("VS Code " + name, tok); }
-  ok(n - before === 440, `VS Code 기본 테마 여덟 조합 ${n - before}개 계산`);
-  // 강조색 — 테마 글자 배경 위 링크·버튼
-  for (const a of UT.UI_ACCENTS) {
-    if (!a.dark || !a.light) continue;
-    for (const t of [...dark, ...light]) {
-      const v = t.scheme === "dark" ? a.dark : a.light, o = t.tokens;
-      const acc = v.acc === "var(--u-fg)" ? o.fg : v.acc, link = v.link === "var(--u-fg)" ? o.fg : v.link;
-      check(`${t.id}+${a.id}`, "버튼 글자", v.fg, acc);
-      for (const s of ["bg", "surface", "hover"]) check(`${t.id}+${a.id}`, "링크/" + s, link, o[s]);
-    }
-    for (const [name, e] of Object.entries(EDITORS)) {
-      const v = e.kind === "dark" ? a.dark : a.light, o = vsTokens(e);
-      const acc = v.acc === "var(--u-fg)" ? o.fg : v.acc, link = v.link === "var(--u-fg)" ? o.fg : v.link;
-      check(`VS Code ${name}+${a.id}`, "버튼 글자", v.fg, acc);
-      for (const s of ["bg", "surface", "hover"]) check(`VS Code ${name}+${a.id}`, "링크/" + s, link, o[s]);
+  const ctxs = allContexts();
+  ok(ctxs.length === 160, `테마·편집기·강조색·글자 대비 ${ctxs.length}가지`);
+  const accWrong = [], highWrong = [];
+  for (const c of ctxs) {
+    const label = `${c.t.id}/${c.editor}/${c.a.id}/${c.contrast}`, e = EDITORS[c.editor], o = tokensFor(c.editor, c.prefs);
+    pairs(label, o);
+    // 고른 강조색이 실제로 이기는가
+    const light = c.t.scheme === "auto" ? e.kind === "light" : c.t.scheme === "light";
+    let want;
+    if (c.a.id !== "default") { const v = light ? c.a.light : c.a.dark; want = { acc: v.acc === "var(--u-fg)" ? o.fg : v.acc, fg: v.fg }; }
+    else if (c.t.tokens) want = { acc: c.t.tokens.acc, fg: c.t.tokens["acc-fg"] };
+    else want = e.hc ? { acc: e.fg, fg: e.bg } : { acc: e.btn, fg: e.btnfg };
+    if (o.acc !== want.acc || o["acc-fg"] !== want.fg) accWrong.push(`${label} ${o.acc}/${o["acc-fg"]}≠${want.acc}/${want.fg}`);
+    // 글자 대비 높게가 실제로 먹고, 보통보다 약해지지 않는가
+    if (c.contrast === "high") {
+      const nor = tokensFor(c.editor, { ...c.prefs, contrast: "normal" });
+      if (o.fg2 !== o.fg || cr(o.fg3, o.bg) <= cr(nor.fg3, nor.bg) || o.line !== o.line2) highWrong.push(`${label} fg3 ${o.fg3} 보통 ${nor.fg3}`);
     }
   }
+  ok(accWrong.length === 0, `고른 강조색이 모든 조합에서 적용됨${accWrong.length ? " — " + accWrong.length + "건: " + accWrong.slice(0, 3).join(" | ") : ""}`);
+  ok(highWrong.length === 0, `글자 대비 높게가 모든 조합에서 적용되고 보통보다 진함${highWrong.length ? " — " + highWrong.length + "건: " + highWrong.slice(0, 3).join(" | ") : ""}`);
   for (const [k, c] of Object.entries(UT.VERDICT_CHIPS)) check("칩", k, c.fg, c.bg);
-  ok(fails.length === 0, `전체 ${n}조합 최저 ${worst.toFixed(2)}:1 (${worstName})${fails.length ? " — 미달 " + fails.length + "건: " + fails.slice(0, 8).join(" | ") : ""}`);
-  // CSS 쪽 비율이 위 계산 값과 같은지(값만 맞고 CSS 가 다른 일을 막는다)
-  const css = UT.uiThemeCss();
-  ok(css.includes(`--u-fg3:color-mix(in srgb,var(--cap-fg) ${M.fg3}%,var(--cap-bg))`) && css.includes(`--u-fg3:color-mix(in srgb,var(--cap-fg) ${L.fg3}%,var(--cap-bg))`), "보조 글자 비율이 CSS 에 그대로 실림");
-  ok(css.includes(`--u-bad-bg:color-mix(in srgb,var(--cap-red) ${L.tintBg}%,var(--cap-bg))`) && css.includes(`--u-act:color-mix(in srgb,var(--cap-orange) ${L.act}%,#000)`) && css.includes(`--u-act:color-mix(in srgb,var(--cap-orange) ${M.act}%,var(--cap-fg))`), "상태 색 비율이 CSS 에 그대로 실림");
-  ok(css.includes("body.vscode-light .app.t-vscode,body.vscode-high-contrast-light .app.t-vscode{"), "밝은·고대비 밝은 편집기 모두 밝은 쪽 값을 씀");
-  ok(css.includes("body.vscode-high-contrast .app.t-vscode.a-default,body.vscode-high-contrast .thsw.t-vscode{--u-acc:var(--cap-fg);--u-acc-fg:var(--cap-bg)}"), "고대비 기본 강조색은 버튼을 글자색·바탕색으로 뒤집음(버튼 배경이 검정이어도 보임)");
-  ok(!/body\.vscode-high-contrast \.app\.t-vscode\{[^}]*--u-acc:/.test(css) && css.includes("body.vscode-high-contrast .app.t-vscode{--u-acc0:var(--cap-fg)}"), "고대비에서도 고른 강조색이 이김(기본 강조색 규칙만 뒤집음)");
+  ok(n === 8804, `글자·배경 ${n}조합 계산`);
+  ok(fails.length === 0, `전체 최저 ${worst.toFixed(2)}:1 (${worstName})${fails.length ? " — 미달 " + fails.length + "건: " + fails.slice(0, 8).join(" | ") : ""}`);
+  const lightPlus = tokensFor("Light+", UT.DEFAULT_UI_PREFS), darkPlus = tokensFor("Dark+", UT.DEFAULT_UI_PREFS);
+  ok(lightPlus.fg3 === mix("#616161", UT.VSCODE_MIX_LIGHT.fg3, "#ffffff") && darkPlus.fg3 === mix("#cccccc", UT.VSCODE_MIX.fg3, "#1e1e1e"), "밝은 편집기·어두운 편집기가 각자의 보조 글자 비율을 씀");
+  ok(tokensFor("High Contrast Light", UT.DEFAULT_UI_PREFS).fg3 === mix("#292929", UT.VSCODE_MIX_LIGHT.fg3, "#ffffff"), "밝은 고대비도 밝은 쪽 값을 씀");
 }
 
 console.log("[6] 뜻 있는 색 — 판정 칩 고정·상태 색·그래프 색");
@@ -260,6 +318,18 @@ console.log("[7] 옛 테마 잔재·글자 크기 다섯 단계");
   const off = [...new Set(sizes.filter((x) => !STEPS.has(x)))];
   ok(sizes.length > 100 && off.length === 0, `글자 크기 ${sizes.length}곳이 다섯 단계 안${off.length ? " — 벗어남: " + off.join(",") : ""}`);
   ok(!/font-family:\s*['"]?(?!var\()[A-Z]/.test(themeSrc), "테마 규칙이 글꼴을 따로 지정하지 않음(시스템 글꼴 결정)");
+  // 옅은 글자를 불투명도로 만들면 대비 계산에서 빠진다 — 옛 규칙은 전부 덮고, 새 규칙도 불투명도를 쓰지 않는다(비활성 버튼만 예외)
+  const cssStart = dash.indexOf("<style>"), cssEnd = dash.indexOf("</style>", cssStart);
+  ok(cssStart >= 0 && cssEnd > cssStart, "대시보드 스타일 구간을 찾음");
+  const oldDim = [...dash.slice(cssStart, cssEnd).matchAll(/([^{};\n]+)\{[^{}]*?\bopacity:\s*(?:0?\.\d+)[^{}]*\}/g)].map((m) => m[1].trim());
+  const fixedSel = new Set(parseRules(UT.uiThemeCss()).filter((r) => r.decls.opacity === "1").flatMap((r) => r.sels));
+  const undone = oldDim.filter((s) => !fixedSel.has(s));
+  ok(oldDim.length >= 14 && undone.length === 0, `옛 불투명도 규칙 ${oldDim.length}곳을 모두 덮음${undone.length ? " — 남음: " + undone.join(", ") : ""}`);
+  ok(!/opacity:\s*0?\.\d/.test(UT.uiThemeCss()), "새 규칙은 불투명도로 글자를 옅게 하지 않음");
+  ok(parseRules(UT.uiThemeCss()).some((r) => r.sels.includes("code") && r.decls.color === "var(--u-fg2)") && UT.uiThemeCss().includes("--vscode-textCodeBlock-background:var(--u-raised)"), "코드 조각은 진한 바탕 위에서 계산된 글자색(fg2/raised)을 씀");
+  const inline = [...dash.matchAll(/[^\n]{0,40}(?:\.style\.opacity\s*=|cssText\s*=\s*"[^"]*opacity:|style="[^"]*opacity:)[^\n]{0,12}/g)].map((m) => m[0]);
+  const notDisabled = inline.filter((x) => !/b\.disabled=!!dis; if\(dis\) b\.style\.opacity="\.55"/.test(x));
+  ok(inline.length === 2 && notDisabled.length === 0, `글자에 직접 건 불투명도는 비활성 버튼 2곳뿐${notDisabled.length ? " — " + notDisabled.join(" | ") : ""}`);
 }
 
 console.log("[8] 테마 고르는 칸 — 한글·영문");
