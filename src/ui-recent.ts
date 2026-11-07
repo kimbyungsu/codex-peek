@@ -41,15 +41,29 @@ export function recentVerifs(verdictsRaw: string, findings: any[], ws: string | 
   // 다시 나온 지적의 제목은 처음 기록(finding)에서, 등급은 그 회차의 실효 등급(effectiveTag)에서 가져온다.
   const firstRec = new Map<string, any>();
   for (const r of Array.isArray(findings) ? findings : []) if (r && r.type === "finding" && typeof r.campaignId === "string" && r.findingId) firstRec.set(r.campaignId + "|" + r.findingId, r);
+  // 고치다 만 지적을 새 제목으로 다시 내면(prevId 만 인용) 장부 작성부(bridge/codex-bridge.js)는 그 회차에 새 지적(finding · prevId=P)과
+  // 앞 지적의 계보 줄(occurrence · subjectId=P)을 함께 쓴다 — 같은 제출 한 건이므로, 같은 회차에 prevId=P 인 새 지적이 있으면 계보 줄 쪽 P 는 세지 않는다.
+  const roundKey = (r: any) => r.campaignId + "#" + Number(r.round);
+  const childPrev = new Map<string, Set<string>>();
+  for (const r of Array.isArray(findings) ? findings : []) {
+    if (!r || r.type !== "finding" || typeof r.campaignId !== "string" || !Number.isFinite(Number(r.round)) || !r.prevId) continue;
+    const k = roundKey(r); const set = childPrev.get(k) || new Set<string>(); set.add(String(r.prevId)); childPrev.set(k, set);
+  }
   const byRound = new Map<string, any[]>();
   const add = (k: string, f: any) => { const list = byRound.get(k); if (list) list.push(f); else byRound.set(k, [f]); };
   for (const r of Array.isArray(findings) ? findings : []) {
     if (!r || typeof r.campaignId !== "string" || !Number.isFinite(Number(r.round))) continue;
-    const k = r.campaignId + "#" + Number(r.round);
+    const k = roundKey(r);
     if (r.type === "finding") add(k, r);
     else if (r.type === "occurrence" && r.findingId) {
-      const base = firstRec.get(r.campaignId + "|" + r.findingId);
-      add(k, { findingId: r.findingId, title: base ? (base.title || base.titleNorm) : "", tag: r.effectiveTag || (base ? base.tag : "") });
+      const subs: any[] = Array.isArray(r.subjectIds) && r.subjectIds.length ? r.subjectIds : [r.subjectId || r.findingId]; // 이 회차에 인용된 지적들(뿌리당 한 줄로 모임)
+      const skip = childPrev.get(k);
+      for (const s0 of subs) {
+        const s = String(s0);
+        if (skip && skip.has(s)) continue; // 새 지적으로 이미 센 제출의 계보 줄
+        const base = firstRec.get(r.campaignId + "|" + s) || firstRec.get(r.campaignId + "|" + r.findingId);
+        add(k, { findingId: s, title: base ? (base.title || base.titleNorm) : "", tag: r.effectiveTag || (base ? base.tag : "") });
+      }
     }
   }
   const out: RecentVerifs = { rows: [], counts: { pass: 0, notes: 0, hold: 0, fail: 0, none: 0 } };

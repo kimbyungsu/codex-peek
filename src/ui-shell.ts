@@ -79,12 +79,13 @@ export function renderOverviewV2(d: any): void {
   const cc = !!(d.contract && d.contract.harnessMode === "codex-codex");
   const vm = d.contract ? ((cc ? d.contract.codexVerifyMode : d.contract.verifyMode) || "off") : null;
   const cap = d.contract ? Number(cc ? d.contract.codexVerifyBudget : d.contract.verifyBudget) : NaN;
-  const live = d.live || null;
+  const live = d.live && d.live.key !== "done" ? d.live : null; // 끝난 검증은 진행 상태가 아니다(마지막 검증 줄로)
+  const run = liveRunning(live);
   // 읽기 전용 요약(화면 읽기 도구용 · 옛 칸 이름 유지)
-  const sv = $("ovVerify"); if (sv) sv.textContent = live ? (live.round > 0 ? T("진행 중 · 회차 ", "running · round ") + live.round : T("진행 중", "running")) : (vm === null ? "–" : (vm === "off" ? T("꺼짐", "off") : T("대기 · ", "idle · ") + lblVM(vm)));
+  const sv = $("ovVerify"); if (sv) sv.textContent = run ? (live.round > 0 ? T("진행 중 · 회차 ", "running · round ") + live.round : T("진행 중", "running")) : (live ? String(live.label || live.key) : (vm === null ? "–" : (vm === "off" ? T("꺼짐", "off") : T("대기 · ", "idle · ") + lblVM(vm))));
   const sd = $("ovDecide"); if (sd) sd.textContent = String(tot);
   const nb = $("ovNavBadge"); if (nb) { nb.textContent = String(tot); nb.style.display = tot ? "" : "none"; }
-  // 검증 배지: '회차 N/상한' — 상한은 계약의 실효 숫자(0=무제한이면 분모 생략)
+  // 검증 배지: '회차 N/상한' — 상한은 계약의 실효 숫자(0=무제한이면 분모 생략) · 끝난 검증에는 붙이지 않는다
   const vb = $("vNavBadge"); if (vb) { if (live) { vb.textContent = live.round > 0 ? T("회차 ", "rd ") + String(live.round) + (Number.isFinite(cap) && cap >= 1 ? "/" + cap : "") : (live.key === "selecting" ? T("선별", "sel") : T("준비", "prep")); vb.style.display = ""; } else vb.style.display = "none"; }
   ovHeadline(d, vm, cap, live, tot);
   ovCards(d, acts);
@@ -94,18 +95,32 @@ export function renderOverviewV2(d: any): void {
   ovMemoryBody(d);
 }
 
+// 실제로 일이 돌고 있는 단계인가 — 확장의 computeLiveStage 가 돌려주는 값 중 작업·선별·요청·생성·반영만(끝남·판단 대기·상한 마감·미완은 아님)
+export function liveRunning(live: any): boolean {
+  return !!live && ["claude", "selecting", "codex-req", "codex-gen", "rejudge"].indexOf(live.key) >= 0;
+}
+
 export function ovHeadline(d: any, vm: string | null, cap: number, live: any, tot: number): void {
   const h = $("ovHeadline"), s = $("ovSubline"); if (!h || !s) return;
+  const run = liveRunning(live);
+  const rnd = live && live.round > 0 ? T(" · 회차 ", " · round ") + live.round + (Number.isFinite(cap) && cap >= 1 ? "/" + cap : "") : "";
   let head: string;
   if (tot > 0) head = T("정할 것이 " + tot + "건 있어요", tot === 1 ? "1 thing needs your call" : tot + " things need your call");
-  else if (vm === "off" && !live) head = T("검증이 꺼져 있어요", "Verification is off");
+  else if (vm === "off" && !run) head = T("검증이 꺼져 있어요", "Verification is off");
   else head = T("지금 조치할 것이 없어요", "Nothing needs you right now");
-  let sub: string, prog = false;
-  if (live) { // 진행 표시는 검증 꺼짐 설정보다 먼저(설계 §3-3)
-    prog = true;
-    sub = T("Codex가 검증하고 있어요", "Codex is verifying") + (live.round > 0
-      ? T(" · 회차 ", " · round ") + live.round + (Number.isFinite(cap) && cap >= 1 ? "/" + cap : "")
-      : (live.key === "selecting" ? T(" · 수칙 고르는 중", " · selecting rules") : T(" · 준비 중", " · preparing")));
+  let sub: string, tone = "";
+  if (run) { // 진행 표시는 검증 꺼짐 설정보다 먼저(설계 §3-3) — 단계마다 실제로 하는 일을 말한다
+    tone = "prog";
+    if (live.key === "claude") sub = T("구현 담당이 작업하고 있어요", "The implementer is working") + rnd;
+    else if (live.key === "selecting") sub = T("검증을 준비하고 있어요 · 수칙 고르는 중", "Preparing verification · selecting rules");
+    else if (live.key === "rejudge") sub = T("검증 답을 반영하고 있어요", "Applying the verification answer") + rnd;
+    else sub = T("Codex가 검증하고 있어요", "Codex is verifying") + (rnd || T(" · 준비 중", " · preparing"));
+  } else if (live) { // 판단 대기·상한 마감·미완 — 진행이 아니라 그 상태 그대로
+    tone = live.key === "incomplete" ? "bad" : "";
+    sub = (live.key === "held" ? T("검증 상한에 닿아 사용자 판단을 기다려요", "Reached the verification cap — waiting for your decision")
+      : live.key === "cap-settled" ? T("검증 상한에 닿아 자동 정리로 마쳤어요(통과 아님)", "Reached the verification cap — wrapped up automatically (not a pass)")
+      : live.key === "incomplete" ? T("검증이 끝나지 않았어요(검증 미완)", "Verification did not complete (unverified)")
+      : String(live.label || live.key)) + rnd;
   } else if (tot > 0) sub = T("아래에서 정하시면 이어서 진행돼요.", "Decide below and work continues.");
   else if (vm === "off") sub = T("이 프로젝트는 지금 검증 없이 돌아가요. 조치할 것도 없어요.", "This project runs without verification right now. Nothing to do.");
   else {
@@ -114,7 +129,7 @@ export function ovHeadline(d: any, vm: string | null, cap: number, live: any, to
     if (!lastR) sub = T("아직 검증 기록이 없어요.", "No verification yet.");
     else { const ago = uiAgo(lastR.ts); sub = T(ago === "방금" ? "마지막 검증은 방금 끝났어요." : "마지막 검증은 " + ago + "에 끝났어요.", "The last verification finished " + ago + "."); }
   }
-  h.textContent = head; s.textContent = sub; s.className = "ovsub" + (prog ? " prog" : "");
+  h.textContent = head; s.textContent = sub; s.className = "ovsub" + (tone ? " " + tone : "");
 }
 
 // 정할 것 카드 — 판단 대상은 decideActs 와 같은 목록(합계와 카드가 늘 같다)
@@ -263,10 +278,11 @@ export function ovProjectRows(d: any): void {
   const ms = $("ovMemSum");
   if (ms) {
     const um = d.usedMemory;
+    // 이 기록은 이 폴더의 가장 최근 동봉 기록일 뿐 '마지막 검증'과 같은지 확인하지 않는다 — 펼친 본문처럼 '마지막 동봉 기록'으로만 말한다
     ms.textContent = !um ? T("아직 기록 없음 — 다음 검증부터 쌓여요", "No record yet — starts with the next verification")
-      : um.omitted ? T("지난 검증은 코드와 무관해 지도 동봉을 생략했어요", "The last verification skipped map attachments")
-      : (!um.items || !um.items.length) ? T("지난 검증에 실린 지도 조각 없음", "No map slices in the last verification")
-      : T("지난 검증에 지도 조각 " + um.items.length + "개", um.items.length + " map slice(s) in the last verification") + (um.couplings ? T(" · 결합 확인 " + um.couplings + "건", " · " + um.couplings + " coupling check(s)") : "");
+      : T("마지막 동봉 기록 · ", "Last attach record · ") + (um.omitted ? T("코드와 무관한 요청이라 지도 동봉 생략", "map attachment skipped (request not code-related)")
+        : (!um.items || !um.items.length) ? T("지도 조각 없음", "no map slices")
+        : T("지도 조각 " + um.items.length + "개", um.items.length + " map slice(s)") + (um.couplings ? T(" · 결합 확인 " + um.couplings + "건", " · " + um.couplings + " coupling check(s)") : ""));
   }
   const bs = $("ovBacklogSum");
   if (bs) {
@@ -315,7 +331,7 @@ export function bindShellOnce(): void {
   placeAlertBanners();
 }
 
-const WEBVIEW_FNS = [uiAgo, uiGoTab, renderShellTop, uiVerdictChip, renderOverviewV2, ovHeadline, ovCards, syncCardsSec, placeAlertBanners, ovRecentRows, ovProjectRows, ovMovedRules, ovMemoryBody, bindShellOnce];
+const WEBVIEW_FNS = [uiAgo, uiGoTab, renderShellTop, uiVerdictChip, renderOverviewV2, liveRunning, ovHeadline, ovCards, syncCardsSec, placeAlertBanners, ovRecentRows, ovProjectRows, ovMovedRules, ovMemoryBody, bindShellOnce];
 export function overviewScript(): string { return WEBVIEW_FNS.map((f) => f.toString()).join("\n"); }
 
 // ── 골격·개요 CSS(테마 규칙 뒤에 붙어 앞 규칙을 덮는다) ──
@@ -356,6 +372,7 @@ export function uiShellCss(): string {
   .ovhead h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em}
   .ovsub{margin:6px 0 0;font-size:13px;color:var(--u-fg2)}
   .ovsub.prog{color:var(--u-prog)}
+  .ovsub.bad{color:var(--u-bad)}
   #ovCardsSec{margin-top:-12px}
   #ovActionEmpty{display:none!important}
   #ovActionList{display:flex;flex-direction:column;gap:10px}

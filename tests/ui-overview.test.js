@@ -52,6 +52,22 @@ console.log("[1] 지난 검증 기록 계산 — 검증 장부 × 지적 계보 
   ok(r5.verdict === null, "모르는 판정은 '표지 없음'");
   ok(JSON.stringify(r.counts) === JSON.stringify({ pass: 1, notes: 0, hold: 0, fail: 3, none: 1 }), "합계가 줄과 같음 " + JSON.stringify(r.counts));
   ok(UR.recentVerifs(rows, findings, null, normWs, now).rows.length === 0, "폴더 없는 창은 아무 기록도 보이지 않음");
+  // 고치다 만 지적을 새 제목으로 다시 냄(prevId 만 인용) — 장부 작성부는 새 지적+앞 지적의 계보 줄을 함께 쓴다(bridge/codex-bridge.js 의 occurrence 기록)
+  const lin = [
+    line({ ts: iso(9), workspace: "d:/work/proj", verdict: "fail", campaignId: "cL", verifyRound: 1 }),
+    line({ ts: iso(8), workspace: "d:/work/proj", verdict: "fail", campaignId: "cL", verifyRound: 2 }),
+    line({ ts: iso(7), workspace: "d:/work/proj", verdict: "fail", campaignId: "cL", verifyRound: 3 }),
+  ].join("\n");
+  const linF = [
+    { type: "finding", findingId: "f-root", campaignId: "cL", round: 1, tag: "blocker", title: "뿌리 지적" },
+    { type: "finding", findingId: "f-kid", campaignId: "cL", round: 2, tag: "blocker", prevId: "f-root", title: "다시 쓴 지적" },
+    { type: "occurrence", findingId: "f-root", prevId: "f-root", subjectId: "f-root", subjectIds: ["f-root"], campaignId: "cL", round: 2, effectiveTag: "blocker" },
+    { type: "finding", findingId: "f-new", campaignId: "cL", round: 3, tag: "보완", title: "새 보완" },
+    { type: "occurrence", findingId: "f-root", prevId: "f-kid", subjectId: "f-kid", subjectIds: ["f-kid", "f-root"], campaignId: "cL", round: 3, effectiveTag: "blocker" },
+  ];
+  const rl = UR.recentVerifs(lin, linF, ws, normWs, now, 30).rows;
+  ok(rl[1].findings === 1 && rl[1].blockers === 1 && rl[1].title === "다시 쓴 지적", "미완 수정(새 제목)=한 건 — 새 지적과 계보 줄을 두 번 세지 않음 " + JSON.stringify(rl[1]));
+  ok(rl[2].findings === 3 && rl[2].blockers === 2 && rl[2].title === "다시 쓴 지적", "한 줄에 여러 지적이 인용되면 각각 셈(subjectIds) · 막는 지적 제목 먼저 " + JSON.stringify(rl[2]));
   const many = Array.from({ length: 45 }, (_, i) => line({ ts: iso(100 - i), workspace: ws, verdict: "pass", campaignId: "m" + i, verifyRound: 1 })).join("\n");
   const rm = UR.recentVerifs(many, [], ws, normWs, now, 30);
   ok(rm.rows.length === 30 && rm.rows[29].ts === now - 56 * 60000, "최근 30건만(가장 최근 것이 끝)");
@@ -128,6 +144,14 @@ console.log("[2] 맨 위 한 줄 — 지금 상태(지난 기록과 분리)");
   s = stage("ko");
   US.renderOverviewV2(base({ contract: { harnessMode: "codex-codex", verifyMode: "always", codexVerifyMode: "always", verifyBudget: 5, codexVerifyBudget: 0 }, live: { key: "codex-gen", round: 3 } }));
   ok(txt(s.byId.ovSubline) === "Codex가 검증하고 있어요 · 회차 3" && txt(s.byId.vNavBadge) === "회차 3", "무제한(0)이면 분모 생략 · Codex↔Codex 는 그 칸의 상한");
+  // 확장이 넘겨주는 진행 상태에는 끝남·판단 대기·상한 마감·미완도 있다(computeLiveStage) — 일이 돌 때만 파란 '진행 중'
+  for (const [key, want, cls] of [["done", "아직 검증 기록이 없어요.", "ovsub"], ["held", "검증 상한에 닿아 사용자 판단을 기다려요 · 회차 5/5", "ovsub"], ["cap-settled", "검증 상한에 닿아 자동 정리로 마쳤어요(통과 아님) · 회차 5/5", "ovsub"], ["incomplete", "검증이 끝나지 않았어요(검증 미완) · 회차 5/5", "ovsub bad"], ["claude", "구현 담당이 작업하고 있어요 · 회차 5/5", "ovsub prog"], ["rejudge", "검증 답을 반영하고 있어요 · 회차 5/5", "ovsub prog"], ["codex-req", "Codex가 검증하고 있어요 · 회차 5/5", "ovsub prog"]]) {
+    const s9 = stage("ko");
+    US.renderOverviewV2(base({ live: { key, round: 5, label: "라벨" } }));
+    ok(txt(s9.byId.ovSubline) === want && s9.byId.ovSubline.className === cls, "진행 상태 '" + key + "' → " + txt(s9.byId.ovSubline) + " (" + s9.byId.ovSubline.className + ")");
+  }
+  { const s9 = stage("ko"); US.renderOverviewV2(base({ live: { key: "done", round: 3 } })); ok(s9.byId.vNavBadge.style.display === "none" && txt(s9.byId.ovVerify) === "대기 · 모든 턴", "끝난 검증에는 회차 배지를 붙이지 않고 대기로 봄"); }
+  { const s9 = stage("ko"); US.renderOverviewV2(base({ contract: { harnessMode: "claude-codex", verifyMode: "off", verifyBudget: 5 }, live: { key: "held", round: 5 } })); ok(txt(s9.byId.ovHeadline) === "검증이 꺼져 있어요" && /판단을 기다려요/.test(txt(s9.byId.ovSubline)), "검증 꺼짐+판단 대기=꺼짐 제목에 그 상태 줄"); }
   s = stage("ko");
   US.renderOverviewV2(base({ live: { key: "selecting", round: 0 } }));
   ok(/수칙 고르는 중$/.test(txt(s.byId.ovSubline)) && txt(s.byId.vNavBadge) === "선별", "회차 예약 전 단계는 회차를 쓰지 않음");
@@ -211,7 +235,7 @@ console.log("[5] 이 프로젝트 — 지도·수칙·실린 기억·보관함")
   s = stage("ko");
   US.renderOverviewV2(base({ rulesFlow: { core: { st: "ok", count: { total: 19 } }, archive: { state: "active", count: 2 }, proposals: { pending: 1 } }, usedMemory: { ts: new Date().toISOString(), items: [{ path: "a.ts" }], couplings: 3 }, backlog: { caution: 25, cautionDue: 2, backlog: 100 } }));
   ok(txt(s.byId.ovRulesSum) === "항상 적용 19 · 관련될 때 2 · 제안 대기 1", "수칙 요약 " + txt(s.byId.ovRulesSum));
-  ok(txt(s.byId.ovMemSum) === "지난 검증에 지도 조각 1개 · 결합 확인 3건", "실린 기억 요약");
+  ok(txt(s.byId.ovMemSum) === "마지막 동봉 기록 · 지도 조각 1개 · 결합 확인 3건", "실린 기억 요약 — 최근 동봉 기록이라고만 말함(마지막 검증과 같다고 단정하지 않음)");
   ok(txt(s.byId.ovBacklogSum) === "주의 25 · 백로그 100 · 검토 기한 2건" && s.byId.ovBacklogSum.className === "ps act", "보관함 요약(검토 기한이 있으면 주황)");
   ok(/마지막 동봉 기록/.test(txt(s.byId.ovMemory)) && /a\.ts/.test(txt(s.byId.ovMemory)), "펼치면 실린 기억 원문 줄");
   s = stage("ko");
