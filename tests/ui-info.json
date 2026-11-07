@@ -98,6 +98,10 @@
      "Core<small>direct impact</small>"
     ],
     [
+     "자세히",
+     "Details"
+    ],
+    [
      "검증 강도 — <b>어떻게</b> 검증할지 (P-12)",
      "Verify intensity — <b>how</b> to verify (P-12)"
     ],
@@ -202,6 +206,10 @@
      "How Live Verify will show it"
     ],
     [
+     "자세히",
+     "Details"
+    ],
+    [
      "검증 왕복 상한 — 한 번의 지시(사용자 턴)당 검증을 몇 번까지 돌지",
      "Verification round cap — how many verify round-trips per instruction (user turn)"
     ],
@@ -262,6 +270,10 @@
      "3-track<small>+recon (advisory)</small>"
     ],
     [
+     "자세히",
+     "Details"
+    ],
+    [
      "트랙 — 구현·검증 흐름에 <b>정찰(영향 미리보기·관찰 일지)</b>을 더할지",
      "Track — add <b>recon (impact preview · field journal)</b> to the implement·verify flow"
     ],
@@ -272,6 +284,10 @@
     [
      "정찰이란? (4단계 흐름)",
      "What is recon? (the 4-step flow)"
+    ],
+    [
+     "규칙과 수칙",
+     "Rules and rulebook"
     ],
     [
      "규칙과 수칙",
@@ -376,6 +392,18 @@
     [
      "예) 동시성·레이스 컨디션을 중점으로 봐라&#10;예) 결제·정산은 중복 청구·반올림 오차·롤백까지 확인해라&#10;예) 단순 포맷·스타일 지적은 검증에서 빼라",
      "e.g.) Focus on concurrency & race conditions&#10;e.g.) For payments: check double-charging, rounding, rollback&#10;e.g.) Exclude pure formatting/style nits from verification"
+    ],
+    [
+     "선택",
+     "optional"
+    ],
+    [
+     "⏎ 한 줄 = 규칙 1개",
+     "⏎ one line = one rule"
+    ],
+    [
+     "∅ 비우면 이 칸의 규칙만 안 붙음",
+     "∅ empty = this box injects nothing"
     ],
     [
      "체크리스트 강제 — 검증 답에 규칙별 [준수/위반+근거] 달게 함",
@@ -488,6 +516,10 @@
     [
      "수칙",
      "Rules"
+    ],
+    [
+     "2·3트랙 공통",
+     "2- and 3-track"
     ],
     [
      "누가 · 어디서 판단하고 누가 정하나",
@@ -1158,12 +1190,20 @@
      "Global (shared by all projects), stored only in this machine's bridge home (<code>~/.codex-bridge/scout-codex.json</code>) — not a secret: just a model name and a reasoning effort. <b>'Default' = your codex defaults as-is</b> (changes nothing). The list comes from the same account cache as the verification brain settings — a saved value missing from the list is kept as a 'saved value' entry, never silently changed."
     ],
     [
+     "모델",
+     "Model"
+    ],
+    [
      "Codex 정찰이 쓸 모델 — 계정에서 받은 목록(비우면 codex 기본값)",
      "Model the Codex scout uses — list from your account (empty = codex default)"
     ],
     [
      "추론 강도",
      "Reasoning"
+    ],
+    [
+     "저장",
+     "Save"
     ],
     [
      "초기화",
@@ -1262,6 +1302,10 @@
      "the durable verification job's real deadline — waits exactly the configured duration (global, all projects)"
     ],
     [
+     "대기시간",
+     "Timeout"
+    ],
+    [
      "코덱스 검증이 이 시간을 넘기면 실패로 처리합니다. 깊은 추론이 길어지면 늘리세요(1~60분).",
      "Verification longer than this is treated as failed. Raise it for deep reasoning (1–60 min)."
     ],
@@ -1282,899 +1326,6338 @@
      "Global language — for the screens, injected directives and rule boxes (shared by all projects)."
     ],
     [
+     "언어",
+     "Language"
+    ],
+    [
      "전역 언어 — UI·주입 지침·규칙 슬롯의 언어(모든 프로젝트 공통)",
      "Global language — UI · injected directives · rule slots (shared by all projects)"
+    ],
+    [
+     "한국어",
+     null
     ]
    ]
   }
  },
- "script": {
-  "sessions": [
-   {
-    "from": "const mkRow = (c, hidden) => {",
-    "to": "// 두뇌 설정(모델·생각강도)",
-    "texts": [
-     [
-      "★구현 · 현재 대화 자동 고정",
-      "★implementer · current conversation auto-pinned"
-     ],
-     [
-      "★검증 · Claude 모드와 동일",
-      "★verifier · same as Claude mode"
-     ],
-     [
-      "★전용 검증",
-      "★dedicated verifier"
-     ],
-     [
-      "★검증",
-      "★verifier"
-     ],
-     [
-      "⚠ 연결된 세션의 대화 파일을 찾을 수 없어요(지워졌거나 옮겨졌을 수 있음) — 아래에서 다른 세션을 연결하세요",
-      "⚠ The linked session's conversation file was not found (it may have been deleted or moved) — link another session below"
-     ],
-     [
-      "마지막 사용 ",
-      "last used "
-     ],
-     [
-      "복원",
-      "Restore"
-     ],
-     [
-      "삭제",
-      "Delete"
-     ],
-     [
-      "영구 삭제 (대화 파일이 지워지며 되돌릴 수 없음)",
-      "Permanently delete (removes the conversation file · irreversible)"
-     ],
-     [
-      "전용 검증으로 교체",
-      "Use as dedicated verifier"
-     ],
-     [
-      "검증 연결",
-      "Link verifier"
-     ],
-     [
-      "숨김",
-      "Hide"
-     ],
-     [
-      "목록에서 숨기기 (원본 파일은 보존 · 복원 가능)",
-      "Hide from list (file preserved · restorable)"
-     ],
-     [
-      "⚠ 찾은 Codex 세션이 없습니다 — 지금 이 위치를 보고 있어요:",
-      "⚠ No Codex sessions found — currently looking at:"
-     ],
-     [
-      "세션 폴더: ",
-      "sessions dir: "
-     ],
-     [
-      "(있음·비어있음)",
-      "(exists · empty)"
-     ],
-     [
-      "(폴더 없음)",
-      "(missing)"
-     ],
-     [
-      "(출처: ",
-      "(source: "
-     ],
-     [
-      "codex 실행파일: ",
-      "codex binary: "
-     ],
-     [
-      "여기에 당신의 Codex 대화가 없다면, codex가 세션을 다른 곳에 저장하는 것입니다. 터미널에서 'codex doctor'의 CODEX_HOME과 위 경로를 비교해, 다르면 설정 codexBridge.codexPath(또는 환경변수 CODEX_HOME)로 맞춰 주세요.",
-      "If your Codex conversations are not here, codex stores sessions elsewhere. Compare CODEX_HOME from codex doctor in a terminal with the path above; if different, set codexBridge.codexPath (or the CODEX_HOME env var)."
-     ],
-     [
-      "숨긴 세션 ",
-      null
-     ]
-    ]
-   }
-  ],
-  "map": [
-   {
-    "from": "function renderMapOps(d){",
-    "to": "function renderStats(vs,mapOn){",
-    "texts": [
-     [
-      "현재 확인할 자료가 없습니다.",
-      "No current data is available."
-     ],
-     [
-      "프로젝트 지도를 읽어 현재 근거 상태를 확인했습니다.",
-      "Project Map was read and its current evidence state was checked."
-     ],
-     [
-      "아직 프로젝트 지도 기준으로 전환되지 않았습니다.",
-      "This repository has not yet switched to the Project Map baseline."
-     ],
-     [
-      "지도를 읽을 수 없어 확인이 필요합니다.",
-      "The map could not be read and needs attention."
-     ],
-     [
-      "이번 판독에서는 현재 지도 상태를 확인할 수 없습니다.",
-      "The current map state could not be determined in this read."
-     ],
-     [
-      " 유효 항목이 5개 미만이라 비율은 숨기고 건수만 표시합니다.",
-      " With fewer than 5 valid items, ratios are hidden and only counts are shown."
-     ],
-     [
-      " · 비율은 5건부터",
-      " · ratio from 5 cases"
-     ],
-     [
-      "판독 불가",
-      "unreadable"
-     ],
-     [
-      "최근 기록",
-      "Recent records"
-     ],
-     [
-      "자동 실행 원장을 읽을 수 없습니다.",
-      "The automation log could not be read."
-     ],
-     [
-      "현재 확인할 자료가 없습니다.",
-      "No data is available now."
-     ],
-     [
-      "지도에 반영하고 끝남",
-      "applied to the map and finished"
-     ],
-     [
-      "바꿀 것 없이 끝남",
-      "finished with nothing to change"
-     ],
-     [
-      "확인 대기",
-      "waiting for review"
-     ],
-     [
-      "나중 처리로 보관",
-      "parked for later"
-     ],
-     [
-      "외부 모델 호출 실패",
-      "external model call failed"
-     ],
-     [
-      "처리 오류",
-      "processing error"
-     ],
-     [
-      "소유 프로세스 종료 확인",
-      "owner process confirmed stopped"
-     ],
-     [
-      "진행 중",
-      "running"
-     ],
-     [
-      "실행 상태 확인 불가",
-      "run state unavailable"
-     ],
-     [
-      "종료 기록 없음",
-      "terminal record missing"
-     ],
-     [
-      "다른 실행이 처리 중",
-      "another run was active"
-     ],
-     [
-      "실행할 일 없음",
-      "nothing to run"
-     ],
-     [
-      "고유 작업의 최신 상태",
-      "Latest state of unique jobs"
-     ],
-     [
-      "기록 없음",
-      "no records"
-     ],
-     [
-      "실행 상태",
-      "Run states"
-     ],
-     [
-      "이미 최신",
-      "already current"
-     ],
-     [
-      "대기표가 교체됨",
-      "queue replaced"
-     ],
-     [
-      "이미 나중 처리로 보관됨",
-      "already parked"
-     ],
-     [
-      "추가 사유 없음",
-      "no additional reason"
-     ],
-     [
-      "그 밖의 정상 사유",
-      "other normal reason"
-     ],
-     [
-      "실행할 일 없음의 사유",
-      "Reasons nothing ran"
-     ],
-     [
-      "이 기록만 숨기기",
-      "Hide this entry"
-     ],
-     [
-      "이번 사건에서 실린 이 기록만 숨겨요 — 같은 자리에 새 확정이 오면 다시 실립니다.",
-      "Hides only this entry from this event — a new confirmation at the same spot will list again."
-     ],
-     [
-      "이 자리 전체 숨기기",
-      "Hide this spot entirely"
-     ],
-     [
-      "이 문서 자리의 자동 등재를 모두 숨겨요 — 아래 '다시 보이기'로 되돌릴 수 있어요.",
-      "Hides all automatic entries for this document spot — undo below with 'Show again'."
-     ],
-     [
-      "자동 ",
-      null
-     ],
-     [
-      "자리 전체 숨김",
-      "spot hidden entirely"
-     ],
-     [
-      "한 기록 숨김",
-      "one entry hidden"
-     ],
-     [
-      "다시 보이기",
-      "Show again"
-     ],
-     [
-      "자료 없음",
-      "no data"
-     ],
-     [
-      "필요",
-      "needed"
-     ],
-     [
-      "없음",
-      "none"
-     ],
-     [
-      "이 숫자는 담당을 부른 횟수예요 — 그 답이 채택됐다는 뜻은 아니에요.",
-      "This counts provider calls — it does not mean the answers were accepted."
-     ],
-     [
-      "기록된 모델: ",
-      "Recorded models: "
-     ],
-     [
-      "지금 설정한 모델로 고정됩니다: ",
-      "Fixed to the model set right now: "
-     ],
-     [
-      " (호출이 모델을 알려주지 않아 기록엔 안 남아요 · 지난 호출은 그때 설정을 따랐어요)",
-      " (the call does not report a model, so records have none · past calls followed the setting at that time)"
-     ],
-     [
-      "지금은 기본값으로 고정됩니다 (따로 지정 안 함 · 호출이 모델을 알려주지 않아 기록엔 안 남아요 · 지난 호출은 그때 설정을 따랐어요)",
-      "Right now it is fixed to the default (nothing specified · the call does not report a model, so records have none · past calls followed the setting at that time)"
-     ],
-     [
-      "기록",
-      "Records"
-     ],
-     [
-      "호출 0회",
-      "0 calls"
-     ],
-     [
-      "0회인 이유",
-      "Why zero"
-     ],
-     [
-      "이 판정은 자동 보강이 도는 중에만 생겨요. ",
-      "This adjudication only happens while auto-enrichment runs. "
-     ],
-     [
-      "자동 보강 상태를 읽지 못했어요.",
-      "Auto-enrichment state could not be read."
-     ],
-     [
-      "이 창의 판독기가 이전 판이라 자동 보강 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요.",
-      "This window's reader is the previous version and cannot read the auto-enrichment records — reload the window and check again."
-     ],
-     [
-      "자동 보강 기록을 읽지 못했어요(손상 여부 확인이 필요해요).",
-      "The auto-enrichment records could not be read (check for damage)."
-     ],
-     [
-      " · 다음 자동 계기: ",
-      " · next automatic trigger: "
-     ],
-     [
-      " — 지금 하실 일은 정찰 구역의 자동 보강 줄에 있어요.",
-      " — what to do now is on the auto-enrich line in the recon area."
-     ],
-     [
-      " · 같은 일을 자동으로 반복하지 않으므로, 정찰 구역의 '다시 시도'를 눌러야 다시 진행돼요.",
-      " · it never retries on its own — press Retry in the recon area to resume it."
-     ],
-     [
-      "자동 보강이 멈췄어요: ",
-      "Auto-enrichment stopped: "
-     ],
-     [
-      " · 마지막 시도: ",
-      " · last attempt: "
-     ],
-     [
-      "자동 보강이 담당 시도가 기록된 뒤 멈췄어요: ",
-      "Auto-enrichment stopped after an attempt was recorded: "
-     ],
-     [
-      "자동 보강이 담당을 부르기 전에 멈췄어요: ",
-      "Auto-enrichment stopped before calling any provider: "
-     ],
-     [
-      "자동 보강이 다음 실행을 시작하지 못했어요: ",
-      "Auto-enrichment could not start its next run: "
-     ],
-     [
-      "자동 보강이 이미 끝난 뒤로 새로 실행할 일이 없었어요.",
-      "Auto-enrichment already finished and nothing new needed running."
-     ],
-     [
-      "자동 보강이 진행 중으로 표시돼 있는데 아직 이 목적의 기록은 없어요.",
-      "Auto-enrichment is marked as in progress, but this purpose has no records yet."
-     ],
-     [
-      "이 목적으로 담당을 부른 기록이 아직 없어요.",
-      "No provider call has been recorded for this purpose yet."
-     ],
-     [
-      "사용량",
-      "Usage"
-     ],
-     [
-      "외부 호출 원장을 읽을 수 없습니다.",
-      "The external-call log could not be read."
-     ],
-     [
-      "영향지도 생성",
-      "Impact-map generation"
-     ],
-     [
-      "전역 준비 점검 (현재 프로젝트 비용과 분리)",
-      "Global readiness checks (separate from current-project usage)"
-     ],
-     [
-      "의미 보강",
-      "Semantic enrichment"
-     ],
-     [
-      "검증 담당 판정",
-      "Verifier adjudication"
-     ],
-     [
-      "외부 호출 원장",
-      "External-call log"
-     ],
-     [
-      "판독 불가 — 0건으로 해석하지 않음",
-      "unreadable — not interpreted as zero records"
-     ],
-     [
-      "외부 호출 기록",
-      "External-call records"
-     ],
-     [
-      "새 형식 ",
-      null
-     ],
-     [
-      "자동 실행 원장",
-      "Automation log"
-     ],
-     [
-      "자동 실행 기록",
-      "Automation records"
-     ],
-     [
-      "유효 행 ",
-      null
-     ],
-     [
-      "자동 실행 판독 한계",
-      "Automation interpretation limits"
-     ],
-     [
-      "작업 세대 미상 ",
-      null
-     ],
-     [
-      "자료 범위",
-      "Data coverage"
-     ]
-    ]
-   }
-  ],
-  "stats": [
-   {
-    "from": "function renderStats(vs,mapOn){",
-    "to": "var safeTop = function(fn){",
-    "texts": [
-     [
-      "완전통과",
-      "pass"
-     ],
-     [
-      "통과(보완)",
-      "pass (notes)"
-     ],
-     [
-      "보류",
-      "hold"
-     ],
-     [
-      "실패",
-      "fail"
-     ],
-     [
-      "판정표지 누락",
-      "no verdict line"
-     ],
-     [
-      "코덱스가 답은 했지만 \\\\'통과/실패\\\\' 결론 줄을 안 적은 답 — 통과율 계산엔 안 넣어요",
-      "Codex answered but wrote no verdict line — excluded from pass-rate math"
-     ],
-     [
-      "최근",
-      "now"
-     ],
-     [
-      "최근 24시간",
-      "last 24h"
-     ],
-     [
-      "일 전 24시간 구간",
-      "d ago, 24h window"
-     ],
-     [
-      "시",
-      ""
-     ],
-     [
-      "적음",
-      "less"
-     ],
-     [
-      "많음",
-      "more"
-     ],
-     [
-      "완전통과=깨끗이 통과 · 통과(보완)=통과지만 보완의견(재판단 적용 잦음) · 보류=판단 보류 · 실패=수정 필요 · 판정표지 누락=코덱스가 답은 했지만 '통과/실패' 결론 줄을 안 적은 경우(통과율 계산에선 빼요). 보완이상 비율=검증이 그냥 통과시키지 않은 비율. 도넛·가로막대=28일, 막대=14일, 히트맵=4주.",
-      "pass = clean pass · pass (notes) = passed with supplements (often re-judged) · hold = no conclusion · fail = fix required · no verdict line = Codex answered without a verdict line (excluded from pass rate). notes-or-worse = share not passed cleanly. Donut/bars = 28d, trend = 14d, heatmap = 4 weeks."
-     ],
-     [
-      "핵심",
-      "core"
-     ],
-     [
-      "무결성",
-      "integrity"
-     ],
-     [
-      "(프로필 미상 — 구 기록)",
-      "(unknown — legacy rows)"
-     ],
-     [
-      "초",
-      "s"
-     ],
-     [
-      "실행 실패 ",
-      null
-     ],
-     [
-      "건",
-      " runs"
-     ],
-     [
-      "실효 실패",
-      "eff-fail"
-     ],
-     [
-      "실효 보류",
-      "eff-hold"
-     ],
-     [
-      "범위 밖이라 메모로 낮춤",
-      "out-of-scope→note"
-     ],
-     [
-      "기계 정정",
-      "corrected"
-     ],
-     [
-      "평균 소요",
-      "avg dur"
-     ],
-     [
-      "회",
-      ""
-     ],
-     [
-      " (표본 부족 ",
-      null
-     ],
-     [
-      "캠페인당 평균 왕복",
-      "avg rounds/campaign"
-     ],
-     [
-      "핵심 전용",
-      "core-only"
-     ],
-     [
-      "무결성 전용",
-      "integrity-only"
-     ],
-     [
-      "혼합 ",
-      null
-     ],
-     [
-      "상한 집계 커버리지",
-      "cap coverage"
-     ],
-     [
-      "행 추적",
-      " rows tracked"
-     ],
-     [
-      "미집계 ",
-      null
-     ],
-     [
-      "불완전 캠페인 ",
-      null
-     ],
-     [
-      "회차 손상 ",
-      null
-     ],
-     [
-      "실행 실패(판정 없음)",
-      "exec failures (no verdict)"
-     ],
-     [
-      "모델 실행",
-      "run"
-     ],
-     [
-      "세션 미결속",
-      "unresolved"
-     ],
-     [
-      "증명 거부",
-      "proof"
-     ],
-     [
-      "후처리",
-      "postprocess"
-     ],
-     [
-      "아직 프로필 기록이 있는 검증이 없어요.",
-      "No profile-tagged verifications yet."
-     ],
-     [
-      "최근 핵심 검증 이후 무결성 검증 기록이 없어요(마지막 무결성: ",
-      null
-     ],
-     [
-      "최근 핵심 검증 이후 무결성 검증 기록이 있어요.",
-      "An integrity verification is recorded after the latest core verification."
-     ],
-     [
-      "(프로필 기록이 없는 이전 검증 ",
-      null
-     ],
-     [
-      "연결된 코덱스 세션이 없거나 토큰 기록을 아직 못 읽었어요.",
-      "No linked Codex session, or token records could not be read yet."
-     ],
-     [
-      "총 토큰",
-      "total"
-     ],
-     [
-      "입력",
-      "input"
-     ],
-     [
-      "출력",
-      "output"
-     ],
-     [
-      "캐시 입력(재사용)",
-      "cached input (reused)"
-     ],
-     [
-      "이 폴더에 연결된 코덱스 세션이 지금까지 쓴 누적 토큰. 그 세션이 여러 폴더를 오갔다면 합산값이에요. '입력'에는 캐시 재사용분이 포함돼요(별도 카드는 그중 캐시 몫).",
-      "Cumulative tokens used by the Codex session linked to this folder. If the session moved across folders, this is the combined total. 'input' includes cached reuse (the separate card shows the cached share of it)."
-     ],
-     [
-      "연결된 코덱스 구현 세션이 없거나 토큰 기록을 아직 못 읽었어요.",
-      "No linked Codex implementer session, or token records could not be read yet."
-     ],
-     [
-      "이 프로젝트의 구현 역할로 고정된 Codex 세션 누적 토큰입니다. 검증 세션 토큰과 분리해 표시합니다.",
-      "Cumulative tokens of the Codex session pinned to the implementer role for this project, shown separately from verifier tokens."
-     ],
-     [
-      "이 폴더의 최근 28일 클로드 토큰 기록이 없어요.",
-      "No Claude token records for this folder in the last 28 days."
-     ],
-     [
-      "사용자 턴수",
-      "user turns"
-     ],
-     [
-      "캐시 읽기(재사용)",
-      "cache read (reused)"
-     ],
-     [
-      "캐시 생성",
-      "cache write"
-     ],
-     [
-      "턴수는 사용자가 보낸 질문 수예요(도구 왕복·시스템 줄은 안 셈). 총 토큰 = 입력+출력+캐시 — 대부분은 매 응답마다 이전 맥락을 다시 읽는 '캐시 읽기'라 실제 비용 체감보다 커 보여요(캐시는 단가가 훨씬 낮음).",
-      "Turns = questions you sent (tool round-trips and system lines are not counted). Total = input + output + cache — mostly 'cache read' (prior context re-read on every response), so it looks larger than the felt cost (cached tokens are much cheaper)."
-     ],
-     [
-      "아직 검증 기록이 없어요.",
-      "No verification records yet."
-     ],
-     [
-      "(미상)",
-      "(unknown)"
-     ]
-    ]
-   }
-  ],
-  "settings": [
-   {
-    "from": "function renderReasonButtons(slug){",
-    "to": "function lblIM(im){",
-    "texts": [
-     [
-      "저장된 값(현재 목록에 없음)",
-      "saved value (not in current list)"
-     ],
-     [
-      "기본",
-      "default"
-     ]
-    ]
-   },
-   {
-    "from": "function renderScSeg(slug){",
-    "to": "function fmtTok(n){",
-    "texts": [
-     [
-      "저장된 값(현재 목록에 없음)",
-      "saved value (not in current list)"
-     ],
-     [
-      "기본",
-      "default"
-     ],
-     [
-      "저장됨 ✓ (다음 Codex 도우미 실행부터 적용 — 분류·서고 선별·정리 담당·정찰·의미 보강 중 Codex 가 맡는 것)",
-      "Saved ✓ (applies from the next Codex helper run — whichever of classification · rule selection · curator · scouting · enrichment Codex handles)"
-     ],
-     [
-      "초기화됨 ✓ (codex 기본값으로)",
-      "Reset ✓ (back to codex defaults)"
-     ],
-     [
-      "저장하지 않은 변경(또는 저장 대기)이 있어요 — 언어를 바꾸면 편집 중인 내용이 사라집니다. '저장' 또는 '되돌리기' 후에 전환하세요.",
-      "There are unsaved edits (or a save in flight) — switching language would discard them. Save or Revert first."
-     ],
-     [
-      "저장하지 않은 계약 변경(또는 저장 대기)이 있어요 — '저장' 또는 '되돌리기' 후에 모드를 전환하세요.",
-      "There are unsaved contract edits (or a save in flight) — Save or Revert before switching modes."
-     ]
-    ]
-   },
-   {
-    "from": "// 두뇌 설정(모델·생각강도)",
-    "to": "// 스크롤 복원(②의 나머지 반쪽)",
-    "texts": [
-     [
-      "미상",
-      "unknown"
-     ],
-     [
-      " · 생각강도 ",
-      " · reasoning "
-     ],
-     [
-      "연결된 세션 없음",
-      "no linked session"
-     ],
-     [
-      "(코덱스 기본값)",
-      "(Codex default)"
-     ],
-     [
-      " (저장된 값 · 현재 목록에 없음)",
-      " (saved · not in current list)"
-     ]
-    ]
-   }
-  ],
-  "verifySetup": [
-   {
-    "file": "src/ui-setup.ts",
-    "texts": [
-     [
-      "검증을 강제하지 않아요.",
-      "Verification is not forced."
-     ],
-     [
-      "파일을 고친 차례에 보고 전 검증을 받아요.",
-      "Turns that change files are verified before reporting."
-     ],
-     [
-      "플랜을 확정하거나 파일을 고친 차례에 검증을 받아요.",
-      "Turns that confirm a plan or change files are verified."
-     ],
-     [
-      "모든 응답에서 보고 전 검증을 받아요.",
-      "Every reply is verified before reporting."
-     ],
-     [
-      "관련 호출부·겹침·되돌림·문서까지 넓게 찾아요. 빠뜨린 게 전혀 없다는 보증은 아니에요.",
-      "Searches widely — call sites, overlaps, regressions, docs. Not a guarantee that nothing was missed."
-     ],
-     [
-      "선언한 요구와 직접 영향 중심으로 좁고 빠르게 봐요. 범위 밖 위험은 남을 수 있어요.",
-      "Looks narrowly and quickly at the stated requirements and direct impact. Out-of-scope risk may remain."
-     ],
-     [
-      "구현·검증에 정찰을 더해 영향 지도를 만들어요. 운용 방식과 상관없이 같은 값이에요.",
-      "Adds recon to implement·verify and builds an impact map. Same value in both modes."
-     ],
-     [
-      "구현과 검증만 돌아요. 프로젝트 지도는 쓰지 않아요. 운용 방식과 상관없이 같은 값이에요.",
-      "Only implement and verify run. No project map. Same value in both modes."
-     ],
-     [
-      "Claude ↔ Codex 값을 따라요. 지금은 ",
-      null
-     ],
-     [
-      "지금은 한 지시에 ",
-      null
-     ],
-     [
-      "이 운용 방식만 횟수 제한 없이 돌아요.",
-      "This mode alone runs without a round limit."
-     ],
-     [
-      "횟수 제한 없이 돌아요(기본값).",
-      "No round limit (default)."
-     ],
-     [
-      "마지막",
-      "last"
-     ],
-     [
-      "… 계속",
-      "… more"
-     ],
-     [
-      "회차 1/",
-      null
-     ],
-     [
-      "회차 1 · 상한 없음",
-      "round 1 · no cap"
-     ],
-     [
-      "상한에 닿으면 마지막 지적을 수용·반박·보관으로 정리하고, 구현 담당이 정할 수 없는 것만 질문으로 올려요. 이렇게 끝나면 '통과'가 아니라 '상한 도달'로 표시돼요.",
-      "At the cap, the last findings are sorted into accept · rebut · park, and only what the implementer cannot decide is asked. It ends as 'cap reached', not 'pass'."
-     ],
-     [
-      "횟수로 멈추지 않아요. 다음 지시가 오면 회차를 처음부터 다시 세요.",
-      "It never stops on a count. The count restarts with the next instruction."
-     ],
-     [
-      "비어 있음",
-      "empty"
-     ],
-     [
-      "답마다 준수 표시",
-      "per-reply compliance check"
-     ],
-     [
-      "준수 표시 안 함",
-      "no compliance check"
-     ],
-     [
-      "항상 넣음",
-      "always injected"
-     ],
-     [
-      "플랜 모드 때만",
-      "plan mode only"
-     ],
-     [
-      "안 넣음",
-      "not injected"
-     ],
-     [
-      " · 검증 답에 준수 표시",
-      " · compliance check in answers"
-     ],
-     [
-      " · 검증 때마다 붙어요",
-      " · attached to every verification"
-     ],
-     [
-      "비어 있음 · 기본 검증 원칙만 붙어요",
-      "empty · only the baseline verification principles"
-     ],
-     [
-      "승인된 수칙서 없음",
-      "no approved rulebook"
-     ],
-     [
-      " · 제안 대기 ",
-      null
-     ],
-     [
-      "항상 적용 ",
-      "always "
-     ],
-     [
-      " · 관련될 때 ",
-      " · when relevant "
-     ],
-     [
-      " · 제안 대기 ",
-      " · pending "
-     ],
-     [
-      "탐색 담당 · 의미 보강 · 자동 보강 다시 시도",
-      "scout · enrichment · auto-enrich retry"
-     ],
-     [
-      "3트랙일 때만 써요",
-      "used in 3-track only"
-     ]
-    ]
-   }
+ "code": {
+  "texts": [
+   [
+    "답을 기다리는 사이 소스가 바뀌어 잠시 멈췄어요 — 다음 실행에서 스스로 다시 시도해요",
+    "the source changed while waiting for the answer, so it paused — it resumes on its own next run"
+   ],
+   [
+    "정밀형 담당이 아직 준비되지 않았어요",
+    "the Precision provider is not ready yet"
+   ],
+   [
+    "경제형 담당이 아직 준비되지 않았어요",
+    "the Economy provider is not ready yet"
+   ],
+   [
+    "자동형은 두 담당이 모두 준비돼야 하는데 아직이에요",
+    "Auto needs both providers ready, and they are not"
+   ],
+   [
+    "정밀형 담당에서 더 진행하지 못했어요",
+    "the Precision provider could not proceed"
+   ],
+   [
+    "경제형 담당에서 더 진행하지 못했어요",
+    "the Economy provider could not proceed"
+   ],
+   [
+    "두 담당 모두 더 진행하지 못했어요",
+    "neither provider could proceed"
+   ],
+   [
+    "바뀐 자리가 지도의 어느 구역인지 판단할 수 없었어요",
+    "the changed area could not be located on the map"
+   ],
+   [
+    "담당들이 낸 결과가 서로 충돌해요",
+    "the providers returned conflicting results"
+   ],
+   [
+    "입력이 온전하지 않아요",
+    "the input was not well-formed"
+   ],
+   [
+    "동의 이후 설정이 바뀌어 다시 확인이 필요해요",
+    "settings changed after consent, so it needs re-confirmation"
+   ],
+   [
+    "그 담당을 실행할 방법이 없어요",
+    "there is no way to run that provider"
+   ],
+   [
+    "판정을 맡길 자리가 없어요",
+    "there is no adjudication path to take"
+   ],
+   [
+    "돌아온 결정이 이번 범위를 벗어났어요",
+    "the returned decision was outside this scope"
+   ],
+   [
+    "다른 작업이 지도를 쓰는 중이라 시작하지 못했어요 — 다음 실행 때 다시 시도해요(끝난 프로그램이 남긴 잠금은 스스로 정리해요)",
+    "another task was using the map, so it could not start — it tries again on the next run (locks left by programs that ended are cleared automatically)"
+   ],
+   [
+    "지도 변경이 중간에 멈춘 흔적이 있어 그 정리를 먼저 기다려요",
+    "an interrupted map change is pending, so it waits for that to be settled first"
+   ],
+   [
+    "자동 보강 대기표를 읽지 못했어요(손상 여부 확인이 필요해요)",
+    "the auto-enrich queue could not be read (check for damage)"
+   ],
+   [
+    "지도가 아직 없어요",
+    "there is no map yet"
+   ],
+   [
+    "지도 파일을 읽지 못했어요",
+    "the map file could not be read"
+   ],
+   [
+    "지도 파일 형식이 맞지 않아요",
+    "the map file is not in the expected format"
+   ],
+   [
+    "작업 기록을 읽지 못했어요(손상 여부 확인이 필요해요)",
+    "the job ledger could not be read (check for damage)"
+   ],
+   [
+    "지도 결정 기록을 읽지 못했어요",
+    "the map decision records could not be read"
+   ],
+   [
+    "지도 정책 기록을 읽지 못했어요",
+    "the map policy records could not be read"
+   ],
+   [
+    "동의 기록을 읽지 못했어요(손상 여부 확인이 필요해요)",
+    "the consent record could not be read (check for damage)"
+   ],
+   [
+    "이 담당의 자동 실행 동의가 없어요",
+    "there is no auto-run consent for this provider"
+   ],
+   [
+    "고른 방식을 알아볼 수 없어요",
+    "the chosen mode is not recognized"
+   ],
+   [
+    "작업 기록을 쓰지 못했어요 — 다음 실행 때 다시 시도해요",
+    "the job record could not be written — it tries again on the next run"
+   ],
+   [
+    "재시도 횟수를 다 썼어요",
+    "retries were exhausted"
+   ],
+   [
+    "지도가 가득 차 오래된 칸을 내리려 했지만 진행하지 못했어요",
+    "the map is full and freeing an old slot did not go through"
+   ],
+   [
+    "오래된 칸을 내렸는데 새 칸이 안 들어와 되돌리려다 멈췄어요 — 다음 실행이 먼저 되돌립니다",
+    "an old slot was freed but the new one was rejected, and the revert did not complete — the next run reverts first"
+   ],
+   [
+    "세대 재시도를 다 썼어요",
+    "generation retries were exhausted"
+   ],
+   [
+    "같은 자리를 맴돌아 멈췄어요",
+    "it looped and was stopped"
+   ],
+   [
+    "호출 결과를 확신할 수 없어 멈췄어요",
+    "the call outcome was uncertain, so it stopped"
+   ],
+   [
+    "최근 변경이 문서·지도에 없는 설정/결과 파일·도구 산출물뿐이라 보강할 코드 근거가 없어요 — 코드 변경(또는 지도에 있는 설정 파일 변경)이 생기면 자동으로 다시 시작해요",
+    "recent changes are only docs, settings/result files not on the map, or tool output, so there is no code evidence to enrich from — it resumes automatically when code (or a settings file already on the map) changes"
+   ],
+   [
+    "담당 호출을 끝내지 못했어요",
+    "the provider call did not complete"
+   ],
+   [
+    "담당이 답을 돌려주지 않았어요",
+    "the provider returned nothing"
+   ],
+   [
+    "답은 돌아왔지만 결과를 읽거나 형식을 맞출 수 없어 버렸어요",
+    "an answer came back but could not be read or shaped as required, so it was discarded"
+   ],
+   [
+    "답은 돌아왔지만 필요한 결과 형식을 통과하지 못했어요",
+    "an answer came back but did not pass the required result shape"
+   ],
+   [
+    "답은 돌아왔지만 근거로 든 인용이 실제 파일과 맞지 않아 버렸어요",
+    "an answer came back but its quoted evidence did not match the real file, so it was discarded"
+   ],
+   [
+    "답은 돌아왔지만 근거 파일을 읽어 확인하지 못했어요",
+    "an answer came back but the evidence file could not be read to verify it"
+   ],
+   [
+    "답은 돌아왔지만 인용이 담당에게 보낸 발췌 밖이라 버렸어요(보낸 범위 안의 원문만 근거로 인정)",
+    "an answer came back but its quote was outside the excerpts sent to the provider, so it was discarded (only quotes from the sent excerpts count)"
+   ],
+   [
+    "답은 돌아왔지만 지도 변경으로 바꾸는 데 실패했어요",
+    "an answer came back but could not be turned into a map change"
+   ],
+   [
+    "이전 판에서 멈춘 기록이라 구체 사유가 화면에 남지 않았어요(작업 기록 파일에는 있어요)",
+    "this was parked by an older build, so the specific reason is not shown here (it is in the job ledger file)"
+   ],
+   [
+    "지도 칸이 가득 차 새 파일 칸이 거부됐어요(활성 ",
+    null
+   ],
+   [
+    " — 자리가 나야 새 파일이 들어가요)",
+    "the map is full, so new file entries were rejected (active "
+   ],
+   [
+    "답을 기다리는 사이 인용한 파일이 바뀌어 대조가 어긋났어요 — 편집 중 충돌이라 다음 실행에서 스스로 다시 시도해요",
+    "the quoted file changed while waiting for the answer, so the check failed — an edit-in-progress clash; it retries on its own next run"
+   ],
+   [
+    "답은 돌아왔지만 인용이 줄 끝·공백만 원문과 달라 버렸어요(담당이 원문을 살짝 고쳐 적음)",
+    "an answer came back but its quote differed from the file only by line endings or spacing, so it was discarded (the provider altered the text slightly)"
+   ],
+   [
+    "답은 돌아왔지만 담당이 본 발췌 밖을 인용해 버렸어요(파일에는 있지만 보낸 범위 밖)",
+    "an answer came back but it quoted beyond the excerpt the provider was given, so it was discarded (in the file, but outside the sent range)"
+   ],
+   [
+    "답은 돌아왔지만 인용한 문장이 파일에 없어 버렸어요(지어낸 인용)",
+    "an answer came back but the quoted text is not in the file, so it was discarded (fabricated quote)"
+   ],
+   [
+    "답은 돌아왔지만 인용이 보낸 발췌 범위 밖이라 버렸어요(보낸 범위: ",
+    null
+   ],
+   [
+    "답은 돌아왔지만 이번에 보내지 않은 파일을 인용해 버렸어요(보낸 파일 안의 원문만 근거로 인정)",
+    "an answer came back but it quoted a file that was not sent this round, so it was discarded (only quotes from sent files count)"
+   ],
+   [
+    "알 수 없는 실패(",
+    "unrecognized failure ("
+   ],
+   [
+    " 담당 실행 파일·설정·연결을 먼저 확인해 주세요(시간 초과나 비정상 종료였을 수도 있어요). 이미 사용량이 들었을 수 있고, 다시 시도하면 또 들 수 있어요.",
+    " Check the provider's executable, settings, and connection first (it may also have timed out or exited abnormally). Quota may already have been used, and a retry can use more."
+   ],
+   [
+    " 다시 시도하면 다른 답이 나올 수 있지만 같은 이유로 또 버려질 수도 있고, 그때마다 담당 호출이 한 번 더 나갑니다(사용량 소모).",
+    " A retry may produce a different answer, but it can be discarded for the same reason — and each retry makes another provider call (uses quota)."
+   ],
+   [
+    "사유 기록 없음",
+    "no reason recorded"
+   ],
+   [
+    " (지금은 준비돼 있어요 — 다시 시도해 볼 수 있어요)",
+    " (it is ready now — you can retry)"
+   ],
+   [
+    "코드 파일(또는 지도에 있는 설정 파일)이 바뀌면 다음 확인 때 스스로 다시 시작해요",
+    "when a code file (or a settings file on the map) changes, it restarts on its own at the next check"
+   ],
+   [
+    "다음 확인 때 스스로 다시 시작해요",
+    "it restarts on its own at the next check"
+   ],
+   [
+    "설정이 바뀌어 준비 점검을 스스로 다시 하고, 통과하면 다시 시작해요",
+    "the settings changed, so the readiness check re-runs on its own and it restarts once that passes"
+   ],
+   [
+    "다음 확인 때 한 번 스스로 다시 물어요(자동 재시도 1회)",
+    "it asks once more on its own at the next check (one automatic retry)"
+   ],
+   [
+    "자동 보강 동의를 다시 하면 스스로 다시 시작해요",
+    "it restarts on its own once auto-enrich consent is given again"
+   ],
+   [
+    "없음 — 이 작업은 스스로 다시 하지 않아요(지도가 다른 일로 바뀌면 그때 새 작업으로 다시 봐요)",
+    "none — this job does not restart on its own (if the map changes for another reason, it is looked at again as a new job)"
+   ],
+   [
+    " (다음 확인=보류 중에는 창이 열려 있으면 30분마다 · 지도 세대가 바뀌면 30분을 기다리지 않고 다음 점검 때(점검은 5분에 한 번까지) · 준비 점검 직후엔 바로)",
+    " (next check = every 30 minutes while parked and the window is open · when the map generation changes, at the next check without the 30-minute wait (checks run at most once every 5 minutes) · right after a readiness check)"
+   ],
+   [
+    "지금 하실 일은 없어요 — 위 '다음 자동 계기'에서 스스로 다시 시작해요",
+    "nothing to do right now — it restarts on its own at the trigger above"
+   ],
+   [
+    "'🔎 다시 점검'을 눌러 준비 점검을 통과시키면 스스로 다시 시작해요('다시 시도'는 필요 없어요)",
+    "press '🔎 Re-check' to pass the readiness check and it restarts on its own (no Retry needed)"
+   ],
+   [
+    "자동 보강 동의를 다시 해 주세요 — 동의하면 스스로 다시 시작해요",
+    "give auto-enrich consent again — it restarts on its own once you do"
+   ],
+   [
+    "담당 실행 파일·설정·연결을 확인한 뒤 '다시 시도'를 눌러 주세요(이미 사용량이 들었을 수 있어요)",
+    "check the provider's executable, settings, and connection, then press Retry (quota may already have been used)"
+   ],
+   [
+    "마지막 실패 뒤 파일 내용이나 커밋이 달라졌어요 — '다시 시도'하면 지금 상태로 다시 물어요(담당을 다시 불러 사용량이 들어요)",
+    "file contents or commits changed after the last failure — Retry asks again with the current state (it calls the provider again, which uses quota)"
+   ],
+   [
+    "마지막 실패 뒤 파일 내용·커밋이 그대로예요 — 지금 다시 시도하면 같은 이유로 또 버려질 수 있어요. 파일을 고친 뒤 다시 시도하는 쪽을 권해요(그대로 둬도 돼요)",
+    "file contents and commits are unchanged since the last failure — retrying now can be discarded for the same reason. Retrying after fixing the files is recommended (leaving it as is is fine too)"
+   ],
+   [
+    "'다시 시도'는 담당을 다시 불러요(사용량 소모) — 마지막 실패 뒤 파일 내용이나 커밋이 달라졌는지는 지금 확인되지 않았어요",
+    "Retry calls the provider again (uses quota) — whether file contents or commits changed after the last failure is not confirmed right now"
+   ],
+   [
+    "알 수 없음(",
+    "unknown ("
+   ],
+   [
+    "🔎 다시 점검",
+    "🔎 Re-check"
+   ],
+   [
+    "다시 시도",
+    "Retry"
+   ],
+   [
+    "자동 보강 켜기",
+    "Enable auto-enrich"
+   ],
+   [
+    "동의하고 다시 켜기",
+    "Consent & turn on again"
+   ],
+   [
+    " — 다시 시도는 담당을 다시 불러 사용량이 들어요",
+    " — Retry calls the provider again (uses quota)"
+   ],
+   [
+    " — 통과하면 스스로 다시 시작해요",
+    " — it restarts on its own once that passes"
+   ],
+   [
+    " — 동의하면 스스로 다시 시작해요",
+    " — it restarts on its own once you consent"
+   ],
+   [
+    "① 준비 점검을 통과시킨 뒤 ② 다시 시도를 눌러 주세요",
+    "pass the readiness check ① first, then press Retry ②"
+   ],
+   [
+    "준비 점검을 통과하면 스스로 다시 시작해요",
+    "it restarts on its own once the readiness check passes"
+   ],
+   [
+    "누르면 담당을 다시 불러 물어요(사용량이 들어요)",
+    "pressing it asks the provider again (uses quota)"
+   ],
+   [
+    " · 마지막 실패 뒤 파일이 그대로라 같은 이유로 또 버려질 수 있어요",
+    " · files are unchanged since the last failure, so it may be discarded for the same reason"
+   ],
+   [
+    "동의하면 스스로 다시 시작해요",
+    "it restarts on its own once you consent"
+   ],
+   [
+    "지금 하실 일은 없어요 — ",
+    "nothing to do right now — "
+   ],
+   [
+    "아래 '자세히'를 보세요",
+    "see Details below"
+   ],
+   [
+    " (지금은 준비돼 있어요)",
+    " (it is ready now)"
+   ],
+   [
+    " · 마지막 시도: ",
+    " · last attempt: "
+   ],
+   [
+    " · 같은 결과가 ",
+    null
+   ],
+   [
+    "번 연속 관찰됐어요",
+    " · the same result was observed "
+   ],
+   [
+    "알 수 없음(",
+    "unknown ("
+   ],
+   [
+    "에 확인한 결과)",
+    " (as checked at "
+   ],
+   [
+    "① '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 ② '다시 시도'를 눌러 주세요(점검만으로는 이 보류가 열리지 않아요) — ",
+    "① pass the readiness check with '🔎 Re-check', then ② press 'Retry' (the check alone does not open this hold) — "
+   ],
+   [
+    "'를 눌러 ",
+    "press '"
+   ],
+   [
+    "\\\\n---\\\\n[작업 요청]\\\\n",
+    "\\\\n---\\\\n[Work Request]\\\\n"
+   ],
+   [
+    "[규약 전달]",
+    null
+   ],
+   [
+    "🔒 하네스 주입 지침 ",
+    null
+   ],
+   [
+    "자 (규약·경계·서식 — 매 검증에 자동 첨부) — 펼쳐서 원문 보기",
+    "🔒 harness-injected directives, "
+   ],
+   [
+    "모드 기본 정찰 담당",
+    "the mode's default scout"
+   ],
+   [
+    "최소",
+    null
+   ],
+   [
+    "낮음",
+    null
+   ],
+   [
+    "보통",
+    null
+   ],
+   [
+    "높음",
+    null
+   ],
+   [
+    "매우높음",
+    null
+   ],
+   [
+    "프로",
+    null
+   ],
+   [
+    "저장된 값(현재 목록에 없음)",
+    "saved value (not in current list)"
+   ],
+   [
+    "기본",
+    "default"
+   ],
+   [
+    "꺼짐",
+    "off"
+   ],
+   [
+    "플랜 때만",
+    "plan only"
+   ],
+   [
+    "항상",
+    "always"
+   ],
+   [
+    "안 함",
+    "off"
+   ],
+   [
+    "코드 변경 시",
+    "on code change"
+   ],
+   [
+    "플랜·코드 시",
+    "plan·code"
+   ],
+   [
+    "모든 턴",
+    "every turn"
+   ],
+   [
+    "켜짐 · 지도는 직접/자동 지시 실행",
+    "on · maps run directly or via auto-directive"
+   ],
+   [
+    "꺼짐",
+    "off"
+   ],
+   [
+    "꺼짐",
+    "off"
+   ],
+   [
+    "검증 켜짐 → 적용",
+    "verify on → applied"
+   ],
+   [
+    "검증 꺼짐 → 안 들어감",
+    "verify off → not injected"
+   ],
+   [
+    "검증할 때 적용",
+    "applied when verifying"
+   ],
+   [
+    "자동 검증 없음 (수동 ask 땐 들어감)",
+    "no auto verify (still applied on manual ask)"
+   ],
+   [
+    "검증 켜짐 → 적용",
+    "verify on → applied"
+   ],
+   [
+    "검증 꺼짐 → 안 들어감",
+    "verify off → not injected"
+   ],
+   [
+    "저장됨 ✓ (다음 턴부터 적용)",
+    "Saved ✓ (applies from next turn)"
+   ],
+   [
+    "숨긴 세션 접기",
+    "Hide hidden sessions"
+   ],
+   [
+    "숨긴 세션 ",
+    null
+   ],
+   [
+    "개 보기",
+    "Show "
+   ],
+   [
+    "저장 응답을 기다리는 중이에요 — 잠시 후 다시 시도하세요.",
+    "A save is still in flight — try again shortly."
+   ],
+   [
+    "기본 원칙 저장 응답을 기다리는 중이에요 — 잠시 후 다시 시도하세요.",
+    "A stage-baseline save is still in flight — try again shortly."
+   ],
+   [
+    "저장 결과를 확인하지 못했어요 — 다음 화면 갱신 때 저장된 값으로 정리됩니다. 급하면 '되돌리기'로 다시 불러오세요.",
+    "Could not confirm the save — the next refresh will settle to the saved values. Press Revert to reload immediately if needed."
+   ],
+   [
+    "핵심 프로필 문안(3칸)은 이 런타임에서 코드 고정이라 저장에서 제외됐어요 — 정찰 칸만 저장됩니다.",
+    "The core profile text (3 boxes) is code-fixed in this runtime and excluded from this save — only the scout box is saved."
+   ],
+   [
+    "기본값으로 복원됨 ✓",
+    "Restored to defaults ✓"
+   ],
+   [
+    "핵심 프로필 문안(3칸)은 이 런타임에서 코드 고정이라 복원 대상이 아니에요 — 정찰 칸만 복원됩니다.",
+    "The core profile text (3 boxes) is code-fixed in this runtime — only the scout box is restored."
+   ],
+   [
+    "codex 기본 모델",
+    "codex default model"
+   ],
+   [
+    "기본 추론 강도",
+    "default effort"
+   ],
+   [
+    "Claude Code 기본 모델",
+    "Claude Code default model"
+   ],
+   [
+    "어느 회사가 맡는지 읽지 못했어요(창을 다시 로드)",
+    "could not read which company handles it (reload the window)"
+   ],
+   [
+    "3트랙의 탐색 담당 선택을 따름",
+    "follows the 3-track scout choice"
+   ],
+   [
+    " — DeepSeek 키가 없어 모드 기본이 대신 맡음",
+    " — no DeepSeek key, so the mode default handles it"
+   ],
+   [
+    "운용 모드(",
+    null
+   ],
+   [
+    "코덱스-코덱스",
+    null
+   ],
+   [
+    "클로드-코덱스",
+    null
+   ],
+   [
+    ")를 따름 · 고를 수 없음",
+    "follows the run mode ("
+   ],
+   [
+    "별도 1회 실행",
+    "separate one-off run"
+   ],
+   [
+    "별도 1회 실행",
+    "separate one-off run"
+   ],
+   [
+    "검증 묶음 마감 ",
+    null
+   ],
+   [
+    "회",
+    "verify bundles closed "
+   ],
+   [
+    "같은 범위 밖 항목으로 지적이 ",
+    null
+   ],
+   [
+    "번 넘겨짐",
+    "a finding passed to the same out-of-scope item "
+   ],
+   [
+    "같은 결함 지적이 ",
+    null
+   ],
+   [
+    "회차까지 이어짐",
+    "the same defect finding lasting "
+   ],
+   [
+    "보관 수칙이 ",
+    null
+   ],
+   [
+    "일간 한 번도 안 골라짐",
+    "a stored rule not picked for "
+   ],
+   [
+    "관련 수칙이 정상 범위를 ",
+    null
+   ],
+   [
+    "번 넘음",
+    "related rules over the normal range "
+   ],
+   [
+    "언제 도나: ",
+    "when it runs: "
+   ],
+   [
+    " 중 하나(같은 신호면 다시 안 부름)",
+    " — any one (same signal = not called again)"
+   ],
+   [
+    " · 마지막 검사 ",
+    " · last check "
+   ],
+   [
+    " · 아직 검사 없음",
+    " · no check yet"
+   ],
+   [
+    "말이 나온 대화와 같은 회사",
+    "same company as the chat the words came from"
+   ],
+   [
+    "그 차례 구현 담당과 같은 회사",
+    "same company as that turn's implementer"
+   ],
+   [
+    "Codex 구현 대화",
+    "Codex implementer"
+   ],
+   [
+    "Claude 구현 대화",
+    "Claude implementer"
+   ],
+   [
+    "회사 확인 불가",
+    "company unknown"
+   ],
+   [
+    "사용자 말 분류",
+    "classifying your words"
+   ],
+   [
+    "서고 선별",
+    "rule selection"
+   ],
+   [
+    "Codex 대화가 있을 때의 사용자 말 분류·서고 선별",
+    "classification & rule selection for Codex chats, if any"
+   ],
+   [
+    "정리 담당",
+    "curator"
+   ],
+   [
+    "정리 담당",
+    "curator"
+   ],
+   [
+    "정찰(영향지도)",
+    "recon (impact map)"
+   ],
+   [
+    "정찰(영향지도)",
+    "recon (impact map)"
+   ],
+   [
+    "의미 보강",
+    "enrichment"
+   ],
+   [
+    "의미 보강 결과의 충돌·해소 판정(필요할 때)",
+    "adjudicating conflicting enrichment results (when needed)"
+   ],
+   [
+    "의미 보강",
+    "enrichment"
+   ],
+   [
+    "이 프로젝트(",
+    null
+   ],
+   [
+    "3트랙",
+    null
+   ],
+   [
+    "2트랙",
+    null
+   ],
+   [
+    "코덱스-코덱스",
+    null
+   ],
+   [
+    "클로드-코덱스",
+    null
+   ],
+   [
+    ")에서 지금 쓰는 곳: ",
+    "Used now in this project ("
+   ],
+   [
+    "없음 — 다른 프로젝트 설정에 따라 쓰일 수 있어요(전역 설정)",
+    "none — other projects may use it (global setting)"
+   ],
+   [
+    "자료 없음 — 브릿지 장부를 읽지 못했어요(설치본 갱신·폴더 확인)",
+    "no data — bridge ledgers unreadable (check install / folder)"
+   ],
+   [
+    "아직 없음 — 대화에서 생긴 기준 제안이 검증 설정에 올라오면 승인해서 시작해요",
+    "none yet — when proposals from the conversation appear in Verify Settings, approve them to start"
+   ],
+   [
+    "항 (전제 ",
+    null
+   ],
+   [
+    " · 금지 ",
+    null
+   ],
+   [
+    " · 제외 ",
+    null
+   ],
+   [
+    "글자가 검증 요청마다 실려요(비용 근거)",
+    "chars ride on every verify request (cost basis)"
+   ],
+   [
+    "승인 전이라 아직 실리지 않아요",
+    null
+   ],
+   [
+    "승인 없이 바뀌어 실리지 않아요 — 검증 설정에서 승인",
+    null
+   ],
+   [
+    "파일 손상 — 검증 설정에서 다시 저장",
+    null
+   ],
+   [
+    "관련될 때만 적용되는 수칙 0항 · 정리 담당이 제안하면 채워집니다",
+    "0 items — filled when the curator proposes"
+   ],
+   [
+    "항 보관 · 검증마다 관련분만 골라 실어요(최대 ",
+    null
+   ],
+   [
+    "항 · ",
+    null
+   ],
+   [
+    "바이트)",
+    "stored · only relevant ones ride each verification (max "
+   ],
+   [
+    "관련될 때만 적용되는 수칙 0항 · 정리 담당이 제안하면 채워집니다",
+    "0 items — filled when the curator proposes"
+   ],
+   [
+    "승인 없이 보관 수칙 파일이 바뀌어 검증이 시작되지 않아요 — 검증 설정에서 확인",
+    "stored rules changed without approval — verification blocked; check Verify Settings"
+   ],
+   [
+    "도장 없는 보관 파일 — 검증 설정에서 승인하거나 정리",
+    "stored file without approval stamp — approve or clean up in Verify Settings"
+   ],
+   [
+    "마지막 선별 ",
+    null
+   ],
+   [
+    "항 실림",
+    "last selection "
+   ],
+   [
+    "이 저장소의 선별 기록 아직 없음 — 다음 검증부터",
+    "no selection record for this repository yet — from the next verification"
+   ],
+   [
+    "건 승인 대기 — 승인·안 올림은 검증 설정의 제안함",
+    "pending — approve / decline in the proposal box (Verify Settings)"
+   ],
+   [
+    "지금 제안 없음",
+    "no proposals right now"
+   ],
+   [
+    "들어오는 곳: 사용자 말(구현 대화가 올린 것) · 정리 담당 제안 — 수칙서에 넣는 것은 👤 사용자 도장만",
+    "comes from: your words (raised by the implementer chat) · curator proposals — only 👤 your stamp puts them into the rulebook"
+   ],
+   [
+    "정리 제안 실행 중",
+    "curation running"
+   ],
+   [
+    "자동",
+    "auto"
+   ],
+   [
+    "버튼",
+    "button"
+   ],
+   [
+    "수동",
+    "manual"
+   ],
+   [
+    "마지막 실행 ",
+    null
+   ],
+   [
+    "아직 실행 없음 — 위 조건이 차면 스스로 돌아요(신호가 없으면 부르지 않아요)",
+    "no run yet — runs by itself when a condition above is met (not called without a signal)"
+   ],
+   [
+    "측정: 채택률 ",
+    null
+   ],
+   [
+    "% (제안 ",
+    null
+   ],
+   [
+    " · 채택 ",
+    null
+   ],
+   [
+    " · 안 올림 ",
+    null
+   ],
+   [
+    ") · 서고 ",
+    null
+   ],
+   [
+    "항 · 선별 초과 ",
+    null
+   ],
+   [
+    "회 · 미사용 ",
+    null
+   ],
+   [
+    "항",
+    "measures: adoption "
+   ],
+   [
+    "마지막 제안 ",
+    null
+   ],
+   [
+    "건 보기",
+    "show last "
+   ],
+   [
+    "마지막 실행의 제안 없음",
+    "last run produced no proposals"
+   ],
+   [
+    "미확인 경보 — 위 경보 배너에서 내용 확인 후 '확인'",
+    "unacknowledged alerts — review & ack in the banner above"
+   ],
+   [
+    "근거 재확인 경고 열림 — 배너 '확인' 또는 자동 해소 대기",
+    "evidence-recheck warnings open — ack in the banner or await auto-clear"
+   ],
+   [
+    "보관함 검토 기한 항목(오래됨·자주 재발견)",
+    "parked items due for review (old or often rediscovered)"
+   ],
+   [
+    "MAP 대기 선택",
+    "MAP choices waiting"
+   ],
+   [
+    "자동 보강 멈춤 — 지금 하실 일: ",
+    "auto-enrichment stalled — what to do now: "
+   ],
+   [
+    "자동 보강 멈춤 — 담당 준비 점검이 필요해요",
+    "auto-enrichment stalled — the provider needs a readiness check"
+   ],
+   [
+    "자동 보강 멈춤 — 사람 조치로만 재개돼요(다시 시도 등 · 재호출은 사용량 소모)",
+    "auto-enrichment stalled — only human action resumes it (e.g. retry · a re-call uses quota)"
+   ],
+   [
+    "검증 경계(수칙서) 승인 대기",
+    "verify-envelope approval pending"
+   ],
+   [
+    "수칙서 후보 — 올릴지 판단 대기(효력은 도장부터)",
+    "rulebook candidates awaiting your call (effect only after stamp)"
+   ],
+   [
+    "결정 장부 — 사용자 답 대기(고르기 또는 '네가 정해라')",
+    "decision ledger — awaiting your answer (choose or delegate)"
+   ],
+   [
+    "접기",
+    "Collapse"
+   ],
+   [
+    "키 저장됨 ✓",
+    "Key saved ✓"
+   ],
+   [
+    "키 삭제됨 ✓",
+    "Key removed ✓"
+   ],
+   [
+    "저장된 값(현재 목록에 없음)",
+    "saved value (not in current list)"
+   ],
+   [
+    "기본",
+    "default"
+   ],
+   [
+    "저장됨 ✓ (다음 Codex 도우미 실행부터 적용 — 분류·서고 선별·정리 담당·정찰·의미 보강 중 Codex 가 맡는 것)",
+    "Saved ✓ (applies from the next Codex helper run — whichever of classification · rule selection · curator · scouting · enrichment Codex handles)"
+   ],
+   [
+    "초기화됨 ✓ (codex 기본값으로)",
+    "Reset ✓ (back to codex defaults)"
+   ],
+   [
+    "저장하지 않은 변경(또는 저장 대기)이 있어요 — 언어를 바꾸면 편집 중인 내용이 사라집니다. '저장' 또는 '되돌리기' 후에 전환하세요.",
+    "There are unsaved edits (or a save in flight) — switching language would discard them. Save or Revert first."
+   ],
+   [
+    "저장하지 않은 계약 변경(또는 저장 대기)이 있어요 — '저장' 또는 '되돌리기' 후에 모드를 전환하세요.",
+    "There are unsaved contract edits (or a save in flight) — Save or Revert before switching modes."
+   ],
+   [
+    "(미상)",
+    "(unknown)"
+   ],
+   [
+    "꺼짐",
+    null
+   ],
+   [
+    "코드 변경 시",
+    null
+   ],
+   [
+    "플랜·코드 변경",
+    null
+   ],
+   [
+    "모든 턴",
+    null
+   ],
+   [
+    "아직 기록이 없어요 — 검증이 더 쌓이면 보여요.",
+    "No records yet — they appear as verifications accumulate."
+   ],
+   [
+    "(미상)",
+    "(unknown)"
+   ],
+   [
+    "건",
+    ""
+   ],
+   [
+    "현재 확인할 자료가 없습니다.",
+    "No current data is available."
+   ],
+   [
+    "프로젝트 지도를 읽어 현재 근거 상태를 확인했습니다.",
+    "Project Map was read and its current evidence state was checked."
+   ],
+   [
+    "아직 프로젝트 지도 기준으로 전환되지 않았습니다.",
+    "This repository has not yet switched to the Project Map baseline."
+   ],
+   [
+    "지도를 읽을 수 없어 확인이 필요합니다.",
+    "The map could not be read and needs attention."
+   ],
+   [
+    "이번 판독에서는 현재 지도 상태를 확인할 수 없습니다.",
+    "The current map state could not be determined in this read."
+   ],
+   [
+    " 유효 항목이 5개 미만이라 비율은 숨기고 건수만 표시합니다.",
+    " With fewer than 5 valid items, ratios are hidden and only counts are shown."
+   ],
+   [
+    " · 비율은 5건부터",
+    " · ratio from 5 cases"
+   ],
+   [
+    "판독 불가",
+    "unreadable"
+   ],
+   [
+    "판독 불가",
+    "unreadable"
+   ],
+   [
+    "판독 불가",
+    "unreadable"
+   ],
+   [
+    "판독 불가",
+    "unreadable"
+   ],
+   [
+    "최근 기록",
+    "Recent records"
+   ],
+   [
+    "자동 실행 원장을 읽을 수 없습니다.",
+    "The automation log could not be read."
+   ],
+   [
+    "최근 기록",
+    "Recent records"
+   ],
+   [
+    "현재 확인할 자료가 없습니다.",
+    "No data is available now."
+   ],
+   [
+    "지도에 반영하고 끝남",
+    "applied to the map and finished"
+   ],
+   [
+    "바꿀 것 없이 끝남",
+    "finished with nothing to change"
+   ],
+   [
+    "확인 대기",
+    "waiting for review"
+   ],
+   [
+    "나중 처리로 보관",
+    "parked for later"
+   ],
+   [
+    "외부 모델 호출 실패",
+    "external model call failed"
+   ],
+   [
+    "처리 오류",
+    "processing error"
+   ],
+   [
+    "소유 프로세스 종료 확인",
+    "owner process confirmed stopped"
+   ],
+   [
+    "진행 중",
+    "running"
+   ],
+   [
+    "실행 상태 확인 불가",
+    "run state unavailable"
+   ],
+   [
+    "종료 기록 없음",
+    "terminal record missing"
+   ],
+   [
+    "다른 실행이 처리 중",
+    "another run was active"
+   ],
+   [
+    "실행할 일 없음",
+    "nothing to run"
+   ],
+   [
+    "고유 작업의 최신 상태",
+    "Latest state of unique jobs"
+   ],
+   [
+    "기록 없음",
+    "no records"
+   ],
+   [
+    "실행 상태",
+    "Run states"
+   ],
+   [
+    "기록 없음",
+    "no records"
+   ],
+   [
+    "이미 최신",
+    "already current"
+   ],
+   [
+    "대기표가 교체됨",
+    "queue replaced"
+   ],
+   [
+    "이미 나중 처리로 보관됨",
+    "already parked"
+   ],
+   [
+    "추가 사유 없음",
+    "no additional reason"
+   ],
+   [
+    "그 밖의 정상 사유",
+    "other normal reason"
+   ],
+   [
+    "실행할 일 없음의 사유",
+    "Reasons nothing ran"
+   ],
+   [
+    "이 기록만 숨기기",
+    "Hide this entry"
+   ],
+   [
+    "이번 사건에서 실린 이 기록만 숨겨요 — 같은 자리에 새 확정이 오면 다시 실립니다.",
+    "Hides only this entry from this event — a new confirmation at the same spot will list again."
+   ],
+   [
+    "이 자리 전체 숨기기",
+    "Hide this spot entirely"
+   ],
+   [
+    "이 문서 자리의 자동 등재를 모두 숨겨요 — 아래 '다시 보이기'로 되돌릴 수 있어요.",
+    "Hides all automatic entries for this document spot — undo below with 'Show again'."
+   ],
+   [
+    "자동 ",
+    null
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    " 중 최근 ",
+    null
+   ],
+   [
+    "건 표시",
+    null
+   ],
+   [
+    " · 사람 확정 ",
+    null
+   ],
+   [
+    "건 · 원문 변경으로 잠시 빠진 ",
+    null
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    "자리 전체 숨김",
+    "spot hidden entirely"
+   ],
+   [
+    "한 기록 숨김",
+    "one entry hidden"
+   ],
+   [
+    "다시 보이기",
+    "Show again"
+   ],
+   [
+    "자료 없음",
+    "no data"
+   ],
+   [
+    "자료 없음",
+    "no data"
+   ],
+   [
+    "자료 없음",
+    "no data"
+   ],
+   [
+    "자료 없음",
+    "no data"
+   ],
+   [
+    "자료 없음",
+    "no data"
+   ],
+   [
+    "필요",
+    "needed"
+   ],
+   [
+    "없음",
+    "none"
+   ],
+   [
+    "회 · 실제 토큰 확인 ",
+    null
+   ],
+   [
+    "회 · 확인된 입력 ",
+    null
+   ],
+   [
+    " / 출력 ",
+    null
+   ],
+   [
+    " tok · 토큰 미제공 호출의 입력 ",
+    null
+   ],
+   [
+    " / 출력 ",
+    null
+   ],
+   [
+    "자",
+    null
+   ],
+   [
+    "이 숫자는 담당을 부른 횟수예요 — 그 답이 채택됐다는 뜻은 아니에요.",
+    "This counts provider calls — it does not mean the answers were accepted."
+   ],
+   [
+    "기록된 모델: ",
+    "Recorded models: "
+   ],
+   [
+    "지금 설정한 모델로 고정됩니다: ",
+    "Fixed to the model set right now: "
+   ],
+   [
+    " (호출이 모델을 알려주지 않아 기록엔 안 남아요 · 지난 호출은 그때 설정을 따랐어요)",
+    " (the call does not report a model, so records have none · past calls followed the setting at that time)"
+   ],
+   [
+    "지금은 기본값으로 고정됩니다 (따로 지정 안 함 · 호출이 모델을 알려주지 않아 기록엔 안 남아요 · 지난 호출은 그때 설정을 따랐어요)",
+    "Right now it is fixed to the default (nothing specified · the call does not report a model, so records have none · past calls followed the setting at that time)"
+   ],
+   [
+    "기록",
+    "Records"
+   ],
+   [
+    "호출 0회",
+    "0 calls"
+   ],
+   [
+    "0회인 이유",
+    "Why zero"
+   ],
+   [
+    "이 판정은 자동 보강이 도는 중에만 생겨요. ",
+    "This adjudication only happens while auto-enrichment runs. "
+   ],
+   [
+    "자동 보강 상태를 읽지 못했어요.",
+    "Auto-enrichment state could not be read."
+   ],
+   [
+    "이 창의 판독기가 이전 판이라 자동 보강 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요.",
+    "This window's reader is the previous version and cannot read the auto-enrichment records — reload the window and check again."
+   ],
+   [
+    "자동 보강 기록을 읽지 못했어요(손상 여부 확인이 필요해요).",
+    "The auto-enrichment records could not be read (check for damage)."
+   ],
+   [
+    " · 다음 자동 계기: ",
+    " · next automatic trigger: "
+   ],
+   [
+    " — 지금 하실 일은 정찰 구역의 자동 보강 줄에 있어요.",
+    " — what to do now is on the auto-enrich line in the recon area."
+   ],
+   [
+    " · 같은 일을 자동으로 반복하지 않으므로, 정찰 구역의 '다시 시도'를 눌러야 다시 진행돼요.",
+    " · it never retries on its own — press Retry in the recon area to resume it."
+   ],
+   [
+    "자동 보강이 멈췄어요: ",
+    "Auto-enrichment stopped: "
+   ],
+   [
+    " · 마지막 시도: ",
+    " · last attempt: "
+   ],
+   [
+    "자동 보강이 담당 시도가 기록된 뒤 멈췄어요: ",
+    "Auto-enrichment stopped after an attempt was recorded: "
+   ],
+   [
+    "자동 보강이 담당을 부르기 전에 멈췄어요: ",
+    "Auto-enrichment stopped before calling any provider: "
+   ],
+   [
+    "자동 보강이 다음 실행을 시작하지 못했어요: ",
+    "Auto-enrichment could not start its next run: "
+   ],
+   [
+    "자동 보강이 이미 끝난 뒤로 새로 실행할 일이 없었어요.",
+    "Auto-enrichment already finished and nothing new needed running."
+   ],
+   [
+    "자동 보강이 진행 중으로 표시돼 있는데 아직 이 목적의 기록은 없어요.",
+    "Auto-enrichment is marked as in progress, but this purpose has no records yet."
+   ],
+   [
+    "이 목적으로 담당을 부른 기록이 아직 없어요.",
+    "No provider call has been recorded for this purpose yet."
+   ],
+   [
+    "사용량",
+    "Usage"
+   ],
+   [
+    "외부 호출 원장을 읽을 수 없습니다.",
+    "The external-call log could not be read."
+   ],
+   [
+    "영향지도 생성",
+    "Impact-map generation"
+   ],
+   [
+    "전역 준비 점검 (현재 프로젝트 비용과 분리)",
+    "Global readiness checks (separate from current-project usage)"
+   ],
+   [
+    "의미 보강",
+    "Semantic enrichment"
+   ],
+   [
+    "검증 담당 판정",
+    "Verifier adjudication"
+   ],
+   [
+    "사용량",
+    "Usage"
+   ],
+   [
+    "현재 확인할 자료가 없습니다.",
+    "No data is available now."
+   ],
+   [
+    "외부 호출 원장",
+    "External-call log"
+   ],
+   [
+    "판독 불가 — 0건으로 해석하지 않음",
+    "unreadable — not interpreted as zero records"
+   ],
+   [
+    "외부 호출 기록",
+    "External-call records"
+   ],
+   [
+    "새 형식 ",
+    null
+   ],
+   [
+    " · 구형 귀속 가능 ",
+    null
+   ],
+   [
+    " · 구형 프로젝트 미상 ",
+    null
+   ],
+   [
+    " · 손상·미지 제외 ",
+    null
+   ],
+   [
+    " · 미래 시각 제외 ",
+    null
+   ],
+   [
+    "자동 실행 원장",
+    "Automation log"
+   ],
+   [
+    "판독 불가 — 0건으로 해석하지 않음",
+    "unreadable — not interpreted as zero records"
+   ],
+   [
+    "자동 실행 기록",
+    "Automation records"
+   ],
+   [
+    "유효 행 ",
+    null
+   ],
+   [
+    " · 정상 시작/종료 쌍 ",
+    null
+   ],
+   [
+    " · 시작 누락 ",
+    null
+   ],
+   [
+    " · 유효 작업 종결 ",
+    null
+   ],
+   [
+    " · 작업 기준선 없음 ",
+    null
+   ],
+   [
+    "자동 실행 판독 한계",
+    "Automation interpretation limits"
+   ],
+   [
+    "작업 세대 미상 ",
+    null
+   ],
+   [
+    " · 작업 식별 충돌 ",
+    null
+   ],
+   [
+    " · 실행 상태 확인 불가 ",
+    null
+   ],
+   [
+    " · 종료 기록 없음 ",
+    null
+   ],
+   [
+    " · 구형 행 ",
+    null
+   ],
+   [
+    " · 손상·미지 제외 ",
+    null
+   ],
+   [
+    " · 미래 시각 제외 ",
+    null
+   ],
+   [
+    "자료 범위",
+    "Data coverage"
+   ],
+   [
+    "현재 확인할 자료가 없습니다.",
+    "No data is available now."
+   ],
+   [
+    "완전통과",
+    "pass"
+   ],
+   [
+    "통과(보완)",
+    "pass (notes)"
+   ],
+   [
+    "보류",
+    "hold"
+   ],
+   [
+    "실패",
+    "fail"
+   ],
+   [
+    "판정표지 누락",
+    "no verdict line"
+   ],
+   [
+    "코덱스가 답은 했지만 \\\\'통과/실패\\\\' 결론 줄을 안 적은 답 — 통과율 계산엔 안 넣어요",
+    "Codex answered but wrote no verdict line — excluded from pass-rate math"
+   ],
+   [
+    "최근",
+    "now"
+   ],
+   [
+    "최근 24시간",
+    "last 24h"
+   ],
+   [
+    "일 전 24시간 구간",
+    "d ago, 24h window"
+   ],
+   [
+    " · 검증 ",
+    null
+   ],
+   [
+    "건(통과 ",
+    null
+   ],
+   [
+    "/보완 ",
+    null
+   ],
+   [
+    "/보류 ",
+    null
+   ],
+   [
+    "/실패 ",
+    null
+   ],
+   [
+    "/표지없음 ",
+    null
+   ],
+   [
+    "월",
+    null
+   ],
+   [
+    "화",
+    null
+   ],
+   [
+    "수",
+    null
+   ],
+   [
+    "목",
+    null
+   ],
+   [
+    "금",
+    null
+   ],
+   [
+    "토",
+    null
+   ],
+   [
+    "일",
+    null
+   ],
+   [
+    "시",
+    ""
+   ],
+   [
+    "요일 ",
+    null
+   ],
+   [
+    "시 · ",
+    null
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    "적음",
+    "less"
+   ],
+   [
+    "많음",
+    "more"
+   ],
+   [
+    "완전통과=깨끗이 통과 · 통과(보완)=통과지만 보완의견(재판단 적용 잦음) · 보류=판단 보류 · 실패=수정 필요 · 판정표지 누락=코덱스가 답은 했지만 '통과/실패' 결론 줄을 안 적은 경우(통과율 계산에선 빼요). 보완이상 비율=검증이 그냥 통과시키지 않은 비율. 도넛·가로막대=28일, 막대=14일, 히트맵=4주.",
+    "pass = clean pass · pass (notes) = passed with supplements (often re-judged) · hold = no conclusion · fail = fix required · no verdict line = Codex answered without a verdict line (excluded from pass rate). notes-or-worse = share not passed cleanly. Donut/bars = 28d, trend = 14d, heatmap = 4 weeks."
+   ],
+   [
+    "핵심",
+    "core"
+   ],
+   [
+    "무결성",
+    "integrity"
+   ],
+   [
+    "(프로필 미상 — 구 기록)",
+    "(unknown — legacy rows)"
+   ],
+   [
+    "초",
+    "s"
+   ],
+   [
+    "실행 실패 ",
+    null
+   ],
+   [
+    "건 포함 시도 ",
+    null
+   ],
+   [
+    "건",
+    " runs"
+   ],
+   [
+    "실효 실패",
+    "eff-fail"
+   ],
+   [
+    "실효 보류",
+    "eff-hold"
+   ],
+   [
+    "범위 밖이라 메모로 낮춤",
+    "out-of-scope→note"
+   ],
+   [
+    "기계 정정",
+    "corrected"
+   ],
+   [
+    "평균 소요",
+    "avg dur"
+   ],
+   [
+    "회",
+    ""
+   ],
+   [
+    " (표본 부족 ",
+    null
+   ],
+   [
+    "건)",
+    " (low sample "
+   ],
+   [
+    "캠페인)",
+    " ("
+   ],
+   [
+    "캠페인당 평균 왕복",
+    "avg rounds/campaign"
+   ],
+   [
+    "핵심 전용",
+    "core-only"
+   ],
+   [
+    "무결성 전용",
+    "integrity-only"
+   ],
+   [
+    "혼합 ",
+    null
+   ],
+   [
+    "건 제외",
+    "mixed "
+   ],
+   [
+    "상한 집계 커버리지",
+    "cap coverage"
+   ],
+   [
+    "행 추적",
+    " rows tracked"
+   ],
+   [
+    "미집계 ",
+    null
+   ],
+   [
+    "행 — 평균은 완전 추적 캠페인만",
+    "untracked "
+   ],
+   [
+    "불완전 캠페인 ",
+    null
+   ],
+   [
+    "회차 손상 ",
+    null
+   ],
+   [
+    "실행 실패(판정 없음)",
+    "exec failures (no verdict)"
+   ],
+   [
+    "모델 실행",
+    "run"
+   ],
+   [
+    "세션 미결속",
+    "unresolved"
+   ],
+   [
+    "증명 거부",
+    "proof"
+   ],
+   [
+    "후처리",
+    "postprocess"
+   ],
+   [
+    "아직 프로필 기록이 있는 검증이 없어요.",
+    "No profile-tagged verifications yet."
+   ],
+   [
+    "최근 핵심 검증 이후 무결성 검증 기록이 없어요(마지막 무결성: ",
+    null
+   ],
+   [
+    "일 전",
+    null
+   ],
+   [
+    "28일 내 없음",
+    null
+   ],
+   [
+    ") — push·배포 전 무결성 승격 검증 1회를 권장해요.",
+    "No integrity verification recorded after the latest core verification (last integrity: "
+   ],
+   [
+    "최근 핵심 검증 이후 무결성 검증 기록이 있어요.",
+    "An integrity verification is recorded after the latest core verification."
+   ],
+   [
+    "(프로필 기록이 없는 이전 검증 ",
+    null
+   ],
+   [
+    "건은 판단에서 제외)",
+    "("
+   ],
+   [
+    "연결된 코덱스 세션이 없거나 토큰 기록을 아직 못 읽었어요.",
+    "No linked Codex session, or token records could not be read yet."
+   ],
+   [
+    "총 토큰",
+    "total"
+   ],
+   [
+    "입력",
+    "input"
+   ],
+   [
+    "출력",
+    "output"
+   ],
+   [
+    "캐시 입력(재사용)",
+    "cached input (reused)"
+   ],
+   [
+    "이 폴더에 연결된 코덱스 세션이 지금까지 쓴 누적 토큰. 그 세션이 여러 폴더를 오갔다면 합산값이에요. '입력'에는 캐시 재사용분이 포함돼요(별도 카드는 그중 캐시 몫).",
+    "Cumulative tokens used by the Codex session linked to this folder. If the session moved across folders, this is the combined total. 'input' includes cached reuse (the separate card shows the cached share of it)."
+   ],
+   [
+    "연결된 코덱스 구현 세션이 없거나 토큰 기록을 아직 못 읽었어요.",
+    "No linked Codex implementer session, or token records could not be read yet."
+   ],
+   [
+    "총 토큰",
+    "total"
+   ],
+   [
+    "입력",
+    "input"
+   ],
+   [
+    "출력",
+    "output"
+   ],
+   [
+    "캐시 입력(재사용)",
+    "cached input (reused)"
+   ],
+   [
+    "이 프로젝트의 구현 역할로 고정된 Codex 세션 누적 토큰입니다. 검증 세션 토큰과 분리해 표시합니다.",
+    "Cumulative tokens of the Codex session pinned to the implementer role for this project, shown separately from verifier tokens."
+   ],
+   [
+    "이 폴더의 최근 28일 클로드 토큰 기록이 없어요.",
+    "No Claude token records for this folder in the last 28 days."
+   ],
+   [
+    "사용자 턴수",
+    "user turns"
+   ],
+   [
+    "총 토큰",
+    "total"
+   ],
+   [
+    "입력",
+    "input"
+   ],
+   [
+    "출력",
+    "output"
+   ],
+   [
+    "캐시 읽기(재사용)",
+    "cache read (reused)"
+   ],
+   [
+    "캐시 생성",
+    "cache write"
+   ],
+   [
+    "턴수는 사용자가 보낸 질문 수예요(도구 왕복·시스템 줄은 안 셈). 총 토큰 = 입력+출력+캐시 — 대부분은 매 응답마다 이전 맥락을 다시 읽는 '캐시 읽기'라 실제 비용 체감보다 커 보여요(캐시는 단가가 훨씬 낮음).",
+    "Turns = questions you sent (tool round-trips and system lines are not counted). Total = input + output + cache — mostly 'cache read' (prior context re-read on every response), so it looks larger than the felt cost (cached tokens are much cheaper)."
+   ],
+   [
+    "아직 검증 기록이 없어요.",
+    "No verification records yet."
+   ],
+   [
+    "(미상)",
+    "(unknown)"
+   ],
+   [
+    "건 · 완전통과 ",
+    null
+   ],
+   [
+    "⚠ 갱신 끊김(45초+) — 이 화면은 낡았을 수 있어요. 창을 닫고 상태바에서 다시 여세요.",
+    "⚠ Updates stopped (45s+) — this view may be stale. Close this tab and reopen from the status bar."
+   ],
+   [
+    "체크리스트 설정 저장됨 ✓ (즉시 적용)",
+    "Checklist setting saved ✓ (applies immediately)"
+   ],
+   [
+    "체크리스트 설정 저장됨 — 즉시 적용",
+    "Checklist setting saved — applies immediately"
+   ],
+   [
+    "체크리스트 저장이 반영되지 않아 정본 상태를 다시 불러옵니다",
+    "Checklist save not applied — reloading canonical state"
+   ],
+   [
+    "저장됨 ✓ (다음 코덱스 응답부터 적용)",
+    "Saved ✓ (from next Codex response)"
+   ],
+   [
+    "저장됨 ✓ (다음 검증부터 적용)",
+    "Saved ✓ (from next verification)"
+   ],
+   [
+    "운용 모드가 ",
+    null
+   ],
+   [
+    "로 바뀌었지만, 이 카드는 저장 안 된 ",
+    null
+   ],
+   [
+    " 초안을 편집 중이라 그대로 두었어요. '저장'은 ",
+    null
+   ],
+   [
+    " 슬롯에 저장되고, '되돌리기'는 초안을 버리고 ",
+    null
+   ],
+   [
+    " 값을 불러옵니다.",
+    "Harness mode changed to "
+   ],
+   [
+    "⚠ 자동 전환됨: ",
+    "⚠ Auto-switched: "
+   ],
+   [
+    " · 질문 시작 호스트 기준 · 의도와 다르면 위 버튼으로 되돌리세요",
+    " · prompt-host rule · revert with the buttons above if unintended"
+   ],
+   [
+    "Codex ⇄ Codex 구현·검증",
+    "Codex ⇄ Codex implement & verify"
+   ],
+   [
+    "Claude ⇄ Codex 자동 연결·검증",
+    "Claude ⇄ Codex auto link & verify"
+   ],
+   [
+    "Codex 구현 규칙",
+    "Codex Implementer Rules"
+   ],
+   [
+    "Claude 규칙",
+    "Claude Rules"
+   ],
+   [
+    "→ 구현 Codex에게",
+    "→ to implementer Codex"
+   ],
+   [
+    "→ Claude에게",
+    "→ to Claude"
+   ],
+   [
+    "구현 Codex가 지킬 행동규칙 — 검증 역할과 별개",
+    "Behavior rules for the implementer Codex — separate from the verifier role"
+   ],
+   [
+    "Claude가 지킬 행동규칙 — 검증과 별개",
+    "Behavior rules Claude must follow — separate from verification"
+   ],
+   [
+    "넣는 시점 — 이 규칙을 <b>언제</b> 구현 Codex에 넣을지",
+    "Injection timing — <b>when</b> to inject these rules into the implementer Codex"
+   ],
+   [
+    "넣는 시점 — 이 규칙을 <b>언제</b> Claude에 넣을지",
+    "Injection timing — <b>when</b> to inject these rules into Claude"
+   ],
+   [
+    "별도 Codex 세션에게 검증받기 — 구현·검증 세션은 서로 달라야 함",
+    "Verify through a separate Codex session — implementer and verifier sessions must differ"
+   ],
+   [
+    "Codex에게 검증받기 — 끄면 검증만 안 함(Claude 규칙은 별개)",
+    "Get verified by Codex — turning this off only disables verification (Claude rules are separate)"
+   ],
+   [
+    "① 구현 Codex→검증 Codex 넘길 때",
+    "① When implementer Codex hands off to verifier Codex"
+   ],
+   [
+    "① Claude→Codex 넘길 때",
+    "① When Claude hands off to Codex"
+   ],
+   [
+    "구현 Codex",
+    "Implementer Codex"
+   ],
+   [
+    "구현 Codex",
+    "Implementer Codex"
+   ],
+   [
+    "Codex 구현<br>규칙",
+    "Codex implementer<br>rules"
+   ],
+   [
+    "Claude<br>규칙",
+    "Claude<br>rules"
+   ],
+   [
+    "코덱스 구현작업 토큰",
+    "Codex implementation work tokens"
+   ],
+   [
+    "클로드 작업 토큰",
+    "Claude work tokens"
+   ],
+   [
+    "Codex 플랜 모드(permission mode=plan). '플랜 모드'를 고르면 그 모드의 구현 턴에만 규칙을 넣습니다.",
+    "Codex plan mode (permission mode=plan). Choosing Plan mode injects these rules only during implementer turns in that mode."
+   ],
+   [
+    "플랜 모드 = Claude Code에서 shift+Tab으로 켜는 '계획 먼저 세우기' 모드. '플랜 모드'를 고르면 그 모드로 일할 때만 이 규칙이 들어갑니다.",
+    "Plan mode = Claude Code's plan-first mode (shift+Tab). Choosing Plan mode injects these rules only while working in that mode."
+   ],
+   [
+    "Codex↔Codex에서는 구현 세션이 permission mode=plan인 상태로 응답을 끝내는 Stop 턴을 플랜 게이트로 봅니다. ExitPlanMode 순간을 뜻하지 않습니다.",
+    "In Codex↔Codex, the plan gate is the implementer Stop turn while permission mode is plan; it is not an ExitPlanMode event."
+   ],
+   [
+    "플랜 확정 = 플랜 모드(shift+Tab)에서 세운 계획을 확정·제출하는 그 턴(ExitPlanMode). 플랜 모드 내내가 아니라 확정 순간입니다.",
+    "Plan confirm is the Claude Code turn that submits the plan (ExitPlanMode), not the whole time spent in plan mode."
+   ],
+   [
+    "(연결된 구현 세션 누적 · 검증 세션과 분리)",
+    "(linked implementer session cumulative · separate from verifier)"
+   ],
+   [
+    "(이 폴더 · 최근 28일 · 검증과 별개인 작업 비용)",
+    "(this folder · last 28d · work cost, separate from verification)"
+   ],
+   [
+    "⚠ <b>전역 공통값입니다.</b> 검증 설정의 <b>Codex 구현·검증 규칙</b>은 프로젝트·언어·운용 모드별로 분리되지만, 단계별 기본 원칙은 두 운용 모드가 공유합니다.",
+    "⚠ <b>This is global.</b> The Codex implementer/verifier rules in Verify setup are separated by project, language, and harness mode; stage baselines are shared by both harness modes."
+   ],
+   [
+    "⚠ <b>전역 공통값입니다.</b> 검증 설정의 <b>Claude·Codex 규칙</b>은 프로젝트별이지만, 단계별 기본 원칙은 모든 프로젝트에 공통 적용됩니다.",
+    "⚠ <b>This is global.</b> The Claude/Codex rules in Verify setup are per-project, while stage baselines apply to every project."
+   ],
+   [
+    "→ 구현 Codex에게 · 검증 Codex에 넘길 때 · 검증 ON일 때만",
+    "→ to implementer Codex · when handing off to verifier Codex · verify ON only"
+   ],
+   [
+    "→ Claude에게 · Claude가 Codex에 넘길 때 · 검증 ON일 때만",
+    "→ to Claude · when handing off to Codex · verify ON only"
+   ],
+   [
+    "→ 구현 Codex에게 · 검증 답을 되짚을 때 · 검증 ON일 때만",
+    "→ to implementer Codex · when re-judging the verifier answer · verify ON only"
+   ],
+   [
+    "→ Claude에게 · Codex 답을 되짚을 때 · 검증 ON일 때만",
+    "→ to Claude · when re-judging Codex's answer · verify ON only"
+   ],
+   [
+    "· 위 Codex 구현 규칙 · Codex 검증 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 즉시 저장)",
+    "· saves Codex implementer rules, verifier rules, and verify mode together (checklist saves instantly)"
+   ],
+   [
+    "· 위 Claude 규칙 · Codex 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 즉시 저장)",
+    "· saves Claude rules, Codex rules and verify mode together (checklist saves instantly)"
+   ],
+   [
+    "검증 코덱스 두뇌 설정",
+    "Verifier Codex Brain Settings"
+   ],
+   [
+    "코덱스 두뇌 설정",
+    "Codex Brain Settings"
+   ],
+   [
+    "검증 역할 세션에 매 호출 적용 · 구현 역할 모델 변경은 별도 경고",
+    "applied to verifier calls · implementer model changes are warned separately"
+   ],
+   [
+    "이 프로젝트에서 코덱스가 쓰는 모델·생각강도",
+    "model & reasoning effort Codex uses in this project"
+   ],
+   [
+    "마지막 갱신 ",
+    "last update "
+   ],
+   [
+    "전역 언어가 바뀌었지만, 이 패널은 저장 안 된 편집 때문에 기존 언어 화면을 유지 중이에요 — '저장' 또는 '되돌리기' 후에 새 언어로 전환됩니다.",
+    "The global language changed, but this panel keeps its current language because of unsaved edits — Save or Revert to switch."
+   ],
+   [
+    "This project has rules saved in the Korean slot only — the English slot is empty (nothing was lost; switch back to 한국어 to see them).",
+    null
+   ],
+   [
+    "이 프로젝트엔 English 슬롯에만 규칙이 있어요 — 한국어 슬롯은 비어 있습니다(사라진 게 아니에요. English로 바꾸면 보입니다).",
+    null
+   ],
+   [
+    "수칙",
+    null
+   ],
+   [
+    "판정",
+    "judged by"
+   ],
+   [
+    "🔍 검증 대화",
+    "🔍 verifier chat"
+   ],
+   [
+    "바꾸기",
+    "changed by"
+   ],
+   [
+    "👤 사용자 도장만",
+    "👤 your stamp only"
+   ],
+   [
+    "구현 대화엔",
+    "to the implementer"
+   ],
+   [
+    "알림으로",
+    "as a notice"
+   ],
+   [
+    "관련 수칙이 정상 범위(",
+    null
+   ],
+   [
+    "항 · ",
+    null
+   ],
+   [
+    "바이트)를 넘음 — 최근 검증 ",
+    null
+   ],
+   [
+    "항 · ",
+    null
+   ],
+   [
+    "바이트 전량 동봉(누락 없음) · 서고 정리 권장",
+    "related rules exceed the normal range ("
+   ],
+   [
+    "이전 수칙서 기준 제안 ",
+    null
+   ],
+   [
+    "건을 아직 지금 수칙서 기준으로 옮기지 못했어요 — 사라진 게 아니고, 이 창이 이전 판으로 돌고 있어 옮기기가 멈춰 있어요. 창을 다시 로드하면 옮겨져 이 자리에 다시 보여요.",
+    "Not yet moved: "
+   ],
+   [
+    "이전 수칙서 기준 제안 ",
+    null
+   ],
+   [
+    "건을 아직 지금 수칙서 기준으로 옮기지 못했어요 — 사라진 게 아니고, 옮기기가 끝나면 이 자리에 다시 보여요.",
+    "Not yet moved: "
+   ],
+   [
+    "제안 — ",
+    null
+   ],
+   [
+    "건 (승인해야만 효력이 생겨요)",
+    "Proposals — "
+   ],
+   [
+    "남은 제안은 사라진 게 아니에요 — 처리 중인 변경(위)을 먼저 승인하거나 취소하면 이 자리에서 이어집니다.",
+    "Remaining proposals are not gone — approve or cancel the pending change above first, then continue here."
+   ],
+   [
+    "대화에서 하신 약속을 시스템이 포착한 것과, 구현 담당이 '왜 지킬 규칙인지'와 함께 올린 제안만 여기 옵니다. [승인]을 누르면 바뀌는 내용을 확인한 뒤 승인 1번으로 적용돼요.",
+    "Only promises captured from the conversation and proposals from the implementer (with a reason) appear here. Press [Approve] to review the change, then one approval applies it."
+   ],
+   [
+    "'관련될 때 적용'은 하는 작업과 관련 있을 때만 검증에 실려요(추천). '항상 적용'은 모든 검증에 실려요. 관련될 때를 고르면 빈 수칙서를 먼저 만들고 승인 창이 한 번 더 떠요.",
+    "'When relevant' is included only when the task relates to it (recommended). 'Always' is included in every verification. Choosing 'when relevant' first creates an empty rulebook, so a second approval window follows."
+   ],
+   [
+    "범위 밖",
+    "out of scope"
+   ],
+   [
+    "지원 환경",
+    "supported environment"
+   ],
+   [
+    "항상 막을 것",
+    "always a defect"
+   ],
+   [
+    "대화에서 하신 말을 분류 담당이 골랐어요",
+    null
+   ],
+   [
+    " — 수칙서 '",
+    null
+   ],
+   [
+    "' 칸",
+    null
+   ],
+   [
+    "대화에서 하신 말을 분류 담당이 판정 경계로 고르고, 구현 담당이 판단해 올렸어요",
+    null
+   ],
+   [
+    " — 수칙서 '",
+    null
+   ],
+   [
+    "' 칸",
+    null
+   ],
+   [
+    "안 올리신 제안을 말씀대로 구현 담당이 고쳐 다시 올렸어요",
+    null
+   ],
+   [
+    " — 수칙서 '",
+    null
+   ],
+   [
+    "' 칸",
+    null
+   ],
+   [
+    "대화에서 하신 말을 근거로 구현 담당이 수칙 문안을 써서 올렸어요",
+    null
+   ],
+   [
+    " — 수칙서 '",
+    null
+   ],
+   [
+    "' 칸",
+    null
+   ],
+   [
+    "대화에서 직접 말씀하신 약속이에요",
+    null
+   ],
+   [
+    " — 수칙서 '",
+    null
+   ],
+   [
+    "' 칸",
+    null
+   ],
+   [
+    "독립 정리 담당이 장부(반복 신호·미사용 수칙·결정)를 읽고 올린 제안이에요 — ",
+    null
+   ],
+   [
+    "이 수칙 빼기",
+    null
+   ],
+   [
+    "제외 칸에 한 줄 추가",
+    null
+   ],
+   [
+    "서고에 한 줄 추가",
+    null
+   ],
+   [
+    "구현 담당이 마감 판단에서 '프로젝트를 관통하는 지침'으로 골라 올렸어요",
+    "proposed by the implementer at campaign closing as a project-spanning principle"
+   ],
+   [
+    "예전 직접 입력 기능으로 올라온 수칙이에요(승인하거나 안 올림)",
+    "a rule from the former direct-input feature (approve or drop it)"
+   ],
+   [
+    " 검증에서 ",
+    null
+   ],
+   [
+    "검증에서 ",
+    null
+   ],
+   [
+    "잡혀 이미 고친 실수예요",
+    "caught"
+   ],
+   [
+    "승인 대기 — 위 카드에서 승인하거나 취소하세요",
+    "awaiting approval — approve or cancel in the card above"
+   ],
+   [
+    "다시 강조됨 ",
+    null
+   ],
+   [
+    "회",
+    null
+   ],
+   [
+    "(최근 ",
+    null
+   ],
+   [
+    "한꺼번에 올리거나 안 올릴 제안 고르기",
+    "select for approving/declining together"
+   ],
+   [
+    "문안: ",
+    "text: "
+   ],
+   [
+    "문안: (수칙 문안 칸이 비었거나 형식이 맞지 않아 승인할 수 없어요)",
+    "text: (the rule text field is empty or malformed — cannot be approved)"
+   ],
+   [
+    "이 제안은 하신 말 원문 그대로라(쉬운 말로 다시 쓴 수칙 문안이 없음) 이대로는 올릴 수 없어요. 수칙으로 남길 만하면 '안 올림'을 누른 뒤 대화에서 다시 써 달라고 해 주세요 — 구현 담당이 누가·언제 지킬지 분명한 문장으로 고쳐 새 제안으로 올리고, 그 문안에 승인하시면 됩니다. 필요 없으면 '안 올림'만 누르세요.",
+    "This proposal is your words as-is (no rule text rewritten in plain words), so it cannot be approved like this. If it is worth keeping, press 'Not this one' and ask in chat to rewrite it — the implementer will rephrase it into a clear rule and propose it again for you to approve. If not needed, just press 'Not this one'."
+   ],
+   [
+    "근거: 하신 말 '",
+    "basis: your words '"
+   ],
+   [
+    "판정에 미치는 영향: ",
+    "effect on judging: "
+   ],
+   [
+    "왜: ",
+    "why: "
+   ],
+   [
+    "어디로: 수칙서 본문 '",
+    null
+   ],
+   [
+    "' 칸 — 검증 담당이 모든 검증에서 이 기준으로 판정해요(이 칸은 본문에만 있어요)",
+    "goes to: main rulebook, '"
+   ],
+   [
+    "어디로: 수칙서 '항상 막을 것' 칸 — '관련될 때'와 '항상' 중 고르신 쪽으로 들어가 검증 담당이 판정에 써요",
+    "goes to: the rulebook 'always a defect' section — into whichever you pick ('when relevant' or 'always'); the verifier judges by it"
+   ],
+   [
+    "어디로: 수칙서 '관련될 때' 목록('항상 막을 것' 칸) — 하는 작업과 관련 있을 때 검증 담당이 판정에 써요",
+    "goes to: the rulebook 'when relevant' list ('always a defect' section) — the verifier judges by it when the task relates"
+   ],
+   [
+    "있었던 일: ",
+    "what happened: "
+   ],
+   [
+    "올리면: ",
+    "if adopted: "
+   ],
+   [
+    "안 올리면: ",
+    "if not: "
+   ],
+   [
+    "권장: ",
+    "recommendation: "
+   ],
+   [
+    "승인 — 수칙서 본문(항상)",
+    "Approve — main rulebook (always)"
+   ],
+   [
+    "승인 — 관련될 때 적용(추천)",
+    "Approve — when relevant (recommended)"
+   ],
+   [
+    "승인 — 항상 적용",
+    "Approve — always"
+   ],
+   [
+    "승인",
+    "Approve"
+   ],
+   [
+    "안 올림",
+    "Not this one"
+   ],
+   [
+    "전체 선택 (",
+    null
+   ],
+   [
+    "선택한 것 올리기 — 관련될 때 적용(추천)",
+    "Approve selected — when relevant (recommended)"
+   ],
+   [
+    "선택한 것 올리기 — 항상 적용",
+    "Approve selected — always"
+   ],
+   [
+    "선택한 것 올리기",
+    "Approve selected"
+   ],
+   [
+    "선택한 것 안 올림",
+    "Decline selected"
+   ],
+   [
+    "더 보기 (+",
+    null
+   ],
+   [
+    "반복 신호 ",
+    null
+   ],
+   [
+    "건 — 참고(처리할 일 아님)",
+    "Repetition signals — "
+   ],
+   [
+    "치워둔 시나리오가 다시 나옴",
+    "a waived scenario reappeared"
+   ],
+   [
+    "심사에서 범위를 한 번 넓혀 봐줌",
+    "scope expanded once during admission"
+   ],
+   [
+    "오래 안 쓰인 예외",
+    "a long-unused exception"
+   ],
+   [
+    "같은 지적이 반복됨",
+    "the same finding repeated"
+   ],
+   [
+    "규칙으로 올릴 가치가 있으면 구현 담당이 마감 때 '제안'으로 올립니다.",
+    "If worth a rule, the implementer proposes it at campaign closing."
+   ],
+   [
+    "수칙 ",
+    null
+   ],
+   [
+    "개",
+    "Rules ("
+   ],
+   [
+    "⚠ 수칙이 많아지면 채점이 무뎌집니다 — 병합·정리를 권장해요.",
+    "⚠ Too many rules dull the judging — consider merging/removing."
+   ],
+   [
+    "다시 강조됨 ",
+    null
+   ],
+   [
+    "회",
+    null
+   ],
+   [
+    "빼기",
+    "Remove"
+   ],
+   [
+    "⚠ 보관 수칙 파일이 승인 없이 바뀌어 새 검증이 시작되지 않아요 — 위 '승인 없이 바뀐 내용 보기'에서 승인하거나 복구",
+    "⚠ the stored rules file changed without approval — new verifications will not start; use 'View unapproved changes' above"
+   ],
+   [
+    "⚠ 도장 없는 보관 파일이 있어요 — 정리 전까지 올림이 막힙니다",
+    "⚠ an unstamped stored-rules file exists — adds are blocked until it is cleaned"
+   ],
+   [
+    "사용자 말 분류",
+    "Classifying your words"
+   ],
+   [
+    "결과 냄",
+    "results recorded"
+   ],
+   [
+    "제안 냄",
+    "proposed"
+   ],
+   [
+    "해당하는 말 없음",
+    "nothing relevant"
+   ],
+   [
+    "살펴볼 말 없음",
+    "nothing to look at"
+   ],
+   [
+    "다른 실행 중",
+    "another run in progress"
+   ],
+   [
+    "수칙서 승인 전이라 대기",
+    "waiting — rulebook not approved yet"
+   ],
+   [
+    "시작 못 함(",
+    null
+   ],
+   [
+    "실패 — 말은 남아 있어 다시 시도(",
+    null
+   ],
+   [
+    "살펴볼 말 ",
+    null
+   ],
+   [
+    "건 · 마지막 분류: ",
+    null
+   ],
+   [
+    "아직 없음",
+    null
+   ],
+   [
+    "언제",
+    "when"
+   ],
+   [
+    "검증 묶음이 끝날 때",
+    "when a verify bundle closes"
+   ],
+   [
+    "분류",
+    "classified by"
+   ],
+   [
+    "⚙ 별도 1회 실행 · 말이 나온 대화와 같은 회사(",
+    "⚙ separate one-off run · same company as the chat the words came from ("
+   ],
+   [
+    ") — 성격만 나눠요(어디에도 쓰지 않음)",
+    ") — only sorts by kind (writes nothing)"
+   ],
+   [
+    "거름",
+    "filtered by"
+   ],
+   [
+    "🧑 구현 대화가 올림/안 올림",
+    "🧑 implementer chat raises/skips"
+   ],
+   [
+    "결정",
+    "decided by"
+   ],
+   [
+    "👤 위 '수칙' 카드에서 승인",
+    "👤 approve in the 'Rules' card above"
+   ],
+   [
+    "구현 담당이 일하는 방식에 관한 말은 아래에 알리기만 해요 — 적어 두려면 설정 탭의 구현 담당 규칙 칸에 직접 쓰세요.",
+    "Words about how the implementer works are only listed below — to keep one, write it into the rule box in the Settings tab yourself."
+   ],
+   [
+    " (최근 ",
+    null
+   ],
+   [
+    "건 표시)",
+    " (latest "
+   ],
+   [
+    "분류 결과: 판정 경계 ",
+    null
+   ],
+   [
+    "건(구현 담당 판단 재료) · 다시 강조 ",
+    null
+   ],
+   [
+    "건 · 일하는 방식 ",
+    null
+   ],
+   [
+    "건",
+    "Results: judgement boundaries "
+   ],
+   [
+    "지원 환경",
+    "supported environment"
+   ],
+   [
+    "항상 막을 것",
+    "always block"
+   ],
+   [
+    "범위 밖",
+    "out of scope"
+   ],
+   [
+    "판정 경계 — 구현 담당 판단 대기 ",
+    null
+   ],
+   [
+    " · 올림 ",
+    null
+   ],
+   [
+    " · 안 올림 ",
+    null
+   ],
+   [
+    " · 구현 담당 미처리 ",
+    null
+   ],
+   [
+    " · 원문 만료 ",
+    null
+   ],
+   [
+    "구현 담당이 올림 — 위 '수칙' 카드에서 승인하거나 안 올리세요",
+    "raised by the implementer — approve or drop it in the 'Rules' card above"
+   ],
+   [
+    "구현 담당이 안 올림",
+    null
+   ],
+   [
+    " — 이유: ",
+    null
+   ],
+   [
+    "구현 담당이 두 번 넘겨받고도 판단하지 않았어요 — 같은 뜻을 다시 말씀하시면 다시 넘어가요",
+    "the implementer received it twice without deciding — saying it again hands it over again"
+   ],
+   [
+    "원문 보관 기간(7일)이 지나 올릴 수 없어요 — 올리려면 다시 말씀해 주세요",
+    "the original text expired (kept 7 days) — say it again to raise it"
+   ],
+   [
+    "구현 담당 판단 대기",
+    "waiting for the implementer"
+   ],
+   [
+    "판정 경계로 고른 말 ",
+    null
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    " — 구현 담당이 판단해 올리거나 안 올려요",
+    "Picked as judgement boundaries — "
+   ],
+   [
+    "제안 칸: ",
+    "suggested seat: "
+   ],
+   [
+    "앞서 판단되지 않았거나 올리지 않은 기준을 다시 말씀하셔서 새로 넘겼어요",
+    "you said an earlier undecided or not-raised standard again, so it was passed on anew"
+   ],
+   [
+    "판정에 주는 영향: ",
+    "effect on verdicts: "
+   ],
+   [
+    "구현 담당의 일하는 방식에 관한 말 ",
+    null
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    " — 알림만(적어 두려면 규칙 칸에 직접)",
+    "About how the implementer works — "
+   ],
+   [
+    "이미 있는 것을 다시 강조한 말 ",
+    null
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    "수칙서 본문 항목",
+    "rulebook item"
+   ],
+   [
+    "수칙서(관련될 때) 항목",
+    "rulebook item (when relevant)"
+   ],
+   [
+    "확인 대기 중인 제안",
+    "proposal awaiting you"
+   ],
+   [
+    "안 올리신 제안",
+    "a proposal you declined"
+   ],
+   [
+    "앞선 판정 경계 결과",
+    "an earlier judgement-boundary result"
+   ],
+   [
+    "규칙 칸",
+    "rule box"
+   ],
+   [
+    "같은 뜻",
+    "same as"
+   ],
+   [
+    "사용자 말 기록을 읽지 못했어요 — 처리할 것이 없다는 뜻이 아니에요. 잠시 후 다시 열어 주세요.",
+    "Could not read the user-words record — this does not mean there is nothing to handle. Reopen shortly."
+   ],
+   [
+    "분류하지 못한 사용자 말 ",
+    null
+   ],
+   [
+    "건",
+    "Words that could not be classified — "
+   ],
+   [
+    "분류 담당이 세 번 실패했어요",
+    "the classifier failed three times"
+   ],
+   [
+    "원문을 읽을 수 없어요(보관 7일이 지났거나 손상)",
+    "the original text is unavailable (kept 7 days, or damaged)"
+   ],
+   [
+    "어느 대화 차례의 말인지 확인하지 못했어요",
+    "could not tell which chat turn it came from"
+   ],
+   [
+    "어느 프로젝트의 말인지 확인하지 못했어요",
+    "could not tell which project it belongs to"
+   ],
+   [
+    "선택지에 직접 쓴 답",
+    "typed into a choice"
+   ],
+   [
+    "입력창에 쓴 말",
+    "typed in the chat box"
+   ],
+   [
+    "다시 분류",
+    "Classify again"
+   ],
+   [
+    "버리기",
+    "Drop"
+   ],
+   [
+    "CL-C 설정 상속(실효 ",
+    null
+   ],
+   [
+    "빈값=상속 · 0=이 슬롯만 무제한 · ",
+    "empty=inherit · 0=unlimited for this slot · "
+   ],
+   [
+    "저장 후 다음 지시(턴)부터",
+    "applies from the next instruction (turn) after saving"
+   ],
+   [
+    "지금 플랜 모드예요 ✓",
+    "Plan mode is on now ✓"
+   ],
+   [
+    "지금은 플랜 모드 아니에요",
+    "Not in plan mode right now"
+   ],
+   [
+    "구현 Codex",
+    "implementer Codex"
+   ],
+   [
+    "체크리스트 옵션 꺼짐 — 점검 없음(",
+    "checklist option off — no check ("
+   ],
+   [
+    "검증 설정 탭의 '체크리스트 강제'를 켜면 이 카드가 채워집니다.",
+    "Turn on 'Enforce checklist' in the verify settings to populate this card."
+   ],
+   [
+    "규칙 없음 — 점검 없음",
+    "no rules — no check"
+   ],
+   [
+    "규칙 칸이 비어 있어요.",
+    "The rules box is empty."
+   ],
+   [
+    "최근 ",
+    "last "
+   ],
+   [
+    "턴",
+    " turns"
+   ],
+   [
+    " · 이전 규칙 목록 기준 ",
+    " · older list: "
+   ],
+   [
+    "준수 ",
+    "complies "
+   ],
+   [
+    " · 위반 ",
+    " · violated "
+   ],
+   [
+    " · 해당없음 ",
+    " · n/a "
+   ],
+   [
+    " · 미기재 ",
+    " · missing "
+   ],
+   [
+    "마지막 기록 ",
+    "last record "
+   ],
+   [
+    "답 대기 ",
+    "awaiting "
+   ],
+   [
+    "건",
+    " item(s)"
+   ],
+   [
+    "비어 있음 — 구현자가 못 정하는 것이 생기면 여기 올라와요",
+    "empty — items appear when the implementer cannot decide alone"
+   ],
+   [
+    "결정",
+    "decision"
+   ],
+   [
+    "기록을 불러올 수 없음(판독 실패) — 기록 파일의 권한·잠금 상태를 확인하세요",
+    "cannot read the records (read failure) — check the record file's permissions/lock state"
+   ],
+   [
+    "최근 ",
+    "latest "
+   ],
+   [
+    "건",
+    " shown"
+   ],
+   [
+    " · 전체 ",
+    " · total "
+   ],
+   [
+    "아직 없음 — 검증 횟수를 다 쓴 작업이 생기면 여기 남아요",
+    "none yet — appears when a task uses every verification round"
+   ],
+   [
+    "검증 못 받은 마지막 수정: 지금 다시 검증해야 함(다음 응답은 그 검증이 통과해야 끝나요)",
+    "last unverified edit: must be verified again now (the next reply can finish only after that verification passes)"
+   ],
+   [
+    "검증 못 받은 마지막 수정: 다음 작업의 첫 검증에서 함께 확인",
+    "last unverified edit: checked together in the next task's first verification"
+   ],
+   [
+    "검증 못 받은 마지막 수정: 확인할 코드 수정 없음(문구뿐)",
+    "last unverified edit: no code change to check (wording only)"
+   ],
+   [
+    "구현 Codex",
+    "implementer Codex"
+   ],
+   [
+    "고친 것 ",
+    "fixed "
+   ],
+   [
+    " · 반박해 닫은 것 ",
+    " · rebutted and closed "
+   ],
+   [
+    " · 보관함으로 옮긴 것 ",
+    " · moved to the parking lot "
+   ],
+   [
+    " · 사용자 결정 필요 ",
+    " · needs your decision "
+   ],
+   [
+    " (결정 장부에서 답해 주세요)",
+    " (answer in the decision ledger)"
+   ],
+   [
+    "기록 원문 보기",
+    "show the record"
+   ],
+   [
+    "장부를 불러올 수 없음(판독 실패) — 장부 파일의 권한·잠금 상태를 확인하세요",
+    "cannot read the ledger (read failure) — check the ledger file's permissions/lock state"
+   ],
+   [
+    "비어 있음 — 검증에서 범위 밖 제안·판단 대기 항목이 나오면 여기 쌓입니다",
+    "empty — out-of-scope proposals and pending judgments will accumulate here"
+   ],
+   [
+    "열림 ",
+    "open "
+   ],
+   [
+    "건 — 검토 기한 ",
+    " — review due "
+   ],
+   [
+    " · 여유 ",
+    " · later "
+   ],
+   [
+    " · 백로그 ",
+    " · backlog "
+   ],
+   [
+    " · 손상 ",
+    " · corrupt "
+   ],
+   [
+    "줄",
+    " line(s)"
+   ],
+   [
+    " — 개요의 '지금 정할 것'엔 검토 기한만 합산",
+    " — only 'review due' counts in the overview"
+   ],
+   [
+    "검토 기한 — 오래됐거나 자주 재발견된 '주의' 항목(개요 '지금 정할 것'에 합산)",
+    "Review due — old or often rediscovered 'caution' items (counted in the overview)"
+   ],
+   [
+    "여유 — 기한 없는 '주의' 항목(합산 밖 · 채택할 때만 작업)",
+    "Later — 'caution' items without a deadline (not counted · work only when adopted)"
+   ],
+   [
+    "백로그 — 범위 밖 제안(합산 밖 · 갚을 의무 없음)",
+    "Backlog — out-of-scope proposals (not counted · no obligation)"
+   ],
+   [
+    "주의",
+    null
+   ],
+   [
+    "건(표시 상한 — 전체 ",
+    null
+   ],
+   [
+    "건)",
+    " shown (of "
+   ],
+   [
+    "건",
+    " item(s)"
+   ],
+   [
+    "검토 기한",
+    "review due"
+   ],
+   [
+    "여유",
+    "later"
+   ],
+   [
+    "백로그",
+    "backlog"
+   ],
+   [
+    "오래됨",
+    "old"
+   ],
+   [
+    "재발견 ",
+    "seen "
+   ],
+   [
+    "회",
+    "×"
+   ],
+   [
+    "해결됨(장부 닫기)",
+    "Resolved (close)"
+   ],
+   [
+    "이미 코드·문서로 해소된 항목의 장부를 닫아요 — 기록은 보존되고 목록·기한 알림에서만 빠집니다.",
+    "Closes the ledger row for an item already resolved in code/docs — history preserved, removed from the list and due alerts."
+   ],
+   [
+    "안 하기로 종결",
+    "Won't do (dismiss)"
+   ],
+   [
+    "수용 위험·범위 밖 등 '하지 않기로' 정한 항목을 종결해요 — 기록은 보존됩니다.",
+    "Dismisses an item you decided not to act on (accepted risk / out of scope) — history preserved."
+   ],
+   [
+    " · 경고 유지",
+    " · warning kept"
+   ],
+   [
+    " · 경고 닫힘(현재 열린 경고 없음)",
+    " · warning closed (no open warning)"
+   ],
+   [
+    "전 항목 일치",
+    "all matched"
+   ],
+   [
+    "검증 가능분 일치·범위 밖 ",
+    null
+   ],
+   [
+    "건 제외",
+    "verifiable matched, "
+   ],
+   [
+    "해소(",
+    "cleared ("
+   ],
+   [
+    " — 경고 자동 해소)",
+    " — warning auto-cleared)"
+   ],
+   [
+    " · 해소 반영 대기(다음 검증·답 회수에서 자동 재시도)",
+    " · clearing pending (auto-retried at next verification/retrieval)"
+   ],
+   [
+    "실검증 0(전량 범위 밖)",
+    "0 verified (all out of scope)"
+   ],
+   [
+    "불일치·무응답",
+    "mismatch/no answer"
+   ],
+   [
+    "판정 불가(파일 변경)",
+    "indeterminate (file changed)"
+   ],
+   [
+    "결과 미상(호출 실패·중단)",
+    "unknown (call failed/interrupted)"
+   ],
+   [
+    "미발송(안전 구간 없음·범위 밖 등)",
+    "not sent (no safe span / out of scope etc.)"
+   ],
+   [
+    "재확인 요청 발송됨",
+    "recheck sent"
+   ],
+   [
+    "동결됨(발송 전)",
+    "frozen (before send)"
+   ],
+   [
+    "비어 있음 — 근거 의심 경고가 뜨면 재확인 기록이 여기 쌓입니다",
+    "empty — recheck records accumulate here when an evidence-suspicion warning fires"
+   ],
+   [
+    "총 ",
+    "total "
+   ],
+   [
+    "건",
+    ""
+   ],
+   [
+    " · 해소 ",
+    " · cleared "
+   ],
+   [
+    " · 경고 유지 ",
+    " · warning kept "
+   ],
+   [
+    " · 진행 ",
+    " · open "
+   ],
+   [
+    "파일 ",
+    "files "
+   ],
+   [
+    " 일치",
+    " matched"
+   ],
+   [
+    "경과 ",
+    "age "
+   ],
+   [
+    "분",
+    "m"
+   ],
+   [
+    "DeepSeek 키 등록됨",
+    "DeepSeek key registered"
+   ],
+   [
+    "DeepSeek 키 없음",
+    "No DeepSeek key"
+   ],
+   [
+    "⏱ 마지막 통신 ",
+    "⏱ last call "
+   ],
+   [
+    "이 프로젝트 실행 기록 없음",
+    "no runs in this project yet"
+   ],
+   [
+    "(지금 준비 안 됨)",
+    " (not ready now)"
+   ],
+   [
+    "정찰은 ",
+    null
+   ],
+   [
+    "이 맡음",
+    null
+   ],
+   [
+    " — DeepSeek 은 키를 등록하면 담당으로 고를 수 있어요(⚙️ 설정)",
+    "recon by "
+   ],
+   [
+    "ⓘ 비-git 폴더 — '같이 바뀌던 파일' 힌트만 불가·지도는 최근 수정 기준",
+    "ⓘ non-git folder — only 'changed-together' hints unavailable · maps use recent edits"
+   ],
+   [
+    "이 폴더는 변경 기록(버전 관리)이 없어요. 통계 힌트만 제한되고 지도 생성은 정상 동작해요.",
+    "This folder has no version-control history. Only the stats hint is limited — map creation works normally."
+   ],
+   [
+    "탐색 담당(영향지도)",
+    "Scout assignment (impact map)"
+   ],
+   [
+    "이미 선택돼 있어요 ✓",
+    "Already selected ✓"
+   ],
+   [
+    "저장 중…",
+    "Saving…"
+   ],
+   [
+    "Claude · 무과금",
+    "Claude · free"
+   ],
+   [
+    "키 등록됨",
+    "key set"
+   ],
+   [
+    "키 필요",
+    "key required"
+   ],
+   [
+    "독립 세션 · 모드 기본",
+    "own session · mode default"
+   ],
+   [
+    "독립 세션",
+    "own session"
+   ],
+   [
+    "Codex가 탐색을 맡아요 — 검증 세션과 분리된 독립 실행 1회(쓰시는 Codex 계정 사용량 범위). 선택은 자동 지시의 1순위 러너에 반영돼요.",
+    "Codex handles scouting — one independent run, separate from the verification session (uses your existing Codex account). Your choice becomes the auto-directive's first-choice runner."
+   ],
+   [
+    "⚙️ 설정 열기",
+    "⚙️ Open Settings"
+   ],
+   [
+    "언어 전환 반영 중 — 새 화면에서 다시 조작해 주세요",
+    "Language switch in progress — reopen controls on the refreshed screen"
+   ],
+   [
+    "선호=DeepSeek이나 키 미등록 — 키 등록 전까지 ",
+    null
+   ],
+   [
+    "이 맡아요",
+    "Preference=DeepSeek but no key — "
+   ],
+   [
+    "키·모델 옵션은 ⚙️ 설정에 있어요(전역)",
+    "Key & model options live in ⚙️ Settings (global)"
+   ],
+   [
+    "모델·추론 강도 옵션은 ⚙️ 설정에 있어요(전역 — 모든 프로젝트 공통 · '기본'=쓰시는 codex 기본)",
+    "Model & reasoning options live in ⚙️ Settings (global — all projects · 'Default' = your codex defaults)"
+   ],
+   [
+    "미지정(기본값) — 선택은 자동 지시의 1순위 러너에 반영돼요",
+    "Unset (default) — your choice becomes the auto-directive's first-choice runner"
+   ],
+   [
+    "정찰 담당 준비 안 됨 — DeepSeek 키가 없어요. 키를 등록하거나 다른 담당을 고르세요.",
+    "Scout not ready — no DeepSeek key. Register a key or pick another scout."
+   ],
+   [
+    "정찰 담당 준비 안 됨 — ",
+    null
+   ],
+   [
+    " 명령줄을 찾을 수 없어요. 설치하거나 다른 담당을 고르세요(플랜 게이트·자동 지시는 실행을 요구하지 않아요).",
+    "Scout not ready — the "
+   ],
+   [
+    "의미 보강 담당(프로젝트 지도) — 영향지도 탐색 담당과 별개 · 자동 보강 실행 담당",
+    "Semantic-enrichment provider (Project Map) — separate from the impact-map scout · runs automatic enrichment"
+   ],
+   [
+    "이 창의 판독기가 이전 판이라 준비 상태를 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인",
+    "this window's reader is the previous version and cannot read the readiness state — reload the window and check again"
+   ],
+   [
+    "상태 파일을 읽지 못해요 — 손상 여부 확인·재점검 필요",
+    "state file could not be read — check for damage and re-check"
+   ],
+   [
+    "준비 점검 전",
+    "not checked yet"
+   ],
+   [
+    "점검 계약 개정 — 재점검 필요",
+    "check contract changed — re-check"
+   ],
+   [
+    "점검 실패",
+    "check failed"
+   ],
+   [
+    "설정 없음",
+    "not configured"
+   ],
+   [
+    "설정 변경됨 — 재점검 필요",
+    "config changed — re-check"
+   ],
+   [
+    "경제형 미준비",
+    "economy not ready"
+   ],
+   [
+    "정밀형 미준비",
+    "precision not ready"
+   ],
+   [
+    "이미 선택돼 있어요 ✓",
+    "Already selected ✓"
+   ],
+   [
+    "저장 중…",
+    "Saving…"
+   ],
+   [
+    "준비됨",
+    "ready"
+   ],
+   [
+    "기본",
+    "Default"
+   ],
+   [
+    "기본 self 어댑터(무과금) — 프로젝트 지도 의미 보강용",
+    "Default self adapter (free) — for Project Map semantic enrichment"
+   ],
+   [
+    "경제형",
+    "Economy"
+   ],
+   [
+    "경제형=DeepSeek(키 등록=동의) — 준비 미성립이어도 선택은 저장돼요(조용한 전환 없음·상태 배지로 표시)",
+    "Economy=DeepSeek (key=consent) — selection persists even if not ready (no silent switching · shown as a badge)"
+   ],
+   [
+    "정밀형",
+    "Precision"
+   ],
+   [
+    "정밀형=Codex(계정 사용량) — 준비 미성립이어도 선택은 저장돼요",
+    "Precision=Codex (account usage) — selection persists even if not ready"
+   ],
+   [
+    "자동형",
+    "Auto"
+   ],
+   [
+    "준비됨",
+    "ready"
+   ],
+   [
+    "경제형+정밀형 조합(라우터가 배정·승격)",
+    "Economy+precision combo (router assigns/escalates)"
+   ],
+   [
+    "자동형=경제형+정밀형 조합 — 고르면 아직 준비 안 된 담당을 그 자리에서 점검해요(현재: ",
+    "Auto = economy+precision combo — choosing it checks whichever provider is not ready yet (now: "
+   ],
+   [
+    "📖 모드 자세히 보기 (새탭)",
+    "📖 Mode guide (new tab)"
+   ],
+   [
+    "기본·경제형·정밀형·자동형의 담당, 사용량, 실패 시 동작을 상황 예시로 설명합니다. 열람만으로는 호출하지 않아요.",
+    "Explains provider, usage, and failure behavior for Default, Economy, Precision, and Auto with examples. Viewing makes no call."
+   ],
+   [
+    "🔎 다시 점검",
+    "🔎 Re-check"
+   ],
+   [
+    "담당을 고르면 그 담당은 자동으로 점검돼요. 이 버튼은 그 뒤 상태가 바뀌었을 때(프로그램 경로 변경·키 등록 등) 다시 확인하는 용도예요 — 고른 담당만 실제로 호출합니다(경제형=DeepSeek 소형 요청 최대 2회 과금·정밀형=Codex 계정 사용량 1회).",
+    "Choosing a provider checks it automatically. Use this to re-check after something changed (program path moved, key registered, …) — only the chosen provider is actually called (economy = up to 2 small billed DeepSeek requests · precision = 1 Codex run within account usage)."
+   ],
+   [
+    "점검 중…",
+    "Checking…"
+   ],
+   [
+    "발췌 범위 — 담당에게 보내는 파일 수와 파일당 글자",
+    "Excerpt scope — how many files and how many characters per file go to the provider"
+   ],
+   [
+    "범위 ",
+    null
+   ],
+   [
+    "파일 ·",
+    "files ·"
+   ],
+   [
+    "자/파일",
+    "chars/file"
+   ],
+   [
+    "저장",
+    "Save"
+   ],
+   [
+    "이 프로젝트의 표시 중인 언어 슬롯에 저장 — 다음 자동 보강 호출부터 적용돼요. 상한 밖 값은 저장되지 않아요(입력은 남아 있어요).",
+    "Saved to this project's displayed language slot — applies from the next auto-enrich call. Out-of-range values are not saved (your input stays)."
+   ],
+   [
+    "저장 중…",
+    "Saving…"
+   ],
+   [
+    "권장 기본값으로",
+    "Recommended default"
+   ],
+   [
+    "권장 기본값(권장 프리셋)을 이 슬롯에 저장해요 — 반대 언어 슬롯에 다른 값이 있어도 이 슬롯은 권장값이 돼요.",
+    "Saves the recommended default (recommended preset) to this slot — it applies here even if the other language slot has a different value."
+   ],
+   [
+    "프리셋:",
+    "Presets:"
+   ],
+   [
+    "저장값(이 프로젝트)",
+    "saved (this project)"
+   ],
+   [
+    "반대 언어 슬롯의 저장값",
+    "saved in the other language slot"
+   ],
+   [
+    "기본값 — 저장값 없음",
+    "default — nothing saved"
+   ],
+   [
+    " · 저장 대상: ",
+    null
+   ],
+   [
+    " 슬롯(다른 창에서 언어가 바뀜)",
+    " · saves to slot "
+   ],
+   [
+    " · 미저장 입력 있음 — 저장을 눌러야 반영돼요",
+    " · unsaved input — press Save to apply"
+   ],
+   [
+    "지금: ",
+    "Now: "
+   ],
+   [
+    "파일 · ",
+    "files · "
+   ],
+   [
+    "자/파일 (",
+    " chars/file ("
+   ],
+   [
+    " · 프리셋 클릭=자동 입력. 수치는 현황 카드의 인용 측정을 보고 조정하세요.",
+    " · preset click fills the fields. Tune the numbers by the citation line on the status card."
+   ],
+   [
+    "자동 보강: 이 창의 판독기가 이전 판이라 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요",
+    "Auto-enrich: this window's reader is the previous version and cannot read the records — reload the window and check again"
+   ],
+   [
+    "자동 보강: 동의 기록을 읽지 못해요 — 손상 여부 확인이 필요해요",
+    "Auto-enrich: the consent record could not be read — check for damage"
+   ],
+   [
+    "자동 보강: 꺼짐(이 담당의 자동 실행 동의 없음)",
+    "Auto-enrich: off (no consent for this provider)"
+   ],
+   [
+    "자동 보강: 이 창의 판독기가 이전 판이라 작업 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요",
+    "Auto-enrich: this window's reader is the previous version and cannot read the job ledger — reload the window and check again"
+   ],
+   [
+    "자동 보강: 작업 기록을 읽지 못해요 — 손상 여부 확인이 필요해요(실행기는 자기 판독으로 계속 시도해요)",
+    "Auto-enrich: the job ledger could not be read — check for damage (the runner keeps trying with its own reader)"
+   ],
+   [
+    "자동 보강: 확인 대기 기록을 읽지 못해요 — 손상 여부 확인이 필요해요",
+    "Auto-enrich: the verification queue could not be read — check for damage"
+   ],
+   [
+    "자동 보강: 보류됨",
+    "Auto-enrich: parked"
+   ],
+   [
+    "자동 보강: 보류됨 — ",
+    "Auto-enrich: parked — "
+   ],
+   [
+    " · 마지막 시도: ",
+    " · last attempt: "
+   ],
+   [
+    " · 지금은 선택한 담당이 미준비 상태예요 — 먼저 '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다(점검만으로는 열리지 않아요).",
+    " · the selected provider is currently not ready — first pass the readiness check with '🔎 Re-check', then press Retry (the check alone does not resume it)."
+   ],
+   [
+    "자동 보강: 시작하지 못함 — ",
+    "Auto-enrich: could not start — "
+   ],
+   [
+    "부터 · 원인이 풀리면 이 줄과 경보가 함께 사라져요)",
+    " (since "
+   ],
+   [
+    " · 지난 실행: 완료(적용 ",
+    " · last run: done (applied "
+   ],
+   [
+    "건)",
+    ")"
+   ],
+   [
+    "자동 보강: 완료 — 적용 ",
+    "Auto-enrich: done — applied "
+   ],
+   [
+    "건 · 확인 대기 ",
+    " · awaiting verification "
+   ],
+   [
+    "건 · 기각 ",
+    " · rejected "
+   ],
+   [
+    "건 · 조사 대기 ",
+    " · investigation "
+   ],
+   [
+    "건",
+    " items"
+   ],
+   [
+    "자동 보강: 진행 중",
+    "Auto-enrich: in progress"
+   ],
+   [
+    "자동 보강: 대기 중(다음 관측 때 실행)",
+    "Auto-enrich: pending (runs on next observation)"
+   ],
+   [
+    "자동 보강: 대기 없음",
+    "Auto-enrich: nothing queued"
+   ],
+   [
+    " · 답 중 결함 항목 ",
+    " · defective items dropped "
+   ],
+   [
+    "건은 사유와 함께 버리고 나머지만 썼어요",
+    " (the rest were used)"
+   ],
+   [
+    " · 이전 실행 확인 대기 ",
+    " · previous-run awaiting "
+   ],
+   [
+    "건",
+    " items"
+   ],
+   [
+    " · 구형 기록 귀속 확인 필요 ",
+    " · legacy records need attribution "
+   ],
+   [
+    "건",
+    " items"
+   ],
+   [
+    "(예: ",
+    "(e.g. "
+   ],
+   [
+    " · 칸이 모자라 아직 못 보낸 파일 ",
+    " · files not sent yet for lack of room: "
+   ],
+   [
+    "개",
+    ""
+   ],
+   [
+    " — 지도에 없는 설정·결과 파일만 남아, 코드 변경이 오면 함께 보냅니다",
+    " — only settings/result files not on the map remain; they go out with the next code change"
+   ],
+   [
+    " — 다음 정기 점검 때 이어서 보냅니다",
+    " — they go out at the next periodic check"
+   ],
+   [
+    "자세히 — 지금 상태 · 다음 자동 계기 · 지금 하실 일",
+    "Details — now · next automatic trigger · what to do"
+   ],
+   [
+    "지금 상태",
+    "Now"
+   ],
+   [
+    "다음 자동 계기",
+    "Next automatic trigger"
+   ],
+   [
+    "지금 하실 일",
+    "What to do now"
+   ],
+   [
+    "기록: ",
+    "Records: "
+   ],
+   [
+    "지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 파일 내용이나 답의 문장은 다시 보내지 않아요.",
+    "Re-asks with the machine classification of what was dropped from the previous answer — no file contents or answer sentences are re-sent."
+   ],
+   [
+    "점검 중…",
+    "Checking…"
+   ],
+   [
+    "확인 대기 다시 시도",
+    "Retry verification queue"
+   ],
+   [
+    "자동 보강 켜기",
+    "Enable auto-enrich"
+   ],
+   [
+    "확인 대기 다시 시도",
+    "Retry verification queue"
+   ],
+   [
+    "다시 시도",
+    "Retry"
+   ],
+   [
+    "codex 기본 모델",
+    null
+   ],
+   [
+    " · 추론 강도 ",
+    null
+   ],
+   [
+    "codex 기본값",
+    null
+   ],
+   [
+    " — ⚙️ 설정 'Codex 정찰 모델·추론 강도'를 정찰과 함께 씀",
+    "Codex "
+   ],
+   [
+    " — ⚙️ 설정의 DeepSeek 설정",
+    "DeepSeek "
+   ],
+   [
+    "Claude Code 기본 모델 — 따로 지정하지 않음(안전상 거절이면 정해 둔 재시도 모델로 한 번)",
+    "Claude Code's default model — not set separately (one retry with the configured retry model on a safety refusal)"
+   ],
+   [
+    " · 결과가 부딪치거나 판정이 필요하면 Codex ",
+    null
+   ],
+   [
+    "codex 기본 모델",
+    null
+   ],
+   [
+    "codex 기본값",
+    null
+   ],
+   [
+    " 가 해소 판정",
+    " · when results conflict or need a ruling, Codex "
+   ],
+   [
+    "쓰는 모델 — ",
+    "Model used — "
+   ],
+   [
+    " · 정밀이 필요하면 ",
+    " · when precision is needed: "
+   ],
+   [
+    "⚠ 선택된 담당(",
+    null
+   ],
+   [
+    ")이 아직 준비되지 않았어요 — ",
+    "⚠ Selected provider ("
+   ],
+   [
+    " (선택은 그대로 유지·자동 전환 없음)",
+    " (selection kept · no silent switching)"
+   ],
+   [
+    "미지정(기본 self) — 프로젝트 지도 의미 보강을 누가 맡을지의 선택이에요",
+    "Unset (default self) — who performs Project Map semantic enrichment"
+   ],
+   [
+    "프로젝트 지도 대기 선택·복구",
+    "Project Map choices & recovery"
+   ],
+   [
+    "대부분은 검증·정책에 따라 자동으로 끝납니다. 여기에는 서로 반대인 정책처럼 사람의 뜻이 꼭 필요한 경우와 복구 작업만 남습니다.",
+    "Most work finishes automatically from verification and policy. Only cases that require your meaning—such as opposing policies—and recovery actions appear here."
+   ],
+   [
+    "✓ 지금 여기서 하실 일은 없습니다 — 아래는 참고 정보예요.",
+    "✓ Nothing for you to do here right now — the rest is reference info."
+   ],
+   [
+    "처리 중…",
+    "Working…"
+   ],
+   [
+    "✓ 자동으로 끝난 일(참고 — 하실 일 아님): 자동 반영 ",
+    "✓ Already finished automatically (reference — nothing to do): auto-applied "
+   ],
+   [
+    "건 · 검증 판정 반영 ",
+    " · verifier-resolved "
+   ],
+   [
+    "건",
+    ""
+   ],
+   [
+    "현재 재사용 정책 ",
+    "Reusable policies: "
+   ],
+   [
+    "개 · 충돌을 정리해 교체한 정책 ",
+    " · conflict-resolving replacements: "
+   ],
+   [
+    " · 재사용 정책 ",
+    " · policies: "
+   ],
+   [
+    "개(교체 ",
+    "(replacements "
+   ],
+   [
+    "대기 변경은 검증 근거로 자동 처리됩니다(자동화 설계·2026-07-24 결정). '재사용 정책'은 서로 반대인 정책을 사람이 정리할 때만 생기는 기록이라 정책이 생기면 여기에 함께 표시됩니다.",
+    "Pending changes are auto-resolved from verification evidence (automation decision, 2026-07-24). Reusable policies are created only when a person resolves opposing policies; counts appear here once any exist."
+   ],
+   [
+    "서로 반대인 정책 ",
+    "Opposing policies · "
+   ],
+   [
+    "개 대기 변경에 영향",
+    " pending change(s) affected"
+   ],
+   [
+    "영향 대상: ",
+    "Targets: "
+   ],
+   [
+    "적용 기준 · ",
+    "apply · "
+   ],
+   [
+    "거부 기준 · ",
+    "decline · "
+   ],
+   [
+    "선택하면: 새 공유 정책으로 충돌을 정리하고 맞는 대기 변경을 자동 확인합니다. 기존 정책·이력은 삭제하지 않습니다.",
+    "Choosing: creates one shared resolving policy and checks matching pending changes automatically. Existing policies/history are not deleted."
+   ],
+   [
+    "앞으로 적용",
+    "Apply going forward"
+   ],
+   [
+    "앞으로 거부",
+    "Decline going forward"
+   ],
+   [
+    "조사 필요(선택 버튼 없음): ",
+    "Needs investigation (no action button): "
+   ],
+   [
+    " · 같은 제안 반복 ×",
+    " · repeated ×"
+   ],
+   [
+    "이전 조사 항목 ",
+    null
+   ],
+   [
+    "건 더 보기",
+    "Show "
+   ],
+   [
+    "선택/위임 기록을 읽을 수 없어 자동 마무리가 정지했습니다. 기록 파일을 수동 확인해 주세요.",
+    "Choice/delegation records are unreadable; automatic completion stopped. Inspect the record files manually."
+   ],
+   [
+    "자동 마무리 보류: 정책 선택 ",
+    "Parked automatic completion: choices "
+   ],
+   [
+    "건 · 위임 ",
+    " · delegations "
+   ],
+   [
+    "건 — 같은 작업을 반복하지 않고 사람 확인을 기다립니다.",
+    " — no repeated retries; awaiting human review."
+   ],
+   [
+    "보류 선택 다시 시도",
+    "Retry parked choice"
+   ],
+   [
+    "보류 위임 다시 시도",
+    "Retry parked delegation"
+   ],
+   [
+    "구조 지도 복구",
+    "Recover structure map"
+   ],
+   [
+    "남은 MAP 잠금",
+    "Leftover MAP lock"
+   ],
+   [
+    "현재 topology.json을 정상적으로 읽을 수 없습니다. 복구본 생성은 원본을 바꾸지 않고, 교체는 별도 확인 뒤에만 진행됩니다.",
+    "topology.json cannot be read as a valid map. Creating a recovery copy does not alter the original; replacement requires a separate confirmation."
+   ],
+   [
+    "decision·스냅샷·최근 git 이력에서 복구할 지도 세대를 찾지 못했습니다. 새 지도 만들기(bootstrap)가 필요합니다.",
+    "No recoverable map generation was found in decisions, snapshots, or recent git history. Bootstrap a new map."
+   ],
+   [
+    "복구본 만들기",
+    "Create recovery copy"
+   ],
+   [
+    "검증된 복구본과 확인 계획이 준비됨 — 손상 원본은 아직 그대로입니다.",
+    "Validated recovery copy and confirmation plan ready — damaged original is still unchanged."
+   ],
+   [
+    "복구본으로 교체",
+    "Replace with recovery copy"
+   ],
+   [
+    "종료된 작업이 남긴 잠금입니다. 사망한 작업임을 다시 확인한 뒤에만 회수합니다.",
+    "This lock was left by a dead process and is recovered only after rechecking that fact."
+   ],
+   [
+    "잠금 상태: ",
+    "Lock state: "
+   ],
+   [
+    " — 살아 있거나 판독 불가한 잠금은 자동 삭제하지 않습니다.",
+    " — live or unreadable locks are never auto-deleted."
+   ],
+   [
+    "종료된 작업의 잠금 회수",
+    "Recover dead-process lock"
+   ],
+   [
+    "변경 감지",
+    "Sensing"
+   ],
+   [
+    "자동 · AI 없음",
+    "auto · no AI"
+   ],
+   [
+    "고치는 파일을 지켜봄",
+    "watches what you edit"
+   ],
+   [
+    "파일이 바뀌면",
+    "files change"
+   ],
+   [
+    "영향지도",
+    "Impact map"
+   ],
+   [
+    "AI 1회",
+    "1 AI call"
+   ],
+   [
+    "지도 ",
+    null
+   ],
+   [
+    "장",
+    "maps: "
+   ],
+   [
+    "어디까지 번질지 보고서",
+    "'how far it reaches' report"
+   ],
+   [
+    "검증을 지나며",
+    "through verify"
+   ],
+   [
+    "관찰 일지",
+    "Journal"
+   ],
+   [
+    "자동 누적",
+    "auto-accrues"
+   ],
+   [
+    "신뢰 ",
+    null
+   ],
+   [
+    "·미검증 ",
+    null
+   ],
+   [
+    "·틀림 ",
+    null
+   ],
+   [
+    "맞은 예측이 지식으로",
+    "right predictions become knowledge"
+   ],
+   [
+    "원할 때만",
+    "when you want"
+   ],
+   [
+    "확정 교범",
+    "Manual"
+   ],
+   [
+    "선택",
+    "optional"
+   ],
+   [
+    "도장 ",
+    null
+   ],
+   [
+    "건",
+    "stamped: "
+   ],
+   [
+    "도장 찍은 것만 문서로",
+    "stamped items → repo doc"
+   ],
+   [
+    "확실해진 지식에 도장을 찍어 저장소 문서로 박제 — 팀·다른 PC와 공유되고, 다음 정찰이 확정 사실로 참고. 자동 주입 아님(누른 항목만 1회). 상세는 아래 관찰 일지 카드의 📕 설명",
+    "Stamp settled knowledge into a repo doc — shared with teammates/other PCs and treated as fact by future recon. Not auto-injection (only what you click, once). See 📕 in the journal card"
+   ],
+   [
+    "신설",
+    "new"
+   ],
+   [
+    "정찰이 발견하면",
+    "scout finds it"
+   ],
+   [
+    "승격",
+    "promote"
+   ],
+   [
+    "검증이 맞다고 확인하면",
+    "verify confirms it"
+   ],
+   [
+    "교체",
+    "replace"
+   ],
+   [
+    "새 발견이 옛것을 대신하면",
+    "newer finding supersedes"
+   ],
+   [
+    "폐기",
+    "retire"
+   ],
+   [
+    "틀렸다고 판명/차단하면",
+    "disputed or banned"
+   ],
+   [
+    "— 전부 자동 · 사람 개입(고정/차단/도장)은 선택",
+    "— all automatic · human touch (pin/ban/stamp) optional"
+   ],
+   [
+    "지금 이대로(키 없음) = 정찰 담당 준비 뒤 기본 흐름 동작",
+    "As-is (no key) = the default flow works once the scout is ready"
+   ],
+   [
+    "지금 이대로(키 없음) = 기본 흐름 전부 동작",
+    "As-is (no key) = the entire default flow works"
+   ],
+   [
+    "정찰 AI = ",
+    null
+   ],
+   [
+    "(지금 준비 안 됨)",
+    null
+   ],
+   [
+    "지도·일지·교범·자동 승격 전부 이 상태로 됩니다",
+    "maps, journal, manual, auto-promotion — all included"
+   ],
+   [
+    "DeepSeek 키를 넣으면(선택) = DeepSeek 을 담당으로 고를 수 있음",
+    "Add a DeepSeek key (optional) = DeepSeek becomes selectable"
+   ],
+   [
+    "탐색 담당·의미 보강 담당을 DeepSeek 에 맡겨 ",
+    null
+   ],
+   [
+    " 사용량 절약(키 과금)",
+    "hand the scout or enrichment to DeepSeek · saves "
+   ],
+   [
+    "현재: 등록됨 — 담당으로 고를 수 있어요",
+    "now: registered — selectable as a provider"
+   ],
+   [
+    "실측(2026-07)에선 ",
+    null
+   ],
+   [
+    "이 더 정확했어요 — 필수 아님",
+    "in our 2026-07 test the "
+   ],
+   [
+    "🏠 이 폴더는 과거 변경 기록이 없어요 — '예전에 같이 바뀌던 파일' 힌트는 못 쓰지만, 지도와 일지는 최근 수정 기준으로 잘 돌아가요.",
+    "🏠 This folder has no change history — 'changed-together' hints are unavailable, but maps & the journal work fine from recent edits."
+   ],
+   [
+    "🏠 이 폴더는 변경 기록이 풍부해요 — 정찰이 제 성능을 낼 수 있는 환경입니다.",
+    "🏠 This folder has a rich change history — recon can perform at full strength here."
+   ],
+   [
+    "🏠 이 폴더는 기록이 아직 얕아요 — 과거 힌트는 조용할 수 있고, 지도부터 가치가 나옵니다.",
+    "🏠 This folder's history is still shallow — past hints may stay quiet; maps deliver value first."
+   ],
+   [
+    " (tests 폴더가 안 보여서 지도의 '확인할 테스트' 칸은 비어 나올 수 있어요.)",
+    " (No tests/ folder found, so the map's 'tests to check' section may come back empty.)"
+   ],
+   [
+    "⚡ 실질 효과는 '정찰 실행'에서 나와요 — 한 번도 안 돌리면 지도·일지·교범은 비어 있습니다.",
+    "⚡ Real value comes from recon actually running — if it never runs, maps/journal/manual stay empty."
+   ],
+   [
+    "📖 정찰 구조 자세히 보기 (새탭)",
+    "📖 Recon structure in detail (new tab)"
+   ],
+   [
+    "변경 감지 ⚙ 자동·AI 호출 없음 — 지금 고치는 파일 + 예전에 같이 바뀌곤 했던 파일 힌트",
+    "Change sensing ⚙ auto · no AI calls — files you're editing + hints that used to change with them"
+   ],
+   [
+    "지금: 지도 생성 중… (",
+    null
+   ],
+   [
+    " — 끝나면 아래 게시판에 도착)",
+    "Now: generating a map… ("
+   ],
+   [
+    "지금: 계산 대기 — 3트랙 저장 직후 자동 시작돼요.",
+    "Now: pending — starts right after saving 3-track."
+   ],
+   [
+    "지금: 이 폴더엔 변경 기록(버전 관리)이 없어요 — '같이 바뀌던 파일' 힌트는 계산 불가 · 지도는 최근 수정 파일 기준으로 직접/자동 지시 실행 시 생성돼요.",
+    "Now: this folder has no change history (version control) — 'changed-together' hints can't be computed · maps are generated from recent edits on direct/auto-directive runs."
+   ],
+   [
+    "지금: 변경 기록을 읽지 못했어요 — 잠시 후 자동 재시도돼요.",
+    "Now: couldn't read the change history — retries shortly."
+   ],
+   [
+    "지금: 대기 — 작업트리에 변경이 없어요. 파일이 바뀌면 변경 감지가 자동으로 후보를 찾고, 지도는 직접/자동 지시 실행으로 만들어져요.",
+    "Now: idle — no working-tree changes. Change sensing finds candidates automatically once files change; maps are made on direct/auto-directive runs."
+   ],
+   [
+    "● 변경 감지 동작 중",
+    "● change sensing active"
+   ],
+   [
+    "마지막 확인",
+    "last check"
+   ],
+   [
+    "검토한 과거 변경",
+    "past changes reviewed"
+   ],
+   [
+    "후보",
+    "candidates"
+   ],
+   [
+    "지도는 직접/자동 지시 실행 대기",
+    "maps await a direct/auto-directive run"
+   ],
+   [
+    "자세히 — 후보 목록·키 안내·한계",
+    "Details — candidates · key note · limits"
+   ],
+   [
+    "ⓘ 키 없이도 변경 감지 + 지도 생성까지 가능해요(지도는 ",
+    null
+   ],
+   [
+    "이 맡음",
+    null
+   ],
+   [
+    " · 지금 준비 안 됨",
+    null
+   ],
+   [
+    ") — DeepSeek API 키는 탐색 담당·의미 보강 담당에서 DeepSeek 을 고를 수 있게 할 뿐이에요(⚙️ 설정 탭).",
+    "ⓘ Without any key you get change sensing plus map generation (maps by "
+   ],
+   [
+    "계산 대기 — 3트랙 저장 후 자동 갱신됩니다.",
+    "Pending — refreshes automatically after saving 3-track."
+   ],
+   [
+    "이 폴더엔 변경 기록(버전 관리·git)이 없어서 '예전에 같이 바뀌던 파일' 힌트를 만들 수 없어요.",
+    "This folder has no change history (version control / git), so 'changed together before' hints can't be built."
+   ],
+   [
+    "지금 작업트리에 변경이 없어요 — 파일을 바꾸면 여기에 후보가 떠요.",
+    "No working-tree changes yet — candidates appear once files change."
+   ],
+   [
+    "변경 기록을 읽지 못했어요 — 잠시 후 다시 시도돼요.",
+    "Couldn't read the change history — will retry shortly."
+   ],
+   [
+    "지금 고치는 중: ",
+    "Editing now: "
+   ],
+   [
+    "데이터 없음 — 이 파일들은 과거에 바뀐 기록이 아직 적어서(",
+    null
+   ],
+   [
+    "회 < 3) 추측 대신 조용히 있어요. 새로 만든 영역이면 정상이에요.",
+    "No data — these files have too few past-change records ("
+   ],
+   [
+    "문턱(함께 변경 3회)을 넘는 후보가 없어요.",
+    "No candidates above the threshold (co-changed 3×)."
+   ],
+   [
+    "예전에 같이 바뀜 ",
+    "changed together before "
+   ],
+   [
+    "회",
+    "×"
+   ],
+   [
+    "⚠ 이 장부가 못 보는 것: 처음 생기는 결합·실행해봐야 아는 동작·의미적 연쇄 — 후보가 없다고 영향이 없는 게 아니에요. (이 힌트 자체는 관찰 전용: 막지 않음 — 막는 건 플랜 게이트뿐[영향지도 칸 참조] · 전부 로컬 git, 외부 전송 없음)",
+    "⚠ What this ledger cannot see: first-time couplings, behaviors only running reveals, semantic chains — no candidates ≠ no impact. (These hints are advisory: they block nothing — only the plan gate blocks [see the impact-map section] · all local git, nothing sent anywhere)"
+   ],
+   [
+    "영향지도(정찰 보고) ⚡ AI 호출 — 정찰 AI가 보낸 최근 지도",
+    "Impact maps (recon reports) ⚡ AI call — recent maps from the scout AI"
+   ],
+   [
+    "ⓘ 영향지도가 뭐예요?",
+    "ⓘ What is an impact map?"
+   ],
+   [
+    "ⓘ 영향지도 = 지금 바꾸는 것이 어디까지 영향을 주는지 탐색 AI가 정리한 확인 목록(직접·간접 영향 후보, 확인할 테스트, 범위 밖으로 봐도 되는 것). 생성되면 이 게시판에 도착해요.",
+    "ⓘ Impact map = a checklist from the scout AI of how far your current change reaches (direct/indirect impact candidates, tests to check, safely out-of-scope). New maps land on this board."
+   ],
+   [
+    "🚧 플랜 게이트: 켜짐(직접 설정) — 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청해요(세션당 2회까지·이후 통과) · 끄기: ",
+    null
+   ],
+   [
+    " <이 폴더> off",
+    "🚧 Plan gate: on (set by you) — if the map is missing/stale, a map is requested before plan confirmation (up to 2×/session, then passes) · turn off: "
+   ],
+   [
+    "🚧 플랜 게이트: 켜짐(3트랙 기본) — 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청해요(세션당 2회까지·이후 통과 · 안내에는 이 프로젝트의 관찰 신호가 함께 실림) · 끄기: ",
+    null
+   ],
+   [
+    " <이 폴더> off",
+    "🚧 Plan gate: on (3-track default) — if the map is missing/stale, a map is requested before plan confirmation (up to 2×/session, then passes · the notice carries this project's observation signal) · turn off: "
+   ],
+   [
+    "플랜 게이트: 꺼짐(직접 끄심) — 켜기: ",
+    null
+   ],
+   [
+    " <이 폴더> on",
+    "Plan gate: off (turned off by you) — turn on: "
+   ],
+   [
+    "AI 정찰 보고서(영향지도)가 아직 없어요 — 변경 기록이 없는 폴더는 '최근 수정 파일 기준'(전후 비교 없음)으로 지도를 만들어요. 생성은 터미널에서: ",
+    null
+   ],
+   [
+    " <이 폴더 경로>. 생성되면 몇 초 뒤 여기 자동으로 떠요.",
+    "No AI recon report (impact map) yet — folders without change history build maps from recently modified files (no before/after diff). Generate from a terminal: "
+   ],
+   [
+    "AI 정찰 보고서(영향지도)가 아직 없어요 — 생성은 터미널에서: ",
+    null
+   ],
+   [
+    " <프로젝트경로> (",
+    null
+   ],
+   [
+    " · 별도 과금 없음) 또는 같은 폴더의 scope-scout-deepseek.js (",
+    null
+   ],
+   [
+    "). 마켓 설치본에도 이 실행 파일이 함께 들어 있어요. 생성되면 몇 초 뒤 여기 자동으로 떠요.",
+    "No AI recon report (impact map) yet — generate from a terminal: "
+   ],
+   [
+    "⏳ 최신 지도 이후 변경 신호 ",
+    null
+   ],
+   [
+    "건(파일 변경·새 커밋·작업트리) — 지도가 지금 상태보다 낡았을 수 있어요(재생성은 아래 명령 그대로).",
+    "⏳ "
+   ],
+   [
+    " · 보냄 ",
+    " · sent "
+   ],
+   [
+    "·받음 ",
+    "·got "
+   ],
+   [
+    "토큰",
+    " tokens"
+   ],
+   [
+    "최신 지도 펼쳐보기 (",
+    null
+   ],
+   [
+    "\\\\n… (길어서 접힘 — 전문은 브릿지 홈 scouts 폴더 파일)",
+    "\\\\n… (truncated — full text in the bridge home scouts folder)"
+   ],
+   [
+    "구현 Codex",
+    "the implementer Codex"
+   ],
+   [
+    "ⓘ 이 게시판은 열람 전용(보는 것만으로는 아무것도 전송 안 됨) — 지도 생성·전송은 명령이 실행될 때만: 당신이 직접, 또는 3트랙 자동 지시를 받은 ",
+    null
+   ],
+   [
+    "가(같은 상태엔 1회 지시). 대형·장기 프로젝트를 위해 프로젝트별 최근 30장을 보관.",
+    "ⓘ Read-only board (viewing sends nothing) — maps are generated/sent only when the command runs: by you directly, or by "
+   ],
+   [
+    "관찰 일지(자동 기억) ⚙ 추가 LLM 없음 — 개입은 선택",
+    "Field journal (auto memory) ⚙ no extra LLM — intervention optional"
+   ],
+   [
+    "영향지도의 발견은 자동으로 쌓입니다. 검증자가 일지의 결합을 명시적으로 골라 정확한 근거 파일까지 다룬 강한 확인은 1회, 결합을 고르지 않은 공동 인용은 서로 다른 검증 2회가 모이면 '검증됨'으로 승격되어 다음 정찰 자료에 우선 동봉됩니다. 반박되면 스스로 강등됩니다 — 코드나 프로젝트 지도에 자동 적용됐다는 뜻은 아닙니다. 클릭 없이 굴러가며, 직접 맞음/틀림을 아는 경우의 확인·정정과 고정·차단·교범 기록만 선택 개입입니다.",
+    "Impact-map findings accumulate automatically. One strong confirmation—where the verifier explicitly selects a journal coupling and handles its exact evidence paths—or two separate incidental co-citations promote it to 'verified' and prioritize it in future scout packages. A dispute demotes it. This does not mean code or Project Map was automatically changed. It runs without clicks; confirm/correct, pin/ban, and manual export are optional exceptions when you know better."
+   ],
+   [
+    "⚠ 계약에 지정된 정찰 대상 폴더를 찾을 수 없어 이 폴더 기준으로 동작 중 — ",
+    null
+   ],
+   [
+    " 로 재지정하세요.",
+    "⚠ The configured scout target folder was not found — falling back to this folder. Re-set it via "
+   ],
+   [
+    "정찰 대상: ",
+    null
+   ],
+   [
+    " (반대 언어 슬롯에서 상속 — 지도·일지·확인신호가 이 레포 기준)",
+    null
+   ],
+   [
+    " (계약 지정 — 지도·일지·확인신호가 이 레포 기준으로 쌓임)",
+    null
+   ],
+   [
+    "정찰 대상: (미지정 — 이 폴더 기준) 실제 개발이 다른 폴더에서 이뤄지면 지도·일지가 그걸 못 봅니다. 어긋남이 감지되면 아래에 설정 카드가 떠요.",
+    "Scout target: (not set — this folder) If development actually happens in another folder, maps & journal won't see it. A setup card appears below when a mismatch is detected."
+   ],
+   [
+    "ⓘ 이 일지는 '정찰 대상' 서랍입니다 — 이전(이 폴더) 서랍에 ",
+    null
+   ],
+   [
+    "건(신뢰 ",
+    null
+   ],
+   [
+    ")이 그대로 보존돼 있어요(삭제 아님). ⚠ 이관은 '같은 프로젝트의 과거 기록'일 때만 — 이 폴더 서랍이 다른 작업(문서 등)의 결합이면 옮기면 대상 장부가 오염됩니다. 확인 후: ",
+    null
+   ],
+   [
+    " (미리보기 — 확정은 --dry 제거) · 확정 교범 위치·관찰 신호도 대상 기준으로 바뀐 상태",
+    "ⓘ This journal is the scout-target drawer — the previous (this-folder) drawer still holds "
+   ],
+   [
+    "⚠ 정찰이 보는 곳과 개발이 일어나는 곳이 다른 것 같아요",
+    "⚠ Recon seems to be watching a different place than where development happens"
+   ],
+   [
+    "최근 검증 ",
+    null
+   ],
+   [
+    "회 중 ",
+    null
+   ],
+   [
+    "회가 주로 이 레포의 파일을 인용했어요: ",
+    null
+   ],
+   [
+    " — 정찰 대상을 이 레포로 지정하면 지도·일지·확인신호가 실제 개발을 따라갑니다.",
+    "In "
+   ],
+   [
+    "정찰 대상을 이 레포로 설정",
+    "Set scout target to this repo"
+   ],
+   [
+    "검증됨",
+    "verified"
+   ],
+   [
+    "고정 포함",
+    "pinned override"
+   ],
+   [
+    "미검증(참고)",
+    "unverified"
+   ],
+   [
+    "틀림 판명",
+    "disputed"
+   ],
+   [
+    "제외(차단·대체)",
+    "excluded"
+   ],
+   [
+    "목록은 최근 ",
+    null
+   ],
+   [
+    "/전체 ",
+    null
+   ],
+   [
+    "개를 표시합니다. 위 상태 수·관찰 신호·자동 선별은 화면의 12개가 아니라 전체 ",
+    null
+   ],
+   [
+    "개를 계산합니다.",
+    "The list shows the latest "
+   ],
+   [
+    "자동 확인 통로: 기계 확인 기록 ",
+    null
+   ],
+   [
+    " · 승격 가능한 증거 사건 ",
+    null
+   ],
+   [
+    " · 파일 취급 흔적 판정 불가 ",
+    null
+   ],
+   [
+    " · 사람 확인 ",
+    null
+   ],
+   [
+    "명시적으로 결합을 골라 정확한 경로를 실제로 다룬 강한 확인은 1회, 결합을 고르지 않은 공동 인용과 구형 기록은 서로 다른 실행 2회가 필요합니다. 과거의 '확인 불가' 기록은 소급해 성공으로 바꾸지 않고, 이후의 새 확인 사건으로 승격합니다.",
+    "One strong confirmation that explicitly selects a coupling and handles its exact paths is enough; incidental co-citations and legacy records require two separate runs. Historical unknown records are not rewritten as successes; later evidence adds a new confirmation event."
+   ],
+   [
+    "선택 버튼을 누르면 — 자동 흐름은 버튼 없이 진행됩니다",
+    "What the optional buttons do — automatic flow needs no clicks"
+   ],
+   [
+    "맞음 확인",
+    "Confirm"
+   ],
+   [
+    "예: 실제 코드를 봐서 맞다고 앎 → 바로 ‘검증됨’, 다음 정찰 자료에 우선 포함.",
+    "Example: you checked the code and know it is right → immediately verified and prioritized in future scout packages."
+   ],
+   [
+    "틀림 정정",
+    "Correct"
+   ],
+   [
+    "예: 두 파일이 더는 관련 없음을 앎 → 맞는 결합 후보에서 제외하고 재실수 방지용 ‘틀림 판명’ 경고로만 남김. 새 자동 근거가 쌓이면 복권 가능.",
+    "Example: you know the files are no longer related → remove it from valid-coupling candidates and keep it only as a 'known wrong' warning. New automatic evidence can rehabilitate it."
+   ],
+   [
+    "고정",
+    "Pin"
+   ],
+   [
+    "예: 자동 판정과 별개로 꼭 참고해야 함 → 맞음/틀림 딱지는 바꾸지 않고 ‘참고할 결합 후보’ 그룹에 강제로 넣음. 항목 상한 안에서 선별되며 해제 가능.",
+    "Example: it must remain a candidate regardless of the automatic verdict → keep its right/wrong status but force it into the candidate pool. It is selected within the package cap and can be unpinned."
+   ],
+   [
+    "차단",
+    "Ban"
+   ],
+   [
+    "예: 낡거나 위험해 정찰에 아예 보이면 안 됨 → 확인·고정보다 우선해 정찰 자료에서 완전히 제외. 해제 전에는 자동 복귀하지 않음.",
+    "Example: it is stale or unsafe and must not appear in recon at all → remove it completely from scout packages ahead of confirms or pins, with no automatic return until unbanned."
+   ],
+   [
+    "공통: 네 버튼은 이 PC의 관찰 일지와 다음 정찰 자료 선별만 바꾸며, 코드나 프로젝트 지도를 직접 수정하지 않습니다.",
+    "All four affect only this PC's field journal and future scout-package selection; they do not directly edit code or the Project Map."
+   ],
+   [
+    "관찰 신호: 표본 아직 작음(항목 ",
+    null
+   ],
+   [
+    "건) — 비율 표시는 보류(과신 방지)",
+    "Observation signal: sample still small ("
+   ],
+   [
+    "관찰 신호",
+    "Observation signal"
+   ],
+   [
+    "관측치이며 편향은 양방향일 수 있어요 — 명시 반박 표지는 이력에 자동 기록되지만 근거 조건을 통과해야만 틀림 강등·평문 암시는 미집계·지도 동봉 노출은 확인 과대 가능",
+    "Observational; bias can go both ways — explicit refute markers enter history automatically but demote only after evidence checks · implied prose is not counted · map-attached exposure may overcount confirms"
+   ],
+   [
+    "확인",
+    "confirmed"
+   ],
+   [
+    "재사용→확인",
+    "reused→confirm"
+   ],
+   [
+    "기계 확인",
+    "machine confirm"
+   ],
+   [
+    "재해석 강등",
+    "reinterpreted"
+   ],
+   [
+    "반박",
+    "disputed"
+   ],
+   [
+    "명시 반박 표지(근거 미충족 기록 포함) + 사람 정정 이력",
+    "explicit refute markers (including record-only markers) + human correction history"
+   ],
+   [
+    "복권",
+    "rehabilitated"
+   ],
+   [
+    "갈라진 묶음",
+    "split groups"
+   ],
+   [
+    "같은 두 파일 사이의 연결이 서로 다른 문장으로 따로 쌓인 묶음 수 — 확인·반박 기록이 문장마다 나뉘어 쌓여요. 자동으로 합치지 않습니다(목록은 건강 리포트).",
+    "Groups where the same link between two files is recorded as different sentences — confirms and refutes accrue separately per sentence. They are not merged automatically (list in the health report)."
+   ],
+   [
+    "🩺 건강 리포트 (새탭) — 신호의 역할·수치의 뜻·게이트·사건 흐름",
+    "🩺 Health report (new tab) — role of the signals · what the numbers mean · gate · event flow"
+   ],
+   [
+    "ⓘ 판독 불가 기록 ",
+    null
+   ],
+   [
+    "줄은 건너뜀(집계에 안 섞임)",
+    "ⓘ "
+   ],
+   [
+    "📕 '확정 교범'이 뭐예요? — 도장 찍은 지식만 문서로",
+    "📕 What is the 'field manual'? — only stamped knowledge becomes a doc"
+   ],
+   [
+    "일지(위 목록)는 이 컴퓨터에만 있는 자동 기억이에요. 그중 '이건 확실하다' 싶은 항목에 [교범에 기록] 도장을 찍으면 저장소 문서(",
+    null
+   ],
+   [
+    ")에 한 줄로 박제됩니다.",
+    "The journal above is auto-memory on this PC only. Stamp an entry with [Export] and it gets engraved as one line in a repo doc ("
+   ],
+   [
+    "차이점: 일지=이 PC 전용·자동으로 변함 / 교범=저장소와 함께 이동(팀원·다른 PC 공유)·당신이 지우기 전엔 안 변함. 정찰 AI는 다음 지도를 그릴 때 교범을 '확정 사실'로 참고해요.",
+    "Difference: journal = this PC only, changes automatically / manual = travels with the repo (teammates, other PCs), never changes unless you edit it. The scout AI treats the manual as settled facts when drawing the next map."
+   ],
+   [
+    "자동 주입 아니에요: 버튼을 누른 그 항목만, 누른 그 순간 1회 기록됩니다 — 뭔가가 계속 무단으로 쌓이지 않아요. 안 써도 나머지 단계는 그대로 동작합니다.",
+    "Not auto-injection: only the entry you click, once, at that moment — nothing keeps piling up on its own. Skip it entirely and everything else still works."
+   ],
+   [
+    "장부가 비어 있어요 — 정찰 지도가 '기억할 결합'(⑥)을 제안하면 자동으로 쌓입니다.",
+    "The ledger is empty — it fills automatically when scout maps propose section-⑥ couplings."
+   ],
+   [
+    "추정",
+    "inferred"
+   ],
+   [
+    "검증됨",
+    "verified"
+   ],
+   [
+    "틀림판명",
+    "disputed"
+   ],
+   [
+    "차단됨",
+    "banned"
+   ],
+   [
+    "대체됨",
+    "superseded"
+   ],
+   [
+    "소멸",
+    "gone"
+   ],
+   [
+    "복권됨",
+    "rehabilitated"
+   ],
+   [
+    "·고정",
+    "·pinned"
+   ],
+   [
+    "반박된 적 있으나 그 뒤 재확인이 쌓여 신뢰로 복귀(반박 이력은 사건 수에 남음)",
+    "was disputed, later re-confirmed back to trusted (dispute history stays in counts)"
+   ],
+   [
+    "제안 ",
+    null
+   ],
+   [
+    " · 동봉 ",
+    null
+   ],
+   [
+    " · 확인 ",
+    null
+   ],
+   [
+    " · 반박 ",
+    null
+   ],
+   [
+    " · 출처: ",
+    null
+   ],
+   [
+    "차단 해제",
+    "Unban"
+   ],
+   [
+    "차단만 해제합니다. 그 뒤에는 남아 있는 확인·고정·자동 판정에 따라 다시 선별됩니다.",
+    "Removes only the ban; remaining confirmations, pins, and automatic status determine selection again."
+   ],
+   [
+    "맞음 확인",
+    "Confirm"
+   ],
+   [
+    "선택 개입 — 직접 맞다고 아는 경우 즉시 검증됨으로 올립니다. 자동 운용에 필요하지 않습니다.",
+    "Optional — immediately marks this verified when you personally know it is correct. Not required for automatic operation."
+   ],
+   [
+    "틀림 정정",
+    "Correct"
+   ],
+   [
+    "선택 개입 — 맞는 결합 후보에서는 제외하고 재실수 방지용 틀림 경고로만 남깁니다. 완전 제외는 차단입니다.",
+    "Optional — remove this from valid-coupling candidates and keep it only as a known-wrong warning. Ban removes it completely."
+   ],
+   [
+    "고정 해제",
+    "Unpin"
+   ],
+   [
+    "고정",
+    "Pin"
+   ],
+   [
+    "강제 후보 지정을 해제합니다. 맞음/틀림 상태는 바뀌지 않습니다.",
+    "Removes the forced candidate override; the right/wrong status is unchanged."
+   ],
+   [
+    "맞음/틀림 상태는 그대로 두고 정찰이 참고할 결합 후보 그룹에 강제로 넣습니다(꾸러미 항목 상한 안에서 선별).",
+    "Forces this into the coupling-candidate pool without changing its right/wrong status (selected within the package cap)."
+   ],
+   [
+    "차단",
+    "Ban"
+   ],
+   [
+    "확인·고정보다 우선해 다음 정찰 자료에서 계속 제외합니다. 기록은 남고 해제할 수 있습니다.",
+    "Excludes this from future scout packages ahead of confirms and pins. The record remains and can be unbanned."
+   ],
+   [
+    "교범에 기록",
+    "Export to manual"
+   ],
+   [
+    "최근 사건 타임라인 (",
+    null
+   ],
+   [
+    "정찰 제안",
+    "proposed"
+   ],
+   [
+    "자료에 동봉",
+    "attached to package"
+   ],
+   [
+    "검증이 확인",
+    "verified confirm"
+   ],
+   [
+    "사용자 확인",
+    "user confirm"
+   ],
+   [
+    "검증이 반박",
+    "verify refute"
+   ],
+   [
+    "사용자 정정",
+    "user dispute"
+   ],
+   [
+    "고정",
+    "pinned"
+   ],
+   [
+    "고정 해제",
+    "unpinned"
+   ],
+   [
+    "차단",
+    "banned"
+   ],
+   [
+    "차단 해제",
+    "unbanned"
+   ],
+   [
+    "대체됨",
+    "superseded"
+   ],
+   [
+    "소멸",
+    "gone"
+   ],
+   [
+    "장부로 내보냄",
+    "exported"
+   ],
+   [
+    "프로젝트 지도 전환 준비됨 — 확인 ",
+    null
+   ],
+   [
+    "건",
+    "Ready to switch to Project Map — "
+   ],
+   [
+    "옛 확정 교범의 ",
+    null
+   ],
+   [
+    "건이 새 화면에 나타나지 않게 돼요(증거층 보존). 아래 버튼 하나로 확인·전환합니다 — 명령 입력 없음.",
+    "In the old ledger, "
+   ],
+   [
+    "확인하고 전환",
+    "Confirm & switch"
+   ],
+   [
+    "프로젝트 지도 전환 완료 — 전환 당시 옛 장부 파일 없음 · 반영하려면 창을 리로드하세요",
+    "Project Map cutover complete — no legacy ledger existed · reload the window to apply"
+   ],
+   [
+    "프로젝트 지도 자동 전환됨 — 모든 VS Code 창을 리로드하세요",
+    "Project Map switched automatically — reload every VS Code window"
+   ],
+   [
+    "지금 리로드",
+    "Reload now"
+   ],
+   [
+    "🚨 동결 위반: 이관 소스(구 확정 교범)가 전환 후 변경됨 — 리로드 전 창·구세대 도구의 쓰기로 의심. 변경분은 프로젝트 지도 경로로 다시 승인해야 반영돼요.",
+    "🚨 Freeze violation: the migration source (old ledger) changed after cutover — likely a pre-reload window or old tooling. Re-approve changes through Project Map."
+   ],
+   [
+    "⚠ 동결 기준선 불명 — 감시 판정 불가(위장 없이 표시)",
+    "⚠ Freeze baseline unknown — probe cannot judge (shown honestly)"
+   ],
+   [
+    "동결 감시: 정상(이관 소스 무변경)",
+    "Freeze probe: ok (migration source unchanged)"
+   ],
+   [
+    " · 미표현 ",
+    null
+   ],
+   [
+    "행(정보 — v2 뷰 밖·증거층 보존)",
+    " · "
+   ],
+   [
+    "⚠ 확정층 판독 불가: ",
+    "⚠ Stable layer unreadable: "
+   ],
+   [
+    " · 출처 프로젝트 지도",
+    " · via Project Map"
+   ],
+   [
+    " · 낡음 ",
+    null
+   ],
+   [
+    "·퇴역 ",
+    null
+   ],
+   [
+    "확정 장부 열람 (",
+    null
+   ],
+   [
+    " · 승인 ",
+    null
+   ],
+   [
+    "건/전체 항목 ",
+    null
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    "[동결(이관 소스) — 신규 승인은 프로젝트 지도 경로]\\\\n",
+    "[frozen migration source — new approvals go through Project Map]\\\\n"
+   ],
+   [
+    "\\\\n… (길어서 접힘 — 전문은 파일)",
+    "\\\\n… (truncated — full text in the file)"
+   ],
+   [
+    "등록됨: ",
+    "Registered: "
+   ],
+   [
+    " · 모델: ",
+    " · model: "
+   ],
+   [
+    "등록된 키 없음 — 탐색 담당·의미 보강 담당에서 DeepSeek 을 고를 수 없을 뿐이에요. ",
+    null
+   ],
+   [
+    "3트랙을 켜면 ",
+    null
+   ],
+   [
+    "변경 감지·지도는 키 없이 동작하며 지도는 ",
+    null
+   ],
+   [
+    "이 맡아요",
+    null
+   ],
+   [
+    "(지금은 준비 안 됨 — ",
+    null
+   ],
+   [
+    "정찰 카드의 사유 참조",
+    null
+   ],
+   [
+    "명령줄 설치 필요",
+    null
+   ],
+   [
+    "(코덱스 기본값)",
+    "(Codex default)"
+   ],
+   [
+    " (저장된 값 · 현재 목록에 없음)",
+    " (saved · not in current list)"
+   ],
+   [
+    " (편집 중 값 · 현재 목록에 없음)",
+    " (editing · not in current list)"
+   ],
+   [
+    "현재: ",
+    "Current: "
+   ],
+   [
+    "모델=",
+    "model="
+   ],
+   [
+    "추론 강도=",
+    "reasoning="
+   ],
+   [
+    " (전역 — 모든 프로젝트 공통)",
+    " (global — all projects)"
+   ],
+   [
+    "미설정 — 쓰시는 codex 기본값 그대로 정찰해요(전역 설정).",
+    "Unset — scouts run with your codex defaults as-is (global setting)."
+   ],
+   [
+    "준비 끝 ✓",
+    "All set ✓"
+   ],
+   [
+    "시작하기 — 4가지면 매 턴 자동 검증",
+    "Getting started — 4 steps to auto-verify every turn"
+   ],
+   [
+    "시작하기 — 3가지면 매 턴 자동 검증",
+    "Getting started — 3 steps to auto-verify every turn"
+   ],
+   [
+    "준비 끝 ✓ — 이제 매 턴 자동으로 검증됩니다.",
+    "All set ✓ — every turn is now verified automatically."
+   ],
+   [
+    " · 연결된 세션 ",
+    " · linked session "
+   ],
+   [
+    " · 마지막 사용 ",
+    " · last used "
+   ],
+   [
+    "이동 ›",
+    "Go ›"
+   ],
+   [
+    "설정 ›",
+    "Settings ›"
+   ],
+   [
+    "Codex 준비됨",
+    "Codex ready"
+   ],
+   [
+    "Codex 경로 미고정 — PATH의 codex로 시도",
+    "Codex path not pinned — trying codex on PATH"
+   ],
+   [
+    "openai.chatgpt 확장이 있으면 보통 자동 · standalone CLI면 PATH로 동작(안 뜨면 codexBridge.codexPath 지정)",
+    "usually automatic with the openai.chatgpt extension · standalone CLI works via PATH (set codexBridge.codexPath if not detected)"
+   ],
+   [
+    "Codex 세션 연결됨",
+    "Codex session linked"
+   ],
+   [
+    " · 마지막 사용 ",
+    " · last used "
+   ],
+   [
+    "연결된 Codex 세션의 대화 파일을 찾을 수 없음",
+    "The linked Codex session's conversation file was not found"
+   ],
+   [
+    "Codex 세션 미연결",
+    "No Codex session linked"
+   ],
+   [
+    "다른 세션 다시 연결",
+    "link another session"
+   ],
+   [
+    "연결할 세션 고르기",
+    "pick a session to link"
+   ],
+   [
+    "검증 켜짐 (",
+    "verify on ("
+   ],
+   [
+    "검증 꺼짐",
+    "verify off"
+   ],
+   [
+    "검증 모드 켜고 저장",
+    "turn on a verify mode and save"
+   ],
+   [
+    "현재 구현 세션에서 Codex 강제 훅 확인됨",
+    "Codex enforcement hook confirmed in the current implementer session"
+   ],
+   [
+    "Codex 강제 훅 확인 중(최대 90초) — 끝나기 전엔 모든 턴 검증이 보장되지 않음 · 기다린 뒤 질문을 시작하세요",
+    "Checking the Codex enforcement hook (up to 90 s) — verify-every-turn is not guaranteed until it finishes · wait before starting a prompt"
+   ],
+   [
+    "Codex 강제 훅 설치됨 — 확인 전 · ",
+    "Codex enforcement hook installed — not checked yet · "
+   ],
+   [
+    "설치 뒤 아직 Codex 구현 차례 없음 · 첫 대화 시작·재개나 질문 때 자동 확인",
+    "no implementer turn since install · checked automatically on the first conversation start, resume or prompt"
+   ],
+   [
+    "Codex 강제 훅 미확인 — 이 상태에선 모든 턴 검증이 강제되지 않음",
+    "Codex enforcement hook not confirmed — verify-every-turn is not enforced"
+   ],
+   [
+    "Codex 훅 설치·훅 전부 신뢰·창 리로드 → 사용할 대화 시작·재개 시 자동 고정",
+    "install the Codex hooks, trust all of them, reload the window → starting or resuming a conversation auto-pins it"
+   ],
+   [
+    "기본 원칙 쪽 정본을 신뢰할 수 없어 화면 반영·저장을 보류했어요 — 파일 잠금/권한 문제이거나, 브릿지 런타임이 오래된 경우일 수 있어요(브릿지 업데이트 확인 · 입력값은 보존됩니다).",
+    "Cannot trust the stage-baseline source — refresh and saving are on hold (your edits are preserved). Check file locks/permissions, or the bridge runtime may be outdated (consider updating)."
+   ],
+   [
+    "· 핵심 프로필 (수정됨)",
+    "· Core profile (modified)"
+   ],
+   [
+    "· 핵심 프로필 (기본값)",
+    "· Core profile (defaults)"
+   ],
+   [
+    "· 핵심 프로필 문안 표시 중(이 런타임에선 코드 고정·읽기 전용)",
+    "· showing Core profile text (code-fixed · read-only in this runtime)"
+   ],
+   [
+    "· (수정됨)",
+    "· (modified)"
+   ],
+   [
+    "· (기본값)",
+    "· (defaults)"
+   ],
+   [
+    "3트랙 켜짐 → 지도 그릴 때 적용(검증 모드와 무관)",
+    "3-track on → applied when maps are drawn (independent of verify mode)"
+   ],
+   [
+    "· (수정됨 — 이후 지도는 실측과 비교 불가 표시)",
+    "· (modified — later maps marked incomparable to the measurement)"
+   ],
+   [
+    "· (기본값)",
+    "· (default)"
+   ],
+   [
+    "형식 버전 ",
+    "format version "
+   ],
+   [
+    "· ⚠ 런타임 라이브러리를 찾을 수 없어 편집 불가",
+    "· ⚠ runtime library not found — editing disabled"
+   ],
+   [
+    "Claude 모드 검증 공유",
+    "Shared Claude-mode verifier"
+   ],
+   [
+    "전용 검증 연결",
+    "Dedicated verifier"
+   ],
+   [
+    "연결됨",
+    "Linked"
+   ],
+   [
+    "연결 없음",
+    "Not linked"
+   ],
+   [
+    "실제 답: ",
+    "actual: "
+   ],
+   [
+    "미상",
+    "unknown"
+   ],
+   [
+    " · 생각강도 ",
+    " · reasoning "
+   ],
+   [
+    "미상",
+    "unknown"
+   ],
+   [
+    "구현 세션 미연결",
+    "implementer session not linked"
+   ],
+   [
+    "실제 답: ",
+    "actual: "
+   ],
+   [
+    "실제 답: ",
+    "actual: "
+   ],
+   [
+    "이 프로젝트 고정: ",
+    "pinned here: "
+   ],
+   [
+    "이 프로젝트 고정 없음",
+    "not pinned here"
+   ],
+   [
+    "프로젝트별 고정 꺼짐",
+    "per-project pin off"
+   ],
+   [
+    " 풀기",
+    " unpin"
+   ],
+   [
+    "검증 세션 선택 → ",
+    "verifier selection → "
+   ],
+   [
+    " 에 연결",
+    ""
+   ],
+   [
+    "열린 워크스페이스 없음",
+    "no workspace open"
+   ],
+   [
+    "Codex↔Codex 전용 검증 세션을 사용 중입니다. 구현 세션과는 다른 세션입니다.",
+    "Using a dedicated Codex↔Codex verifier, distinct from the implementer."
+   ],
+   [
+    "Claude Code↔Codex와 동일한 검증 세션을 공유 중입니다(기본값). 원하면 아래에서 다른 기존 세션을 전용 검증자로 선택할 수 있습니다.",
+    "Sharing the same verifier as Claude Code↔Codex (default). You may choose another existing session below as a dedicated verifier."
+   ],
+   [
+    "Claude 모드에 검증 세션이 없어 상속할 연결이 없습니다. 아래에서 기존 검증 세션을 선택하세요.",
+    "Claude mode has no verifier to inherit. Choose an existing verifier below."
+   ],
+   [
+    "검증 모델·추론강도는 Claude 모드 설정을 상속 중입니다. 여기서 저장하면 Codex↔Codex 전용 설정으로 분리됩니다.",
+    "Verifier model and reasoning inherit the Claude-mode settings. Saving here creates a Codex↔Codex-specific override."
+   ],
+   [
+    "Codex↔Codex 전용 검증 모델·추론강도를 사용 중입니다.",
+    "Using Codex↔Codex-specific verifier model and reasoning settings."
+   ],
+   [
+    "브릿지가 갱신됐어요 — 이 창은 아직 이전 판으로 읽고 있어요. 지금 보이는 상태(특히 '기록을 읽지 못함')는 창을 다시 로드한 뒤에 확정돼요.",
+    "The bridge files were updated — this window is still reading with the previous version. What you see now (especially 'could not read records') is only certain after a reload."
+   ],
+   [
+    "창 다시 로드",
+    "Reload window"
+   ],
+   [
+    "자동 보강 — 다시 시도 중(결과를 기다리는 중)",
+    "Auto-enrichment — retrying (waiting for the result)"
+   ],
+   [
+    "자동 보강 — 스스로 다시 시도할 예정(지금 하실 일 없음)",
+    "Auto-enrichment — will retry on its own (nothing to do now)"
+   ],
+   [
+    "결과가 나오면 스스로 바뀌어요",
+    "updates on its own when the result is in"
+   ],
+   [
+    "검증 실패 ",
+    null
+   ],
+   [
+    "건",
+    "verify failed "
+   ],
+   [
+    "구현 Codex 세션 고정 전 ",
+    null
+   ],
+   [
+    "건",
+    "Codex implementer not pinned yet "
+   ],
+   [
+    "Codex 세션 없음 ",
+    null
+   ],
+   [
+    "건",
+    "no Codex session "
+   ],
+   [
+    "Codex 구현 훅 미작동 ",
+    null
+   ],
+   [
+    "건",
+    "Codex implementer hook inactive "
+   ],
+   [
+    "검증 미완 ",
+    null
+   ],
+   [
+    "건",
+    "unverified "
+   ],
+   [
+    "Codex 훅 확인 중 — 끝나기 전엔 모든 턴 검증이 보장되지 않음",
+    "Checking Codex hooks — verify-every-turn not guaranteed until done"
+   ],
+   [
+    "사용자 말 분류 결과 판단 없이 끝난 차례 ",
+    null
+   ],
+   [
+    "건",
+    "turn(s) ended without deciding user-words results "
+   ],
+   [
+    "도우미가 쓰는 Claude Code 오래됨 ",
+    null
+   ],
+   [
+    "건",
+    "helper Claude Code outdated "
+   ],
+   [
+    "Codex 보류·불가 ",
+    null
+   ],
+   [
+    "건",
+    "Codex hold/unable "
+   ],
+   [
+    "판정 표지 없음 ",
+    null
+   ],
+   [
+    "건",
+    "no verdict line "
+   ],
+   [
+    "기계 판독 강등·정정 ",
+    null
+   ],
+   [
+    "건",
+    "machine reading demoted/corrected "
+   ],
+   [
+    "근거 의심 ",
+    null
+   ],
+   [
+    "건",
+    "evidence doubt "
+   ],
+   [
+    "자동 보강 알림 ",
+    null
+   ],
+   [
+    "건",
+    "auto-enrich notices "
+   ],
+   [
+    "두뇌 설정 어긋남 ",
+    null
+   ],
+   [
+    "건",
+    "brain setting drift "
+   ],
+   [
+    "검증 무결성 경보 — ",
+    "Verification integrity alert — "
+   ],
+   [
+    "확인함 ✓",
+    "Acknowledged ✓"
+   ],
+   [
+    "원인을 복구하면 사라져요 (확인으론 안 닫혀요)",
+    "clears when the underlying problem is fixed (cannot be dismissed)"
+   ],
+   [
+    "실행부 맞추기(백업 후 갱신)",
+    "Sync runtime (backup first)"
+   ],
+   [
+    "🔗 GitHub에 문제 신고",
+    "🔗 Report on GitHub"
+   ],
+   [
+    "무결성 신호",
+    "integrity signal"
+   ],
+   [
+    "재확인 불가 항목(인용 파일이 검증 범위 밖이라 자동 해소 없음 · '확인함'으로 정리)",
+    "recheck not possible (cited files outside the verifiable scope — no auto-clear · resolve via 'Acknowledged')"
+   ],
+   [
+    "아직 연결된 Codex 세션이 없어요. 아래에서 세션을 연결하면, 구현↔검증으로 실제 주고받은 대화가 여기에 그대로 표시됩니다(눈으로 검증 확인).",
+    "No Codex session linked yet. Link one below and the actual implement↔verify exchange shows here (verify with your own eyes)."
+   ],
+   [
+    "연결됨 — 아직 주고받은 대화가 없습니다(또는 세션 파일을 못 찾음).",
+    "Linked — no exchange yet (or the session file was not found)."
+   ],
+   [
+    "대화가 매우 길어 오래된 턴 일부가 보관 상한(메시지 4,000개)으로 절삭됐습니다 — 설정한 턴 수보다 적게 보일 수 있고, 보존된 최근 턴은 아래에 전부 표시됩니다.",
+    "This conversation is very long, so some oldest turns were dropped by the retention cap (4,000 messages) — fewer turns than configured may appear; everything retained is shown below."
+   ],
+   [
+    "가장 오래된 표시 턴이 매우 길어, 그 턴 '내부'의 오래된 Codex 답변 일부가 보관 상한으로 생략됐습니다(사용자 메시지와 최신 답변은 보존).",
+    "The oldest visible turn is very long, so some of the oldest Codex replies inside that turn were omitted by the retention cap (the user message and latest replies are kept)."
+   ],
+   [
+    "검증 통과",
+    null
+   ],
+   [
+    "통과·보완",
+    null
+   ],
+   [
+    "결론 보류",
+    null
+   ],
+   [
+    "검증 실패",
+    null
+   ],
+   [
+    "펼치기 ▾",
+    "Expand ▾"
+   ],
+   [
+    "펼치기 ▾",
+    "Expand ▾"
+   ],
+   [
+    "접기 ▴",
+    "Collapse ▴"
+   ],
+   [
+    "접기 ▴",
+    "Collapse ▴"
+   ],
+   [
+    "★구현 · 현재 대화 자동 고정",
+    "★implementer · current conversation auto-pinned"
+   ],
+   [
+    "★검증 · Claude 모드와 동일",
+    "★verifier · same as Claude mode"
+   ],
+   [
+    "★전용 검증",
+    "★dedicated verifier"
+   ],
+   [
+    "★검증",
+    "★verifier"
+   ],
+   [
+    "⚠ 연결된 세션의 대화 파일을 찾을 수 없어요(지워졌거나 옮겨졌을 수 있음) — 아래에서 다른 세션을 연결하세요",
+    "⚠ The linked session's conversation file was not found (it may have been deleted or moved) — link another session below"
+   ],
+   [
+    "마지막 사용 ",
+    "last used "
+   ],
+   [
+    "복원",
+    "Restore"
+   ],
+   [
+    "삭제",
+    "Delete"
+   ],
+   [
+    "영구 삭제 (대화 파일이 지워지며 되돌릴 수 없음)",
+    "Permanently delete (removes the conversation file · irreversible)"
+   ],
+   [
+    "전용 검증으로 교체",
+    "Use as dedicated verifier"
+   ],
+   [
+    "검증 연결",
+    "Link verifier"
+   ],
+   [
+    "숨김",
+    "Hide"
+   ],
+   [
+    "목록에서 숨기기 (원본 파일은 보존 · 복원 가능)",
+    "Hide from list (file preserved · restorable)"
+   ],
+   [
+    "⚠ 찾은 Codex 세션이 없습니다 — 지금 이 위치를 보고 있어요:",
+    "⚠ No Codex sessions found — currently looking at:"
+   ],
+   [
+    "세션 폴더: ",
+    "sessions dir: "
+   ],
+   [
+    "(있음·비어있음)",
+    "(exists · empty)"
+   ],
+   [
+    "(폴더 없음)",
+    "(missing)"
+   ],
+   [
+    "(출처: ",
+    "(source: "
+   ],
+   [
+    "codex 실행파일: ",
+    "codex binary: "
+   ],
+   [
+    "여기에 당신의 Codex 대화가 없다면, codex가 세션을 다른 곳에 저장하는 것입니다. 터미널에서 'codex doctor'의 CODEX_HOME과 위 경로를 비교해, 다르면 설정 codexBridge.codexPath(또는 환경변수 CODEX_HOME)로 맞춰 주세요.",
+    "If your Codex conversations are not here, codex stores sessions elsewhere. Compare CODEX_HOME from codex doctor in a terminal with the path above; if different, set codexBridge.codexPath (or the CODEX_HOME env var)."
+   ],
+   [
+    "숨긴 세션 ",
+    null
+   ],
+   [
+    "개 보기",
+    "Show "
+   ],
+   [
+    "미상",
+    "unknown"
+   ],
+   [
+    "미상",
+    "unknown"
+   ],
+   [
+    " · 생각강도 ",
+    " · reasoning "
+   ],
+   [
+    "연결된 세션 없음",
+    "no linked session"
+   ],
+   [
+    "(코덱스 기본값)",
+    "(Codex default)"
+   ],
+   [
+    " (저장된 값 · 현재 목록에 없음)",
+    " (saved · not in current list)"
+   ],
+   [
+    "주의",
+    null
+   ],
+   [
+    "보완",
+    null
+   ],
+   [
+    "백로그",
+    null
+   ],
+   [
+    "범위확장",
+    null
+   ],
+   [
+    "주의",
+    null
+   ],
+   [
+    "보완",
+    null
+   ],
+   [
+    "백로그",
+    null
+   ],
+   [
+    "막음 아님",
+    null
+   ],
+   [
+    "막음 아님",
+    null
+   ],
+   [
+    "검증을 강제하지 않아요.",
+    "Verification is not forced."
+   ],
+   [
+    "파일을 고친 차례에 보고 전 검증을 받아요.",
+    "Turns that change files are verified before reporting."
+   ],
+   [
+    "플랜을 확정하거나 파일을 고친 차례에 검증을 받아요.",
+    "Turns that confirm a plan or change files are verified."
+   ],
+   [
+    "모든 응답에서 보고 전 검증을 받아요.",
+    "Every reply is verified before reporting."
+   ],
+   [
+    "관련 호출부·겹침·되돌림·문서까지 넓게 찾아요. 빠뜨린 게 전혀 없다는 보증은 아니에요.",
+    "Searches widely — call sites, overlaps, regressions, docs. Not a guarantee that nothing was missed."
+   ],
+   [
+    "선언한 요구와 직접 영향 중심으로 좁고 빠르게 봐요. 범위 밖 위험은 남을 수 있어요.",
+    "Looks narrowly and quickly at the stated requirements and direct impact. Out-of-scope risk may remain."
+   ],
+   [
+    "구현·검증에 정찰을 더해 영향 지도를 만들어요. 운용 방식과 상관없이 같은 값이에요.",
+    "Adds recon to implement·verify and builds an impact map. Same value in both modes."
+   ],
+   [
+    "구현과 검증만 돌아요. 프로젝트 지도는 쓰지 않아요. 운용 방식과 상관없이 같은 값이에요.",
+    "Only implement and verify run. No project map. Same value in both modes."
+   ],
+   [
+    "Claude ↔ Codex 값을 따라요. 지금은 ",
+    null
+   ],
+   [
+    "한 지시에 ",
+    null
+   ],
+   [
+    "회까지예요.",
+    null
+   ],
+   [
+    "횟수 제한이 없어요.",
+    null
+   ],
+   [
+    "지금은 한 지시에 ",
+    null
+   ],
+   [
+    "회까지 돌고, 넘으면 더 돌지 않아요.",
+    "Up to "
+   ],
+   [
+    "이 운용 방식만 횟수 제한 없이 돌아요.",
+    "This mode alone runs without a round limit."
+   ],
+   [
+    "횟수 제한 없이 돌아요(기본값).",
+    "No round limit (default)."
+   ],
+   [
+    "회차",
+    "Round "
+   ],
+   [
+    "마지막",
+    "last"
+   ],
+   [
+    "… 계속",
+    "… more"
+   ],
+   [
+    "회차까지",
+    "… up to round "
+   ],
+   [
+    "회차 1/",
+    null
+   ],
+   [
+    "회차 1 · 상한 없음",
+    "round 1 · no cap"
+   ],
+   [
+    "상한에 닿으면 마지막 지적을 수용·반박·보관으로 정리하고, 구현 담당이 정할 수 없는 것만 질문으로 올려요. 이렇게 끝나면 '통과'가 아니라 '상한 도달'로 표시돼요.",
+    "At the cap, the last findings are sorted into accept · rebut · park, and only what the implementer cannot decide is asked. It ends as 'cap reached', not 'pass'."
+   ],
+   [
+    "횟수로 멈추지 않아요. 다음 지시가 오면 회차를 처음부터 다시 세요.",
+    "It never stops on a count. The count restarts with the next instruction."
+   ],
+   [
+    "줄",
+    null
+   ],
+   [
+    "비어 있음",
+    "empty"
+   ],
+   [
+    "답마다 준수 표시",
+    "per-reply compliance check"
+   ],
+   [
+    "준수 표시 안 함",
+    "no compliance check"
+   ],
+   [
+    "항상 넣음",
+    "always injected"
+   ],
+   [
+    "플랜 모드 때만",
+    "plan mode only"
+   ],
+   [
+    "안 넣음",
+    "not injected"
+   ],
+   [
+    "줄",
+    null
+   ],
+   [
+    " · 검증 답에 준수 표시",
+    " · compliance check in answers"
+   ],
+   [
+    " · 검증 때마다 붙어요",
+    " · attached to every verification"
+   ],
+   [
+    "비어 있음 · 기본 검증 원칙만 붙어요",
+    "empty · only the baseline verification principles"
+   ],
+   [
+    "승인된 수칙서 없음",
+    "no approved rulebook"
+   ],
+   [
+    " · 제안 대기 ",
+    null
+   ],
+   [
+    "항상 적용 ",
+    "always "
+   ],
+   [
+    " · 관련될 때 ",
+    " · when relevant "
+   ],
+   [
+    " · 제안 대기 ",
+    " · pending "
+   ],
+   [
+    "탐색 담당 · 의미 보강 · 자동 보강 다시 시도",
+    "scout · enrichment · auto-enrich retry"
+   ],
+   [
+    "3트랙일 때만 써요",
+    "used in 3-track only"
+   ],
+   [
+    "방금",
+    "just now"
+   ],
+   [
+    "분 전",
+    null
+   ],
+   [
+    "시간 전",
+    null
+   ],
+   [
+    "일 전",
+    null
+   ],
+   [
+    "열린 폴더 없음",
+    "no folder open"
+   ],
+   [
+    "3트랙",
+    "3-track"
+   ],
+   [
+    "2트랙",
+    "2-track"
+   ],
+   [
+    "검증 꺼짐",
+    "verification off"
+   ],
+   [
+    " 검증",
+    " verification"
+   ],
+   [
+    "통과",
+    "pass"
+   ],
+   [
+    "보완",
+    "notes"
+   ],
+   [
+    "보류",
+    "hold"
+   ],
+   [
+    "실패",
+    "fail"
+   ],
+   [
+    "표지 없음",
+    "no verdict"
+   ],
+   [
+    "진행 중 · 회차 ",
+    "running · round "
+   ],
+   [
+    "진행 중",
+    "running"
+   ],
+   [
+    "꺼짐",
+    "off"
+   ],
+   [
+    "대기 · ",
+    "idle · "
+   ],
+   [
+    "회차 ",
+    "rd "
+   ],
+   [
+    "선별",
+    "sel"
+   ],
+   [
+    "준비",
+    "prep"
+   ],
+   [
+    " · 회차 ",
+    " · round "
+   ],
+   [
+    "정할 것이 ",
+    null
+   ],
+   [
+    "건 있어요",
+    null
+   ],
+   [
+    "검증이 꺼져 있어요",
+    "Verification is off"
+   ],
+   [
+    "지금 조치할 것이 없어요",
+    "Nothing needs you right now"
+   ],
+   [
+    "구현 담당이 작업하고 있어요",
+    "The implementer is working"
+   ],
+   [
+    "검증을 준비하고 있어요 · 수칙 고르는 중",
+    "Preparing verification · selecting rules"
+   ],
+   [
+    "검증 답을 반영하고 있어요",
+    "Applying the verification answer"
+   ],
+   [
+    "Codex가 검증하고 있어요",
+    "Codex is verifying"
+   ],
+   [
+    " · 준비 중",
+    " · preparing"
+   ],
+   [
+    "검증 상한에 닿아 사용자 판단을 기다려요",
+    "Reached the verification cap — waiting for your decision"
+   ],
+   [
+    "검증 상한에 닿아 자동 정리로 마쳤어요(통과 아님)",
+    "Reached the verification cap — wrapped up automatically (not a pass)"
+   ],
+   [
+    "검증이 끝나지 않았어요(검증 미완)",
+    "Verification did not complete (unverified)"
+   ],
+   [
+    "아래에서 정하시면 이어서 진행돼요.",
+    "Decide below and work continues."
+   ],
+   [
+    "이 프로젝트는 지금 검증 없이 돌아가요. 조치할 것도 없어요.",
+    "This project runs without verification right now. Nothing to do."
+   ],
+   [
+    "아직 검증 기록이 없어요.",
+    "No verification yet."
+   ],
+   [
+    "방금",
+    null
+   ],
+   [
+    "마지막 검증은 방금 끝났어요.",
+    null
+   ],
+   [
+    "마지막 검증은 ",
+    null
+   ],
+   [
+    "에 끝났어요.",
+    "The last verification finished "
+   ],
+   [
+    "건",
+    " · "
+   ],
+   [
+    "경보 보기",
+    "View alerts"
+   ],
+   [
+    "이동",
+    "Go"
+   ],
+   [
+    "자동 보강을 다시 시도하고 있어요",
+    "Auto-enrichment is retrying"
+   ],
+   [
+    "자동 보강이 스스로 다시 시도할 예정이에요",
+    "Auto-enrichment will retry on its own"
+   ],
+   [
+    "결과가 나오면 스스로 바뀌어요. 하실 일은 없고, 위 합계에도 세지 않아요.",
+    "It updates when the result is in. Nothing to do, and it is not counted above."
+   ],
+   [
+    "보기",
+    "View"
+   ],
+   [
+    "여유 · 보관함 판단 대기 ",
+    null
+   ],
+   [
+    "건 — 기한 없는 항목은 정할 것에 세지 않아요 ›",
+    "Later · "
+   ],
+   [
+    "통과 ",
+    "pass "
+   ],
+   [
+    "보완 ",
+    "notes "
+   ],
+   [
+    "보류 ",
+    "hold "
+   ],
+   [
+    "실패 ",
+    "fail "
+   ],
+   [
+    "표지 없음 ",
+    "no verdict "
+   ],
+   [
+    "최근 ",
+    null
+   ],
+   [
+    "회",
+    "Last "
+   ],
+   [
+    "아직 검증 기록이 없어요",
+    "No verification yet"
+   ],
+   [
+    "지적 없음",
+    "No findings"
+   ],
+   [
+    "지적 기록 없음",
+    "No findings recorded"
+   ],
+   [
+    "막는 지적 ",
+    null
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    "지적 ",
+    null
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    "칸 중 ",
+    null
+   ],
+   [
+    "칸 최신",
+    null
+   ],
+   [
+    "자료 없음 — 지도가 아직 없어요",
+    "No data — no map yet"
+   ],
+   [
+    "자동 보강 멈춤 · ",
+    "auto-enrichment stalled · "
+   ],
+   [
+    "자료 없음",
+    "No data"
+   ],
+   [
+    "수칙 파일 확인 필요 — 펼쳐서 보기",
+    "Rule files need a check — expand"
+   ],
+   [
+    "아직 수칙서 없음",
+    "No rulebook yet"
+   ],
+   [
+    "항상 적용 ",
+    null
+   ],
+   [
+    "관련될 때 ",
+    null
+   ],
+   [
+    "제안 대기 ",
+    null
+   ],
+   [
+    "아직 기록 없음 — 다음 검증부터 쌓여요",
+    "No record yet — starts with the next verification"
+   ],
+   [
+    "마지막 동봉 기록 · ",
+    "Last attach record · "
+   ],
+   [
+    "코드와 무관한 요청이라 지도 동봉 생략",
+    "map attachment skipped (request not code-related)"
+   ],
+   [
+    "지도 조각 없음",
+    "no map slices"
+   ],
+   [
+    "지도 조각 ",
+    null
+   ],
+   [
+    "개",
+    null
+   ],
+   [
+    " · 결합 확인 ",
+    null
+   ],
+   [
+    "건",
+    " · "
+   ],
+   [
+    "자료 없음",
+    "No data"
+   ],
+   [
+    "주의 ",
+    null
+   ],
+   [
+    " · 백로그 ",
+    null
+   ],
+   [
+    " · 검토 기한 ",
+    null
+   ],
+   [
+    "건",
+    " · "
+   ],
+   [
+    " · 기한 없는 항목은 정할 것에 세지 않아요",
+    " · items without a deadline are not counted"
+   ],
+   [
+    "훅으로 옮긴 규칙 ",
+    null
+   ],
+   [
+    "개(보기)",
+    "rules moved to hooks: "
+   ],
+   [
+    "아직 기록 없음 — 다음 검증부터 쌓여요",
+    "no records yet — starts with the next verification"
+   ],
+   [
+    "마지막 동봉 기록 · ",
+    "last attach record · "
+   ],
+   [
+    "그 검증은 코드와 무관한 요청이라 지도 동봉을 생략했어요(요청 축 게이트).",
+    "that verification skipped map attachments — the request wasn't code-related (request-axis gate)."
+   ],
+   [
+    "그 검증에 실린 지도 조각 없음",
+    "no map slices attached in that verification"
+   ],
+   [
+    "결합 확인 요청 ",
+    "coupling checks: "
+   ],
+   [
+    "건 동봉",
+    " attached"
+   ],
+   [
+    "VS Code 따라가기",
+    null
+   ],
+   [
+    "기본 · 편집기 색 그대로",
+    null
+   ],
+   [
+    "중립 다크",
+    null
+   ],
+   [
+    "푸른 다크",
+    null
+   ],
+   [
+    "흰 바탕",
+    null
+   ],
+   [
+    "따뜻한 밝은 바탕",
+    null
+   ],
+   [
+    "기본",
+    null
+   ],
+   [
+    "인디고",
+    null
+   ],
+   [
+    "틸",
+    null
+   ],
+   [
+    "바이올렛",
+    null
+   ],
+   [
+    "모노",
+    null
+   ],
+   [
+    "초",
+    null
+   ],
+   [
+    "분 ",
+    null
+   ],
+   [
+    "초",
+    null
+   ],
+   [
+    "분",
+    null
+   ],
+   [
+    "회차 ",
+    "round "
+   ],
+   [
+    " · 마지막 회차",
+    " · last round"
+   ],
+   [
+    " · 상한 없음",
+    " · no cap"
+   ],
+   [
+    "Codex 구현 담당이 작업하고 있어요",
+    "The Codex implementer is working"
+   ],
+   [
+    "구현 담당이 작업하고 있어요",
+    "The implementer is working"
+   ],
+   [
+    "검증을 준비하고 있어요",
+    "Preparing verification"
+   ],
+   [
+    "검증 답을 반영하고 있어요",
+    "Applying the verification answer"
+   ],
+   [
+    "Codex가 검증하고 있어요",
+    "Codex is verifying"
+   ],
+   [
+    "이번 일에 맞는 보관 수칙을 고르는 중",
+    "Choosing the archived rules that fit this work"
+   ],
+   [
+    " · 보통 ",
+    null
+   ],
+   [
+    "쯤 걸려요",
+    " · usually about "
+   ],
+   [
+    "검증 상한에 닿아 사용자 판단을 기다려요",
+    "Reached the verification cap — waiting for your decision"
+   ],
+   [
+    "검증 상한에 닿아 자동 정리로 마쳤어요(통과 아님)",
+    "Reached the verification cap — wrapped up automatically (not a pass)"
+   ],
+   [
+    "검증이 끝나지 않았어요(검증 미완)",
+    "Verification did not complete (unverified)"
+   ],
+   [
+    "검증이 꺼져 있어요",
+    "Verification is off"
+   ],
+   [
+    "검증 설정에서 켤 수 있어요. 아래 기록은 지난 검증 것이에요.",
+    "You can turn it on in Verify settings. The records below are from past verifications."
+   ],
+   [
+    "지금 진행 중인 검증이 없어요",
+    "No verification is running"
+   ],
+   [
+    "아직 이 폴더의 검증 기록이 없어요.",
+    "No verification in this folder yet."
+   ],
+   [
+    "방금",
+    null
+   ],
+   [
+    "마지막 검증은 방금 끝났어요.",
+    null
+   ],
+   [
+    "마지막 검증은 ",
+    null
+   ],
+   [
+    "에 끝났어요.",
+    "The last verification finished "
+   ],
+   [
+    "째",
+    null
+   ],
+   [
+    "Codex 구현",
+    "Codex implements"
+   ],
+   [
+    "Claude 작업",
+    "Claude works"
+   ],
+   [
+    "파일 수정 · 검증 요청",
+    "edits files · asks to verify"
+   ],
+   [
+    "수칙 고르기",
+    "Pick rules"
+   ],
+   [
+    "보관 수칙 ",
+    null
+   ],
+   [
+    "건 함께 보냄",
+    null
+   ],
+   [
+    "보관 수칙 고르는 중",
+    "choosing archived rules"
+   ],
+   [
+    "이번 일에 맞는 보관 수칙",
+    "archived rules that fit the work"
+   ],
+   [
+    "Codex 검증",
+    "Codex verifies"
+   ],
+   [
+    "검증 모델",
+    "verifier model"
+   ],
+   [
+    "답 반영",
+    "Apply the answer"
+   ],
+   [
+    "수정 또는 근거로 반박",
+    "fix, or rebut with evidence"
+   ],
+   [
+    "열린 폴더가 없어요",
+    "No folder open"
+   ],
+   [
+    "작업 폴더 ",
+    "Folder "
+   ],
+   [
+    " · 연결 세션 주제 “",
+    " · linked session topic “"
+   ],
+   [
+    "미상",
+    "unknown"
+   ],
+   [
+    " · 아직 연결된 검증 세션이 없어요 — 세션·연결 메뉴에서 연결해요",
+    " · no verify session linked yet — link one under Sessions"
+   ],
+   [
+    "진행 중",
+    "running"
+   ],
+   [
+    " · 마지막",
+    " · last"
+   ],
+   [
+    "실행 실패",
+    "run failed"
+   ],
+   [
+    "기록 없음",
+    "no record"
+   ],
+   [
+    "목록 판독 불가",
+    "list unreadable"
+   ],
+   [
+    "막음 ",
+    null
+   ],
+   [
+    "지적 ",
+    null
+   ],
+   [
+    "지적 없음",
+    "no findings"
+   ],
+   [
+    "막음",
+    "blocking"
+   ],
+   [
+    "주의",
+    null
+   ],
+   [
+    "주의",
+    "caution"
+   ],
+   [
+    "보완",
+    null
+   ],
+   [
+    "보완",
+    "notes"
+   ],
+   [
+    "백로그",
+    null
+   ],
+   [
+    "백로그",
+    "backlog"
+   ],
+   [
+    "범위확장",
+    null
+   ],
+   [
+    "범위 확장",
+    "scope"
+   ],
+   [
+    "막음 아님",
+    null
+   ],
+   [
+    "막음 아님",
+    "not blocking"
+   ],
+   [
+    "등급 모름",
+    "unknown"
+   ],
+   [
+    "고침",
+    "fixed"
+   ],
+   [
+    "고침(보강)",
+    "fixed (enrichment)"
+   ],
+   [
+    "반박",
+    "rebutted"
+   ],
+   [
+    "보관함으로",
+    "parked"
+   ],
+   [
+    "사용자 결정으로",
+    "to your decision"
+   ],
+   [
+    "한 지시에 ",
+    null
+   ],
+   [
+    "회까지 · 바꾸기",
+    "up to "
+   ],
+   [
+    "상한 없음 · 바꾸기",
+    "no cap · change"
+   ],
+   [
+    "회차 상한 · 바꾸기",
+    "round cap · change"
+   ],
+   [
+    "지금 지시",
+    "Current instruction"
+   ],
+   [
+    "가장 최근 지시",
+    "Latest instruction"
+   ],
+   [
+    " 시작",
+    " · started "
+   ],
+   [
+    "회차",
+    "Round "
+   ],
+   [
+    "아직 이 폴더의 검증 기록이 없어요. 검증이 한 번 돌면 회차마다 여기에 나와요.",
+    "No verification in this folder yet. Once one runs, each round shows here."
+   ],
+   [
+    "고른 회차가 없어요.",
+    "No round selected."
+   ],
+   [
+    "아직 결과가 없어요. Codex 답이 오면 여기에 나와요.",
+    "No result yet. The Codex answer shows here when it arrives."
+   ],
+   [
+    "이 회차는 검증이 실행되지 못했어요(",
+    null
+   ],
+   [
+    "실패",
+    null
+   ],
+   [
+    ") — 판정으로 세지 않아요.",
+    "This round could not run ("
+   ],
+   [
+    "이 회차는 예약됐지만 판정 기록이 없어요.",
+    "This round was reserved but has no verdict record."
+   ],
+   [
+    "답 첫 문단이 비어 있어요 — 전체 대화에서 원문을 볼 수 있어요.",
+    "The answer's first paragraph is empty — see the full conversation."
+   ],
+   [
+    "이 회차의 답 원문 파일을 찾지 못했어요 — 전체 대화에서 원문을 볼 수 있어요.",
+    "This round's answer file was not found — see the full conversation."
+   ],
+   [
+    "Codex 답의 지적 목록을 읽지 못했어요(형식 손상 또는 목록 없음) — 지적 수를 확정할 수 없어요. 전체 대화에서 원문을 확인하세요.",
+    "Could not read the findings list in the Codex answer (malformed or missing) — the number of findings is unknown. Check the original in the full conversation."
+   ],
+   [
+    " 아래는 장부에 남은 제목이에요.",
+    " Below are the titles left in the ledger."
+   ],
+   [
+    "주의",
+    null
+   ],
+   [
+    "답 원문 파일이 없어 장부의 제목으로 보여요(파일 위치 없음).",
+    "Shown from the ledger titles because the answer file is not available (no file locations)."
+   ],
+   [
+    "이 회차의 판정 아래 안내 줄이 없어요(답 원문 파일 없음 또는 아직 결과 없음).",
+    "No notes below the verdict for this round (no answer file, or no result yet)."
+   ]
   ]
  }
 }
