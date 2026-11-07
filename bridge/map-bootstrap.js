@@ -292,9 +292,13 @@ function noteResolvedRepo(ws, repo) {
 }
 
 // ── 기동(부모) — spawn 여부와 사유를 반환. 실제 1회 보장은 자식의 wx 선점이 담당. ─────────────
-function maybeSpawnBootstrap(ws, slot) {
+// expectRepo(선택): 부르는 쪽이 이미 확인한 대상 저장소 — 이 판정이 읽은 대상이 그와 다르면 기동하지 않는다(target-changed).
+// 확인~판독 사이에 다른 창이 정찰 대상을 바꿔도 확인하지 않은 저장소를 띄우지 않게(시작 안내 '동의하고 만들기' · Codex 확인 2회차 f-e641e7c2 · ab-1).
+// 자식은 이 판정이 읽은 그 저장소로만 띄우므로, 같은지 본 대상이 곧 기동 대상이다. 훅·옛 호출은 인자 없이 종전 그대로.
+function maybeSpawnBootstrap(ws, slot, expectRepo) {
   const sig = parentSignals(ws, slot); // 자식 실행은 찾은 저장소만 받아 일한다(계약을 다시 읽지 않음)
   if (!sig) return { spawned: false, reason: "two-track" };
+  if (typeof expectRepo === "string" && expectRepo && CL.normWs(realOf(sig.repo)) !== CL.normWs(realOf(expectRepo))) return { spawned: false, reason: "target-changed", repo: sig.repo, expected: expectRepo };
   const changedFrom = noteResolvedRepo(ws, sig.repo);
   if (rsLiving(sig.rs)) return { spawned: false, reason: "running", repo: sig.repo };
   if (sig.rs.st === "ok" && !rsValid(sig.rs.data)) return { spawned: false, reason: "state-invalid", repo: sig.repo }; // 스키마 위반=자동 정지(2차 #1 — 매턴 헛spawn 차단)

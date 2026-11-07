@@ -990,7 +990,7 @@ async function startMapFromUi(ws: string, slotLang: Lang, shownRepo: unknown): P
       }
       grant.push(t9.repo);
     }
-    trySpawnMapBootstrap(ws, grant, slotLang); // 보이던 언어 칸 계약으로 대상을 고름
+    trySpawnMapBootstrap(ws, grant, slotLang, t9.repo || undefined); // 보이던 언어 칸 계약으로 대상을 고르고, 그 대상이 확인한 저장소일 때만 기동
   } catch { /* 표시 갱신만 — 지도 담당 줄이 상태를 그대로 말함 */ }
   vscode.commands.executeCommand("codexBridge.refresh");
 }
@@ -2146,7 +2146,8 @@ async function askMapConsentExt(repo: string | null, stage: "before-save" | "aft
 // 해석한 저장소에 무조건 기록해, 다른 저장소의 옛 동의로 창을 건너뛴 뒤 동의한 적 없는 저장소에 기록이 생길 수 있었다). 빈 문자열=창 승인 당시 저장소를
 // 해석하지 못한 경우(구 브릿지 등)라 기동이 해석한 저장소에 기록(종전 동작). 기록이 없는 저장소는 자동 생성 관문(pending-consent)이 그대로 막는다.
 // slot(선택): 대상 저장소를 고를 언어 칸 — 시작 안내 버튼은 보이던 칸을 넘긴다(동의 창을 기다리는 사이 다른 창이 언어를 바꿔도 그 칸 계약으로 · Codex 1회차 f-4eb51b23) · 없으면 종전 그대로 지금 칸
-function trySpawnMapBootstrap(ws: string, grantRepos: string[], slot?: Lang): void {
+// expectRepo(선택): 부르는 쪽이 확인한 대상 저장소 — 지도 준비가 읽은 대상이 다르면 기동하지 않고 알림(확인~판독 사이 대상 바뀜 · Codex 확인 2회차 f-e641e7c2 · ab-1)
+function trySpawnMapBootstrap(ws: string, grantRepos: string[], slot?: Lang, expectRepo?: string): void {
   try {
     const mb = require(path.join(BRIDGE_DIR, "map-bootstrap.js"));
     if (typeof mb.maybeSpawnBootstrap !== "function") throw new Error("old-runtime");
@@ -2154,7 +2155,8 @@ function trySpawnMapBootstrap(ws: string, grantRepos: string[], slot?: Lang): vo
       const sig = grantRepos.includes("") && typeof mb.parentSignals === "function" ? mb.parentSignals(ws, slot) : null;
       for (const r of grantRepos) { const target = r || (sig && sig.repo) || ""; if (target) mb.grantConsent(target, "dashboard-toggle"); }
     }
-    mb.maybeSpawnBootstrap(ws, slot);
+    const r9 = mb.maybeSpawnBootstrap(ws, slot, expectRepo);
+    if (r9 && r9.reason === "target-changed") vscode.window.showWarningMessage(tE("정찰 대상이 방금 바뀌어 지도 만들기를 하지 않았어요 — 화면을 새로 고친 뒤 다시 눌러 주세요.", "The scout target just changed, so the map was not created — refresh and press again."));
   } catch {
     vscode.window.showWarningMessage(tE("프로젝트 지도 자동 생성 모듈이 아직 배포되지 않았어요(구버전 브릿지) — 브릿지 업데이트 후 다시 켜거나 수동으로: " + bridgeCmd("scope-map.js") + " <저장소> bootstrap. 그 외 3트랙 기능은 정상 동작합니다.", "The Project Map auto-creation module is not deployed yet (old bridge runtime) — update the bridge and re-enable, or run manually: " + bridgeCmd("scope-map.js") + " <repo> bootstrap. All other 3-track features keep working."));
   }

@@ -198,6 +198,26 @@ async function main() {
     ok(/^자동 보강 멈춤 · /.test(els.ovMap.textContent), "지도 준비 멈춤이 없으면 종전 자동 보강 멈춤 표시 그대로");
   }
 
+  console.log("[7] 확인한 저장소로만 기동(expectRepo) — 동의 뒤 판독 전에 다른 창이 정찰 대상을 A→B 로 바꾸는 순서(Codex 확인 2회차 f-e641e7c2 재현)");
+  {
+    const ws = mkRepo("ws-exp");
+    const A = mkRepo("exp-a"), Bp = mkRepo("exp-b");
+    const setTarget = (r) => { fs.mkdirSync(CL.CONTRACTS_DIR, { recursive: true }); fs.writeFileSync(CL.contractFileFor(ws, "ko"), JSON.stringify({ scoutMode: "on", scoutRepo: r })); };
+    MB.grantConsent(Bp, "test"); // B 에는 예전 동의가 있다(경고 없이 진행되던 조건)
+    setTarget(A);
+    MB.grantConsent(A, "test"); // A 동의 창 승인 → 동의 기록
+    setTarget(Bp); // 바로 그 뒤, 지도 준비가 계약을 읽기 전에 다른 창이 대상을 B 로
+    const r = MB.maybeSpawnBootstrap(ws, "ko", A);
+    ok(r.spawned === false && r.reason === "target-changed" && CL.normWs(r.repo) === CL.normWs(Bp), "확인한 A 와 지금 대상 B 가 다름 → 기동 안 함(target-changed) — " + r.reason);
+    ok(rs(Bp) === null && rs(A) === null, "어느 저장소에도 지도 준비가 시작되지 않음");
+    ok(MB.hookTick(ws) !== undefined && MB.maybeSpawnBootstrap(ws, "ko").reason !== "target-changed", "확인 없이 부르는 훅·옛 호출은 종전 그대로(지금 대상 기준)");
+    await waitRs(Bp, (x) => !!x && x.phase !== "running", 20000); // 훅이 띄운 B 지도 준비가 끝날 때까지(시험 뒤에 남지 않게)
+    setTarget(A);
+    const r2 = MB.maybeSpawnBootstrap(ws, "ko", A.toUpperCase().replace(/\\/g, "/"));
+    ok(r2.reason !== "target-changed", "같은 저장소를 다른 표기(대소문자·구분자)로 넘겨도 같은 대상으로 봄 — " + (r2.spawned ? "spawned " + r2.mode : r2.reason));
+    if (r2.spawned) await waitRs(A, (x) => x && x.phase !== "running", 20000);
+  }
+
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
   try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* 무해 */ }
   process.exit(fail ? 1 : 0);

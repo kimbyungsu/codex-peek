@@ -146,8 +146,8 @@ console.log("[7] 확장 연결 — 개요에만 · 버튼 처리 · 동의 창 �
   ok(/const mg = ev\.target\.closest\("\[data-msg\]"\);\n    if \(mg\) \{ mg\.disabled = true; vscode\.postMessage\(\{type:mg\.getAttribute\("data-msg"\), ws:mg\.getAttribute\("data-ws"\)\|\|undefined, lang:mg\.getAttribute\("data-lang"\)\|\|undefined, repo:mg\.getAttribute\("data-repo"\)\|\|undefined\}\); return; \}/.test(src), "확장 처리 버튼 — 보이던 프로젝트·언어·저장소를 실어 보냄 · 두 번 못 누름");
   ok(/m\?\.type === "mapConsentAsk"\) \{ const wsC = boundCardWs\(m\.ws\); const lgC = wsC \? boundCardSlot\(m\.lang\) : null; if \(wsC && lgC\) startMapFromUi\(wsC, lgC, m\.repo\)/.test(src), "지도 버튼 메시지는 보이던 프로젝트·언어 칸으로만(지도 카드 공통 규칙)");
   const fn = src.slice(src.indexOf("async function startMapFromUi("), src.indexOf("// probe용 codex 실행 해석"));
-  ok(fn.length > 200 && /trySpawnMapBootstrap\(ws, grant, slotLang\);/.test(fn), "지도 만들기는 보이던 언어 칸으로(대상 저장소를 그 칸 계약으로)");
-  ok(/function trySpawnMapBootstrap\(ws: string, grantRepos: string\[\], slot\?: Lang\): void \{/.test(src) && /mb\.parentSignals\(ws, slot\)/.test(src) && /mb\.maybeSpawnBootstrap\(ws, slot\);/.test(src), "기동 함수가 언어 칸을 지도 준비 판정까지 넘김");
+  ok(fn.length > 200 && /trySpawnMapBootstrap\(ws, grant, slotLang, t9\.repo \|\| undefined\);/.test(fn), "지도 만들기는 보이던 언어 칸으로 · 확인한 저장소일 때만(expectRepo)");
+  ok(/function trySpawnMapBootstrap\(ws: string, grantRepos: string\[\], slot\?: Lang, expectRepo\?: string\): void \{/.test(src) && /mb\.parentSignals\(ws, slot\)/.test(src) && /const r9 = mb\.maybeSpawnBootstrap\(ws, slot, expectRepo\);\n    if \(r9 && r9\.reason === "target-changed"\) vscode\.window\.showWarningMessage/.test(src), "기동 함수가 언어 칸·확인한 저장소를 지도 준비 판정까지 넘기고, 대상이 바뀌었으면 알림(지도 준비 쪽 결속은 map-prep-stop [7])");
   ok(/const lead = stage === "onboard" \? tE\("정찰 대상 저장소", "The scout target repository"\) : tE\("새로 고른 정찰 대상 저장소", "The newly chosen scout target repository"\);/.test(src), "시작 안내에서 띄우는 동의 창은 '새로 고른' 없이");
   ok(/mapSetup: \(\(\) => \{\n      if \(!ws\) return null;\n      try \{\n        if \(loadContract\(ws\)\.scoutMode !== "on"\) return null;\n        const t9 = mapConsentTargetExt\(ws\);/.test(src) && /pidState\(rsd9\.pid\) !== "dead"/.test(src), "자료 mapSetup — 3트랙에서만 · 3트랙 켤 때와 같은 동의 판독 · 만드는 중=살아 있는 지도 준비");
 }
@@ -168,7 +168,7 @@ console.log("[8] 지도 버튼 실제 실행 — 동의 창을 기다리는 사�
     const env = {
       mapConsentTargetExt: (ws, lang) => { const r = st.target[lang]; return { repo: r, consented: !!st.consented[r] }; },
       askMapConsentExt: async () => { calls.ask++; if (o.dialog) o.dialog(st); return o.answer !== false; },
-      trySpawnMapBootstrap: (ws, grant, slot) => calls.spawn.push({ ws, grant: grant.slice(), slot, repoBySlot: st.target[slot] }),
+      trySpawnMapBootstrap: (ws, grant, slot, expect) => calls.spawn.push({ ws, grant: grant.slice(), slot, expect, repoBySlot: st.target[slot] }),
       loadLangExt: () => st.lang, normWs: norm, tE: (ko) => ko,
       vscode: { window: { showWarningMessage: (m) => calls.warn.push(m) }, commands: { executeCommand: () => {} } },
     };
@@ -177,7 +177,7 @@ console.log("[8] 지도 버튼 실제 실행 — 동의 창을 기다리는 사�
     return calls;
   };
   const ok1 = await run({});
-  ok(ok1.ask === 1 && ok1.spawn.length === 1 && ok1.spawn[0].grant.join() === "A" && ok1.spawn[0].slot === "ko" && ok1.spawn[0].repoBySlot === "A", "동의 → 그 저장소에 동의 기록·그 언어 칸으로 기동(A)");
+  ok(ok1.ask === 1 && ok1.spawn.length === 1 && ok1.spawn[0].grant.join() === "A" && ok1.spawn[0].slot === "ko" && ok1.spawn[0].repoBySlot === "A" && ok1.spawn[0].expect === "A", "동의 → 그 저장소에 동의 기록·그 언어 칸·확인한 저장소(A)로만 기동");
   const lang = await run({ dialog: (st) => { st.lang = "en"; } });
   ok(lang.spawn.length === 0 && lang.warn.length === 1, "창 대기 중 다른 창이 언어를 바꿈 → 기동 0 · 알림(재현: 종전엔 B 기동)");
   const tgt = await run({ dialog: (st) => { st.target.ko = "B"; } });
@@ -185,7 +185,7 @@ console.log("[8] 지도 버튼 실제 실행 — 동의 창을 기다리는 사�
   const cancel = await run({ answer: false });
   ok(cancel.spawn.length === 0 && cancel.warn.length === 0, "취소 → 아무것도 안 함");
   const has = await run({ state: { consented: { A: true, B: true } } });
-  ok(has.ask === 0 && has.spawn.length === 1 && has.spawn[0].grant.length === 0 && has.spawn[0].slot === "ko", "이미 동의 → 창 없이 그 언어 칸으로 기동(동의 기록 새로 안 함)");
+  ok(has.ask === 0 && has.spawn.length === 1 && has.spawn[0].grant.length === 0 && has.spawn[0].slot === "ko" && has.spawn[0].expect === "A", "이미 동의 → 창 없이 그 언어 칸·확인한 저장소로 기동(동의 기록 새로 안 함)");
   const moved = await run({ shown: "C" });
   ok(moved.ask === 0 && moved.spawn.length === 0 && moved.warn.length === 1, "화면이 보이던 저장소와 지금 저장소가 다름 → 창도 기동도 없음");
 }
