@@ -18,7 +18,9 @@ export function obModel(d: any): any {
   const vmEff = d && d.contract ? (cc ? d.contract.codexVerifyMode : d.contract.verifyMode) : null; // 현재 운용 모드의 실효 스위치
   const vOn = !!(vmEff && vmEff !== "off");
   const basic: any[] = [];
-  basic.push({ id: "ob1", done: codexReady, label: T("Codex 실행 파일", "Codex executable"),
+  // ob1 은 참고 단계(optional) — 실행 파일 경로를 못 찾아도 브릿지가 PATH 의 codex 로 시도하므로 옛 완료 조건(linked && vOn && hookReady)에 없었다.
+  // 표시는 하되 끝남·남은 설정 수에 세지 않고 할 일 색도 쓰지 않는다(Codex 1회차 지적 f-cf4e5d6b — PATH 사용자가 영구 미완료가 되던 문제)
+  basic.push({ id: "ob1", done: codexReady, optional: true, label: T("Codex 실행 파일", "Codex executable"),
     head: codexReady ? T("Codex 준비됨", "Codex ready") : T("Codex 경로 미고정 — PATH의 codex로 시도", "Codex path not pinned — trying codex on PATH"),
     where: codexReady ? "" : T("openai.chatgpt 확장이 있으면 보통 자동 · standalone CLI면 PATH로 동작(안 뜨면 codexBridge.codexPath 지정)", "usually automatic with the openai.chatgpt extension · standalone CLI works via PATH (set codexBridge.codexPath if not detected)"),
     act: codexReady ? null : { cmd: "openSettings", btn: T("설정 ›", "Settings ›") } });
@@ -78,7 +80,7 @@ export function obModel(d: any): any {
         rest: consented ? T("담당 준비 점검을 통과하면 지도가 코드를 따라 보강돼요", "once the readiness check passes, the map follows the code") : T("동의하면 지도가 코드를 따라 자동으로 보강돼요", "agree and the map follows the code automatically"),
         act: { go: "mapModeRow", btn: T("지도 담당 ›", "Map roles ›") } });
   }
-  const all = basic.concat(scout);
+  const all = basic.concat(scout).filter((s) => !s.optional); // 참고 단계는 세지 않음
   const done = all.filter((s) => s.done).length;
   return { cc, scoutOn, basic, scout, done, total: all.length, remaining: all.length - done, allDone: done === all.length, linked, lsiLast };
 }
@@ -110,7 +112,7 @@ export function renderOnboardV2(d: any): void {
   const row = (s: any) => {
     const e = $(s.id); if (!e) return;
     e.style.display = "";
-    e.className = "obstep " + (s.done ? "done" : s.prog ? "prog" : "todo");
+    e.className = "obstep " + (s.done ? "done" : s.prog ? "prog" : s.optional ? "info" : "todo");
     let b = "";
     if (!s.done && s.act) {
       const a = s.act;
@@ -154,6 +156,8 @@ export function uiOnboardCss(): string {
   .obstep.todo .k{color:var(--u-act)}
   .obstep.prog .k{color:var(--u-prog)}
   .obstep.done .k{color:var(--u-fg2)}
+  .obstep.info .k{color:var(--u-fg3)}
+  .obstep.info .ps .hd{color:var(--u-fg2)}
   .obstep .pl{font-weight:500;color:var(--u-fg)}
   .obstep.done .pl,.obstep.done .ps{color:var(--u-fg2);font-weight:400}
   .obstep .ps{min-width:0;color:var(--u-fg);overflow-wrap:anywhere}

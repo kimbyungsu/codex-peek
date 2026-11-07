@@ -982,9 +982,15 @@ async function startMapFromUi(ws: string, slotLang: Lang, shownRepo: unknown): P
     const grant: string[] = [];
     if (!t9.consented) {
       if (!(await askMapConsentExt(t9.repo, "onboard"))) return; // 취소=아무것도 안 함
-      grant.push(t9.repo || "");
+      // 창을 기다리는 사이 다른 창이 언어를 바꿨거나 그 칸의 정찰 대상이 바뀌었으면 아무것도 하지 않는다 — 동의는 A, 기동은 B 가 되지 않게(Codex 1회차 f-4eb51b23 · ab-1)
+      const t2 = mapConsentTargetExt(ws, slotLang);
+      if (loadLangExt() !== slotLang || !t2.repo || !t9.repo || normWs(t2.repo) !== normWs(t9.repo)) {
+        vscode.window.showWarningMessage(tE("동의 창을 띄운 사이 화면 언어나 정찰 대상이 바뀌어 아무것도 하지 않았어요 — 화면을 새로 고친 뒤 다시 눌러 주세요.", "The display language or scout target changed while the consent dialog was open, so nothing was done — refresh and press again."));
+        return;
+      }
+      grant.push(t9.repo);
     }
-    trySpawnMapBootstrap(ws, grant);
+    trySpawnMapBootstrap(ws, grant, slotLang); // 보이던 언어 칸 계약으로 대상을 고름
   } catch { /* 표시 갱신만 — 지도 담당 줄이 상태를 그대로 말함 */ }
   vscode.commands.executeCommand("codexBridge.refresh");
 }
@@ -2139,15 +2145,16 @@ async function askMapConsentExt(repo: string | null, stage: "before-save" | "aft
 // 동의 기록(1-23)은 grantRepos — 이번 흐름에서 사용자가 창으로 동의한 저장소 — 에만 남긴다(구현 검증 1판 blocker 2026-10-19: 종전엔 여기서 다시
 // 해석한 저장소에 무조건 기록해, 다른 저장소의 옛 동의로 창을 건너뛴 뒤 동의한 적 없는 저장소에 기록이 생길 수 있었다). 빈 문자열=창 승인 당시 저장소를
 // 해석하지 못한 경우(구 브릿지 등)라 기동이 해석한 저장소에 기록(종전 동작). 기록이 없는 저장소는 자동 생성 관문(pending-consent)이 그대로 막는다.
-function trySpawnMapBootstrap(ws: string, grantRepos: string[]): void {
+// slot(선택): 대상 저장소를 고를 언어 칸 — 시작 안내 버튼은 보이던 칸을 넘긴다(동의 창을 기다리는 사이 다른 창이 언어를 바꿔도 그 칸 계약으로 · Codex 1회차 f-4eb51b23) · 없으면 종전 그대로 지금 칸
+function trySpawnMapBootstrap(ws: string, grantRepos: string[], slot?: Lang): void {
   try {
     const mb = require(path.join(BRIDGE_DIR, "map-bootstrap.js"));
     if (typeof mb.maybeSpawnBootstrap !== "function") throw new Error("old-runtime");
     if (grantRepos.length && typeof mb.grantConsent === "function") {
-      const sig = grantRepos.includes("") && typeof mb.parentSignals === "function" ? mb.parentSignals(ws) : null;
+      const sig = grantRepos.includes("") && typeof mb.parentSignals === "function" ? mb.parentSignals(ws, slot) : null;
       for (const r of grantRepos) { const target = r || (sig && sig.repo) || ""; if (target) mb.grantConsent(target, "dashboard-toggle"); }
     }
-    mb.maybeSpawnBootstrap(ws);
+    mb.maybeSpawnBootstrap(ws, slot);
   } catch {
     vscode.window.showWarningMessage(tE("프로젝트 지도 자동 생성 모듈이 아직 배포되지 않았어요(구버전 브릿지) — 브릿지 업데이트 후 다시 켜거나 수동으로: " + bridgeCmd("scope-map.js") + " <저장소> bootstrap. 그 외 3트랙 기능은 정상 동작합니다.", "The Project Map auto-creation module is not deployed yet (old bridge runtime) — update the bridge and re-enable, or run manually: " + bridgeCmd("scope-map.js") + " <repo> bootstrap. All other 3-track features keep working."));
   }

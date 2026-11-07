@@ -25,15 +25,22 @@ const step = (m, id) => m.basic.concat(m.scout).find((s) => s.id === id);
 console.log("[1] 3트랙 꺼짐 — 3트랙은 단계로 세지 않고 '선택' 안내만");
 {
   const m = OB.obModel({ ...base, contract: { harnessMode: "claude-codex", verifyMode: "always", scoutMode: "off" } });
-  ok(!m.scoutOn && m.scout.length === 0 && m.total === 3 && m.allDone, "2트랙 · 기본 3단계 다 됨 → 끝남(3트랙 미설정이 남은 설정이 아님)");
+  ok(!m.scoutOn && m.scout.length === 0 && m.total === 2 && m.allDone, "2트랙 · 기본 2단계(세션·검증 켜기) 다 됨 → 끝남(3트랙 미설정은 남은 설정이 아님 · Codex 실행 파일은 참고 단계)");
   const mc = OB.obModel({ ...base, contract: { harnessMode: "codex-codex", codexVerifyMode: "always", scoutMode: "off" }, implementerId: "i1", codexHookReady: true });
-  ok(mc.total === 4 && mc.allDone, "Codex↔Codex 는 강제 훅까지 4단계");
+  ok(mc.total === 3 && mc.allDone, "Codex↔Codex 는 강제 훅까지 3단계");
+  // Codex 1회차 지적 f-cf4e5d6b — 실행 파일 경로를 못 찾아도(PATH 로 씀) 옛 완료 조건(세션·검증 켜기·강제 훅)대로 끝남
+  const mp = OB.obModel({ ...base, codexReady: false, contract: { harnessMode: "claude-codex", verifyMode: "always", scoutMode: "off" } });
+  ok(mp.allDone && mp.remaining === 0 && step(mp, "ob1").optional === true && step(mp, "ob1").done === false, "PATH 로 Codex 를 쓰는 정상 설정 → 끝남(참고 단계는 세지 않음)");
+  reset(); OB.renderOnboardV2({ ...base, codexReady: false, onboardDismissed: true, contract: { harnessMode: "claude-codex", verifyMode: "always", scoutMode: "off" } });
+  ok(els.onboard.style.display === "none", "그 상태에서 닫아 두면 숨은 채 그대로(다시 펼쳐지지 않음)");
+  reset(); OB.renderOnboardV2({ ...base, codexReady: false, linkedId: null, contract: { harnessMode: "claude-codex", verifyMode: "always", scoutMode: "off" } });
+  ok(els.ob1.className === "obstep info" && els.ob1.innerHTML.includes("PATH의 codex로 시도") && els.obCount.textContent === "2개 중 1개 끝남", "남은 설정이 있을 땐 참고 단계로 보임(할 일 색 아님 · 수에 안 셈) — " + els.obCount.textContent);
 }
 
 console.log("[2] 3트랙 켜짐 — 프로젝트 지도 단계");
 {
   const has = OB.obModel(base);
-  ok(has.scoutOn && has.total === 6 && has.allDone, "지도 있음 · 탐색·보강 준비 됨 → 6단계 다 끝남");
+  ok(has.scoutOn && has.total === 5 && has.allDone, "지도 있음 · 탐색·보강 준비 됨 → 5단계 다 끝남");
   const noC = OB.obModel({ ...base, mapCurrent: { source: "none" }, mapSetup: { ...base.mapSetup, consented: false } });
   const s5 = step(noC, "ob5");
   ok(!s5.done && s5.head === "아직 없어요" && s5.act && s5.act.msg === "mapConsentAsk" && s5.act.ws === "d:/w" && s5.act.lang === "ko" && s5.act.repo === "D:\\r" && s5.act.btn === "동의하고 만들기", "지도 없음 · 동의 없음 → '동의하고 만들기'(보이던 프로젝트·언어·저장소를 함께)");
@@ -79,7 +86,7 @@ console.log("[4] 3트랙 켜짐 — 의미 보강 담당(자동 실행 동의는
   const noEnrich = step(OB.obModel({ ...base, enrich: null }), "ob7");
   ok(!noEnrich.done, "자동 보강 자료를 못 읽으면 끝남으로 세지 않음");
   const all = OB.obModel({ ...base, mapCurrent: { source: "none" }, mapSetup: { ...base.mapSetup, consented: false }, scoutArm: { raw: "deepseek", eff: "self", hasKey: false, ready: true }, enrich: { consentSt: "ok", selfAuto: false, paidMode: null }, linkedId: null, contract: { ...base.contract, verifyMode: "off" } });
-  ok(all.total === 6 && all.done === 1 && all.remaining === 5, "시안 A 상황 → 6개 중 1개 끝남 · 남은 5");
+  ok(all.total === 5 && all.done === 0 && all.remaining === 5, "시안 A 상황 → 5개 중 0개 끝남 · 남은 5");
 }
 
 console.log("[5] 그리기");
@@ -88,7 +95,7 @@ console.log("[5] 그리기");
   const d = { ...base, mapCurrent: { source: "none" }, mapSetup: { consented: false, building: false, repo: 'D:\\a"b<c>', ws: 'd:/w"x', slot: "ko" }, enrich: { consentSt: "ok", selfAuto: false, paidMode: null } };
   OB.renderOnboardV2(d);
   ok(els.onboard.className === "onboard incomplete" && els.onboard.style.display === "" && els.obSteps.style.display === "" && els.obDone.style.display === "none", "남은 설정이 있으면 상자와 단계표");
-  ok(els.obTitle.textContent === "처음 설정" && els.obCount.textContent === "6개 중 4개 끝남" && els.obBar.style.width === "67%", "제목 · 진행 숫자 · 막대(" + els.obCount.textContent + " · " + els.obBar.style.width + ")");
+  ok(els.obTitle.textContent === "처음 설정" && els.obCount.textContent === "5개 중 3개 끝남" && els.obBar.style.width === "60%", "제목 · 진행 숫자 · 막대(" + els.obCount.textContent + " · " + els.obBar.style.width + ")");
   ok(els.ob5.style.display === "" && els.ob6.style.display === "" && els.ob7.style.display === "" && els.obOpt.style.display === "none" && els.obG2Tag.textContent === "켜져 있음", "3트랙 켜짐 → 3트랙 단계 보임 · 선택 안내 숨김");
   const h5 = els.ob5.innerHTML;
   ok(/obstep todo/.test(els.ob5.className) && h5.includes('data-msg="mapConsentAsk"') && h5.includes('data-ws="d:/w&quot;x"') && h5.includes('data-repo="D:\\a&quot;b&lt;c&gt;"') && h5.includes('data-lang="ko"'), "지도 버튼 — 확장 처리 메시지 · 값은 속성 안전하게(따옴표·꺾쇠)");
@@ -108,7 +115,7 @@ console.log("[5] 그리기");
   ok(els.onboard.style.display === "none" && els.obMain.style.display === "none" && els.obReopen.style.display === "none", "다 끝났고 닫음 → 상자 전체 숨김(다시 보기는 설정 → 화면)");
   reset(true);
   OB.renderOnboardV2({ ...base, linkedId: null });
-  ok(els.obTitle.textContent === "Getting started" && els.obCount.textContent === "5 of 6 done", "영문 — " + els.obCount.textContent);
+  ok(els.obTitle.textContent === "Getting started" && els.obCount.textContent === "4 of 5 done", "영문 — " + els.obCount.textContent);
 }
 
 console.log("[6] 개요 제목과 메뉴 숫자 — 같은 판정(obModel)");
@@ -139,10 +146,50 @@ console.log("[7] 확장 연결 — 개요에만 · 버튼 처리 · 동의 창 �
   ok(/const mg = ev\.target\.closest\("\[data-msg\]"\);\n    if \(mg\) \{ mg\.disabled = true; vscode\.postMessage\(\{type:mg\.getAttribute\("data-msg"\), ws:mg\.getAttribute\("data-ws"\)\|\|undefined, lang:mg\.getAttribute\("data-lang"\)\|\|undefined, repo:mg\.getAttribute\("data-repo"\)\|\|undefined\}\); return; \}/.test(src), "확장 처리 버튼 — 보이던 프로젝트·언어·저장소를 실어 보냄 · 두 번 못 누름");
   ok(/m\?\.type === "mapConsentAsk"\) \{ const wsC = boundCardWs\(m\.ws\); const lgC = wsC \? boundCardSlot\(m\.lang\) : null; if \(wsC && lgC\) startMapFromUi\(wsC, lgC, m\.repo\)/.test(src), "지도 버튼 메시지는 보이던 프로젝트·언어 칸으로만(지도 카드 공통 규칙)");
   const fn = src.slice(src.indexOf("async function startMapFromUi("), src.indexOf("// probe용 codex 실행 해석"));
-  ok(/normWs\(shownRepo\) !== normWs\(t9\.repo\)/.test(fn) && /if \(!t9\.consented\) \{\n      if \(!\(await askMapConsentExt\(t9\.repo, "onboard"\)\)\) return;/.test(fn) && /trySpawnMapBootstrap\(ws, grant\);/.test(fn), "저장소 바뀜이면 무실행 · 동의 없을 때만 동의 창(취소=무실행) · 3트랙 켤 때와 같은 지도 만들기(동의 기록은 창으로 동의한 저장소에만)");
+  ok(fn.length > 200 && /trySpawnMapBootstrap\(ws, grant, slotLang\);/.test(fn), "지도 만들기는 보이던 언어 칸으로(대상 저장소를 그 칸 계약으로)");
+  ok(/function trySpawnMapBootstrap\(ws: string, grantRepos: string\[\], slot\?: Lang\): void \{/.test(src) && /mb\.parentSignals\(ws, slot\)/.test(src) && /mb\.maybeSpawnBootstrap\(ws, slot\);/.test(src), "기동 함수가 언어 칸을 지도 준비 판정까지 넘김");
   ok(/const lead = stage === "onboard" \? tE\("정찰 대상 저장소", "The scout target repository"\) : tE\("새로 고른 정찰 대상 저장소", "The newly chosen scout target repository"\);/.test(src), "시작 안내에서 띄우는 동의 창은 '새로 고른' 없이");
   ok(/mapSetup: \(\(\) => \{\n      if \(!ws\) return null;\n      try \{\n        if \(loadContract\(ws\)\.scoutMode !== "on"\) return null;\n        const t9 = mapConsentTargetExt\(ws\);/.test(src) && /pidState\(rsd9\.pid\) !== "dead"/.test(src), "자료 mapSetup — 3트랙에서만 · 3트랙 켤 때와 같은 동의 판독 · 만드는 중=살아 있는 지도 준비");
 }
 
+(async () => {
+console.log("[8] 지도 버튼 실제 실행 — 동의 창을 기다리는 사이 언어·대상이 바뀌면 아무것도 안 함(Codex 1회차 지적 f-4eb51b23 재현)");
+{
+  const outJs = fs.readFileSync(path.join(ROOT, "out", "extension.js"), "utf8").replace(/\r\n?/g, "\n");
+  const a = outJs.indexOf("async function startMapFromUi(");
+  let i = outJs.indexOf("{", a), dep = 0; for (; i < outJs.length; i++) { if (outJs[i] === "{") dep++; else if (outJs[i] === "}" && --dep === 0) break; }
+  const body = outJs.slice(a, i + 1);
+  ok(a > 0 && body.length > 200, "(전제) 빌드된 함수 꺼냄");
+  const norm = (p) => String(p || "").replace(/\\/g, "/").toLowerCase();
+  // 상황: lang=지금 언어 칸, target[lang]=그 칸의 정찰 대상, consented=동의 여부 · dialog=창이 떠 있는 동안 일어나는 일
+  const run = async (o) => {
+    const st = { lang: "ko", target: { ko: "A", en: "B" }, consented: { A: false, B: true }, ...o.state };
+    const calls = { spawn: [], warn: [], ask: 0 };
+    const env = {
+      mapConsentTargetExt: (ws, lang) => { const r = st.target[lang]; return { repo: r, consented: !!st.consented[r] }; },
+      askMapConsentExt: async () => { calls.ask++; if (o.dialog) o.dialog(st); return o.answer !== false; },
+      trySpawnMapBootstrap: (ws, grant, slot) => calls.spawn.push({ ws, grant: grant.slice(), slot, repoBySlot: st.target[slot] }),
+      loadLangExt: () => st.lang, normWs: norm, tE: (ko) => ko,
+      vscode: { window: { showWarningMessage: (m) => calls.warn.push(m) }, commands: { executeCommand: () => {} } },
+    };
+    const f = new Function(...Object.keys(env), body + "\nreturn startMapFromUi;")(...Object.values(env));
+    await f("d:/w", o.slot || "ko", o.shown === undefined ? "A" : o.shown);
+    return calls;
+  };
+  const ok1 = await run({});
+  ok(ok1.ask === 1 && ok1.spawn.length === 1 && ok1.spawn[0].grant.join() === "A" && ok1.spawn[0].slot === "ko" && ok1.spawn[0].repoBySlot === "A", "동의 → 그 저장소에 동의 기록·그 언어 칸으로 기동(A)");
+  const lang = await run({ dialog: (st) => { st.lang = "en"; } });
+  ok(lang.spawn.length === 0 && lang.warn.length === 1, "창 대기 중 다른 창이 언어를 바꿈 → 기동 0 · 알림(재현: 종전엔 B 기동)");
+  const tgt = await run({ dialog: (st) => { st.target.ko = "B"; } });
+  ok(tgt.spawn.length === 0 && tgt.warn.length === 1, "창 대기 중 같은 칸의 정찰 대상이 A→B → 기동 0 · 알림");
+  const cancel = await run({ answer: false });
+  ok(cancel.spawn.length === 0 && cancel.warn.length === 0, "취소 → 아무것도 안 함");
+  const has = await run({ state: { consented: { A: true, B: true } } });
+  ok(has.ask === 0 && has.spawn.length === 1 && has.spawn[0].grant.length === 0 && has.spawn[0].slot === "ko", "이미 동의 → 창 없이 그 언어 칸으로 기동(동의 기록 새로 안 함)");
+  const moved = await run({ shown: "C" });
+  ok(moved.ask === 0 && moved.spawn.length === 0 && moved.warn.length === 1, "화면이 보이던 저장소와 지금 저장소가 다름 → 창도 기동도 없음");
+}
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
