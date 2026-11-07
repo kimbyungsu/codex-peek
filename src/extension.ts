@@ -10,6 +10,7 @@ import { localizeIntegrityDetail } from "./integrity-i18n";
 import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
 import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord } from "./cc-effort";
 import { parseGitLog, suggest as scopeSuggest, ScopeSuggestion } from "./scope-ledger";
+import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UiPrefs, normalizeUiPrefs, isValidUiPrefs, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
 import { maskKey, isPlausibleKey, mergeDeepseekConfig } from "./deepseek-config";
 import { observeBridgeStale, bridgeWriteStale, FileIdent } from "./bridge-stale";
 import { appendApproved, parseApprovedFromMap, normSig } from "./map-ledger";
@@ -118,36 +119,15 @@ function saveLangExt(lang: Lang): boolean {
 function tE(ko: string, en: string): string {
   return loadLangExt() === "en" ? en : ko;
 }
-// ── 화면 색상 테마(2026-08-08 · 사용자 요청): 두 색감 교차(사이드바·상단바=색A / 본문=색B) 12종 ──
-// 기본=다크 그레이 2색. 파스텔 10종은 톤앤톤이 아닌 '어울리는 두 색' 조합. colorful=기존 다색(무테마).
-// 파생색(액센트·경계·보조 글자)은 테마별 하드코딩 없이 CSS color-mix로 유도 — 목록이 단일 출처(웹뷰에 JSON 주입).
-const UI_THEMES: Array<{ id: string; ko: string; en: string; a: string; b: string; fg: string }> = [
-  // 다크: 본문(b)을 한층 더 어둡게 내리고 사이드바(a)를 밝혀 표면 대조를 벌림(대화 상자가 배경에 묻힌다는
-  // 실보고 2026-08-08 — 위젯/본문 1.09→1.32배·사이드바/본문 1.80배 실측)
-  { id: "dark", ko: "다크 그레이 (기본)", en: "Dark gray (default)", a: "#3a3f48", b: "#0f1013", fg: "#dcdee3" },
-  { id: "lavender-pink", ko: "라벤더 · 핑크", en: "Lavender · Pink", a: "#e9e4f5", b: "#ffc3cd", fg: "#3a3440" },
-  { id: "mint-cream", ko: "민트 · 크림", en: "Mint · Cream", a: "#cdeedd", b: "#fdf3cf", fg: "#31423a" },
-  { id: "sky-peach", ko: "하늘 · 피치", en: "Sky · Peach", a: "#cfe4f7", b: "#ffddc9", fg: "#33404d" },
-  { id: "butter-sage", ko: "버터 · 세이지", en: "Butter · Sage", a: "#fbeec0", b: "#d5e8cd", fg: "#45412f" },
-  { id: "rose-mist", ko: "로즈 · 안개", en: "Rose · Mist", a: "#f7d3dc", b: "#e2ebf2", fg: "#463640" },
-  { id: "lilac-lemon", ko: "라일락 · 레몬", en: "Lilac · Lemon", a: "#e6d7f5", b: "#fbf3c8", fg: "#3e3547" },
-  { id: "aqua-coral", ko: "아쿠아 · 코랄", en: "Aqua · Coral", a: "#c8eae8", b: "#ffcdbd", fg: "#31444a" },
-  { id: "blush-periwinkle", ko: "블러시 · 페리윙클", en: "Blush · Periwinkle", a: "#fcdce2", b: "#ccd7f5", fg: "#41374a" },
-  { id: "sand-seafoam", ko: "모래 · 바다거품", en: "Sand · Seafoam", a: "#f2e3cd", b: "#cfeadf", fg: "#463e30" },
-  { id: "grape-honeydew", ko: "포도 · 허니듀", en: "Grape · Honeydew", a: "#ddd0f0", b: "#e2f4d7", fg: "#3b3247" },
-  { id: "colorful", ko: "컬러풀", en: "Colorful", a: "", b: "", fg: "" },
-];
+// ── 화면 테마(목록·색 규칙은 src/ui-theme.ts · 설계 docs/UI-REDESIGN-2026-11-07.md) ──
 const UI_THEME_FILE = path.join(BRIDGE_DIR, "ui-theme.json");
-function loadUiTheme(): string {
-  try {
-    const o = JSON.parse(fs.readFileSync(UI_THEME_FILE, "utf8"));
-    if (o && UI_THEMES.some((t) => t.id === o.theme)) return String(o.theme);
-  } catch { /* 없음/손상 → 기본 */ }
-  return "dark"; // 사용자 결정: 기본은 다크 그레이 2색
+function loadUiPrefs(): UiPrefs {
+  try { return normalizeUiPrefs(JSON.parse(fs.readFileSync(UI_THEME_FILE, "utf8"))); }
+  catch { return normalizeUiPrefs(null); } // 없음/손상 → 기본(VS Code 따라가기)
 }
-function saveUiThemeExt(id: string): boolean {
-  if (!UI_THEMES.some((t) => t.id === id)) return false;
-  return atomicWrite(UI_THEME_FILE, JSON.stringify({ theme: id }));
+function saveUiPrefsExt(raw: any): boolean {
+  if (!isValidUiPrefs(raw)) return false;
+  return atomicWrite(UI_THEME_FILE, JSON.stringify(normalizeUiPrefs(raw)));
 }
 // 첫 실행 초기화: language.json이 없으면 VS Code UI 언어로 정해 '저장'까지 한다(auto를 동적으로 계속 해석하지 않고
 // 첫 실행 값 고정 — 프로젝트/창 이동 시 예측 가능, Codex 검증 권고). 이미 있으면 손대지 않음.
@@ -200,7 +180,7 @@ interface BridgeState {
   hiddenCandidates: Candidate[];
   contract: Contract;
   lang: Lang;              // 전역 언어(ko/en)
-  uiTheme: string;         // 화면 색상 테마 id(전역 ui-theme.json — 기본 "dark")
+  uiPrefs: UiPrefs;        // 화면 테마·강조색·글자 대비·줄 간격(전역 ui-theme.json)
   otherSlotRules: boolean; // 반대 언어 슬롯에만 규칙 있음(빈칸 안내)
   baseDirective: { verifyBaseline: string; transmit: string; rejudge: string; overridden: boolean; profile: string; editable: boolean }; // profile: 표시 중 문안의 실효 프로필. editable=false는 구런타임의 core 표시(코드 고정 폴백)뿐 — 편집 개방(2026-08-05) 후 정상 경로는 항상 편집 가능
   baseReadOk: boolean; // 기본 원칙(+3트랙 정찰) 오버라이드 파일 판독 신뢰(부재=정상) — false면 웹뷰가 canonical fill·잠금 해제 보류(7차 지적 2)
@@ -3354,7 +3334,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
         return { host, checklist, rules, rulesFp, summary: lib.ruleCheckSummary(ws, host, rulesFp, rules.length, 30) };
       } catch { return null; }
     })(),
-    uiTheme: loadUiTheme(),
+    uiPrefs: loadUiPrefs(),
     baseAvailable: bridgeLib() !== null,
     permissionMode: activePermissionMode(ws),
     codexReady: !!resolveCodexPathForBridge(),
@@ -5841,9 +5821,9 @@ class Dashboard {
           this.post();
           this.panel?.webview.postMessage({ type: "saveResult", target: "deepseek", ok });
         }
-        if (m?.type === "saveUiTheme" && typeof m.theme === "string") {
-          // 화면 색상 테마 — 전역 파일 저장(모든 창 공유). 웹뷰가 즉시 적용하므로 응답은 state 재푸시로 충분.
-          saveUiThemeExt(m.theme);
+        if (m?.type === "saveUiTheme") {
+          // 화면 테마 — 전역 파일 저장(모든 창 공유). 웹뷰가 즉시 적용하므로 응답은 state 재푸시로 충분.
+          saveUiPrefsExt(m);
           this.post();
           return;
         }
@@ -6138,7 +6118,7 @@ class Dashboard {
 <style>
   body{margin:0;color:var(--vscode-foreground);background:var(--vscode-editor-background);font-family:var(--vscode-font-family);font-size:var(--vscode-font-size);
     /* [판정 의미색 고정 2026-08-17 사용자 결정] 통계의 판정 4색은 테마 무관 — body(테마 간접층 밖)에서
-       VS Code 원색을 '캡처'해 두면 .app.themed가 charts-* 를 재정의해도 이 값은 원색으로 남는다
+       VS Code 원색을 '캡처'해 두면 .app 이 charts-* 를 다시 이어도 이 값은 원색으로 남는다
        (커스텀 속성은 선언 요소에서 치환된 계산값이 상속됨). 컬러풀과 전 테마가 같은 판정색을 보게 됨.
        빨강을 재정의 안 하는 기존 '위험 신호 원색 유지' 원칙을 통과·보완·보류까지 확장한 것. */
     --chPass:var(--vscode-charts-green,#89d185);--chNotes:var(--vscode-charts-yellow,#d7ba7d);--chHold:var(--vscode-charts-orange,#d18616);--chFail:var(--vscode-charts-red,#f14c4c)}
@@ -6148,8 +6128,8 @@ class Dashboard {
   h1 .sub{font-size:12px;font-weight:400;color:var(--vscode-descriptionForeground)}
   /* 워드마크: 파랑(Claude)→초록(Codex) 그라데이션 사각 — 이모지 대신 */
   .brand{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--vscode-charts-blue),var(--vscode-charts-green));flex:none;box-shadow:0 2px 8px color-mix(in srgb,var(--vscode-charts-blue) 32%,transparent)}
-  h2{font-size:15.5px;font-weight:800;margin:28px 0 11px;color:var(--vscode-foreground);display:flex;align-items:center;gap:9px;letter-spacing:.2px}
-  h2 .sub2,summary.sec .sub2{font-size:11px;font-weight:400;color:var(--vscode-descriptionForeground);letter-spacing:0}
+  h2{font-size:14px;font-weight:800;margin:28px 0 11px;color:var(--vscode-foreground);display:flex;align-items:center;gap:9px;letter-spacing:.2px}
+  h2 .sub2,summary.sec .sub2{font-size:12px;font-weight:400;color:var(--vscode-descriptionForeground);letter-spacing:0}
   /* 섹션 헤더: 의미색 틴트 배경 + 두꺼운 좌측 악센트로 또렷하게(파랑=Claude · 초록=Codex/검증 · 보라=공통/기본). */
   h2.sec{--accent:var(--vscode-charts-purple);margin:34px 0 12px;padding:11px 16px;border:1px solid color-mix(in srgb,var(--accent) 28%,var(--vscode-panel-border));border-left:5px solid var(--accent);border-radius:10px;background:color-mix(in srgb,var(--accent) 11%,var(--vscode-sideBar-background));box-shadow:0 1px 2px rgba(0,0,0,.06);flex-wrap:wrap}
   h2.sec.claude{--accent:var(--vscode-charts-blue)}
@@ -6161,16 +6141,16 @@ class Dashboard {
   h2.sec.accent-teal{--accent:#4ec9b0}
   h2.sec.accent-rose{--accent:#d18fb0}
   h2.sec::before{display:none}
-  summary.sec{font-size:15.5px;font-weight:800;color:var(--vscode-foreground);display:flex;align-items:center;gap:9px;letter-spacing:.2px;--accent:#d18fb0;margin:34px 0 12px;padding:11px 16px;border:1px solid color-mix(in srgb,var(--accent) 28%,var(--vscode-panel-border));border-left:5px solid var(--accent);border-radius:10px;background:color-mix(in srgb,var(--accent) 11%,var(--vscode-sideBar-background));box-shadow:0 1px 2px rgba(0,0,0,.06);flex-wrap:wrap;cursor:pointer;list-style:none;user-select:none}
+  summary.sec{font-size:14px;font-weight:800;color:var(--vscode-foreground);display:flex;align-items:center;gap:9px;letter-spacing:.2px;--accent:#d18fb0;margin:34px 0 12px;padding:11px 16px;border:1px solid color-mix(in srgb,var(--accent) 28%,var(--vscode-panel-border));border-left:5px solid var(--accent);border-radius:10px;background:color-mix(in srgb,var(--accent) 11%,var(--vscode-sideBar-background));box-shadow:0 1px 2px rgba(0,0,0,.06);flex-wrap:wrap;cursor:pointer;list-style:none;user-select:none}
   summary.sec::-webkit-details-marker{display:none}
   details.backlog-fold>summary.sec::after{content:"▸";margin-left:auto;color:var(--vscode-descriptionForeground)}
   details.backlog-fold[open]>summary.sec::after{content:"▾"}
-  .hint{font-size:11px;color:var(--vscode-descriptionForeground);margin:4px 0 0 22px;line-height:1.5}
+  .hint{font-size:12px;color:var(--vscode-descriptionForeground);margin:4px 0 0 22px;line-height:1.5}
   .hint code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background,var(--vscode-panel-border));padding:0 4px;border-radius:3px}
   .hint .ic{cursor:help;border-bottom:1px dotted currentColor;white-space:nowrap}
   /* 규칙 입력 메타 칩(선택·형식·비움) */
   .rulemeta{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
-  .rchip{font-size:10px;color:var(--vscode-descriptionForeground);border:1px solid var(--vscode-panel-border);border-radius:999px;padding:1px 8px;white-space:nowrap}
+  .rchip{font-size:12px;color:var(--vscode-descriptionForeground);border:1px solid var(--vscode-panel-border);border-radius:999px;padding:1px 8px;white-space:nowrap}
   .rchip.opt{color:var(--vscode-charts-blue);border-color:var(--vscode-charts-blue);font-weight:700}
   .card{border:1px solid var(--vscode-panel-border);border-radius:10px;padding:16px 18px;background:var(--vscode-sideBar-background);margin-bottom:18px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
   .muted{color:var(--vscode-descriptionForeground);font-size:12px}
@@ -6180,7 +6160,7 @@ class Dashboard {
   .langbtn:hover{color:var(--vscode-foreground)}
   .langbtn.on{color:#fff;background:var(--vscode-charts-purple)}
   .modebar{display:flex;align-items:center;gap:8px;margin:-5px 0 16px;padding:6px;border:1px solid var(--vscode-panel-border);border-radius:10px;background:var(--vscode-sideBar-background)}
-  .modebar .ml{font-size:10.5px;color:var(--vscode-descriptionForeground);padding-left:5px}
+  .modebar .ml{font-size:12px;color:var(--vscode-descriptionForeground);padding-left:5px}
   .modebtn{flex:1;background:transparent;border:1px solid transparent;color:var(--vscode-descriptionForeground);padding:7px 10px;border-radius:7px;font-weight:650;cursor:pointer}
   .modebtn.on{background:var(--vscode-editor-background);border-color:var(--vscode-charts-blue);color:var(--vscode-foreground)}
   .tabbtn{background:none;border:none;color:var(--vscode-descriptionForeground);padding:8px 18px;cursor:pointer;font-size:13px;border-radius:7px;font-weight:600;display:flex;align-items:center;gap:6px;transition:background .12s}
@@ -6195,103 +6175,18 @@ class Dashboard {
   .sidebar{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;padding:14px 8px 10px;background:var(--vscode-sideBar-background);border-right:1px solid var(--vscode-panel-border)}
   .sb-brandrow{display:flex;align-items:center;gap:9px;padding:2px 8px 12px;border-bottom:1px solid var(--vscode-panel-border);margin-bottom:6px}
   .sb-brandrow b{font-size:13px;white-space:nowrap}
-  .navgroup{font-size:9.5px;color:var(--vscode-descriptionForeground);text-transform:uppercase;letter-spacing:.08em;margin:10px 8px 3px;white-space:nowrap}
+  .navgroup{font-size:12px;color:var(--vscode-descriptionForeground);text-transform:uppercase;letter-spacing:.08em;margin:10px 8px 3px;white-space:nowrap}
   .sidebar .tabbtn{width:100%;justify-content:flex-start;padding:8px 10px;white-space:nowrap;overflow:hidden;box-sizing:border-box}
   .sb-ico{width:18px;text-align:center;flex:none}
   .sb-foot{margin-top:auto;padding-top:8px;border-top:1px solid var(--vscode-panel-border)}
-  #sbToggle{width:100%;background:none;border:none;color:var(--vscode-descriptionForeground);padding:6px 10px;border-radius:7px;cursor:pointer;font-size:11px;text-align:left;white-space:nowrap}
+  #sbToggle{width:100%;background:none;border:none;color:var(--vscode-descriptionForeground);padding:6px 10px;border-radius:7px;cursor:pointer;font-size:12px;text-align:left;white-space:nowrap}
   #sbToggle:hover{color:var(--vscode-foreground);background:var(--vscode-editorWidget-background)}
   .app.rail .navgroup,.app.rail .sb-brandrow b,.app.rail .sb-label{display:none}
-  /* 색상 테마(12종 · 2026-08-08): 두 색감 교차 — 사이드바·상단바=색A, 본문=색B. colorful=무테마(기존 다색 유지).
-     구조 변경 없이 색만 갈아입힌다: 화면 전체가 쓰는 vscode 변수들을 .app.themed 범위에서 재정의(간접층).
-     파생값(액센트·경계·보조 글자·입력창)은 테마별 하드코딩 없이 color-mix로 유도. 경고·오류의 빨강 계열은
-     어느 테마에서도 원색 유지(위험 신호를 톤에 묻지 않음). */
-  .app.themed{
-    --tLine:color-mix(in srgb,var(--tFg) 16%,transparent);
-    /* 보조 글자: 64%는 파스텔 배너·연한 표면에서 2.9~3.4:1(blocker 실측) — 86%=4표면(본문·사이드바·위젯·경보 배너) 최악 4.73:1 */
-    --tMuted:color-mix(in srgb,var(--tFg) 86%,var(--tB));
-    --tWidget:color-mix(in srgb,var(--tA) 55%,var(--tB));
-    --tField:color-mix(in srgb,var(--tB) 72%,var(--tA));
-    /* 액센트는 fg 쪽으로 깊게(12%만 원색) — 25%도 파스텔 6종이 4.5:1 미달(검증 재실측 blocker).
-       12%는 12테마 전부에서 최악 5.27:1(aqua-coral · tB/tA 두 표면 대비 모두 포함한 보수 계산)로 AA 여유 통과. */
-    --tAccA:color-mix(in srgb,var(--tA) 12%,var(--tFg));
-    --tAccB:color-mix(in srgb,var(--tB) 12%,var(--tFg));
-    --vscode-foreground:var(--tFg);
-    --vscode-editor-background:var(--tB);
-    --vscode-sideBar-background:var(--tA);
-    --vscode-editorWidget-background:var(--tWidget);
-    --vscode-panel-border:var(--tLine);
-    --vscode-descriptionForeground:var(--tMuted);
-    --vscode-charts-blue:var(--tAccA);
-    --vscode-charts-green:var(--tAccB);
-    --vscode-charts-purple:var(--tAccA);
-    --vscode-charts-orange:var(--tAccB);
-    --vscode-charts-yellow:var(--tAccA);
-    --vscode-textLink-foreground:var(--tAccA);
-    --vscode-focusBorder:var(--tAccA);
-    --vscode-input-background:var(--tField);
-    --vscode-input-foreground:var(--tFg);
-    --vscode-input-border:var(--tLine);
-    --vscode-dropdown-background:var(--tField);
-    --vscode-dropdown-foreground:var(--tFg);
-    --vscode-dropdown-border:var(--tLine);
-    --vscode-button-background:var(--tAccA);
-    --vscode-button-foreground:var(--tB);
-    --vscode-button-secondaryBackground:var(--tWidget);
-    --vscode-button-secondaryForeground:var(--tFg);
-    --vscode-textCodeBlock-background:var(--tField);
-    --vscode-textBlockQuote-background:var(--tField);
-    --vscode-inputOption-activeBackground:var(--tWidget);
-    color:var(--tFg);background:var(--tB);
-  }
-  /* '사이드바·상단바=색A' 계약 명시 — 상단바 기본 배경(editorWidget=A/B 혼합)을 A로 직접 결속(검증 blocker) */
-  .app.themed .topbar{background:var(--tA)}
-  /* 고정 hex 액센트(teal·rose)도 테마 두 색으로 수렴 — colorful에서만 원색 */
-  .app.themed h2.sec.accent-teal{--accent:var(--tAccB)}
-  .app.themed h2.sec.accent-rose,.app.themed summary.sec{--accent:var(--tAccA)}
-  /* 전달 말풍선: 액센트 배경+고정 흰 글자는 다크(밝은 액센트)에서 글자 실종(실보고) — 글자=본문색으로 결속(대비 기측정 ≥5.27:1) */
-  .app.themed .umsg{background:var(--tAccA);color:var(--tB)}
-  /* 판정 표시(통과·보완·보류·실패)는 어느 테마에서든 컬러풀과 같은 의미색으로(사용자 결정 2026-08-08).
-     칩=채움형(고정 색 배경+고정 글자색)이라 테마 표면과 무관하게 대비가 상수로 보장된다(쌍별 실측 ≥4.6:1). */
-  .app.themed .vchip.pass{color:#fff;background:#1f7a44;border-color:transparent}
-  .app.themed .vchip.notes{color:#1c1c1c;background:#d4a70a;border-color:transparent}
-  .app.themed .vchip.inconc{color:#fff;background:#a85715;border-color:transparent}
-  .app.themed .vchip.fail{color:#fff;background:#b8321f;border-color:transparent}
-  .app.themed .vmsg.pass{border-left-color:#1f7a44}
-  .app.themed .vmsg.notes{border-left-color:#d4a70a}
-  .app.themed .vmsg.inconc{border-left-color:#a85715}
-  .app.themed .vmsg.fail{border-left-color:#b8321f}
-  /* 라이브 스트립의 고정 상태색(#3a9·#a73·#58f)도 두 색 파생으로 수렴 — 빨강(incomplete)만 원색 유지 */
-  .app.themed .lsarrow.tocodex,.app.themed .lschip.codex-gen,.app.themed .lschip.codex-req,.app.themed .lschip.done{color:var(--tAccB)}
-  .app.themed .lsarrow.toclaude,.app.themed .lschip.rejudge{color:var(--tAccA)}
-  .app.themed .lschip.claude{color:var(--tAccA)}
-  /* 이모지: 원색 유지(무채색은 흐릿하다는 실사용 피드백으로 철회) — 가독성은 활성 알약·배경 대비가 담당 */
-  .app.themed .tabbtn.active{color:var(--tB);background:var(--tAccA);box-shadow:none}
-  /* 경보 배너: VS Code 다크 값 배경은 파스텔 위에서 '어두운 상자에 어두운 글자'(실보고) — 테마 본문색에
-     의미색을 살짝 섞은 밝은 면+의미색 테두리로 재구성. 심각도 구분 유지(사용자 지적 2026-08-10):
-     오류(err)=빨강 / 경고(warn·근거의심 등)=주황 — .warn 변형은 더 높은 특이도(네 클래스 선택자)로 기본 .integrity.warn을 확실히 이김. */
-  .app.themed .integrity{background:color-mix(in srgb,#d44 9%,var(--tB));border-color:#d44;border-left-color:#d44}
-  .app.themed .integrity.warn{background:color-mix(in srgb,#c90 12%,var(--tB));border-color:#b8860b;border-left-color:#b8860b}
-  .app.themed .integrity.note{background:color-mix(in srgb,#4a90d9 10%,var(--tB));border-color:#4a90d9;border-left-color:#4a90d9}
-  /* 버튼 톤(실보고): 보조 버튼('고급설정 열기'·'다시 점검' 등)은 상자 테두리가 아니라 글자색이 액센트여야 자연스럽다 */
-  /* §4 (가) · D-3: 글자색 액센트는 유지하되 위젯 면 배경+글자색 40% 테두리로 평소에도 버튼으로 보이게(배경 투명+16% 테두리는 글자처럼 보였다) */
-  .app.themed button.secondary{background:var(--tWidget);border:1px solid color-mix(in srgb,var(--tFg) 40%,transparent);box-shadow:none;color:var(--tAccA);font-weight:600}
-  .app.themed button.secondary:hover{background:var(--tField);border-color:var(--tAccA)}
-  /* 언어 세그: 보라 고정칠+흰 글자 → 액센트B 채움+본문색 글자(다크 테마에서 흰 글자 대비 붕괴 방지) */
-  .app.themed .langbtn{color:var(--tMuted)}
-  .app.themed .langbtn.on{color:var(--tB);background:var(--tAccB)}
-  /* 테마 선택 카드(관리 패널) */
-  .theme-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:9px;margin-top:8px}
-  .thbtn{display:flex;flex-direction:column;align-items:center;gap:5px;background:none;border:1px solid var(--vscode-panel-border);border-radius:9px;padding:8px 6px;cursor:pointer;color:var(--vscode-foreground)}
-  .thbtn:hover{border-color:var(--vscode-charts-blue)}
-  .thbtn.on{border-color:var(--vscode-charts-blue);box-shadow:0 0 0 1px var(--vscode-charts-blue)}
-  .thsw{width:56px;height:30px;border-radius:6px;border:1px solid rgba(0,0,0,.18)}
-  .thname{font-size:10px;text-align:center;line-height:1.3}
-  .nav-badge{margin-left:auto;min-width:18px;padding:1px 6px;border-radius:999px;background:var(--vscode-charts-orange);color:#fff;font-size:10px;text-align:center;font-weight:700}
+  .nav-badge{margin-left:auto;min-width:18px;padding:1px 6px;border-radius:999px;background:var(--vscode-charts-orange);color:#fff;font-size:12px;text-align:center;font-weight:700}
   .app.rail .nav-badge{display:none !important}
-  .ov-sm{font-size:15px !important;line-height:1.35 !important}
+  .ov-sm{font-size:14px !important;line-height:1.35 !important}
   .ovact{margin:4px 0}
-  .ovact.relaxed button{color:var(--vscode-descriptionForeground);font-size:11px}
+  .ovact.relaxed button{color:var(--vscode-descriptionForeground);font-size:12px}
   .ovline{font-size:12px;padding:3px 0;border-bottom:1px dashed var(--vscode-panel-border)}
   .ovline:last-child{border-bottom:0}
   .app.rail .sidebar .tabbtn{justify-content:center;padding:8px 6px}
@@ -6320,8 +6215,8 @@ class Dashboard {
   .stat-card.s-green{--accent:var(--vscode-charts-green)}
   .stat-card.s-orange{--accent:var(--vscode-charts-orange)}
   .stat-card.s-purple{--accent:var(--vscode-charts-purple)}
-  .stat-num{font-size:26px;font-weight:800;color:var(--accent,var(--vscode-charts-blue));line-height:1.1}
-  .stat-lbl{font-size:11px;color:var(--vscode-descriptionForeground);margin-top:5px}
+  .stat-num{font-size:20px;font-weight:800;color:var(--accent,var(--vscode-charts-blue));line-height:1.1}
+  .stat-lbl{font-size:12px;color:var(--vscode-descriptionForeground);margin-top:5px}
   .map-ops-card{margin:10px 0 14px;padding:14px 16px;border:1px solid var(--vscode-panel-border);border-radius:10px;background:var(--vscode-editor-background)}
   .map-ops-card h4{margin:0 0 10px;font-size:13px;color:var(--vscode-foreground)}
   .map-ops-lines{display:flex;flex-direction:column;gap:7px}
@@ -6334,9 +6229,9 @@ class Dashboard {
   .map-ops-detail .muted{margin-top:6px}
   .stat-chart{display:flex;gap:22px;align-items:center;flex-wrap:wrap;margin:10px 0 14px;padding:14px 16px;border:1px solid var(--vscode-panel-border);border-radius:10px;background:var(--vscode-editor-background)}
   .chart-h{font-size:14px;font-weight:800;color:var(--vscode-foreground);margin:4px 0 14px;padding:6px 12px 6px 13px;border-left:4px solid var(--vscode-charts-blue);background:color-mix(in srgb,var(--vscode-charts-blue) 9%,var(--vscode-editorWidget-background));border-radius:0 7px 7px 0;line-height:1.45}
-  .chart-h .muted{font-weight:400;font-size:11px}
+  .chart-h .muted{font-weight:400;font-size:12px}
   .donut-wrap{position:relative;width:140px;height:140px}
-  .donut-center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:var(--vscode-foreground);pointer-events:none}
+  .donut-center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:var(--vscode-foreground);pointer-events:none}
   .legend{display:flex;flex-direction:column;gap:7px}
   .leg-item{font-size:12px;color:var(--vscode-descriptionForeground);display:flex;align-items:center;gap:8px}
   .leg-dot{width:11px;height:11px;border-radius:3px;flex:none}
@@ -6348,16 +6243,16 @@ class Dashboard {
   .tseg{width:100%}
   .tseg.tpass{background:var(--vscode-charts-green)}
   .tseg.tfail{background:var(--vscode-charts-orange)}
-  .tbar-lbl{font-size:9px;color:var(--vscode-descriptionForeground);white-space:nowrap}
+  .tbar-lbl{font-size:12px;color:var(--vscode-descriptionForeground);white-space:nowrap}
   .heatmap{display:flex;flex-direction:column;gap:2px;margin-top:4px}
   .heat-row{display:flex;gap:2px;align-items:center}
-  .heat-day{font-size:10px;color:var(--vscode-descriptionForeground);width:18px;flex:none;text-align:center}
+  .heat-day{font-size:12px;color:var(--vscode-descriptionForeground);width:18px;flex:none;text-align:center}
   .heat-cell{flex:1;aspect-ratio:1;border-radius:2px;min-width:0;border:1px solid color-mix(in srgb,var(--vscode-panel-border) 50%,transparent)}
-  .heat-legend{display:flex;align-items:center;gap:4px;margin-top:9px;font-size:10px;color:var(--vscode-descriptionForeground)}
+  .heat-legend{display:flex;align-items:center;gap:4px;margin-top:9px;font-size:12px;color:var(--vscode-descriptionForeground)}
   .heat-legend .hl{width:15px;height:15px;border-radius:3px;border:1px solid color-mix(in srgb,var(--vscode-panel-border) 50%,transparent)}
   .heat-legend .hl-t{margin:0 4px}
   .heat-head{margin-bottom:3px}
-  .heat-hh{flex:1;min-width:0;font-size:9px;color:var(--vscode-descriptionForeground);text-align:left;line-height:1}
+  .heat-hh{flex:1;min-width:0;font-size:12px;color:var(--vscode-descriptionForeground);text-align:left;line-height:1}
   #donutLegend{flex:1;min-width:210px}
   .vrow{display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0}
   .vlbl{width:78px;flex:none;color:var(--vscode-foreground)}
@@ -6365,10 +6260,10 @@ class Dashboard {
   .vbar-fill{display:block;height:100%;border-radius:4px}
   .vnum{width:62px;text-align:right;flex:none;font-variant-numeric:tabular-nums;color:var(--vscode-foreground);font-weight:600;white-space:nowrap}
   .vmiss{margin-top:8px;padding-top:8px;border-top:1px dashed var(--vscode-panel-border)}
-  .vmiss-note{flex:1;font-size:11px;color:var(--vscode-descriptionForeground)}
+  .vmiss-note{flex:1;font-size:12px;color:var(--vscode-descriptionForeground)}
   .vlbl-wide{width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .vnum-wide{width:auto;min-width:86px;padding-left:8px;white-space:nowrap}
-  .id{font-family:var(--vscode-editor-font-family);font-size:11px;color:var(--vscode-descriptionForeground);word-break:break-all}
+  .id{font-family:var(--vscode-editor-font-family);font-size:12px;color:var(--vscode-descriptionForeground);word-break:break-all}
   .role{font-weight:600;font-size:12px;margin:8px 0 3px;color:var(--vscode-descriptionForeground)}
   .text{white-space:pre-wrap;overflow-wrap:anywhere}
   button{color:var(--vscode-button-foreground);background:var(--vscode-button-background);border:0;border-radius:5px;padding:5px 12px;cursor:pointer;font:inherit}
@@ -6379,15 +6274,15 @@ class Dashboard {
   /* 히어로: Claude ⇄ Codex */
   .hero{display:flex;align-items:stretch;gap:10px;margin-bottom:16px}
   .agent{flex:1;text-align:center;padding:16px 10px;border-radius:11px;border:1px solid var(--vscode-panel-border);background:var(--vscode-editor-background);box-shadow:0 1px 3px rgba(0,0,0,.07)}
-  .agent .emo{font-size:30px;line-height:1}
+  .agent .emo{font-size:24px;line-height:1}
   .agent .nm{font-weight:700;margin-top:6px}
-  .agent .ro{font-size:11px;color:var(--vscode-descriptionForeground);margin-top:2px}
+  .agent .ro{font-size:12px;color:var(--vscode-descriptionForeground);margin-top:2px}
   .agent.claude{border-color:var(--vscode-charts-blue);background:color-mix(in srgb,var(--vscode-charts-blue) 6%,var(--vscode-editor-background))}
   .agent.codex{border-color:var(--vscode-charts-green);background:color-mix(in srgb,var(--vscode-charts-green) 6%,var(--vscode-editor-background))}
   .link{flex:0 0 108px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
   .link .bar{width:100%;height:3px;border-radius:2px;background:var(--vscode-panel-border)}
-  .link .emo{font-size:11px;line-height:1;color:var(--vscode-panel-border)}
-  .link .st{font-size:11px;color:var(--vscode-descriptionForeground)}
+  .link .emo{font-size:12px;line-height:1;color:var(--vscode-panel-border)}
+  .link .st{font-size:12px;color:var(--vscode-descriptionForeground)}
   .link.on .bar{background:var(--vscode-charts-green)}
   .link.on .emo{color:var(--vscode-charts-green)}
   .link.on .st{color:var(--vscode-charts-green);font-weight:600}
@@ -6400,7 +6295,7 @@ class Dashboard {
   .integrity .ih{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700}
   .integrity ul{margin:8px 0 0;padding-left:18px}
   .integrity li{font-size:12px;margin:3px 0;color:var(--vscode-foreground)}
-  .integrity .when{color:var(--vscode-descriptionForeground);font-size:11px}
+  .integrity .when{color:var(--vscode-descriptionForeground);font-size:12px}
   .integrity button{cursor:pointer}
   /* 심각도 색점(이모지 대신) — 빨강=검증미완, 주황=근거의심 */
   .sevdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:middle;flex:none}
@@ -6416,23 +6311,23 @@ class Dashboard {
   .lsstage{text-align:center;margin-top:8px;font-size:12px}
   .lschip{display:inline-block;padding:3px 11px;border-radius:999px;font-weight:600;border:1px solid currentColor}
   .lschip.codex-gen,.lschip.codex-req{color:#3a9}.lschip.rejudge{color:#a73}.lschip.claude{color:#58f}.lschip.incomplete{color:#d44}.lschip.done{color:#3a9}
-  .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid currentColor}
-  .pfm{display:inline-flex;gap:4px;align-items:baseline;padding:1px 8px;border-radius:999px;border:1px solid var(--vscode-panel-border);font-size:10.5px;margin:1px 4px 1px 0;white-space:nowrap}
-  .pfm b{font-size:11.5px;font-variant-numeric:tabular-nums}
+  .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid currentColor}
+  .pfm{display:inline-flex;gap:4px;align-items:baseline;padding:1px 8px;border-radius:999px;border:1px solid var(--vscode-panel-border);font-size:12px;margin:1px 4px 1px 0;white-space:nowrap}
+  .pfm b{font-size:12px;font-variant-numeric:tabular-nums}
   .pfm.z{opacity:.45}
   .pfm.bad{border-color:var(--vscode-charts-red);color:var(--vscode-charts-red)}
   .pfm.warn{border-color:var(--vscode-charts-orange);color:var(--vscode-charts-orange)}
   .pfm.note{border-color:var(--vscode-charts-yellow,#d7ba7d);color:var(--vscode-charts-yellow,#d7ba7d)}
   .pfm.okc{border-color:var(--vscode-charts-green);color:var(--vscode-charts-green)}
   .hfgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 4px}
-  .hfcol{border:1px solid var(--vscode-panel-border);border-left:4px solid var(--hfa,var(--vscode-charts-green));border-radius:8px;padding:8px 10px;background:color-mix(in srgb,var(--hfa,var(--vscode-charts-green)) 6%,transparent);font-size:11.5px;line-height:1.5}
+  .hfcol{border:1px solid var(--vscode-panel-border);border-left:4px solid var(--hfa,var(--vscode-charts-green));border-radius:8px;padding:8px 10px;background:color-mix(in srgb,var(--hfa,var(--vscode-charts-green)) 6%,transparent);font-size:12px;line-height:1.5}
   .hfcol.core{--hfa:var(--vscode-charts-orange)}
   .hfcol .hfhead{font-weight:700;color:var(--hfa);margin-bottom:2px}
-  .ftag{display:inline-block;padding:0 6px;border-radius:4px;font-size:10px;font-weight:700;border:1px solid currentColor;margin:0 3px 0 6px}
+  .ftag{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;font-weight:700;border:1px solid currentColor;margin:0 3px 0 6px}
   .ftag.warn{color:var(--vscode-charts-orange)} .ftag.note{color:var(--vscode-charts-yellow,#d7ba7d)} .ftag.bl{color:var(--vscode-descriptionForeground)}
-  details.hintfold{margin:3px 0 6px} details.hintfold summary{cursor:pointer;font-size:11px;color:var(--vscode-textLink-foreground);list-style:none;user-select:none}
+  details.hintfold{margin:3px 0 6px} details.hintfold summary{cursor:pointer;font-size:12px;color:var(--vscode-textLink-foreground);list-style:none;user-select:none}
   details.hintfold summary::before{content:"▸ "} details.hintfold[open] summary::before{content:"▾ "}
-  .wschip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid var(--vscode-charts-orange);color:var(--vscode-charts-orange)}
+  .wschip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:6px;font-size:12px;font-weight:600;border:1px solid var(--vscode-charts-orange);color:var(--vscode-charts-orange)}
   .b-off{color:var(--vscode-descriptionForeground)}
   .b-code{color:var(--vscode-charts-blue)}
   .b-plancode{color:var(--vscode-charts-purple)}
@@ -6467,8 +6362,8 @@ class Dashboard {
   .agent.scout{border-color:var(--vscode-charts-purple);background:color-mix(in srgb,var(--vscode-charts-purple) 6%,var(--vscode-editor-background));flex:0 0 auto;padding:16px 14px}
   /* 검증 모드 세그먼트 토글 */
   .seg{display:inline-flex;flex-wrap:wrap;max-width:100%;border:1px solid var(--vscode-panel-border);border-radius:7px;overflow:hidden;margin-left:8px;vertical-align:middle}
-  .seg button{background:transparent;color:var(--vscode-foreground);border:0;border-right:1px solid var(--vscode-panel-border);padding:5px 11px;font-size:11px;cursor:pointer;border-radius:0;display:inline-flex;flex-direction:column;align-items:center;gap:1px;line-height:1.25}
-  .seg button small{font-size:9px;font-weight:400;opacity:.72}
+  .seg button{background:transparent;color:var(--vscode-foreground);border:0;border-right:1px solid var(--vscode-panel-border);padding:5px 11px;font-size:12px;cursor:pointer;border-radius:0;display:inline-flex;flex-direction:column;align-items:center;gap:1px;line-height:1.25}
+  .seg button small{font-size:12px;font-weight:400;opacity:.72}
   .seg button:last-child{border-right:0}
   .seg button.on{background:var(--vscode-charts-orange);color:#fff;font-weight:700}
   .seg button.on small{opacity:.92}
@@ -6477,34 +6372,34 @@ class Dashboard {
   .mled.calm{border-left-color:var(--vscode-charts-green)}
   .mledchips{display:flex;gap:8px;margin:6px 0 8px;flex-wrap:wrap}
   .mchip{display:flex;flex-direction:column;align-items:center;min-width:64px;padding:5px 10px;border-radius:6px;background:var(--vscode-editorWidget-background);border:1px solid var(--vscode-panel-border)}
-  .mchip b{font-size:16px;line-height:1.2}
-  .mchip span{font-size:10px;opacity:.75}
+  .mchip b{font-size:14px;line-height:1.2}
+  .mchip span{font-size:12px;opacity:.75}
   .mchip.hot{border-color:var(--vscode-charts-orange)} .mchip.hot b{color:var(--vscode-charts-orange)}
   .mchip.ok b{color:var(--vscode-charts-green)} .mchip.no b{opacity:.65}
   .mlrow{display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-top:1px dashed var(--vscode-panel-border)} /* ⚠ 'mrow'는 기존 설정 카드가 쓰는 전역 클래스 — 반드시 별도 이름(mlrow) */
-  .mlrow .mltxt{flex:1;min-width:0} .mlrow .mltxt .t{font-size:12px;word-break:break-all} .mlrow .mltxt .f{font-size:10px;opacity:.6;margin-top:2px}
-  .mlrow button{padding:3px 10px;font-size:11px;flex-shrink:0}
+  .mlrow .mltxt{flex:1;min-width:0} .mlrow .mltxt .t{font-size:12px;word-break:break-all} .mlrow .mltxt .f{font-size:12px;opacity:.6;margin-top:2px}
+  .mlrow button{padding:3px 10px;font-size:12px;flex-shrink:0}
   .mlactions{margin:7px 0 9px;padding:8px;border:1px solid var(--vscode-panel-border);border-radius:6px;background:var(--vscode-editorWidget-background)}
-  .mlactions .mt{font-size:11px;font-weight:700;margin-bottom:5px}.mlactions .mg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
-  .mlactions .ma{font-size:10.5px;line-height:1.4;padding:5px 6px;border-left:2px solid var(--vscode-charts-blue);background:var(--vscode-sideBar-background)}
-  .mlactions .ma b{display:block;font-size:11px}.mlactions .mf{font-size:10px;opacity:.72;margin-top:6px}
+  .mlactions .mt{font-size:12px;font-weight:700;margin-bottom:5px}.mlactions .mg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .mlactions .ma{font-size:12px;line-height:1.4;padding:5px 6px;border-left:2px solid var(--vscode-charts-blue);background:var(--vscode-sideBar-background)}
+  .mlactions .ma b{display:block;font-size:12px}.mlactions .mf{font-size:12px;opacity:.72;margin-top:6px}
   @media(max-width:650px){.mlactions .mg{grid-template-columns:1fr}}
-  .mhist{font-size:11px;padding:3px 0;word-break:break-all} .mhist .w{opacity:.6;font-size:10px}
+  .mhist{font-size:12px;padding:3px 0;word-break:break-all} .mhist .w{opacity:.6;font-size:12px}
   /* 정찰 한눈 도해 — 위쪽 검증 파이프라인과 같은 시각 문법(색 박스+화살표). 첫 화면=그림, 텍스트=접힘 원칙 */
   .rflow{display:flex;align-items:stretch;gap:6px;flex-wrap:wrap;margin:8px 0 6px}
   .rnode{flex:1;min-width:118px;border:1.5px solid var(--vscode-panel-border);border-radius:8px;padding:7px 9px;background:var(--vscode-editorWidget-background)}
   .rnode b{display:block;font-size:12px}
-  .rbdg{display:inline-block;font-size:9px;font-weight:700;padding:0 6px;border-radius:7px;border:1px solid;margin:3px 0}
-  .rmini{font-size:10.5px;opacity:.8;line-height:1.35}
-  .rarw{align-self:center;font-size:10px;opacity:.65;white-space:nowrap}
+  .rbdg{display:inline-block;font-size:12px;font-weight:700;padding:0 6px;border-radius:7px;border:1px solid;margin:3px 0}
+  .rmini{font-size:12px;opacity:.8;line-height:1.35}
+  .rarw{align-self:center;font-size:12px;opacity:.65;white-space:nowrap}
   .rlife{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:2px 0 8px}
-  .rlchip{font-size:10.5px;font-weight:700;border:1px solid var(--vscode-panel-border);border-radius:8px;padding:1px 8px;background:var(--vscode-editorWidget-background);cursor:help} /* ⚠ .rchip은 기존 규칙 메타 칩 전역 클래스 — 반드시 별도 이름(.mrow 충돌과 동일 유형 재발 방지) */
+  .rlchip{font-size:12px;font-weight:700;border:1px solid var(--vscode-panel-border);border-radius:8px;padding:1px 8px;background:var(--vscode-editorWidget-background);cursor:help} /* ⚠ .rchip은 기존 규칙 메타 칩 전역 클래스 — 반드시 별도 이름(.mrow 충돌과 동일 유형 재발 방지) */
   .rapi{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
   .rapibox{flex:1;min-width:230px;border:1.5px solid;border-radius:8px;padding:7px 10px;background:var(--vscode-editorWidget-background)}
-  .rapibox b{display:block;font-size:11.5px;margin-bottom:2px}
+  .rapibox b{display:block;font-size:12px;margin-bottom:2px}
   .rsec{border:1px solid var(--vscode-panel-border);border-radius:8px;padding:8px 11px;margin:10px 0;background:var(--vscode-editorWidget-background)}
   .rsec>details{margin:6px 0}
-  .mlb{display:inline-block;padding:1px 7px;border-radius:8px;font-size:10px;font-weight:700;border:1px solid var(--vscode-panel-border);vertical-align:middle}
+  .mlb{display:inline-block;padding:1px 7px;border-radius:8px;font-size:12px;font-weight:700;border:1px solid var(--vscode-panel-border);vertical-align:middle}
   .mlb.ok{color:var(--vscode-charts-green);border-color:var(--vscode-charts-green)}
   .mlb.hot{color:var(--vscode-charts-orange);border-color:var(--vscode-charts-orange)}
   .mlb.no{opacity:.6}
@@ -6513,7 +6408,7 @@ class Dashboard {
   .mlbl{min-width:60px;color:var(--vscode-descriptionForeground);font-size:12px}
   #mModel,#scModel{flex:1;max-width:280px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:5px;padding:5px 8px;font:inherit}
   #segReason{margin-left:0}
-  .nowbadge{font-size:10px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--vscode-charts-purple);color:var(--vscode-charts-purple)}
+  .nowbadge{font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--vscode-charts-purple);color:var(--vscode-charts-purple)}
   /* 온보딩 배너 */
   .onboard{border:1px solid var(--vscode-charts-orange);border-radius:9px;padding:12px 15px;margin:0 0 18px;background:var(--vscode-editor-background)}
   .onboard.complete{border-color:var(--vscode-charts-green)}
@@ -6521,15 +6416,15 @@ class Dashboard {
   @keyframes obpulse{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px color-mix(in srgb,var(--vscode-charts-orange) 35%,transparent)}}
   @media (prefers-reduced-motion: reduce){ .onboard.incomplete{animation:none} }
   .obhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
-  #obTitle{font-size:12.5px;font-weight:700}
-  .obclose{font-size:10.5px;padding:3px 9px}
-  .obstep{font-size:11.5px;margin:7px 0;line-height:1.5;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  #obTitle{font-size:13px;font-weight:700}
+  .obclose{font-size:12px;padding:3px 9px}
+  .obstep{font-size:12px;margin:7px 0;line-height:1.5;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   .obstep .k{font-weight:700}
   .obstep.done{color:var(--vscode-charts-green)}
-  .obstep .where{color:var(--vscode-descriptionForeground);font-size:10.5px}
-  .obgo{font-size:10px;padding:2px 9px;margin-left:2px}
+  .obstep .where{color:var(--vscode-descriptionForeground);font-size:12px}
+  .obgo{font-size:12px;padding:2px 9px;margin-left:2px}
   .obdone{font-size:12px;font-weight:600;color:var(--vscode-charts-green)}
-  .obreopen{font-size:11px;background:none;color:var(--vscode-textLink-foreground);border:0;padding:0;cursor:pointer}
+  .obreopen{font-size:12px;background:none;color:var(--vscode-textLink-foreground);border:0;padding:0;cursor:pointer}
   /* 이동 시 대상 강조 */
   .glow{animation:glowpulse 1.8s ease-out}
   @keyframes glowpulse{0%,28%{box-shadow:0 0 0 3px var(--vscode-charts-orange);border-radius:8px}100%{box-shadow:0 0 0 0 transparent}}
@@ -6543,68 +6438,68 @@ class Dashboard {
   .vmsg.fail{border-left-color:var(--vscode-charts-red)}
   .vmsg.inconc{border-left-color:var(--vscode-charts-orange)}
   .vhead{display:flex;align-items:center;gap:8px;margin-bottom:5px}
-  .vname{font-size:11px;font-weight:600;color:var(--vscode-descriptionForeground)}
-  .vchip{font-size:11px;font-weight:700;padding:1px 9px;border-radius:999px;border:1px solid currentColor}
+  .vname{font-size:12px;font-weight:600;color:var(--vscode-descriptionForeground)}
+  .vchip{font-size:12px;font-weight:700;padding:1px 9px;border-radius:999px;border:1px solid currentColor}
   .vchip.pass{color:var(--vscode-charts-green)}
   .vchip.notes{color:var(--vscode-charts-yellow)}
   .vchip.fail{color:var(--vscode-charts-red)}
   .vchip.inconc{color:var(--vscode-charts-orange)}
   .vbody{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55}
   .vbody.clip{max-height:170px;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,#000 72%,transparent)}
-  .more{margin-top:7px;font-size:11px;color:var(--vscode-textLink-foreground);background:none;border:0;padding:0;cursor:pointer}
+  .more{margin-top:7px;font-size:12px;color:var(--vscode-textLink-foreground);background:none;border:0;padding:0;cursor:pointer}
   .flash{animation:savedflash 1.3s ease-out}
   @keyframes savedflash{0%,15%{color:var(--vscode-charts-green);font-weight:700}100%{color:var(--vscode-descriptionForeground);font-weight:400}}
   button:active{transform:translateY(1px)}
   /* 한눈에 보기: Claude↔Codex 흐름 지도 */
   .flowmap{margin:8px 0 26px}
   .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
-  .fnode{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1px solid var(--vscode-panel-border);border-radius:9px;padding:9px 13px;background:var(--vscode-editor-background);text-align:center;font-size:11.5px;font-weight:600;min-width:72px}
-  .fnode small{font-weight:400;color:var(--vscode-descriptionForeground);font-size:10px}
+  .fnode{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:1px solid var(--vscode-panel-border);border-radius:9px;padding:9px 13px;background:var(--vscode-editor-background);text-align:center;font-size:12px;font-weight:600;min-width:72px}
+  .fnode small{font-weight:400;color:var(--vscode-descriptionForeground);font-size:12px}
   .fnode.rule{border-style:dashed}
   .fnode.actor.claude{border-color:var(--vscode-charts-blue)}
   .fnode.actor.codex{border-color:var(--vscode-charts-green)}
   .fnode.actor.scout{border-color:var(--vscode-charts-purple)} /* 탐색자(3트랙) — 켜졌을 때만 표시 */
-  .fnode .mono{width:26px;height:26px;border-radius:7px;font-size:11px;margin:0 0 1px}
+  .fnode .mono{width:26px;height:26px;border-radius:7px;font-size:12px;margin:0 0 1px}
   .farrow{flex:1 1 78px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-width:78px;padding:0 5px 10px}
-  .farrow .lbl{font-size:10px;line-height:1.35;text-align:center;color:var(--vscode-foreground);margin-bottom:4px}
+  .farrow .lbl{font-size:12px;line-height:1.35;text-align:center;color:var(--vscode-foreground);margin-bottom:4px}
   .farrow .ln{width:100%;height:0;border-top:2px solid var(--vscode-charts-orange);position:relative}
-  .farrow .ln::after{content:"▶";position:absolute;right:-3px;top:-8px;color:var(--vscode-charts-orange);font-size:10px;line-height:1}
+  .farrow .ln::after{content:"▶";position:absolute;right:-3px;top:-8px;color:var(--vscode-charts-orange);font-size:12px;line-height:1}
   .farrow.off .lbl{color:var(--vscode-descriptionForeground)}
   .farrow.off .ln{border-top-color:var(--vscode-panel-border);border-top-style:dashed}
   .farrow.off .ln::after{color:var(--vscode-panel-border)}
   /* 흐름 지도를 다른 섹션과 같은 카드로 통일 */
   .flowmap.card{margin:0 0 14px;padding:15px 16px}
   /* [2026-10-18] 한눈에 보기 — 줄 머리표(어느 트랙에서 도는 줄인가) + 수칙 줄(누가·어디서·어떤 모델) */
-  .fmlane{flex-basis:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;font-weight:600;color:var(--vscode-descriptionForeground);margin:0 0 6px}
+  .fmlane{flex-basis:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:600;color:var(--vscode-descriptionForeground);margin:0 0 6px}
   .fmlane .tag{font-weight:400;padding:0 7px;border-radius:999px;border:1px solid var(--vscode-panel-border)}
   .rfmap{margin-top:9px;border-top:1px dashed var(--vscode-panel-border);padding-top:9px;overflow-x:auto}
   .rfgrid{display:grid;grid-template-columns:auto minmax(70px,1fr) auto minmax(70px,1fr) auto minmax(56px,1fr) auto;row-gap:8px;align-items:stretch;min-width:600px}
   .fnode.helper{border-style:dashed;border-color:var(--vscode-charts-purple)}
   .fnode.src{font-weight:400}
   .fnode.box{border-color:var(--vscode-charts-yellow,#d7ba7d)}
-  .fnode .who{color:var(--vscode-foreground);font-size:10px}
+  .fnode .who{color:var(--vscode-foreground);font-size:12px}
   .rfstack{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:3px}
-  .rfdown{font-size:10px;text-align:center;color:var(--vscode-charts-yellow,#d7ba7d)}
-  .rflegend{font-size:10.5px;line-height:1.5;color:var(--vscode-descriptionForeground);margin-top:8px}
+  .rfdown{font-size:12px;text-align:center;color:var(--vscode-charts-yellow,#d7ba7d)}
+  .rflegend{font-size:12px;line-height:1.5;color:var(--vscode-descriptionForeground);margin-top:8px}
   /* 단계별 기본 원칙 = 사용자 규칙과 구별되는 '고정 기준'(좌측 강조 + 옅은 배경 + 배지) */
   .card.baseline{border-left:3px solid var(--vscode-charts-purple);background:var(--vscode-textBlockQuote-background,var(--vscode-sideBar-background))}
-  .fixedbadge{font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid var(--vscode-charts-purple);color:var(--vscode-charts-purple);margin-left:2px;white-space:nowrap}
+  .fixedbadge{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;border:1px solid var(--vscode-charts-purple);color:var(--vscode-charts-purple);margin-left:2px;white-space:nowrap}
   /* 카드 수신자 라벨 */
-  .to{font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:999px;border:1px solid currentColor}
+  .to{font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;border:1px solid currentColor}
   .to.claude{color:var(--vscode-charts-blue)}
   .to.codex{color:var(--vscode-charts-green)}
   /* 검증 토글 직하: '단계별 기본 원칙' 연결 패널 */
   .stagebox{margin-top:13px;border-top:1px dashed var(--vscode-panel-border);padding-top:11px}
-  .sbhead{font-size:11px;font-weight:600;margin-bottom:9px}
-  .sbrow{font-size:11.5px;margin:7px 0;line-height:1.5;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+  .sbhead{font-size:12px;font-weight:600;margin-bottom:9px}
+  .sbrow{font-size:12px;margin:7px 0;line-height:1.5;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
   .sbrow.off{opacity:.42}
   .sbmark{font-weight:700;width:11px;display:inline-block}
   .sbrow.on .sbmark{color:var(--vscode-charts-green)}
-  .sbwhy{font-size:10px;color:var(--vscode-descriptionForeground)}
-  .who2{font-size:9.5px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid currentColor}
+  .sbwhy{font-size:12px;color:var(--vscode-descriptionForeground)}
+  .who2{font-size:12px;font-weight:700;padding:1px 7px;border-radius:999px;border:1px solid currentColor}
   .who2.claude{color:var(--vscode-charts-blue)}
   .who2.codex{color:var(--vscode-charts-green)}
-  .dirtyhint{font-size:11px;color:var(--vscode-charts-orange);font-weight:600;margin-top:9px}
+  .dirtyhint{font-size:12px;color:var(--vscode-charts-orange);font-weight:600;margin-top:9px}
   /* 저장 시 바뀐 지점 펄스(배경 깜빡) */
   .flashpulse{animation:flashpulse 1.5s ease-out}
   @keyframes flashpulse{0%,22%{background:var(--vscode-charts-orange);color:#fff;border-radius:5px}100%{background:transparent}}
@@ -6612,10 +6507,11 @@ class Dashboard {
   .attnpulse{outline:2px solid var(--vscode-charts-orange);outline-offset:2px;animation:attnpulse 1s ease-in-out infinite}
   @keyframes attnpulse{0%,100%{outline-color:var(--vscode-charts-orange)}50%{outline-color:transparent}}
   @media (prefers-reduced-motion: reduce){.attnpulse{animation:none}}
+  ${uiThemeCss()}
 </style></head>
-<body><div class="app" id="appShell">
+<body><div class="app ${uiAppClass(loadUiPrefs())}" id="appShell">
 <aside class="sidebar">
-  <div class="sb-brandrow"><span class="brand"></span><b>Codex Bridge</b></div>
+  <div class="sb-brandrow"><span class="brand">${UI_LOGO_SVG}</span><b>Codex Bridge</b></div>
   <p class="navgroup">${t("운영", "Operate")}</p>
   <button type="button" class="tabbtn active" data-tab="overview"><span class="sb-ico">🏠</span><span class="sb-label">${t("개요", "Overview")}</span><span class="nav-badge" id="ovNavBadge" style="display:none" title="${t("지금 정할 것 합계 — 기한 없는 보관함 항목은 제외", "decisions needed now — parked items without a review due are excluded")}"></span></button>
   <button type="button" class="tabbtn" data-tab="verify"><span class="sb-ico">🔍</span><span class="sb-label">${t("실시간 검증", "Live Verify")}</span><span class="nav-badge" id="vNavBadge" style="display:none" title="${t("진행 중 검증의 왕복 회차/상한 — 근거 재확인(인용 되묻기) 왕복은 세지 않아요", "current verification round/cap — evidence-recheck exchanges are not counted")}"></span></button>
@@ -6639,7 +6535,7 @@ class Dashboard {
   </span>
 </header>
 <main class="shell">
-  <div id="modeSwitchNote" class="muted" style="display:none;font-size:11.5px;margin:2px 2px 10px"></div>
+  <div id="modeSwitchNote" class="muted" style="display:none;font-size:12px;margin:2px 2px 10px"></div>
   <section class="onboard" id="onboard" style="display:none">
     <button type="button" id="obReopen" class="obreopen" style="display:none">${t("시작하기 다시 보기", "Show Getting Started again")}</button>
     <div id="obMain">
@@ -6654,7 +6550,7 @@ class Dashboard {
     </div>
   </section>
 
-  <div class="top"><h1><span class="brand"></span>Codex Bridge <span class="sub" id="heroTitle">${t("Claude ⇄ Codex 자동 연결·검증", "Claude ⇄ Codex auto link & verify")}</span></h1><button id="refresh" class="secondary">${t("↻ 새로고침", "↻ Refresh")}</button></div>
+  <div class="top"><h1><span class="brand">${UI_LOGO_SVG}</span>Codex Bridge <span class="sub" id="heroTitle">${t("Claude ⇄ Codex 자동 연결·검증", "Claude ⇄ Codex auto link & verify")}</span></h1><button id="refresh" class="secondary">${t("↻ 새로고침", "↻ Refresh")}</button></div>
 
   <div id="integrityBanner" class="integrity" style="display:none"></div>
   <div id="bridgeStaleBanner" class="integrity" style="display:none"></div>
@@ -6683,7 +6579,7 @@ class Dashboard {
       <div class="rf-cell" id="rfProposals"><div class="rf-title">${t("제안함", "Proposals")}</div><div class="rf-body muted">–</div></div>
       <div class="rf-cell" id="rfCurator"><div class="rf-title">${t("정리 담당", "Curator")}</div><div class="rf-body muted">–</div></div>
     </div>
-    <div class="muted" style="font-size:11px;margin-top:6px"><button type="button" class="secondary" id="rfGoSetup" style="font-size:12px">${t("승인·편집으로 이동", "Go to approve / edit")}</button></div>
+    <div class="muted" style="font-size:12px;margin-top:6px"><button type="button" class="secondary" id="rfGoSetup" style="font-size:12px">${t("승인·편집으로 이동", "Go to approve / edit")}</button></div>
   </div>
   </div><!-- /tab-overview -->
   <div id="tab-verify" class="tab-panel">
@@ -6694,7 +6590,7 @@ class Dashboard {
     <div class="agent scout" id="heroScout" style="display:none"><div class="mono s">S</div><div class="nm">${t("탐색자", "Scout")}</div><div class="ro">${t("영향지도 · 3트랙", "impact map · 3-track")}</div><div class="ro" id="scoutActualRo" title="${t("마지막 정찰 실행(지도 생성) — 비용 장부 기준(지도 보관 30장 정리와 무관)", "last scout run (map generation) — from the usage ledger (independent of the 30-map archive pruning)")}"></div></div>
   </div>
   <div id="status" class="statusline"></div>
-  <div id="freshNote" style="font-size:10px;color:var(--vscode-descriptionForeground);margin:2px 0 4px">${t("데이터 불러오는 중… (몇 초가 지나도 안 바뀌면 이 창을 닫고 상태바에서 다시 여세요)", "Loading… (if this doesn't change within seconds, close this tab and reopen from the status bar)")}</div>
+  <div id="freshNote" style="font-size:12px;color:var(--vscode-descriptionForeground);margin:2px 0 4px">${t("데이터 불러오는 중… (몇 초가 지나도 안 바뀌면 이 창을 닫고 상태바에서 다시 여세요)", "Loading… (if this doesn't change within seconds, close this tab and reopen from the status bar)")}</div>
 
   <div id="liveStrip" class="livestrip" style="display:none">
     <div class="lsflow">
@@ -6753,7 +6649,7 @@ class Dashboard {
   <h2 class="sec claude"><span id="implRulesTitle">${t("Claude 규칙", "Claude Rules")}</span> <span class="to claude" id="implRulesTo">${t("→ Claude에게", "→ to Claude")}</span> <span class="sub2" id="implRulesDesc">${t("Claude가 지킬 행동규칙 — 검증과 별개", "Behavior rules Claude must follow — separate from verification")}</span></h2>
   <details id="movedRulesFold" class="backlog-fold" style="display:none"><summary class="sec" id="movedRulesSum"></summary><div class="card"><div class="hint">${t("이 문장들은 글로 시키지 않습니다 — 종료·판단 관문이 실제로 막고, 그 자리에서 알려줍니다.", "These sentences are no longer given as prose — the stop/judgment gates enforce them and say so on the spot.")}</div><div id="movedRulesList"></div></div></details>
   <div class="card">
-    <div class="hint" id="slotNote" style="display:none;border-left:3px solid var(--vscode-charts-purple);padding-left:10px"></div>
+    <div class="hint" id="slotNote" style="display:none"></div>
     <div class="cblock claude">
       <div class="chead">${t("규칙", "Rules")} <span class="muted" style="font-weight:400">${t("· 기본 원칙 말고, 이 프로젝트에만 필요한 것", "· not the baseline — only what this project needs")}</span></div>
       <textarea id="cClaude" rows="3" placeholder="${t("예) 이 레포에선 ○○ 라이브러리·패턴 쓰지 마라&#10;예) 보고는 기술용어 빼고 예시로 정리해라&#10;예) 플랜 모드로 쓸 때: 영향받는 호출부·마이그레이션 순서를 플랜에 포함해라", "e.g.) Do not use the ○○ library/pattern in this repo&#10;e.g.) Report with examples, not jargon&#10;e.g.) In plan mode: include affected call sites & migration order in the plan")}"></textarea>
@@ -6798,7 +6694,7 @@ class Dashboard {
     <div class="hint"><span class="ic" id="planConfirmHelp" title="${t("플랜 확정 = 플랜 모드(shift+Tab)에서 세운 계획을 확정·제출하는 그 턴(ExitPlanMode). 플랜 모드 '내내'가 아니라 확정하는 '순간'이에요. '플랜 확정/코드 변경'은 이 플랜 확정 턴이거나 파일을 바꾼 턴에 검증을 강제합니다.", "Plan confirm = the turn that submits the plan (ExitPlanMode) — the moment of confirming, not the whole plan mode. 'Plan confirm/code' forces verification on that turn or on file-changing turns.")}">ⓘ ${t("'플랜 확정'이 뭐야?", "What is 'plan confirm'?")}</span> · <span class="ic" title="${t("검증이 필요한 턴은 선택한 모드가 정해요. 모든 턴=매 답변, 코드 변경 시=파일을 만든/고친 턴, 플랜 확정/코드 변경=플랜을 확정했거나 파일을 고친 턴. 그 턴엔 Codex 검증 결과를 반영해 보고해야 끝낼 수 있어요.", "The selected mode decides which turns require verification. Every turn = all replies; on code change = turns that create/modify files; plan confirm/code = plan-confirm or file-changing turns. Those turns can only finish after reporting with Codex verification.")}">ⓘ ${t("언제 검증되나?", "When is it verified?")}</span></div>
     <label class="ck verify">${t("검증 왕복 상한 — 한 번의 지시(사용자 턴)당 검증을 몇 번까지 돌지", "Verification round cap — how many verify round-trips per instruction (user turn)")}
       <input id="vBudget" type="number" min="0" step="1" style="width:76px" placeholder="${t("무제한", "unlimited")}">
-      <span class="muted" id="vBudgetNote" style="font-size:11.5px"></span>
+      <span class="muted" id="vBudgetNote" style="font-size:12px"></span>
     </label>
     <div class="hint" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="pfm">${t("빈값", "empty")} <b>${t("무제한(기본)", "unlimited (default)")}</b></span><span class="pfm">${t("숫자 n", "number n")} <b>${t("지시당 n회까지", "up to n per instruction")}</b></span><span class="pfm note">${t("마지막 회차", "final round")} <b>${t("예고 부착", "notice attached")}</b></span><span class="pfm bad">${t("초과", "beyond cap")} <b>${t("기계적 거부", "mechanically refused")}</b></span></div>
     <div class="hint" id="vbPresets" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">${t("추천값:", "Suggested:")} <button type="button" data-vb="2">${t("소형 수정 · 2", "small fix · 2")}</button><button type="button" data-vb="3">${t("일상 개발 · 3 (권장)", "daily dev · 3 (recommended)")}</button><button type="button" data-vb="5">${t("대형·복잡 · 5", "large/complex · 5")}</button><button type="button" data-vb="0">${t("무제한 · 0", "unlimited · 0")}</button> <span class="muted">${t("클릭=자동 입력 — 직접 숫자를 적어도 돼요(저장 후 다음 지시부터)", "click to fill — manual entry works too (applies from the next instruction after saving)")}</span></div>
@@ -6811,9 +6707,9 @@ class Dashboard {
       </span>
     </label>
     <div class="hint"><span class="ic" title="${t("정찰(3트랙) = 4단계 흐름 — ①변경 감지(기계·AI 없음): 지금 고치는 파일+예전에 같이 바뀌던 파일 힌트 ②영향지도(정찰 AI 호출): 이 변경이 어디까지 번질지 미리보기 ③관찰 일지(자동·추가 LLM 없음): 검증을 지나며 맞은 것/틀린 것이 저절로 쌓임 ④확정 교범(👤 선택): 원할 때만 도장 찍어 저장소 문서로 — 안 써도 ①~③은 자동. 관찰(advisory) 중심 — 단 하나의 예외는 플랜 게이트(3트랙 기본 켜짐): 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청(세션당 2회까지·이후 통과·언제든 끌 수 있음), 그 외에는 아무것도 막거나 강제하지 않음. 외부로 나가는 경로는 네 갈래 — Codex 검증 시(요청문+자동 동봉이 쓰시던 codex CLI 경유) / DeepSeek 키 등록 시(②의 꾸러미+연결 점검 1회, 키 등록=동의) / Claude 정찰 실행 시(같은 꾸러미가 쓰시던 Claude CLI 경유 — 별도 결제 없음 · 클로드-코덱스 모드의 기본 담당) / Codex 정찰 선택·실행 시(같은 꾸러미가 쓰시던 codex CLI 경유 — 검증과 분리된 독립 실행·계정 사용량 범위). 이 설정은 프로젝트별 저장.", "Recon (3-track) = a 4-step flow — ① change sensing (machine, no AI): files you're editing + hints of files that changed together before ② impact map (scout AI call): preview how far this change reaches ③ field journal (auto, no extra LLM): right/wrong accrues by itself through verification ④ field manual (👤 optional): stamp items into repo docs only when you want — ①–③ run without it. Advisory-centred — the one exception is the plan gate (on by default in 3-track): if the map is missing/stale it asks for a map before plan confirmation (up to 2×/session, then passes · can be turned off anytime); everything else blocks/forces nothing. Data leaves via four routes — whenever a Codex verification is sent (the request plus automatic attachments through your existing codex CLI) / with a DeepSeek key (②'s package plus one connection check; key registration = consent) / when the Claude scout runs (the same package via your existing Claude CLI — no separate billing · the default in Claude↔Codex mode) / when the Codex scout is selected and runs (the same package via your existing codex CLI — one independent run separate from verification, within your account usage). Saved per project.")}">ⓘ ${t("정찰이란? (4단계 흐름)", "What is recon? (the 4-step flow)")}</span></div>
-    <div id="scoutApiLine" class="muted" style="display:none;font-size:11.5px;margin:4px 0 0 2px"></div>
-    <div id="scoutArmRow" style="display:none;font-size:11.5px;margin:6px 0 0 2px"></div>
-    <div id="mapModeRow" style="display:none;font-size:11.5px;margin:6px 0 0 2px"></div>
+    <div id="scoutApiLine" class="muted" style="display:none;font-size:12px;margin:4px 0 0 2px"></div>
+    <div id="scoutArmRow" style="display:none;font-size:12px;margin:6px 0 0 2px"></div>
+    <div id="mapModeRow" style="display:none;font-size:12px;margin:6px 0 0 2px"></div>
     <div id="intentBox" class="stagebox" style="display:none"></div>
     <div id="scoutBox" class="stagebox" style="display:none"></div>
     <div class="stagebox" id="stageBox">
@@ -6843,7 +6739,7 @@ class Dashboard {
     <!-- [2026-10-18 사용자 요청] 수칙 줄 — 2·3트랙 공통. 누가(어느 회사)·어디서(대화/별도 1회 실행/사용자)·어떤 모델로 판단하고 결과가 어디로 가는지.
          회사·모델 글자는 renderRulesMap(d)가 채운다(정리 담당 회사=브릿지 curatorArmView — 실행과 같은 함수). -->
     <div class="rfmap" id="rulesMap">
-      <div class="fmlane">${t("수칙", "Rules")} <span class="tag">${t("2·3트랙 공통", "2- and 3-track")}</span> <span class="muted" style="font-weight:400">${t("누가 · 어디서 판단하고 누가 정하나", "who judges where, and who decides")}</span> <button type="button" class="secondary" id="rfmGuide" style="margin-left:auto;font-size:11px;padding:2px 8px">${t("📖 수칙 흐름 자세히 보기 (새탭)", "📖 Rules flow in detail (new tab)")}</button></div>
+      <div class="fmlane">${t("수칙", "Rules")} <span class="tag">${t("2·3트랙 공통", "2- and 3-track")}</span> <span class="muted" style="font-weight:400">${t("누가 · 어디서 판단하고 누가 정하나", "who judges where, and who decides")}</span> <button type="button" class="secondary" id="rfmGuide" style="margin-left:auto;font-size:12px;padding:2px 8px">${t("📖 수칙 흐름 자세히 보기 (새탭)", "📖 Rules flow in detail (new tab)")}</button></div>
       <div class="rfgrid">
         <div class="fnode src" style="grid-column:1;grid-row:1">${t("🗣 사용자 말", "🗣 Your words")}<small>${t("대화에서 하신 말", "said in the chat")}</small></div>
         <div class="farrow" style="grid-column:2;grid-row:1" title="${t("검증이 통과하거나 왕복 상한에 닿아 한 묶음이 끝날 때(최소 10분 간격) 모아 둔 말을 살펴봐요.", "When a verification bundle closes (pass or round cap; at least 10 minutes apart) the collected words are looked at.")}"><span class="lbl">${t("검증 묶음이<br><b>끝날 때</b>", "when a verify bundle<br><b>closes</b>")}</span><span class="ln"></span></div>
@@ -6948,7 +6844,7 @@ class Dashboard {
             <div class="stat-card s-green"><div class="stat-num" id="siConfirmed">–</div><div class="stat-lbl">${t("검증·사용자가 실제 확인(신뢰 승격 재료)", "actually confirmed by verify/user")}</div></div>
             <div class="stat-card s-purple"><div class="stat-num" id="siGuard">–</div><div class="stat-lbl">${t("틀림 판명(재실수 방지 각주행) · 복권", "judged wrong (mistake guard) · rehabilitated")}</div></div>
           </div>
-          <div class="muted" style="font-size:11px">${t("ⓘ 정직 고지: 이건 '2트랙이었다면 놓쳤을 것'의 증명이 아니라, 정찰→검증→기억 루프가 실제로 돌았는지의 관찰 신호예요. '검증 지적이 동봉 지도를 짚었는지' 대조와 '게이트 차단→플랜 수정' 추적은 기록을 새로 심어야 해서 후속입니다.", "ⓘ Honest note: this doesn't prove 'what 2-track would have missed' — it observes whether the recon→verify→memory loop actually ran. Matching verify findings against attached maps, and gate-block→plan-change tracking, need new recording and come later.")}</div>
+          <div class="muted" style="font-size:12px">${t("ⓘ 정직 고지: 이건 '2트랙이었다면 놓쳤을 것'의 증명이 아니라, 정찰→검증→기억 루프가 실제로 돌았는지의 관찰 신호예요. '검증 지적이 동봉 지도를 짚었는지' 대조와 '게이트 차단→플랜 수정' 추적은 기록을 새로 심어야 해서 후속입니다.", "ⓘ Honest note: this doesn't prove 'what 2-track would have missed' — it observes whether the recon→verify→memory loop actually ran. Matching verify findings against attached maps, and gate-block→plan-change tracking, need new recording and come later.")}</div>
         </div>
       </div>
   </section>
@@ -7021,10 +6917,14 @@ class Dashboard {
     </div>
   </section>
   <section id="tab-adv" class="tab-panel">
-    <h2 class="sec accent-teal">${t("화면 색상 테마", "Color Theme")} <span class="sub2">${t("두 색감이 교차하는 12가지 조합 — 전역 설정(모든 프로젝트·창 공통)", "12 two-tone pairings — global (all projects & windows)")}</span></h2>
+    <h2 class="sec accent-teal">${t("화면", "Appearance")} <span class="sub2">${t("모든 프로젝트와 창에 함께 적용돼요", "applies to all projects and windows")}</span></h2>
     <div class="card">
-      <div class="hint">${t("기본은 다크 그레이 2색이에요. 파스텔 10종은 서로 어울리는 두 색이 사이드바와 본문에서 교차하고, '컬러풀'은 지금까지의 여러 색 조합 그대로예요. 누르면 바로 적용·저장됩니다.", "Default is two dark grays. The 10 pastels pair two matching colors across the sidebar and body; 'Colorful' keeps the classic multi-color look. Click to apply & save instantly.")}</div>
-      <div id="themeGrid" class="theme-grid">${UI_THEMES.map((th) => `<button type="button" class="thbtn" data-theme="${th.id}" title="${EN ? th.en : th.ko}"><span class="thsw" style="background:${th.id === "colorful" ? "linear-gradient(105deg,#4fc1ff 0 25%,#89d185 25% 50%,#d18fb0 50% 75%,#e2c08d 75% 100%)" : `linear-gradient(105deg,${th.a} 0 50%,${th.b} 50% 100%)`}"></span><span class="thname">${EN ? th.en : th.ko}</span></button>`).join("")}</div>
+      <div class="chead">${t("테마", "Theme")}</div>
+      <div id="themeGrid" class="theme-grid">${uiThemeCardsHtml(EN)}</div>
+      <div class="uirow"><span class="ulbl">${t("강조색", "Accent")}</span><div id="accentGrid" class="acgrid">${uiAccentCardsHtml(EN)}</div></div>
+      <div class="uirow"><span class="ulbl">${t("글자 대비", "Text contrast")}</span><span id="contrastSeg" class="uiseg"><button type="button" data-contrast="normal">${t("보통", "Normal")}</button><button type="button" data-contrast="high">${t("높게", "High")}</button></span></div>
+      <div class="uirow"><span class="ulbl">${t("줄 간격", "Spacing")}</span><span id="densitySeg" class="uiseg"><button type="button" data-density="comfy">${t("여유 있게", "Comfortable")}</button><button type="button" data-density="compact">${t("촘촘하게", "Compact")}</button></span></div>
+      <div class="hint" style="margin-top:12px">${t("누르면 바로 적용되고 저장돼요. 상태 색과 판정 칩은 테마와 강조색을 바꿔도 뜻이 같아요.", "Changes apply and save right away. Status colors and verdict chips keep their meaning in every theme and accent.")}</div>
     </div>
     <h2 class="sec base accent-yellow">${t("고급설정", "Advanced Settings")} <span class="sub2">${t("별도 1회 실행 도우미(수칙 분류·서고 선별·정리 담당 · 3트랙의 정찰·의미 보강)가 쓰는 키·모델 — 전역 설정(모든 프로젝트 공통)", "keys & models used by the separate one-off helper runs (rule classification · rule selection · curator · 3-track recon & enrichment) — global (shared by all projects)")}</span></h2>
     <div class="card">
@@ -7056,7 +6956,7 @@ class Dashboard {
     </div>
   <details class="card baseline" id="baseDetails" style="margin-top:10px">
     <summary style="cursor:pointer;font-weight:600;font-size:13px">${t("단계별 기본 원칙", "Stage Baselines")} <span class="fixedbadge">${t("고정 기준 · 기본값 내장", "fixed baseline · defaults built-in")}</span> <span class="muted" style="font-weight:400">${t("· 검증 흐름 3단계의 기본값 (필요할 때만 편집)", "· defaults for the 3 verification stages (edit only if needed)")}</span> <span id="baseOv" class="muted" style="font-weight:400"></span></summary>
-    <div id="baseGlobalWarn" style="margin:8px 0 0 0;font-size:12px;line-height:1.55;border-left:3px solid var(--vscode-inputValidation-warningBorder,#c90);background:var(--vscode-inputValidation-warningBackground,rgba(204,153,0,0.12));border-radius:6px;padding:9px 12px">${t("⚠ <b>전역 공통값입니다.</b> 위 <b>Claude·Codex 규칙</b>(프로젝트마다 따로 적용)과 달리, 이건 하네스의 기본 동작을 보장하는 <b>전역 기준</b>이라 <b>여기서 고쳐 저장하면 모든 프로젝트에 공통으로 적용</b>됩니다. 평소엔 손댈 필요 없고, 잘못 고쳐도 아래 <b>기본값 복원</b>으로 되돌아갑니다.", "⚠ <b>This is a global value.</b> Unlike the <b>Claude/Codex rules</b> above (per-project), this is the <b>global baseline</b> that guarantees the harness's core behavior — <b>editing and saving here applies to every project</b>. Normally you never need to touch it, and <b>Restore defaults</b> below always brings it back.")}</div>
+    <div id="baseGlobalWarn" style="margin:8px 0 0 0;font-size:12px;line-height:1.55;border:1px solid var(--vscode-inputValidation-warningBorder,#c90);background:var(--vscode-inputValidation-warningBackground,rgba(204,153,0,0.12));border-radius:6px;padding:9px 12px">${t("⚠ <b>전역 공통값입니다.</b> 위 <b>Claude·Codex 규칙</b>(프로젝트마다 따로 적용)과 달리, 이건 하네스의 기본 동작을 보장하는 <b>전역 기준</b>이라 <b>여기서 고쳐 저장하면 모든 프로젝트에 공통으로 적용</b>됩니다. 평소엔 손댈 필요 없고, 잘못 고쳐도 아래 <b>기본값 복원</b>으로 되돌아갑니다.", "⚠ <b>This is a global value.</b> Unlike the <b>Claude/Codex rules</b> above (per-project), this is the <b>global baseline</b> that guarantees the harness's core behavior — <b>editing and saving here applies to every project</b>. Normally you never need to touch it, and <b>Restore defaults</b> below always brings it back.")}</div>
     <div class="chead" style="margin-top:12px">${t("① 전달 원칙", "① Transmission principles")} <span class="muted" id="baseTransmitTo" style="font-weight:400">${t("→ Claude에게 · Claude가 Codex에 넘길 때 · 검증 ON일 때만", "→ to Claude · when handing off to Codex · only while verify is ON")}</span></div>
     <textarea id="bTransmit" rows="4"></textarea>
     <div class="chead" style="margin-top:12px">${t("② 검증 기본원칙", "② Verification baseline")} <span class="muted" style="font-weight:400">${t("→ Codex에게 · Codex 검증 때마다", "→ to Codex · on every Codex verification")}</span></div>
@@ -7068,7 +6968,7 @@ class Dashboard {
       <textarea id="bScout" rows="3"></textarea>
       <div class="muted" style="margin-top:2px">${t("수정하면 이후 지도 기록에 '기본 프롬프트 아님' 서명이 남아요 — 나중에 명중률을 잴 때 기본 프롬프트 지도와 섞이지 않게 구분하는 표시입니다(자동으로 뭘 빼거나 막지는 않아요).", "Editing marks later map records as 'non-default prompt' — a marker so future hit-rate measurements can keep them apart from default-prompt maps (nothing is auto-excluded or blocked).")}</div>
       <div class="chead" style="margin-top:8px">${t("④-형식 계약", "④ Format contract")} <span class="fixedbadge">${t("잠금", "locked")}</span> <span class="muted" style="font-weight:400">${t("· 지도의 ①~⑥ 구획·high 표기는 기계가 그대로 읽는 배선이라 수정 불가 — 내용은 공개", "· the map's ①~⑥ sections and 'high' tags are machine-read wiring — not editable, shown for transparency")}</span></div>
-      <div id="bScoutFmt" class="muted" style="white-space:pre-wrap;font-size:11px;border:1px dashed var(--vscode-panel-border);padding:6px;border-radius:4px"></div>
+      <div id="bScoutFmt" class="muted" style="white-space:pre-wrap;font-size:12px;border:1px dashed var(--vscode-panel-border);padding:6px;border-radius:4px"></div>
     </div>
     <div class="row"><button id="saveB">${t("단계별 기본 원칙 저장", "Save stage baselines")}</button><button id="resetB" class="secondary">${t("기본값 복원", "Restore defaults")}</button><button id="revertB" type="button" class="secondary" title="${t("저장하지 않은 편집을 버리고 저장된 값을 다시 불러옵니다", "Discard unsaved edits and reload the saved values")}">${t("되돌리기", "Revert")}</button><span id="savedB" class="muted"></span></div>
   </details>
@@ -7346,7 +7246,7 @@ class Dashboard {
     var dl9=String(sp.head.split("\\n")[0]||""); if(!(dl9.indexOf("[규약 전달]")===0||dl9.indexOf("[directive delivery]")===0)) dl9="";
     var det=keyedDetails(fkey, T("🔒 하네스 주입 지침 "+sp.head.length+"자 (규약·경계·서식 — 매 검증에 자동 첨부) — 펼쳐서 원문 보기","🔒 harness-injected directives, "+sp.head.length+" chars (rules · boundary · format — auto-attached to every ask) — expand for full text")+(dl9?" · "+dl9:""));
     var pre=document.createElement("pre");
-    pre.style.cssText="white-space:pre-wrap;max-height:280px;overflow:auto;font-size:11px;margin:4px 0 0 0";
+    pre.style.cssText="white-space:pre-wrap;max-height:280px;overflow:auto;font-size:12px;margin:4px 0 0 0";
     pre.textContent=sp.head+sp.marker; // 구분자까지 포함 — '접힘 원문+아래 본문=전송 원문 전체' 복원 계약(바이트 결합 동일)
     // 내부 스크롤 보존(2026-07-24 사용자 실보고: 펼친 지침 안에서 아래로 내려도 계속 맨 위로 강제 이동 —
     // 상태 갱신마다 대화 DOM이 재생성돼 이 상자의 scrollTop이 0으로 리셋되던 실버그. 창 스크롤(keepY)과
@@ -7784,8 +7684,8 @@ class Dashboard {
   function rfWhen(ts){ var dt=new Date(ts||""); if(isNaN(dt.getTime())) return ""; return (dt.getMonth()+1)+"/"+dt.getDate()+" "+String(dt.getHours()).padStart(2,"0")+":"+String(dt.getMinutes()).padStart(2,"0"); }
   function rfSet(id, lines, fold){ var c=$(id); if(!c) return; var b=c.querySelector(".rf-body"); if(!b) return; b.replaceChildren(); b.classList.remove("muted");
     (lines||[]).forEach(function(ln){ var d9=el("div","ovline"); if(typeof ln==="string") d9.textContent=ln; else { var n9=el("span","rf-num",String(ln.num)); d9.appendChild(n9); d9.appendChild(document.createTextNode(" "+ln.text)); } b.appendChild(d9); });
-    if(fold&&fold.items&&fold.items.length){ var dt=document.createElement("details"); var sm=document.createElement("summary"); sm.style.cssText="cursor:pointer;font-size:11px"; sm.textContent=fold.summary; dt.appendChild(sm);
-      fold.items.forEach(function(it){ var li=el("div","ovline muted"); li.style.fontSize="11px"; li.textContent="· "+(it.op?"["+it.op+"] ":"")+(it.title||it.id)+(it.status?" — "+it.status:""); dt.appendChild(li); }); b.appendChild(dt); } }
+    if(fold&&fold.items&&fold.items.length){ var dt=document.createElement("details"); var sm=document.createElement("summary"); sm.style.cssText="cursor:pointer;font-size:12px"; sm.textContent=fold.summary; dt.appendChild(sm);
+      fold.items.forEach(function(it){ var li=el("div","ovline muted"); li.style.fontSize = "12px"; li.textContent="· "+(it.op?"["+it.op+"] ":"")+(it.title||it.id)+(it.status?" — "+it.status:""); dt.appendChild(li); }); b.appendChild(dt); } }
   // [2026-10-18 사용자 요청] 수칙 도우미(분류·서고 선별·정리 담당)의 '어느 회사의 별도 1회 실행 · 어떤 모델'을 한 곳에서 짓는다.
   // 회사 자료=d.rulesFlow.helpers(브릿지 — 정리 담당은 실행과 같은 curatorArmView) · 모델=Claude 는 지정 없음(Claude Code 기본) / Codex 는 고급설정 정찰 모델 공유 / DeepSeek 은 DeepSeek 설정.
   function rfMarks(host, pairs){ var w=document.createElement("div"); w.style.cssText="margin-top:3px;display:flex;flex-wrap:wrap;gap:2px"; pairs.forEach(function(pr){ var c=document.createElement("span"); c.className="pfm"; c.style.whiteSpace="normal"; var l=document.createElement("span"); l.textContent=pr[0]+" "; c.appendChild(l); var b=document.createElement("b"); b.textContent=pr[1]; c.appendChild(b); w.appendChild(c); }); host.appendChild(w); }
@@ -7983,27 +7883,31 @@ class Dashboard {
       }
     }
   }
-  // [색상 테마 2026-08-08] 두 색감 교차 12종 — 적용은 CSS 변수 3개(--tA/--tB/--tFg)+.themed 클래스뿐(간접층).
-  // colorful=클래스 제거(기존 다색 그대로). 목록은 호스트 UI_THEMES가 단일 출처(JSON 주입).
-  var UI_THEMES = ${JSON.stringify(UI_THEMES)};
-  var curTheme = ${JSON.stringify(loadUiTheme())};
-  function applyTheme(id){
-    var t9=null, dk=null;
-    for(var i=0;i<UI_THEMES.length;i++){ if(UI_THEMES[i].id===id) t9=UI_THEMES[i]; if(UI_THEMES[i].id==="dark") dk=UI_THEMES[i]; }
-    if(!t9) t9=dk; if(!t9) return;
+  // 화면 테마 — 목록은 src/ui-theme.ts 가 단일 출처(JSON 주입). 적용은 #appShell 클래스뿐이고 색은 CSS 가 맡는다.
+  var UI_THEMES = ${JSON.stringify(UI_THEMES.map((x) => ({ id: x.id, scheme: x.scheme })))};
+  var UI_ACCENT_IDS = ${JSON.stringify(UI_ACCENTS.map((x) => x.id))};
+  var uiPrefs = ${JSON.stringify(loadUiPrefs())};
+  function applyUiPrefs(p){
     var app=$("appShell"); if(!app) return;
-    curTheme=t9.id;
-    if(t9.id==="colorful"){ app.classList.remove("themed"); app.style.removeProperty("--tA"); app.style.removeProperty("--tB"); app.style.removeProperty("--tFg"); }
-    else { app.classList.add("themed"); app.style.setProperty("--tA",t9.a); app.style.setProperty("--tB",t9.b); app.style.setProperty("--tFg",t9.fg); }
-    document.querySelectorAll("#themeGrid .thbtn").forEach(function(x){ x.classList.toggle("on", x.getAttribute("data-theme")===t9.id); });
+    uiPrefs=p;
+    var keep=[]; app.classList.forEach(function(c){ if(!/^(t|a|s)-/.test(c) && c!=="c-high" && c!=="d-compact") keep.push(c); });
+    var scheme="auto"; for(var i=0;i<UI_THEMES.length;i++){ if(UI_THEMES[i].id===p.theme) scheme=UI_THEMES[i].scheme; }
+    var next=keep.concat(["t-"+p.theme,"a-"+p.accent]); if(scheme!=="auto") next.push("s-"+scheme); if(p.contrast==="high") next.push("c-high"); if(p.density==="compact") next.push("d-compact");
+    app.className=next.join(" ");
+    [["#themeGrid .thbtn","data-theme",p.theme],["#accentGrid .acbtn","data-accent",p.accent],["#contrastSeg button","data-contrast",p.contrast],["#densitySeg button","data-density",p.density]].forEach(function(w){
+      document.querySelectorAll(w[0]).forEach(function(x){ var on=x.getAttribute(w[1])===w[2]; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on?"true":"false"); });
+    });
   }
-  applyTheme(curTheme); // 부팅 즉시 — 저장된 테마로 시작(깜빡임 방지)
-  (function(){ var g=$("themeGrid"); if(!g) return; g.addEventListener("click", function(ev){
-    var b=ev.target.closest("[data-theme]"); if(!b) return;
-    var id=b.getAttribute("data-theme");
-    applyTheme(id); // 즉시 적용(눈으로 확인) 후 저장 — 실패해도 화면은 이미 반영, 다음 푸시가 저장값으로 수렴
-    vscode.postMessage({type:"saveUiTheme", theme:id});
-  }); })();
+  applyUiPrefs(uiPrefs); // 부팅 즉시 — 저장된 값으로 시작(깜빡임 방지)
+  function pickUiPref(ev, attr, field){
+    var b=ev.target.closest("["+attr+"]"); if(!b) return;
+    var p={theme:uiPrefs.theme, accent:uiPrefs.accent, contrast:uiPrefs.contrast, density:uiPrefs.density}; p[field]=b.getAttribute(attr);
+    applyUiPrefs(p); // 즉시 적용(눈으로 확인) 후 저장 — 실패해도 화면은 이미 반영, 다음 푸시가 저장값으로 수렴
+    vscode.postMessage({type:"saveUiTheme", theme:p.theme, accent:p.accent, contrast:p.contrast, density:p.density});
+  }
+  [["themeGrid","data-theme","theme"],["accentGrid","data-accent","accent"],["contrastSeg","data-contrast","contrast"],["densitySeg","data-density","density"]].forEach(function(w){
+    var g=$(w[0]); if(g) g.addEventListener("click", function(ev){ pickUiPref(ev, w[1], w[2]); });
+  });
   // [UI 개편 1차] 사이드바 접기 — 웹뷰 메모리(언어 재렌더 시 초기화 허용, 파일 영속화는 후속 단계)
   (function(){ var tg=$("sbToggle"); if(!tg) return; tg.addEventListener("click", function(){
     var app=$("appShell"); if(!app) return; var r=app.classList.toggle("rail");
@@ -8168,14 +8072,14 @@ class Dashboard {
       (prov.auto||[]).forEach(function(e){
         var row=document.createElement("div"); row.className="map-ops-line";
         var tx=document.createElement("span"); tx.textContent="📌 "+e.title+" — "+e.decision+" ("+e.source+")"; row.appendChild(tx);
-        var mkB=function(lab,tip,scope){ var b=document.createElement("button"); b.style.cssText="margin-left:4px;font-size:10px"; b.textContent=lab; b.title=tip;
+        var mkB=function(lab,tip,scope){ var b=document.createElement("button"); b.style.cssText="margin-left:4px;font-size:12px"; b.textContent=lab; b.title=tip;
           b.onclick=function(){ vscode.postMessage({type:"provReject", subjectKey:e.subjectKey, scope:scope, eventRef:e.eventRef, gen:e.gen, repoKey:prov.repoKey}); }; row.appendChild(b); };
         mkB(T("이 기록만 숨기기","Hide this entry"),T("이번 사건에서 실린 이 기록만 숨겨요 — 같은 자리에 새 확정이 오면 다시 실립니다.","Hides only this entry from this event — a new confirmation at the same spot will list again."),"event");
         mkB(T("이 자리 전체 숨기기","Hide this spot entirely"),T("이 문서 자리의 자동 등재를 모두 숨겨요 — 아래 '다시 보이기'로 되돌릴 수 있어요.","Hides all automatic entries for this document spot — undo below with 'Show again'."),"subject");
         rowsA.appendChild(row);
       });
       if((prov.autoTotal||0)>(prov.auto||[]).length||prov.staleCount>0||prov.humanCount>0){
-        var sm=document.createElement("div"); sm.className="muted"; sm.style.fontSize="11px";
+        var sm=document.createElement("div"); sm.className="muted"; sm.style.fontSize = "12px";
         sm.textContent=T("자동 "+nf(prov.autoTotal||0)+"건"+((prov.autoTotal||0)>(prov.auto||[]).length?" 중 최근 "+nf((prov.auto||[]).length)+"건 표시":"")+" · 사람 확정 "+nf(prov.humanCount||0)+"건 · 원문 변경으로 잠시 빠진 "+nf(prov.staleCount||0)+"건",
           nf(prov.autoTotal||0)+" automatic"+((prov.autoTotal||0)>(prov.auto||[]).length?" (showing latest "+nf((prov.auto||[]).length)+")":"")+" · "+nf(prov.humanCount||0)+" human-confirmed · "+nf(prov.staleCount||0)+" out temporarily (source changed)");
         rowsA.appendChild(sm);
@@ -8183,7 +8087,7 @@ class Dashboard {
       (prov.tombstones||[]).forEach(function(tb){
         var row=document.createElement("div"); row.className="map-ops-line muted";
         var tx=document.createElement("span"); tx.textContent="🚫 "+tb.title+" — "+(tb.scope==="subject"?T("자리 전체 숨김","spot hidden entirely"):T("한 기록 숨김","one entry hidden")); row.appendChild(tx);
-        var b=document.createElement("button"); b.style.cssText="margin-left:4px;font-size:10px"; b.textContent=T("다시 보이기","Show again");
+        var b=document.createElement("button"); b.style.cssText="margin-left:4px;font-size:12px"; b.textContent=T("다시 보이기","Show again");
         b.onclick=function(){ vscode.postMessage({type:"provRetract", tombstoneId:tb.tombstoneId, repoKey:prov.repoKey}); }; row.appendChild(b);
         rowsT.appendChild(row);
       });
@@ -8212,7 +8116,7 @@ class Dashboard {
       // 숫자의 뜻을 오해하지 않게 한 줄(2026-07-29 설계 상의 Q6): 담당을 부른 횟수이지 답이 채택된 횟수가 아니다.
       // 실제로 이번 사건에서 '의미 보강 1회'는 났지만 그 답은 근거 검사에서 버려졌다.
       if(prefix==="map-enrich"){
-        var nt=document.createElement("div"); nt.className="muted"; nt.style.fontSize="11px";
+        var nt=document.createElement("div"); nt.className="muted"; nt.style.fontSize = "12px";
         nt.textContent=T("이 숫자는 담당을 부른 횟수예요 — 그 답이 채택됐다는 뜻은 아니에요.","This counts provider calls — it does not mean the answers were accepted.");
         usageBox.appendChild(nt);
       }
@@ -8778,7 +8682,7 @@ class Dashboard {
         var h9=document.createElement("div"); h9.style.fontWeight="600"; h9.textContent=(d.lang==="en"?"Rules":"수칙"); ec.appendChild(h9); // [재편 B] 어휘 4종 — 정상 흐름 헤더
         rfMarks(ec, [[T("판정","judged by"), T("🔍 검증 대화","🔍 verifier chat")], [T("바꾸기","changed by"), T("👤 사용자 도장만","👤 your stamp only")], [T("구현 대화엔","to the implementer"), T("알림으로","as a notice")]]); // [2026-10-18] 누가·어디서(긴 설명 대신 표식 — 전체 흐름은 '한눈에 보기' 수칙 줄)
         var s9=document.createElement("div"); if(e9.tone==="warn"){ s9.style.cssText="color:var(--vscode-editorWarning-foreground,#d9a441)"; } else { s9.className="muted"; } s9.textContent=e9.label; ec.appendChild(s9);
-        if(d.usedMemory&&d.usedMemory.selOver){ var so9=d.usedMemory.selOver; var ov9=document.createElement("div"); ov9.style.cssText="color:var(--vscode-editorWarning-foreground,#d9a441);font-size:11px;margin-top:2px"; ov9.textContent=T("관련 수칙이 정상 범위("+so9.itemsMax+"항 · "+so9.bytesMax+"바이트)를 넘음 — 최근 검증 "+so9.count+"항 · "+so9.bytesTotal+"바이트 전량 동봉(누락 없음) · 서고 정리 권장","related rules exceed the normal range ("+so9.itemsMax+" items · "+so9.bytesMax+" bytes) — last verification carried "+so9.count+" items · "+so9.bytesTotal+" bytes, all included · consider tidying the archive"); ec.appendChild(ov9); } // [§7 4-2b] 서고 카드 초과 표기(정보 — 경보 아님)
+        if(d.usedMemory&&d.usedMemory.selOver){ var so9=d.usedMemory.selOver; var ov9=document.createElement("div"); ov9.style.cssText="color:var(--vscode-editorWarning-foreground,#d9a441);font-size:12px;margin-top:2px"; ov9.textContent=T("관련 수칙이 정상 범위("+so9.itemsMax+"항 · "+so9.bytesMax+"바이트)를 넘음 — 최근 검증 "+so9.count+"항 · "+so9.bytesTotal+"바이트 전량 동봉(누락 없음) · 서고 정리 권장","related rules exceed the normal range ("+so9.itemsMax+" items · "+so9.bytesMax+" bytes) — last verification carried "+so9.count+" items · "+so9.bytesTotal+" bytes, all included · consider tidying the archive"); ec.appendChild(ov9); } // [§7 4-2b] 서고 카드 초과 표기(정보 — 경보 아님)
         // [§B3 · D4] 정리 담당 줄·'마지막 정리 결과 보기' 버튼은 개요 패널 '수칙 흐름' 카드(정리 담당 칸 인라인 접기)로 옮겼다 — 설정 탭은 승인·편집만.
         var actT=e9.act?e9.act:(e9.proposal==="recover"?"proposalRecover":e9.proposal==="pending"?"proposalApprove":"envelopeApprove"); // §7 증분 2 — 초안·복구는 별도 채널(도장=사용자 전용 표면)·act=카드가 지정한 행동(승인 없이 바뀐 내용 보기)
         var act2T=e9.proposal==="pending"?"proposalShow":"envelopeShow";
@@ -8786,15 +8690,15 @@ class Dashboard {
         if(e9.btn2){ var vb2=document.createElement("button"); vb2.style.cssText="margin-top:4px;margin-left:4px"; vb2.textContent=e9.btn2; vb2.addEventListener("click", function(){ vscode.postMessage({type:act2T, repo: e9.repo, lang: e9.lang}); }); ec.appendChild(vb2); }
         if(e9.btn3){ var vb3=document.createElement("button"); vb3.className="secondary"; vb3.style.cssText="margin-top:4px;margin-left:4px"; vb3.textContent=e9.btn3; vb3.addEventListener("click", function(){ vscode.postMessage({type:"proposalDiscard", repo: e9.repo, lang: e9.lang}); }); ec.appendChild(vb3); } // 초안 폐기(2026-08-21) — 수칙서 무변·채택 후보는 판단 대기로 복원
         (function(){ var valid9=new Set(); (e9.cands||[]).forEach(function(c9){ if(!c9.status||c9.status==="proposed") valid9.add(c9.id); }); [...wbAdds].forEach(function(id9){ if(!valid9.has(id9)) wbAdds.delete(id9); }); })(); // 가지치기(R2·R3 보완) — 후보가 '전부' 사라진 경우 포함 무조건 실행(외부 처분 경계)
-        if(e9.candsCarry){ var cc9=document.createElement("div"); cc9.className="muted"; cc9.style.cssText="font-size:11px;margin-top:6px"; cc9.setAttribute("data-cands-carry","1"); cc9.textContent=e9.candsCarryWhy==="stale"?T("이전 수칙서 기준 제안 "+e9.candsCarry+"건을 아직 지금 수칙서 기준으로 옮기지 못했어요 — 사라진 게 아니고, 이 창이 이전 판으로 돌고 있어 옮기기가 멈춰 있어요. 창을 다시 로드하면 옮겨져 이 자리에 다시 보여요.","Not yet moved: "+e9.candsCarry+" proposal(s) from the previous rulebook — they are not gone; this window is still running an older version, so moving is paused. Reload the window and they will be moved and show here."):T("이전 수칙서 기준 제안 "+e9.candsCarry+"건을 아직 지금 수칙서 기준으로 옮기지 못했어요 — 사라진 게 아니고, 옮기기가 끝나면 이 자리에 다시 보여요.","Not yet moved: "+e9.candsCarry+" proposal(s) from the previous rulebook — they are not gone and will show here once moving finishes."); ec.appendChild(cc9); } // [PERF-UI-RULES-FIXES §3] 이월이 건너뛴 차례에도 상자를 알림 없이 숨기지 않음
+        if(e9.candsCarry){ var cc9=document.createElement("div"); cc9.className="muted"; cc9.style.cssText="font-size:12px;margin-top:6px"; cc9.setAttribute("data-cands-carry","1"); cc9.textContent=e9.candsCarryWhy==="stale"?T("이전 수칙서 기준 제안 "+e9.candsCarry+"건을 아직 지금 수칙서 기준으로 옮기지 못했어요 — 사라진 게 아니고, 이 창이 이전 판으로 돌고 있어 옮기기가 멈춰 있어요. 창을 다시 로드하면 옮겨져 이 자리에 다시 보여요.","Not yet moved: "+e9.candsCarry+" proposal(s) from the previous rulebook — they are not gone; this window is still running an older version, so moving is paused. Reload the window and they will be moved and show here."):T("이전 수칙서 기준 제안 "+e9.candsCarry+"건을 아직 지금 수칙서 기준으로 옮기지 못했어요 — 사라진 게 아니고, 옮기기가 끝나면 이 자리에 다시 보여요.","Not yet moved: "+e9.candsCarry+" proposal(s) from the previous rulebook — they are not gone and will show here once moving finishes."); ec.appendChild(cc9); } // [PERF-UI-RULES-FIXES §3] 이월이 건너뛴 차례에도 상자를 알림 없이 숨기지 않음
         if(e9.cands && e9.cands.length){ // [재편 B §3-1] 제안함 — 장부 상신(구현 담당 마감 판단·사용자 약속)만. 어휘=제안·승인·안 올림.
           var ch9=document.createElement("div"); ch9.style.cssText="margin-top:8px;font-weight:600"; ch9.setAttribute("data-cands-box","1"); ch9.textContent=T("제안 — "+e9.cands.length+"건 (승인해야만 효력이 생겨요)","Proposals — "+e9.cands.length+" (effective only after you approve)"); ec.appendChild(ch9);
-          var chSub9=document.createElement("div"); chSub9.className="muted"; chSub9.style.cssText="font-size:11px;margin-top:2px";
+          var chSub9=document.createElement("div"); chSub9.className="muted"; chSub9.style.cssText="font-size:12px;margin-top:2px";
           var viewOnly9=e9.candsView==="pending-draft"; // 초안 대기 중=열람 전용(2026-08-21 실보고)
           chSub9.textContent=viewOnly9
             ?T("남은 제안은 사라진 게 아니에요 — 처리 중인 변경(위)을 먼저 승인하거나 취소하면 이 자리에서 이어집니다.","Remaining proposals are not gone — approve or cancel the pending change above first, then continue here.")
             :T("대화에서 하신 약속을 시스템이 포착한 것과, 구현 담당이 '왜 지킬 규칙인지'와 함께 올린 제안만 여기 옵니다. [승인]을 누르면 바뀌는 내용을 확인한 뒤 승인 1번으로 적용돼요.","Only promises captured from the conversation and proposals from the implementer (with a reason) appear here. Press [Approve] to review the change, then one approval applies it."); ec.appendChild(chSub9);
-          if(e9.gen0 && !viewOnly9){ var g0n9=document.createElement("div"); g0n9.className="muted"; g0n9.style.cssText="font-size:11px;margin-top:2px"; g0n9.textContent=T("'관련될 때 적용'은 하는 작업과 관련 있을 때만 검증에 실려요(추천). '항상 적용'은 모든 검증에 실려요. 관련될 때를 고르면 빈 수칙서를 먼저 만들고 승인 창이 한 번 더 떠요.","'When relevant' is included only when the task relates to it (recommended). 'Always' is included in every verification. Choosing 'when relevant' first creates an empty rulebook, so a second approval window follows."); ec.appendChild(g0n9); } // [RULE-SUPPLY 묶음 1 · D6] 칸 선택 안내(상황 설명 — 기술어 없음)
+          if(e9.gen0 && !viewOnly9){ var g0n9=document.createElement("div"); g0n9.className="muted"; g0n9.style.cssText="font-size:12px;margin-top:2px"; g0n9.textContent=T("'관련될 때 적용'은 하는 작업과 관련 있을 때만 검증에 실려요(추천). '항상 적용'은 모든 검증에 실려요. 관련될 때를 고르면 빈 수칙서를 먼저 만들고 승인 창이 한 번 더 떠요.","'When relevant' is included only when the task relates to it (recommended). 'Always' is included in every verification. Choosing 'when relevant' first creates an empty rulebook, so a second approval window follows."); ec.appendChild(g0n9); } // [RULE-SUPPLY 묶음 1 · D6] 칸 선택 안내(상황 설명 — 기술어 없음)
           var more9=null; // 8건 초과=접힘 — '더 보기'로 전량 접근
           var candBatchRefresh9=function(){}; // [묶음 2-가] 고르기 상태 갱신(묶음 막대가 있을 때 아래에서 교체)
           e9.cands.forEach(function(cd, ix9){
@@ -8814,18 +8718,18 @@ class Dashboard {
               :T((when9?when9+" 검증에서 ":"검증에서 ")+"잡혀 이미 고친 실수예요","caught"+(when9?" in the "+when9+" verification":" in a verification")+" and already fixed");
             var undecided9=!cd.status||cd.status==="proposed";
             var sit9=document.createElement("div"); sit9.textContent=(undecided9?"":"["+(cd.status==="adopted"?T("승인 대기 — 위 카드에서 승인하거나 취소하세요","awaiting approval — approve or cancel in the card above"):cd.status)+"] ")+kl9; row9.appendChild(sit9);
-            if(cd.emph && cd.emph.n){ var em9=document.createElement("div"); em9.className="muted"; em9.style.cssText="font-size:11px;margin-top:2px"; var emD9=""; if(cd.emph.last){ var eD9=new Date(cd.emph.last); if(!isNaN(eD9.getTime())) emD9=(eD9.getMonth()+1)+"/"+eD9.getDate(); } em9.textContent=T("다시 강조됨 "+cd.emph.n+"회"+(emD9?"(최근 "+emD9+")":""),"re-emphasised "+cd.emph.n+"×"+(emD9?" (latest "+emD9+")":"")); em9.setAttribute("data-emph","1"); row9.appendChild(em9); } // [⑥ 묶음 3(C)]
+            if(cd.emph && cd.emph.n){ var em9=document.createElement("div"); em9.className="muted"; em9.style.cssText="font-size:12px;margin-top:2px"; var emD9=""; if(cd.emph.last){ var eD9=new Date(cd.emph.last); if(!isNaN(eD9.getTime())) emD9=(eD9.getMonth()+1)+"/"+eD9.getDate(); } em9.textContent=T("다시 강조됨 "+cd.emph.n+"회"+(emD9?"(최근 "+emD9+")":""),"re-emphasised "+cd.emph.n+"×"+(emD9?" (latest "+emD9+")":"")); em9.setAttribute("data-emph","1"); row9.appendChild(em9); } // [⑥ 묶음 3(C)]
             if(undecided9 && !viewOnly9){ var ck9=document.createElement("input"); ck9.type="checkbox"; ck9.setAttribute("data-cand-ck", cd.id); ck9.checked=wbAdds.has(cd.id); ck9.style.cssText="margin-right:6px;vertical-align:middle"; ck9.title=T("한꺼번에 올리거나 안 올릴 제안 고르기","select for approving/declining together"); ck9.onchange=function(){ if(ck9.checked) wbAdds.add(cd.id); else wbAdds.delete(cd.id); candBatchRefresh9(); }; sit9.insertBefore(ck9, sit9.firstChild); } // [묶음 2-가] 고르기 칸(선택 기억=wbAdds — 작업공간·세대가 바뀌면 비움)
-            if(cd.title){ var org9=document.createElement("div"); org9.className="muted"; org9.style.cssText="font-size:11px;margin-top:2px"; org9.textContent=T("문안: ","text: ")+cd.title; org9.title=cd.title; if(cd.ruleFmt) org9.setAttribute("data-rule-text","1"); row9.appendChild(org9); }
-            else if(cd.ruleBroken){ var rb9=document.createElement("div"); rb9.className="muted"; rb9.style.cssText="font-size:11px;margin-top:2px"; rb9.textContent=T("문안: (수칙 문안 칸이 비었거나 형식이 맞지 않아 승인할 수 없어요)","text: (the rule text field is empty or malformed — cannot be approved)"); row9.appendChild(rb9); }
-            if(cd.needsRewrite){ var nr9=document.createElement("div"); nr9.className="muted"; nr9.style.cssText="font-size:11px;margin-top:2px"; nr9.setAttribute("data-needs-rewrite","1"); nr9.textContent=T("이 제안은 하신 말 원문 그대로라(쉬운 말로 다시 쓴 수칙 문안이 없음) 이대로는 올릴 수 없어요. 수칙으로 남길 만하면 '안 올림'을 누른 뒤 대화에서 다시 써 달라고 해 주세요 — 구현 담당이 누가·언제 지킬지 분명한 문장으로 고쳐 새 제안으로 올리고, 그 문안에 승인하시면 됩니다. 필요 없으면 '안 올림'만 누르세요.","This proposal is your words as-is (no rule text rewritten in plain words), so it cannot be approved like this. If it is worth keeping, press 'Not this one' and ask in chat to rewrite it — the implementer will rephrase it into a clear rule and propose it again for you to approve. If not needed, just press 'Not this one'."); row9.appendChild(nr9); } // [PERF-UI-RULES-FIXES §3 · D-2] 옛 형식=원문 그대로 승인 막기(초안 함수도 거부)
-            if(cd.ruleFmt && cd.quote){ var qb9=document.createElement("div"); qb9.className="muted"; qb9.style.cssText="font-size:11px;margin-top:2px"; qb9.textContent=T("근거: 하신 말 '","basis: your words '")+cd.quote+"'"; qb9.setAttribute("data-rule-basis","1"); row9.appendChild(qb9); } // [④ 묶음 6(H)] 문안 → 근거(하신 말 원문) → 판정 영향 순
-            if(cd.ruleFmt && cd.bounds){ var bd9=document.createElement("div"); bd9.className="muted"; bd9.style.cssText="font-size:11px;margin-top:2px"; bd9.textContent=T("판정에 미치는 영향: ","effect on judging: ")+cd.bounds; bd9.setAttribute("data-rule-bounds","1"); row9.appendChild(bd9); }
-            if(cd.why){ var why9=document.createElement("div"); why9.className="muted"; why9.style.cssText="font-size:11px;margin-top:2px"; why9.textContent=T("왜: ","why: ")+cd.why; row9.appendChild(why9); } // why 표면 — textContent(작문·마크업 없음)
-            if(coreOnly9 && !cd.needsRewrite){ var to9=document.createElement("div"); to9.className="muted"; to9.style.cssText="font-size:11px;margin-top:2px"; to9.textContent=T("어디로: 수칙서 본문 '"+axN9+"' 칸 — 검증 담당이 모든 검증에서 이 기준으로 판정해요(이 칸은 본문에만 있어요)","goes to: main rulebook, '"+axN9+"' section — the verifier judges every verification by it (this section exists only in the main rulebook)"); row9.appendChild(to9); } // [§3-4] 전달처 표시
-            else if(cd.kind==="user-constraint" && !cd.needsRewrite && (cd.origin==="classifier"||cd.fromResult) && cd.axis==="alwaysBlocker"){ var tb9=document.createElement("div"); tb9.className="muted"; tb9.style.cssText="font-size:11px;margin-top:2px"; tb9.textContent=e9.gen0?T("어디로: 수칙서 '항상 막을 것' 칸 — '관련될 때'와 '항상' 중 고르신 쪽으로 들어가 검증 담당이 판정에 써요","goes to: the rulebook 'always a defect' section — into whichever you pick ('when relevant' or 'always'); the verifier judges by it"):T("어디로: 수칙서 '관련될 때' 목록('항상 막을 것' 칸) — 하는 작업과 관련 있을 때 검증 담당이 판정에 써요","goes to: the rulebook 'when relevant' list ('always a defect' section) — the verifier judges by it when the task relates"); row9.appendChild(tb9); } // [검증 1회차 보완] 분류 후보 '항상 막을 것' 칸 전달처
+            if(cd.title){ var org9=document.createElement("div"); org9.className="muted"; org9.style.cssText="font-size:12px;margin-top:2px"; org9.textContent=T("문안: ","text: ")+cd.title; org9.title=cd.title; if(cd.ruleFmt) org9.setAttribute("data-rule-text","1"); row9.appendChild(org9); }
+            else if(cd.ruleBroken){ var rb9=document.createElement("div"); rb9.className="muted"; rb9.style.cssText="font-size:12px;margin-top:2px"; rb9.textContent=T("문안: (수칙 문안 칸이 비었거나 형식이 맞지 않아 승인할 수 없어요)","text: (the rule text field is empty or malformed — cannot be approved)"); row9.appendChild(rb9); }
+            if(cd.needsRewrite){ var nr9=document.createElement("div"); nr9.className="muted"; nr9.style.cssText="font-size:12px;margin-top:2px"; nr9.setAttribute("data-needs-rewrite","1"); nr9.textContent=T("이 제안은 하신 말 원문 그대로라(쉬운 말로 다시 쓴 수칙 문안이 없음) 이대로는 올릴 수 없어요. 수칙으로 남길 만하면 '안 올림'을 누른 뒤 대화에서 다시 써 달라고 해 주세요 — 구현 담당이 누가·언제 지킬지 분명한 문장으로 고쳐 새 제안으로 올리고, 그 문안에 승인하시면 됩니다. 필요 없으면 '안 올림'만 누르세요.","This proposal is your words as-is (no rule text rewritten in plain words), so it cannot be approved like this. If it is worth keeping, press 'Not this one' and ask in chat to rewrite it — the implementer will rephrase it into a clear rule and propose it again for you to approve. If not needed, just press 'Not this one'."); row9.appendChild(nr9); } // [PERF-UI-RULES-FIXES §3 · D-2] 옛 형식=원문 그대로 승인 막기(초안 함수도 거부)
+            if(cd.ruleFmt && cd.quote){ var qb9=document.createElement("div"); qb9.className="muted"; qb9.style.cssText="font-size:12px;margin-top:2px"; qb9.textContent=T("근거: 하신 말 '","basis: your words '")+cd.quote+"'"; qb9.setAttribute("data-rule-basis","1"); row9.appendChild(qb9); } // [④ 묶음 6(H)] 문안 → 근거(하신 말 원문) → 판정 영향 순
+            if(cd.ruleFmt && cd.bounds){ var bd9=document.createElement("div"); bd9.className="muted"; bd9.style.cssText="font-size:12px;margin-top:2px"; bd9.textContent=T("판정에 미치는 영향: ","effect on judging: ")+cd.bounds; bd9.setAttribute("data-rule-bounds","1"); row9.appendChild(bd9); }
+            if(cd.why){ var why9=document.createElement("div"); why9.className="muted"; why9.style.cssText="font-size:12px;margin-top:2px"; why9.textContent=T("왜: ","why: ")+cd.why; row9.appendChild(why9); } // why 표면 — textContent(작문·마크업 없음)
+            if(coreOnly9 && !cd.needsRewrite){ var to9=document.createElement("div"); to9.className="muted"; to9.style.cssText="font-size:12px;margin-top:2px"; to9.textContent=T("어디로: 수칙서 본문 '"+axN9+"' 칸 — 검증 담당이 모든 검증에서 이 기준으로 판정해요(이 칸은 본문에만 있어요)","goes to: main rulebook, '"+axN9+"' section — the verifier judges every verification by it (this section exists only in the main rulebook)"); row9.appendChild(to9); } // [§3-4] 전달처 표시
+            else if(cd.kind==="user-constraint" && !cd.needsRewrite && (cd.origin==="classifier"||cd.fromResult) && cd.axis==="alwaysBlocker"){ var tb9=document.createElement("div"); tb9.className="muted"; tb9.style.cssText="font-size:12px;margin-top:2px"; tb9.textContent=e9.gen0?T("어디로: 수칙서 '항상 막을 것' 칸 — '관련될 때'와 '항상' 중 고르신 쪽으로 들어가 검증 담당이 판정에 써요","goes to: the rulebook 'always a defect' section — into whichever you pick ('when relevant' or 'always'); the verifier judges by it"):T("어디로: 수칙서 '관련될 때' 목록('항상 막을 것' 칸) — 하는 작업과 관련 있을 때 검증 담당이 판정에 써요","goes to: the rulebook 'when relevant' list ('always a defect' section) — the verifier judges by it when the task relates"); row9.appendChild(tb9); } // [검증 1회차 보완] 분류 후보 '항상 막을 것' 칸 전달처
             if(cd.kind==="curator" && cd.explain){ // [CURATION v3 §3 C] 사용자 표현 4요소(있었던 일·올리면·안 올리면·권장) — textContent
-              [[T("있었던 일: ","what happened: "),cd.explain.happened],[T("올리면: ","if adopted: "),cd.explain.ifAdopted],[T("안 올리면: ","if not: "),cd.explain.ifNot],[T("권장: ","recommendation: "),cd.explain.recommend]].forEach(function(pr9){ if(!pr9[1]) return; var ex9=document.createElement("div"); ex9.className="muted"; ex9.style.cssText="font-size:11px;margin-top:1px"; ex9.textContent=pr9[0]+pr9[1]; row9.appendChild(ex9); });
+              [[T("있었던 일: ","what happened: "),cd.explain.happened],[T("올리면: ","if adopted: "),cd.explain.ifAdopted],[T("안 올리면: ","if not: "),cd.explain.ifNot],[T("권장: ","recommendation: "),cd.explain.recommend]].forEach(function(pr9){ if(!pr9[1]) return; var ex9=document.createElement("div"); ex9.className="muted"; ex9.style.cssText="font-size:12px;margin-top:1px"; ex9.textContent=pr9[0]+pr9[1]; row9.appendChild(ex9); });
             }
             if(undecided9 && !viewOnly9){
               if(cd.ruleBroken){ /* [④] 문안 칸 이상=승인 없음 */ } else if(cd.needsRewrite){ /* [§3 · D-2] 옛 형식=승인 없음(이유 줄은 위) — 안 올림만 */ } else if(coreOnly9){ // [묶음 2-나-2] 지원 환경·범위 밖 칸=본문 고정 — '관련될 때' 버튼 없음(목적지는 승인 창에도 그대로 보임)
@@ -8871,23 +8775,23 @@ class Dashboard {
         if(e9.signals && e9.signals.length){ // [재편 B §3-1b] 반복 신호=참고 표시 전용(버튼·처분·판단 의무 없음)
           var sg9=document.createElement("details"); sg9.style.cssText="margin-top:8px;font-size:12px"; sg9.open=signalsOpenWeb; sg9.addEventListener("toggle", function(){ signalsOpenWeb=sg9.open; });
           var sgSum9=document.createElement("summary"); sgSum9.className="muted"; sgSum9.style.cursor="pointer"; sgSum9.textContent=T("반복 신호 "+e9.signals.length+"건 — 참고(처리할 일 아님)","Repetition signals — "+e9.signals.length+" (reference only, nothing to do)"); sg9.appendChild(sgSum9);
-          e9.signals.forEach(function(sg){ var ln9=document.createElement("div"); ln9.className="muted"; ln9.style.cssText="font-size:11px;margin-top:3px";
+          e9.signals.forEach(function(sg){ var ln9=document.createElement("div"); ln9.className="muted"; ln9.style.cssText="font-size:12px;margin-top:3px";
             var sk9=sg.kind==="oos-repeat"?T("치워둔 시나리오가 다시 나옴","a waived scenario reappeared"):sg.kind==="escalation"?T("심사에서 범위를 한 번 넓혀 봐줌","scope expanded once during admission"):sg.kind==="unused-oos"?T("오래 안 쓰인 예외","a long-unused exception"):T("같은 지적이 반복됨","the same finding repeated");
             ln9.textContent="· "+sk9+" ×"+(sg.n||1)+(sg.title?" — "+String(sg.title).slice(0,60):""); ln9.title=String(sg.title||""); sg9.appendChild(ln9); });
-          var sgFoot9=document.createElement("div"); sgFoot9.className="muted"; sgFoot9.style.cssText="font-size:11px;margin-top:3px"; sgFoot9.textContent=T("규칙으로 올릴 가치가 있으면 구현 담당이 마감 때 '제안'으로 올립니다.","If worth a rule, the implementer proposes it at campaign closing."); sg9.appendChild(sgFoot9);
+          var sgFoot9=document.createElement("div"); sgFoot9.className="muted"; sgFoot9.style.cssText="font-size:12px;margin-top:3px"; sgFoot9.textContent=T("규칙으로 올릴 가치가 있으면 구현 담당이 마감 때 '제안'으로 올립니다.","If worth a rule, the implementer proposes it at campaign closing."); sg9.appendChild(sgFoot9);
           ec.appendChild(sg9);
         }
         if(e9.rules && e9.proposal===undefined){ // rules 빈 배열도 렌더 — 수칙 0개여도 목록 틀(요약 줄)을 보여 상태를 알린다 // [재편 B §3-1] 수칙 목록 — 승인된 것 전부 한 곳(줄마다 빼기·직접 추가 안내). 어휘=수칙·빼기.
           var rl9=document.createElement("details"); rl9.style.cssText="margin-top:10px"; rl9.open=rulesOpenWeb; rl9.addEventListener("toggle", function(){ rulesOpenWeb=rl9.open; });
           var rlN9={always:0, rel:0}; e9.rules.forEach(function(r){ if(r.tag==="always") rlN9.always++; else rlN9.rel++; });
           var rlSum9=document.createElement("summary"); rlSum9.style.cssText="font-weight:600;cursor:pointer"; rlSum9.textContent=T("수칙 "+e9.rules.length+"개","Rules ("+e9.rules.length+")"); rl9.appendChild(rlSum9); // [실보고 2026-08-28] 기계 분류(항상/관련·전제/금지/제외) 비노출 — 사용자에겐 그냥 수칙 N개
-          if(e9.ride){ var rd9=document.createElement("div"); rd9.className="muted"; rd9.style.cssText="font-size:11px;margin-top:2px"; rd9.textContent=e9.ride; rl9.appendChild(rd9); } // "이번 검증에 실린 수칙 N개" — 자동 표시(관리 대상 아님)
-          if(rlN9.rel>25){ var rw9=document.createElement("div"); rw9.style.cssText="font-size:11px;margin-top:3px;color:var(--vscode-editorWarning-foreground,#d4a017)"; rw9.textContent=T("⚠ 수칙이 많아지면 채점이 무뎌집니다 — 병합·정리를 권장해요.","⚠ Too many rules dull the judging — consider merging/removing."); rl9.appendChild(rw9); } // §3-3 성장 억제(서고 25항 기준)
+          if(e9.ride){ var rd9=document.createElement("div"); rd9.className="muted"; rd9.style.cssText="font-size:12px;margin-top:2px"; rd9.textContent=e9.ride; rl9.appendChild(rd9); } // "이번 검증에 실린 수칙 N개" — 자동 표시(관리 대상 아님)
+          if(rlN9.rel>25){ var rw9=document.createElement("div"); rw9.style.cssText="font-size:12px;margin-top:3px;color:var(--vscode-editorWarning-foreground,#d4a017)"; rw9.textContent=T("⚠ 수칙이 많아지면 채점이 무뎌집니다 — 병합·정리를 권장해요.","⚠ Too many rules dull the judging — consider merging/removing."); rl9.appendChild(rw9); } // §3-3 성장 억제(서고 25항 기준)
           e9.rules.forEach(function(r){
             var row=document.createElement("div"); row.style.cssText="font-size:12px;margin-top:5px;padding:5px 8px;border-radius:5px;background:var(--vscode-editorWidget-background);display:flex;align-items:center;gap:6px";
             var tx=document.createElement("span"); tx.style.cssText="flex:1;min-width:0"; tx.textContent=(r.text.length>90?r.text.slice(0,90)+"…":r.text); tx.title=r.text; row.appendChild(tx);
-            if(r.emph && r.emph.n){ var emR=document.createElement("span"); emR.className="muted"; emR.style.cssText="flex:none;font-size:11px"; var emRD=""; if(r.emph.last){ var eRD=new Date(r.emph.last); if(!isNaN(eRD.getTime())) emRD=(eRD.getMonth()+1)+"/"+eRD.getDate(); } emR.textContent=T("다시 강조됨 "+r.emph.n+"회"+(emRD?"("+emRD+")":""),"re-emphasised "+r.emph.n+"×"+(emRD?" ("+emRD+")":"")); emR.setAttribute("data-emph","1"); row.appendChild(emR); } // [⑥ 묶음 3(C)] 같은 문안 지문에만
-            var rb=document.createElement("button"); rb.className="secondary"; rb.style.cssText="flex:none;font-size:11px"; rb.textContent=T("빼기","Remove");
+            if(r.emph && r.emph.n){ var emR=document.createElement("span"); emR.className="muted"; emR.style.cssText="flex:none;font-size:12px"; var emRD=""; if(r.emph.last){ var eRD=new Date(r.emph.last); if(!isNaN(eRD.getTime())) emRD=(eRD.getMonth()+1)+"/"+eRD.getDate(); } emR.textContent=T("다시 강조됨 "+r.emph.n+"회"+(emRD?"("+emRD+")":""),"re-emphasised "+r.emph.n+"×"+(emRD?" ("+emRD+")":"")); emR.setAttribute("data-emph","1"); row.appendChild(emR); } // [⑥ 묶음 3(C)] 같은 문안 지문에만
+            var rb=document.createElement("button"); rb.className="secondary"; rb.style.cssText="flex:none;font-size:12px"; rb.textContent=T("빼기","Remove");
             rb.onclick=function(){ vscode.postMessage({type:"envelopeRevise", adds:[], removes:[{axis:r.axis, index:r.index, itemFp:r.itemFp}], dest:r.target, expectedTargetHash:String(r.targetHash||""), approve:true, gen:String(e9.gen||""), wsKey:String(e9.wsKey||""), lang:e9.lang}); }; // [재편 B §3-2] 1클릭 빼기 — 소속 자동 분기+행 지문 결속(TOCTOU)·도장 모달(취소=자동 정리)
             row.appendChild(rb); rl9.appendChild(row);
           });
@@ -8904,21 +8808,21 @@ class Dashboard {
         uc.style.display="block";
         var uh=document.createElement("div"); uh.style.fontWeight="600"; uh.textContent=T("사용자 말 분류","Classifying your words"); uc.appendChild(uh);
         var oLab=function(o,r){ return o==="results"?T("결과 냄","results recorded"):o==="proposed"?T("제안 냄","proposed"):o==="none"?T("해당하는 말 없음","nothing relevant"):o==="empty"?T("살펴볼 말 없음","nothing to look at"):o==="locked"?T("다른 실행 중","another run in progress"):o==="input-failed"?(r==="envelope-inactive"?T("수칙서 승인 전이라 대기","waiting — rulebook not approved yet"):T("시작 못 함("+r+")","could not start ("+r+")")):o==="failed"?T("실패 — 말은 남아 있어 다시 시도("+r+")","failed — the words are kept and retried ("+r+")"):o; };
-        var sl=document.createElement("div"); sl.className="muted"; sl.style.cssText="font-size:11px;margin-top:2px";
+        var sl=document.createElement("div"); sl.className="muted"; sl.style.cssText="font-size:12px;margin-top:2px";
         var lastD9=""; if(sm9&&sm9.lastTs){ var dl9=new Date(sm9.lastTs); if(!isNaN(dl9.getTime())) lastD9=(dl9.getMonth()+1)+"/"+dl9.getDate()+" "+String(dl9.getHours()).padStart(2,"0")+":"+String(dl9.getMinutes()).padStart(2,"0"); }
         sl.textContent=T("살펴볼 말 "+((sm9&&sm9.queued!=null)?sm9.queued:"?")+"건 · 마지막 분류: "+(lastD9?lastD9+" "+oLab(sm9.lastOutcome,sm9.lastReason):"아직 없음"),"words waiting "+((sm9&&sm9.queued!=null)?sm9.queued:"?")+" · last run: "+(lastD9?lastD9+" "+oLab(sm9.lastOutcome,sm9.lastReason):"none yet")); uc.appendChild(sl);
         { rfMarks(uc, [[T("언제","when"), T("검증 묶음이 끝날 때","when a verify bundle closes")], [T("분류","classified by"), T("⚙ 별도 1회 실행 · 말이 나온 대화와 같은 회사(","⚙ separate one-off run · same company as the chat the words came from (")+rfBothModels(d)+T(") — 성격만 나눠요(어디에도 쓰지 않음)",") — only sorts by kind (writes nothing)")], [T("거름","filtered by"), T("🧑 구현 대화가 올림/안 올림","🧑 implementer chat raises/skips")], [T("결정","decided by"), T("👤 위 '수칙' 카드에서 승인","👤 approve in the 'Rules' card above")]]); } // [2026-10-18] 긴 설명 → 흐름 표식(분류 회사=그 말이 나온 대화의 회사 — 모드대로면 구현 담당 회사)
-        var sn=document.createElement("div"); sn.className="muted"; sn.style.cssText="font-size:11px;margin-top:2px"; sn.textContent=T("구현 담당이 일하는 방식에 관한 말은 아래에 알리기만 해요 — 적어 두려면 설정 탭의 구현 담당 규칙 칸에 직접 쓰세요.","Words about how the implementer works are only listed below — to keep one, write it into the rule box in the Settings tab yourself."); uc.appendChild(sn);
+        var sn=document.createElement("div"); sn.className="muted"; sn.style.cssText="font-size:12px;margin-top:2px"; sn.textContent=T("구현 담당이 일하는 방식에 관한 말은 아래에 알리기만 해요 — 적어 두려면 설정 탭의 구현 담당 규칙 칸에 직접 쓰세요.","Words about how the implementer works are only listed below — to keep one, write it into the rule box in the Settings tab yourself."); uc.appendChild(sn);
         if(res9 && resN9){ // [⑤] 분류 결과 — 읽기 전용(승인·쓰기 버튼 없음 · D-a)
           var mkD=function(ts){ if(!ts) return ""; var dd=new Date(ts); return isNaN(dd.getTime())?"":(dd.getMonth()+1)+"/"+dd.getDate(); };
           var tot9=function(k){ var a=(res9[k]||[]).length, c=(sm9&&sm9.results&&typeof sm9.results[k]==="number")?sm9.results[k]:a; return c<a?a:c; }; // [검증 1회차 보완] 전체 건수=요약 집계(목록은 최근 상한까지만)
           var shownLab=function(k){ var a=(res9[k]||[]).length, c=tot9(k); return c>a?T(" (최근 "+a+"건 표시)"," (latest "+a+" shown)"):""; };
-          var rsl=document.createElement("div"); rsl.className="muted"; rsl.style.cssText="font-size:11px;margin-top:4px"; rsl.textContent=T("분류 결과: 판정 경계 "+tot9("boundary")+"건(구현 담당 판단 재료) · 다시 강조 "+tot9("emphasis")+"건 · 일하는 방식 "+tot9("style")+"건","Results: judgement boundaries "+tot9("boundary")+" (for the implementer to decide) · re-emphasis "+tot9("emphasis")+" · working style "+tot9("style")); uc.appendChild(rsl);
+          var rsl=document.createElement("div"); rsl.className="muted"; rsl.style.cssText="font-size:12px;margin-top:4px"; rsl.textContent=T("분류 결과: 판정 경계 "+tot9("boundary")+"건(구현 담당 판단 재료) · 다시 강조 "+tot9("emphasis")+"건 · 일하는 방식 "+tot9("style")+"건","Results: judgement boundaries "+tot9("boundary")+" (for the implementer to decide) · re-emphasis "+tot9("emphasis")+" · working style "+tot9("style")); uc.appendChild(rsl);
           var axL=function(a){ return a==="supportedEnv"?T("지원 환경","supported environment"):a==="alwaysBlocker"?T("항상 막을 것","always block"):a==="outOfScope"?T("범위 밖","out of scope"):String(a||""); };
           var addList=function(title, arr, render){ if(!arr||!arr.length) return; var dd=document.createElement("details"); dd.style.cssText="margin-top:6px;font-size:12px"; var su=document.createElement("summary"); su.style.cssText="cursor:pointer"; su.textContent=title; dd.appendChild(su); arr.forEach(function(x){ var r=document.createElement("div"); r.style.cssText="margin-top:5px;padding:5px 8px;border-radius:5px;background:var(--vscode-editorWidget-background)"; render(r,x); dd.appendChild(r); }); uc.appendChild(dd); };
-          var line=function(r,cls,txt){ var e=document.createElement("div"); if(cls) e.className=cls; e.style.cssText="font-size:11px;margin-top:2px;white-space:pre-wrap"; e.textContent=txt; r.appendChild(e); };
+          var line=function(r,cls,txt){ var e=document.createElement("div"); if(cls) e.className=cls; e.style.cssText="font-size:12px;margin-top:2px;white-space:pre-wrap"; e.textContent=txt; r.appendChild(e); };
           var bs9=(sm9&&sm9.boundaryStatus)||null; // [⑤ 2단계] 판정 경계 결과의 구현 담당 판단 상태
-          if(bs9){ var bsl=document.createElement("div"); bsl.className="muted"; bsl.style.cssText="font-size:11px;margin-top:2px"; bsl.textContent=T("판정 경계 — 구현 담당 판단 대기 "+bs9.waiting+" · 올림 "+bs9.raised+" · 안 올림 "+bs9.skipped+(bs9.unhandled?" · 구현 담당 미처리 "+bs9.unhandled:"")+(bs9.expired?" · 원문 만료 "+bs9.expired:""),"Judgement boundaries — waiting for the implementer "+bs9.waiting+" · raised "+bs9.raised+" · not raised "+bs9.skipped+(bs9.unhandled?" · left undecided by the implementer "+bs9.unhandled:"")+(bs9.expired?" · original expired "+bs9.expired:"")); uc.appendChild(bsl); }
+          if(bs9){ var bsl=document.createElement("div"); bsl.className="muted"; bsl.style.cssText="font-size:12px;margin-top:2px"; bsl.textContent=T("판정 경계 — 구현 담당 판단 대기 "+bs9.waiting+" · 올림 "+bs9.raised+" · 안 올림 "+bs9.skipped+(bs9.unhandled?" · 구현 담당 미처리 "+bs9.unhandled:"")+(bs9.expired?" · 원문 만료 "+bs9.expired:""),"Judgement boundaries — waiting for the implementer "+bs9.waiting+" · raised "+bs9.raised+" · not raised "+bs9.skipped+(bs9.unhandled?" · left undecided by the implementer "+bs9.unhandled:"")+(bs9.expired?" · original expired "+bs9.expired:"")); uc.appendChild(bsl); }
           var stL=function(x){ return x.status==="raised"?T("구현 담당이 올림 — 위 '수칙' 카드에서 승인하거나 안 올리세요","raised by the implementer — approve or drop it in the 'Rules' card above"):x.status==="skipped"?T("구현 담당이 안 올림"+(x.note?" — 이유: "+x.note:""),"not raised by the implementer"+(x.note?" — reason: "+x.note:"")):x.status==="unhandled"?T("구현 담당이 두 번 넘겨받고도 판단하지 않았어요 — 같은 뜻을 다시 말씀하시면 다시 넘어가요","the implementer received it twice without deciding — saying it again hands it over again"):x.status==="expired"?T("원문 보관 기간(7일)이 지나 올릴 수 없어요 — 올리려면 다시 말씀해 주세요","the original text expired (kept 7 days) — say it again to raise it"):T("구현 담당 판단 대기","waiting for the implementer"); };
           addList(T("판정 경계로 고른 말 "+tot9("boundary")+"건"+shownLab("boundary")+" — 구현 담당이 판단해 올리거나 안 올려요","Picked as judgement boundaries — "+tot9("boundary")+shownLab("boundary")+" (the implementer decides)"), res9.boundary, function(r,x){ line(r,"muted",(mkD(x.ts)?mkD(x.ts)+" · ":"")+T("제안 칸: ","suggested seat: ")+axL(x.seat)+" · "+stL(x)); if(x.resumed) line(r,"muted",T("앞서 판단되지 않았거나 올리지 않은 기준을 다시 말씀하셔서 새로 넘겼어요","you said an earlier undecided or not-raised standard again, so it was passed on anew")); line(r,"","“"+x.quote+"”"); if(x.bounds) line(r,"muted",T("판정에 주는 영향: ","effect on verdicts: ")+x.bounds); });
           addList(T("구현 담당의 일하는 방식에 관한 말 "+tot9("style")+"건"+shownLab("style")+" — 알림만(적어 두려면 규칙 칸에 직접)","About how the implementer works — "+tot9("style")+shownLab("style")+" (notice only — write it into the rule box yourself)"), res9.style, function(r,x){ line(r,"muted",(mkD(x.ts)?mkD(x.ts)+" · ":"")+x.why); line(r,"","“"+x.quote+"”"); });
@@ -8932,10 +8836,10 @@ class Dashboard {
           held9.forEach(function(w){
             var r=document.createElement("div"); r.style.cssText="margin-top:6px;padding:5px 8px;border-radius:5px;background:var(--vscode-editorWidget-background)";
             var w9=""; if(w.ts){ var dt=new Date(w.ts); if(!isNaN(dt.getTime())) w9=(dt.getMonth()+1)+"/"+dt.getDate(); }
-            var hl=document.createElement("div"); hl.className="muted"; hl.style.cssText="font-size:11px"; hl.textContent=(w9?w9+" · ":"")+(w.source==="choice"?T("선택지에 직접 쓴 답","typed into a choice"):T("입력창에 쓴 말","typed in the chat box"))+" · "+rLab(w.reason); r.appendChild(hl);
-            if(w.text){ var tx=document.createElement("div"); tx.style.cssText="font-size:11px;margin-top:2px;white-space:pre-wrap;max-height:6em;overflow:auto"; tx.textContent=w.text; r.appendChild(tx); }
-            if(w.canRequeue){ var rq=document.createElement("button"); rq.style.cssText="margin-top:4px;margin-right:5px;font-size:11px"; rq.textContent=T("다시 분류","Classify again"); rq.onclick=function(){ vscode.postMessage({type:"heldMark", id: w.id, action:"requeue", wsKey: String(u9.wsKey||"")}); }; r.appendChild(rq); }
-            var dm=document.createElement("button"); dm.className="secondary"; dm.style.cssText="margin-top:4px;margin-right:5px;font-size:11px"; dm.textContent=T("버리기","Drop"); dm.onclick=function(){ vscode.postMessage({type:"heldMark", id: w.id, action:"dismiss", wsKey: String(u9.wsKey||"")}); }; r.appendChild(dm);
+            var hl=document.createElement("div"); hl.className="muted"; hl.style.cssText="font-size:12px"; hl.textContent=(w9?w9+" · ":"")+(w.source==="choice"?T("선택지에 직접 쓴 답","typed into a choice"):T("입력창에 쓴 말","typed in the chat box"))+" · "+rLab(w.reason); r.appendChild(hl);
+            if(w.text){ var tx=document.createElement("div"); tx.style.cssText="font-size:12px;margin-top:2px;white-space:pre-wrap;max-height:6em;overflow:auto"; tx.textContent=w.text; r.appendChild(tx); }
+            if(w.canRequeue){ var rq=document.createElement("button"); rq.style.cssText="margin-top:4px;margin-right:5px;font-size:12px"; rq.textContent=T("다시 분류","Classify again"); rq.onclick=function(){ vscode.postMessage({type:"heldMark", id: w.id, action:"requeue", wsKey: String(u9.wsKey||"")}); }; r.appendChild(rq); }
+            var dm=document.createElement("button"); dm.className="secondary"; dm.style.cssText="margin-top:4px;margin-right:5px;font-size:12px"; dm.textContent=T("버리기","Drop"); dm.onclick=function(){ vscode.postMessage({type:"heldMark", id: w.id, action:"dismiss", wsKey: String(u9.wsKey||"")}); }; r.appendChild(dm);
             hd.appendChild(r);
           });
           uc.appendChild(hd);
@@ -8973,13 +8877,13 @@ class Dashboard {
       if(!rc.rules.length){ if(sum) sum.textContent=T("규칙 없음 — 점검 없음","no rules — no check"); list.appendChild(el("div","muted", T("규칙 칸이 비어 있어요.","The rules box is empty."))); return; }
       if(sum) sum.textContent = hostLbl+" · "+T("최근 ","last ")+rc.summary.turns+T("턴"," turns")+(rc.summary.older?T(" · 이전 규칙 목록 기준 "," · older list: ")+rc.summary.older:"");
       rc.summary.counts.forEach(function(c9,i){
-        var row=el("div",""); row.style.margin="5px 0"; row.style.fontSize="12px"; row.style.lineHeight="1.5";
+        var row=el("div",""); row.style.margin="5px 0"; row.style.fontSize = "12px"; row.style.lineHeight="1.5";
         row.appendChild(el("span","badge b-always", String(c9.n)));
         row.appendChild(el("span",""," "+(rc.rules[i]||"")));
-        var meta=el("div","muted", T("준수 ","complies ")+c9.complies+T(" · 위반 "," · violated ")+c9.violated+T(" · 해당없음 "," · n/a ")+c9.na+T(" · 미기재 "," · missing ")+c9.missing); meta.style.fontSize="11px"; row.appendChild(meta);
+        var meta=el("div","muted", T("준수 ","complies ")+c9.complies+T(" · 위반 "," · violated ")+c9.violated+T(" · 해당없음 "," · n/a ")+c9.na+T(" · 미기재 "," · missing ")+c9.missing); meta.style.fontSize = "12px"; row.appendChild(meta);
         list.appendChild(row);
       });
-      if(rc.summary.lastTs){ var lt=el("div","muted", T("마지막 기록 ","last record ")+rc.summary.lastTs); lt.style.fontSize="11px"; list.appendChild(lt); }
+      if(rc.summary.lastTs){ var lt=el("div","muted", T("마지막 기록 ","last record ")+rc.summary.lastTs); lt.style.fontSize = "12px"; list.appendChild(lt); }
     });
     // [§7 4-2b] 결정 장부 카드 — 읽기 전용(답은 CLI decisions choose|delegate · 장부 단일 권위). XSS 안전: createElement/textContent.
     safe(function(){
@@ -8990,11 +8894,11 @@ class Dashboard {
       const sum=$("dcSummary"); if(sum) sum.textContent = dc.open ? T("답 대기 ","awaiting ")+dc.open+T("건"," item(s)") : T("비어 있음 — 구현자가 못 정하는 것이 생기면 여기 올라와요","empty — items appear when the implementer cannot decide alone");
       const list=$("dcList"); if(!list) return; list.replaceChildren();
       dc.items.forEach(function(it){
-        var row=el("div",""); row.style.margin="6px 0"; row.style.fontSize="12px"; row.style.lineHeight="1.5";
+        var row=el("div",""); row.style.margin="6px 0"; row.style.fontSize = "12px"; row.style.lineHeight="1.5";
         row.appendChild(el("span","badge b-always", it.kind||T("결정","decision")));
         row.appendChild(el("span",""," "+it.question));
-        var pre=document.createElement("pre"); pre.style.cssText="white-space:pre-wrap;font-size:11px;margin:4px 0 0;padding:6px;border:1px solid var(--vscode-widget-border,#555);border-radius:6px"; pre.textContent=it.block||""; row.appendChild(pre);
-        var meta=el("div","muted", it.id+" · "+(it.origin||"")+" · "+(it.ts||"")); meta.style.fontSize="11px"; row.appendChild(meta);
+        var pre=document.createElement("pre"); pre.style.cssText="white-space:pre-wrap;font-size:12px;margin:4px 0 0;padding:6px;border:1px solid var(--vscode-widget-border,#555);border-radius:6px"; pre.textContent=it.block||""; row.appendChild(pre);
+        var meta=el("div","muted", it.id+" · "+(it.origin||"")+" · "+(it.ts||"")); meta.style.fontSize = "12px"; row.appendChild(meta);
         list.appendChild(row);
       });
     });
@@ -9011,14 +8915,14 @@ class Dashboard {
         : k==="next" ? T("검증 못 받은 마지막 수정: 다음 작업의 첫 검증에서 함께 확인","last unverified edit: checked together in the next task's first verification")
         : T("검증 못 받은 마지막 수정: 확인할 코드 수정 없음(문구뿐)","last unverified edit: no code change to check (wording only)"); };
       co.items.forEach(function(it){
-        var row=el("div",""); row.style.margin="6px 0"; row.style.fontSize="12px"; row.style.lineHeight="1.5";
+        var row=el("div",""); row.style.margin="6px 0"; row.style.fontSize = "12px"; row.style.lineHeight="1.5";
         row.appendChild(el("span","badge b-always", it.round ? (it.round.count+"/"+it.round.budget) : "?"));
         row.appendChild(el("span",""," "+(it.ts||"")+" · "+(it.host==="codex"?T("구현 Codex","implementer Codex"):"Claude")));
         var c9=it.counts||{accepted:0,rebutted:0,parked:0};
-        var ln=el("div","", T("고친 것 ","fixed ")+c9.accepted+T(" · 반박해 닫은 것 "," · rebutted and closed ")+c9.rebutted+T(" · 보관함으로 옮긴 것 "," · moved to the parking lot ")+c9.parked+T(" · 사용자 결정 필요 "," · needs your decision ")+(it.decisionCount||0)+(it.needsUserDecision?T(" (결정 장부에서 답해 주세요)"," (answer in the decision ledger)"):"")); ln.style.fontSize="11px"; row.appendChild(ln);
-        var rr=el("div","muted", rrText(it.residualRisk)); rr.style.fontSize="11px"; row.appendChild(rr);
-        var fold=document.createElement("details"); var sm=document.createElement("summary"); sm.textContent=T("기록 원문 보기","show the record"); sm.style.fontSize="11px"; fold.appendChild(sm);
-        var pre=document.createElement("pre"); pre.style.cssText="white-space:pre-wrap;font-size:11px;margin:4px 0 0;padding:6px;border:1px solid var(--vscode-widget-border,#555);border-radius:6px"; pre.textContent=it.text||""; fold.appendChild(pre); row.appendChild(fold);
+        var ln=el("div","", T("고친 것 ","fixed ")+c9.accepted+T(" · 반박해 닫은 것 "," · rebutted and closed ")+c9.rebutted+T(" · 보관함으로 옮긴 것 "," · moved to the parking lot ")+c9.parked+T(" · 사용자 결정 필요 "," · needs your decision ")+(it.decisionCount||0)+(it.needsUserDecision?T(" (결정 장부에서 답해 주세요)"," (answer in the decision ledger)"):"")); ln.style.fontSize = "12px"; row.appendChild(ln);
+        var rr=el("div","muted", rrText(it.residualRisk)); rr.style.fontSize = "12px"; row.appendChild(rr);
+        var fold=document.createElement("details"); var sm=document.createElement("summary"); sm.textContent=T("기록 원문 보기","show the record"); sm.style.fontSize = "12px"; fold.appendChild(sm);
+        var pre=document.createElement("pre"); pre.style.cssText="white-space:pre-wrap;font-size:12px;margin:4px 0 0;padding:6px;border:1px solid var(--vscode-widget-border,#555);border-radius:6px"; pre.textContent=it.text||""; fold.appendChild(pre); row.appendChild(fold);
         list.appendChild(row);
       });
     });
@@ -9053,14 +8957,14 @@ class Dashboard {
         if(!its.length && !gp.total) return; // 묶음 제목은 전량 집계가 0일 때만 생략(표시 목록이 비어도 집계가 있으면 제목·건수는 남겨 개요 버튼의 목표가 되게)
         var hd=el("div","blgroup",""); hd.id=gp.id; hd.style.cssText="margin:8px 0 2px;font-weight:600;font-size:12px"; hd.textContent=gp.title+" · "+its.length+(gp.total>its.length?T("건(표시 상한 — 전체 "+gp.total+"건)"," shown (of "+gp.total+")"):T("건"," item(s)")); list.appendChild(hd);
         its.forEach(function(it){
-        var row=el("div",""); row.style.margin="5px 0"; row.style.fontSize="12px"; row.style.lineHeight="1.5";
+        var row=el("div",""); row.style.margin="5px 0"; row.style.fontSize = "12px"; row.style.lineHeight="1.5";
         row.appendChild(el("span","badge "+(gp.key==="due"?"b-always":gp.key==="later"?"b-plancode":"b-off"), gp.key==="due"?T("검토 기한","review due"):gp.key==="later"?T("여유","later"):T("백로그","backlog")));
         if(gp.key==="backlog"&&it.due){ var dueB=el("span","badge b-plancode", T("오래됨","old")); dueB.style.marginLeft="4px"; row.appendChild(dueB); }
         var t1=el("span","", " "+it.title); row.appendChild(t1);
         var meta=el("div","muted", (it.file? it.file+" · ":"")+T("재발견 ","seen ")+it.seenCount+T("회","×")+" · D+"+it.ageDays+" · "+it.id);
-        meta.style.fontSize="11px"; row.appendChild(meta);
+        meta.style.fontSize = "12px"; row.appendChild(meta);
         // [처리 장치 2026-08-21 사용자 실보고] 해결·기각을 화면에서 바로 기록(장부 상태 변경만 — 작업 발동 없음).
-        var bm9=function(lab,tip,st){ var b9=el("button","secondary",lab); b9.title=tip; b9.style.cssText="margin:3px 6px 0 0;font-size:11px"; b9.onclick=function(){ vscode.postMessage({type:"backlogMark", id: it.id, status: st, wsKey: bl.wsKey||""}); }; row.appendChild(b9); }; // el 헬퍼 사용(p12 렌더 샌드박스 실행 호환 — document 직접 참조 금지)
+        var bm9=function(lab,tip,st){ var b9=el("button","secondary",lab); b9.title=tip; b9.style.cssText="margin:3px 6px 0 0;font-size:12px"; b9.onclick=function(){ vscode.postMessage({type:"backlogMark", id: it.id, status: st, wsKey: bl.wsKey||""}); }; row.appendChild(b9); }; // el 헬퍼 사용(p12 렌더 샌드박스 실행 호환 — document 직접 참조 금지)
         bm9(T("해결됨(장부 닫기)","Resolved (close)"),T("이미 코드·문서로 해소된 항목의 장부를 닫아요 — 기록은 보존되고 목록·기한 알림에서만 빠집니다.","Closes the ledger row for an item already resolved in code/docs — history preserved, removed from the list and due alerts."),"done");
         bm9(T("안 하기로 종결","Won't do (dismiss)"),T("수용 위험·범위 밖 등 '하지 않기로' 정한 항목을 종결해요 — 기록은 보존됩니다.","Dismisses an item you decided not to act on (accepted risk / out of scope) — history preserved."),"dismissed");
         list.appendChild(row);
@@ -9099,12 +9003,12 @@ class Dashboard {
         : T("총 ","total ")+total+T("건","")+(ch.cleared?T(" · 해소 "," · cleared ")+ch.cleared:"")+(ch.kept?T(" · 경고 유지 "," · warning kept ")+ch.kept:"")+(ch.open?T(" · 진행 "," · open ")+ch.open:"");
       if(!list) return; list.replaceChildren();
       (ch.items||[]).forEach(function(it){
-        var row=el("div",""); row.style.margin="5px 0"; row.style.fontSize="12px"; row.style.lineHeight="1.5";
+        var row=el("div",""); row.style.margin="5px 0"; row.style.fontSize = "12px"; row.style.lineHeight="1.5";
         row.appendChild(el("span","badge "+(it.cleared?"b-always":(it.state==="failed"?"b-plancode":"b-off")), stLabel(it)));
         var t1=el("span","", " "+T("파일 ","files ")+it.resolvedFiles+"/"+it.files+T(" 일치"," matched"));
         row.appendChild(t1);
         var meta=el("div","muted", it.id+" · "+T("경과 ","age ")+it.ageMin+T("분","m"));
-        meta.style.fontSize="11px"; row.appendChild(meta);
+        meta.style.fontSize = "12px"; row.appendChild(meta);
         list.appendChild(row);
       });
     });
@@ -9133,7 +9037,7 @@ class Dashboard {
             tm.textContent=ds?T("⏱ 마지막 통신 ","⏱ last call ")+new Date(ds.ts).toLocaleString():T("이 프로젝트 실행 기록 없음","no runs in this project yet");
             api.appendChild(tm);
           } else {
-            const hint2=document.createElement("span"); hint2.className="muted"; hint2.style.fontSize="10.5px";
+            const hint2=document.createElement("span"); hint2.className="muted"; hint2.style.fontSize = "12px";
             { const nr=(d.scoutArm&&d.scoutArm.ready===false)?T("(지금 준비 안 됨)"," (not ready now)"):""; // 실효 담당·준비 상태(4판 blocker: 키 없음=eff 가 실제 담당)
             const ea=d.scoutArm?armText(d.scoutArm.eff):scoutName("defaultText");
             hint2.textContent=T("정찰은 "+ea+"이 맡음"+nr+" — DeepSeek 은 키를 등록하면 담당으로 고를 수 있어요(⚙️ 고급설정)","recon by "+ea+nr+" — register a key to make DeepSeek selectable as a provider (⚙️ Advanced)"); }
@@ -9157,7 +9061,7 @@ class Dashboard {
           row.appendChild(lb);
           const seg=document.createElement("span"); seg.className="seg";
           let curSel=av.raw; // 명시 선택의 로컬 추적(미지정=null — 낙관 전환 시 갱신)
-          const note=document.createElement("div"); note.className="muted"; note.style.cssText="margin-top:3px;font-size:10.5px";
+          const note=document.createElement("div"); note.className="muted"; note.style.cssText="margin-top:3px;font-size:12px";
           const btns={};
           const setOn=function(arm){ for(const k in btns){ btns[k].classList.toggle("on", k===arm); } };
           const mk=function(arm,label,sub,dis){
@@ -9182,7 +9086,7 @@ class Dashboard {
           row.appendChild(seg);
           // 고급설정 바로가기(2026-07-23 사용자 요청 ③): 딥시크·코덱스 선택 시 '옵션이 고급설정에 있다'는
           // 안내와 함께 한 번에 이동하는 버튼 — 경로 설명만 있고 이동 수단이 없던 공백 해소(탭 버튼 로컬 클릭).
-          const advBtn=function(){ const b=document.createElement("button"); b.type="button"; b.className="secondary"; b.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px"; b.textContent=T("⚙️ 고급설정 열기","⚙️ Open Advanced"); b.addEventListener("click", function(){ const t=document.querySelector('.tabbtn[data-tab=\"adv\"]'); if(t) t.click(); }); return b; };
+          const advBtn=function(){ const b=document.createElement("button"); b.type="button"; b.className="secondary"; b.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px"; b.textContent=T("⚙️ 고급설정 열기","⚙️ Open Advanced"); b.addEventListener("click", function(){ const t=document.querySelector('.tabbtn[data-tab=\"adv\"]'); if(t) t.click(); }); return b; };
           if(slotMismatch) note.textContent=T("언어 전환 반영 중 — 새 화면에서 다시 조작해 주세요","Language switch in progress — reopen controls on the refreshed screen");
           else if(av.raw==="deepseek"&&!av.hasKey){ note.textContent=T("선호=DeepSeek이나 키 미등록 — 키 등록 전까지 "+armText(av.eff)+"이 맡아요","Preference=DeepSeek but no key — "+armText(av.eff)+" runs until you register one"); note.appendChild(advBtn()); } // 강등 실효(=모드 기본)
           else if(av.raw==="deepseek"){ note.textContent=T("키·모델 옵션은 ⚙️ 고급설정에 있어요(전역)","Key & model options live in ⚙️ Advanced (global)"); note.appendChild(advBtn()); }
@@ -9191,7 +9095,7 @@ class Dashboard {
           else note.textContent="";
           row.appendChild(note);
           if(av.ready===false){ // 묶음 (다): 정찰 담당 준비 안 됨(명령줄/키 없음) — 게이트·자동 지시는 실행을 요구하지 않는다
-            const rn=document.createElement("div"); rn.className="integrity"; rn.style.cssText="margin-top:4px;font-size:10.5px";
+            const rn=document.createElement("div"); rn.className="integrity"; rn.style.cssText="margin-top:4px;font-size:12px";
             rn.textContent = av.reason==="no-key"
               ? T("정찰 담당 준비 안 됨 — DeepSeek 키가 없어요. 키를 등록하거나 다른 담당을 고르세요.","Scout not ready — no DeepSeek key. Register a key or pick another scout.")
               : T("정찰 담당 준비 안 됨 — "+(av.eff==="codex"?"codex":"claude")+" 명령줄을 찾을 수 없어요. 설치하거나 다른 담당을 고르세요(플랜 게이트·자동 지시는 실행을 요구하지 않아요).","Scout not ready — the "+(av.eff==="codex"?"codex":"claude")+" CLI was not found. Install it or pick another scout (the plan gate and auto-directive will not demand a run).");
@@ -9230,12 +9134,12 @@ class Dashboard {
           mk("auto", T("자동형","Auto"), autoOk?T("준비됨","ready"):reasonT(autoRd||{reason:"not-probed"}), false, autoOk?T("경제형+정밀형 조합(라우터가 배정·승격)","Economy+precision combo (router assigns/escalates)"):T("자동형=경제형+정밀형 조합 — 고르면 아직 준비 안 된 담당을 그 자리에서 점검해요(현재: ","Auto = economy+precision combo — choosing it checks whichever provider is not ready yet (now: ")+reasonT(autoRd||{reason:"not-probed"})+")");
           setOn9();
           row.appendChild(seg);
-          const gb9=document.createElement("button"); gb9.type="button"; gb9.className="secondary"; gb9.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+          const gb9=document.createElement("button"); gb9.type="button"; gb9.className="secondary"; gb9.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px";
           gb9.textContent=T("📖 모드 자세히 보기 (새탭)","📖 Mode guide (new tab)");
           gb9.title=T("기본·경제형·정밀형·자동형의 담당, 사용량, 실패 시 동작을 상황 예시로 설명합니다. 열람만으로는 호출하지 않아요.","Explains provider, usage, and failure behavior for Default, Economy, Precision, and Auto with examples. Viewing makes no call.");
           gb9.addEventListener("click", function(){ vscode.postMessage({type:"openMapModeGuide"}); });
           row.appendChild(gb9);
-          const pb=document.createElement("button"); pb.type="button"; pb.className="secondary"; pb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+          const pb=document.createElement("button"); pb.type="button"; pb.className="secondary"; pb.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px";
           pb.textContent=T("🔎 다시 점검","🔎 Re-check");
           pb.title=T("담당을 고르면 그 담당은 자동으로 점검돼요. 이 버튼은 그 뒤 상태가 바뀌었을 때(프로그램 경로 변경·키 등록 등) 다시 확인하는 용도예요 — 고른 담당만 실제로 호출합니다(경제형=DeepSeek 소형 요청 최대 2회 과금·정밀형=Codex 계정 사용량 1회).","Choosing a provider checks it automatically. Use this to re-check after something changed (program path moved, key registered, …) — only the chosen provider is actually called (economy = up to 2 small billed DeepSeek requests · precision = 1 Codex run within account usage).");
           pb.addEventListener("click", function(){ pb.disabled=true; pb.textContent=T("점검 중…","Checking…"); vscode.postMessage({type:"runMapProbe", ws:cardWs9, lang:cardSlot9}); });
@@ -9257,19 +9161,19 @@ class Dashboard {
             const noteDraft=function(){ mxDraft={ files: String(fi.value||"").trim(), chars: String(ci.value||"").trim(), slot: ex.slot, ws: ex.ws }; }; // 편집·프리셋=초안(갱신에도 유지 · 표시한 프로젝트·슬롯에 결속)
             fi.addEventListener("input", noteDraft); ci.addEventListener("input", noteDraft);
             xr.appendChild(fi); xr.appendChild(document.createTextNode(T("파일 ·","files ·"))); xr.appendChild(ci); xr.appendChild(document.createTextNode(T("자/파일","chars/file")));
-            const sv=document.createElement("button"); sv.type="button"; sv.className="secondary"; sv.style.cssText="font-size:11px;padding:2px 8px"; sv.textContent=T("저장","Save");
+            const sv=document.createElement("button"); sv.type="button"; sv.className="secondary"; sv.style.cssText="font-size:12px;padding:2px 8px"; sv.textContent=T("저장","Save");
             sv.title=T("이 프로젝트의 표시 중인 언어 슬롯에 저장 — 다음 자동 보강 호출부터 적용돼요. 상한 밖 값은 저장되지 않아요(입력은 남아 있어요).","Saved to this project's displayed language slot — applies from the next auto-enrich call. Out-of-range values are not saved (your input stays).");
             // 저장 슬롯·프로젝트=표시 데이터의 것(검증 1판 blocker ①·확인 2판 blocker ab-1): 언어 전환 보류 중에도, 멀티루트 창의 대상 전환 뒤에도 보던 값을 그 프로젝트·그 슬롯에만 쓴다 · 초안은 저장이 확인될 때(정본=초안) 위에서 비워진다
             sv.addEventListener("click", function(){ noteDraft(); sv.disabled=true; sv.textContent=T("저장 중…","Saving…"); vscode.postMessage({type:"setMapExcerpt", files: fi.value, charsPerFile: ci.value, lang: ex.slot, ws: ex.ws}); });
             xr.appendChild(sv);
-            const rs=document.createElement("button"); rs.type="button"; rs.className="secondary"; rs.style.cssText="font-size:11px;padding:2px 8px"; rs.textContent=T("권장 기본값으로","Recommended default");
+            const rs=document.createElement("button"); rs.type="button"; rs.className="secondary"; rs.style.cssText="font-size:12px;padding:2px 8px"; rs.textContent=T("권장 기본값으로","Recommended default");
             rs.title=T("권장 기본값(권장 프리셋)을 이 슬롯에 저장해요 — 반대 언어 슬롯에 다른 값이 있어도 이 슬롯은 권장값이 돼요.","Saves the recommended default (recommended preset) to this slot — it applies here even if the other language slot has a different value.");
             rs.addEventListener("click", function(){ mxDraft=null; rs.disabled=true; vscode.postMessage({type:"setMapExcerpt", reset:true, lang: ex.slot, ws: ex.ws}); });
             xr.appendChild(rs);
             row.appendChild(xr);
             const pr=document.createElement("div"); pr.className="muted"; pr.style.cssText="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;align-items:center";
             pr.appendChild(document.createTextNode(T("프리셋:","Presets:")));
-            (ex.presets||[]).forEach(function(p9){ const b=document.createElement("button"); b.type="button"; b.style.cssText="font-size:11px;padding:1px 7px"; b.textContent=(UI_EN?p9.en:p9.ko)+" · "+p9.files+"/"+fmtN(p9.charsPerFile); b.title=UI_EN?p9.noteEn:p9.noteKo; if(ex.presetKey===p9.key) b.classList.add("on");
+            (ex.presets||[]).forEach(function(p9){ const b=document.createElement("button"); b.type="button"; b.style.cssText="font-size:12px;padding:1px 7px"; b.textContent=(UI_EN?p9.en:p9.ko)+" · "+p9.files+"/"+fmtN(p9.charsPerFile); b.title=UI_EN?p9.noteEn:p9.noteKo; if(ex.presetKey===p9.key) b.classList.add("on");
               b.addEventListener("click", function(){ fi.value=String(p9.files); ci.value=String(p9.charsPerFile); noteDraft(); }); pr.appendChild(b); });
             const src=ex.source==="own"?T("저장값(이 프로젝트)","saved (this project)"):ex.source==="other"?T("반대 언어 슬롯의 저장값","saved in the other language slot"):T("기본값 — 저장값 없음","default — nothing saved");
             const slotNote=(ex.slot===(UI_EN?"en":"ko"))?"":T(" · 저장 대상: "+ex.slot+" 슬롯(다른 창에서 언어가 바뀜)"," · saves to slot "+ex.slot+" (language changed in another window)");
@@ -9343,7 +9247,7 @@ class Dashboard {
                 const lb=document.createElement("span"); lb.style.fontWeight="600"; lb.textContent=r9[0]+": "; ln.appendChild(lb);
                 ln.appendChild(document.createTextNode(r9[1])); det9.appendChild(ln);
               });
-              if(rec9){ const rl=document.createElement("div"); rl.style.cssText="padding-left:10px;opacity:.75;font-size:11px"; rl.textContent=T("기록: ","Records: ")+rec9.replace(/^ · /,""); det9.appendChild(rl); }
+              if(rec9){ const rl=document.createElement("div"); rl.style.cssText="padding-left:10px;opacity:.75;font-size:12px"; rl.textContent=T("기록: ","Records: ")+rec9.replace(/^ · /,""); det9.appendChild(rl); }
               st9.appendChild(det9);
             } else st9.textContent=msg+rec9;
             const reTitle9=(jp==="parked"&&en9.job&&en9.job.lastFailure&&["response","validation","conversion"].includes(String(en9.job.lastFailure.stage||"")))
@@ -9353,7 +9257,7 @@ class Dashboard {
               // [§4 (나)(다)(라) · D-3 · §6] 단계 버튼을 실제 이름 순서로 제목 아래 버튼 줄에 둔다. 첫 단계만 기본(강조) 모양 · 개요에서 오면 첫 단계 버튼이 반짝임.
               // 단계에 없는 '다시 시도'는 그리지 않는다(스스로 다시 시작 · 점검만 · 동의만이면 눌러도 같은 이유로 다시 멈추거나 필요 없음).
               pl9.steps.forEach(function(k9,i9){
-                const sb=document.createElement("button"); sb.type="button"; sb.className=i9===0?"":"secondary"; sb.style.cssText="font-size:12.5px;font-weight:600;padding:5px 14px"; // §6: 설명 글자보다 크게
+                const sb=document.createElement("button"); sb.type="button"; sb.className=i9===0?"":"secondary"; sb.style.cssText="font-size:13px;font-weight:600;padding:5px 14px"; // §6: 설명 글자보다 크게
                 sb.textContent=(pl9.steps.length>1?STEP_NUM[i9]+" ":"")+stepLabel(k9, modeNow);
                 if(i9===0){ sb.setAttribute("data-attn","enrich-step"); markAttn(sb); }
                 if(k9==="probe") sb.addEventListener("click", function(){ sb.disabled=true; sb.textContent=T("점검 중…","Checking…"); vscode.postMessage({type:"runMapProbe", ws:cardWs9, lang:cardSlot9}); });
@@ -9363,7 +9267,7 @@ class Dashboard {
               });
               // 확인 대기 항목은 '다시 시도'로만 새 확인을 부른다(정기 실행은 저장된 답만 마무리) — 단계에 다시 시도가 있으면 그 버튼이 같은 일을 하므로 하나만
               if(awaitQ9&&pl9.steps.indexOf("retry")<0){
-                const qb=document.createElement("button"); qb.type="button"; qb.className="secondary"; qb.style.cssText="font-size:12.5px;font-weight:600;padding:5px 14px";
+                const qb=document.createElement("button"); qb.type="button"; qb.className="secondary"; qb.style.cssText="font-size:13px;font-weight:600;padding:5px 14px";
                 qb.textContent=T("확인 대기 다시 시도","Retry verification queue");
                 qb.addEventListener("click", function(){ qb.disabled=true; vscode.postMessage({type:"retryEnrich", ws:cardWs9, lang:cardSlot9}); });
                 actLn9.appendChild(qb);
@@ -9373,14 +9277,14 @@ class Dashboard {
               sm9.textContent=parkSummary(pl9.steps, en9.job); actLn9.appendChild(sm9);
             } else {
             if(!consented&&modeNow==="self"&&en9.consentSt!=="damaged"){
-              const cb=document.createElement("button"); cb.type="button"; cb.className="secondary"; cb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+              const cb=document.createElement("button"); cb.type="button"; cb.className="secondary"; cb.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px";
               cb.textContent=T("자동 보강 켜기","Enable auto-enrich");
               cb.addEventListener("click", function(){ cb.disabled=true; vscode.postMessage({type:"grantEnrichSelf", ws:cardWs9, lang:cardSlot9}); });
               st9.appendChild(cb);
 
             }
             if(jp==="parked"||awaitQ9){ // 종전 자료(보류 세 줄 칸 없음)·보류 아닌 확인 대기 — 종전 그대로
-              const rb=document.createElement("button"); rb.type="button"; rb.className="secondary"; rb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+              const rb=document.createElement("button"); rb.type="button"; rb.className="secondary"; rb.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px";
               rb.textContent=awaitQ9?T("확인 대기 다시 시도","Retry verification queue"):T("다시 시도","Retry");
               if(reTitle9) rb.title=reTitle9;
               rb.addEventListener("click", function(){ rb.disabled=true; vscode.postMessage({type:"retryEnrich", ws:cardWs9, lang:cardSlot9}); });
@@ -9419,12 +9323,12 @@ class Dashboard {
         if(!show){ ib.style.display="none"; ib.replaceChildren(); return; }
         ib.style.display=""; ib.replaceChildren();
         const head=document.createElement("div"); head.className="sbhead"; head.textContent=T("Project MAP 대기 선택·복구","Project MAP choices & recovery"); ib.appendChild(head);
-        const intro=document.createElement("div"); intro.className="muted"; intro.style.cssText="font-size:11px;margin-bottom:7px";
+        const intro=document.createElement("div"); intro.className="muted"; intro.style.cssText="font-size:12px;margin-bottom:7px";
         intro.textContent=T("대부분은 검증·정책에 따라 자동으로 끝납니다. 여기에는 서로 반대인 정책처럼 사람의 뜻이 꼭 필요한 경우와 복구 작업만 남습니다.","Most work finishes automatically from verification and policy. Only cases that require your meaning—such as opposing policies—and recovery actions appear here."); ib.appendChild(intro);
         // [할 일/끝난 일 분리 2026-08-20 사용자 실보고] '대기' 구획 안의 실적 숫자가 대기 항목처럼 읽힘 —
         // 버튼 있는 항목(선택 카드·복구·보관 주의)이 0이면 "하실 일 없음"을 먼저 명시.
         var actionable0=conflicts.length+((rv&&rv.needed)?1:0)+((attention&&(attention.parkedChoices||attention.parkedDelegations||attention.damaged))?1:0);
-        if(!actionable0){ var idle0=document.createElement("div"); idle0.style.cssText="font-size:11.5px;margin-bottom:6px;color:var(--vscode-charts-green,#89d185)"; idle0.textContent=T("✓ 지금 여기서 하실 일은 없습니다 — 아래는 참고 정보예요.","✓ Nothing for you to do here right now — the rest is reference info."); ib.appendChild(idle0); }
+        if(!actionable0){ var idle0=document.createElement("div"); idle0.style.cssText="font-size:12px;margin-bottom:6px;color:var(--vscode-charts-green,#89d185)"; idle0.textContent=T("✓ 지금 여기서 하실 일은 없습니다 — 아래는 참고 정보예요.","✓ Nothing for you to do here right now — the rest is reference info."); ib.appendChild(idle0); }
         const send=function(msg,btn){ if(intentBusyWeb) return; intentBusyWeb=true; ib.querySelectorAll("button").forEach(function(b){b.disabled=true;}); if(btn)btn.textContent=T("처리 중…","Working…"); vscode.postMessage(Object.assign({type:"intentAct",repo:iv.repo},msg)); };
         // [실적 표시 2026-08-17 사용자 결정] 사문화된 정책 카운터(최초 수립 경로 미제공 — 자동화 설계로
         // 카드 폐기) 대신 결정 장부의 '실제 자동 처리 실적'을 보여준다. 정책 수치는 정책이 생기면만 병기.
@@ -9441,11 +9345,11 @@ class Dashboard {
           ib.appendChild(ps);
         }
         conflicts.forEach(function(card){
-          const row=document.createElement("div"); row.className="card"; row.style.cssText="margin:8px 0;padding:10px;border-left:3px solid var(--vscode-charts-orange)";
+          const row=document.createElement("div"); row.className="card"; row.style.cssText="margin:8px 0;padding:10px;border-color:var(--vscode-inputValidation-warningBorder,#c90)";
           const title=document.createElement("b"); title.textContent=T("서로 반대인 정책 ","Opposing policies · ")+card.affectedPending.length+T("개 대기 변경에 영향"," pending change(s) affected"); row.appendChild(title);
           const target=document.createElement("div"); target.className="muted"; target.style.marginTop="4px"; target.textContent=T("영향 대상: ","Targets: ")+card.affectedPending.map(function(x){return (x.targetLabels||[]).join(", ")||x.operation;}).join(" · "); row.appendChild(target);
-          card.policies.forEach(function(p){ const line=document.createElement("div"); line.style.cssText="font-size:11px;margin-top:4px"; const disp=p.chosenMeaning&&p.chosenMeaning.disposition; line.textContent=(disp==="apply"?T("적용 기준 · ","apply · "):T("거부 기준 · ","decline · "))+String(p.predicateDescription||p.policyId)+" ("+String(p.scope)+")"; row.appendChild(line); });
-          const changed=document.createElement("div"); changed.className="muted"; changed.style.cssText="font-size:10.5px;margin-top:6px"; changed.textContent=T("선택하면: 새 공유 정책으로 충돌을 정리하고 맞는 대기 변경을 자동 확인합니다. 기존 정책·이력은 삭제하지 않습니다.","Choosing: creates one shared resolving policy and checks matching pending changes automatically. Existing policies/history are not deleted."); row.appendChild(changed);
+          card.policies.forEach(function(p){ const line=document.createElement("div"); line.style.cssText="font-size:12px;margin-top:4px"; const disp=p.chosenMeaning&&p.chosenMeaning.disposition; line.textContent=(disp==="apply"?T("적용 기준 · ","apply · "):T("거부 기준 · ","decline · "))+String(p.predicateDescription||p.policyId)+" ("+String(p.scope)+")"; row.appendChild(line); });
+          const changed=document.createElement("div"); changed.className="muted"; changed.style.cssText="font-size:12px;margin-top:6px"; changed.textContent=T("선택하면: 새 공유 정책으로 충돌을 정리하고 맞는 대기 변경을 자동 확인합니다. 기존 정책·이력은 삭제하지 않습니다.","Choosing: creates one shared resolving policy and checks matching pending changes automatically. Existing policies/history are not deleted."); row.appendChild(changed);
           const ba=document.createElement("button"); ba.textContent=T("앞으로 적용","Apply going forward"); ba.style.marginTop="7px"; ba.onclick=function(){send({act:"conflict-apply",mapId:card.mapId,cardId:card.cardId,conflictKey:card.conflictKey},ba);}; row.appendChild(ba);
           const bd=document.createElement("button"); bd.className="secondary"; bd.style.cssText="margin:7px 0 0 5px"; bd.textContent=T("앞으로 거부","Decline going forward"); bd.onclick=function(){send({act:"conflict-decline",mapId:card.mapId,cardId:card.cardId,conflictKey:card.conflictKey},bd);}; row.appendChild(bd);
           ib.appendChild(row);
@@ -9474,18 +9378,18 @@ class Dashboard {
         if(attention&&(attention.parkedChoices||attention.parkedDelegations||attention.damaged)){
           const at=document.createElement("div"); at.className="integrity"; at.style.marginTop="7px"; at.textContent=attention.damaged?T("선택/위임 기록을 읽을 수 없어 자동 마무리가 정지했습니다. 기록 파일을 수동 확인해 주세요.","Choice/delegation records are unreadable; automatic completion stopped. Inspect the record files manually."):T("자동 마무리 보류: 정책 선택 ","Parked automatic completion: choices ")+attention.parkedChoices+T("건 · 위임 "," · delegations ")+attention.parkedDelegations+T("건 — 같은 작업을 반복하지 않고 사람 확인을 기다립니다."," — no repeated retries; awaiting human review."); ib.appendChild(at);
           if(!attention.damaged){
-            (attention.parkedChoiceItems||[]).forEach(function(x){ const b=document.createElement("button"); b.className="secondary"; b.style.cssText="margin:6px 5px 0 0;font-size:11px;padding:2px 8px"; b.textContent=T("보류 선택 다시 시도","Retry parked choice"); b.title=String(x.parkedReason||""); b.onclick=function(){send({act:"conflict-retry",mapId:dv.mapId,cardId:x.cardId},b);}; ib.appendChild(b); });
-            (attention.parkedDelegationItems||[]).forEach(function(x){ const b=document.createElement("button"); b.className="secondary"; b.style.cssText="margin:6px 5px 0 0;font-size:11px;padding:2px 8px"; b.textContent=T("보류 위임 다시 시도","Retry parked delegation"); b.title=String(x.parkedReason||""); b.onclick=function(){send({act:"delegation-retry",mapId:dv.mapId,oldPatchId:x.oldPatchId},b);}; ib.appendChild(b); });
+            (attention.parkedChoiceItems||[]).forEach(function(x){ const b=document.createElement("button"); b.className="secondary"; b.style.cssText="margin:6px 5px 0 0;font-size:12px;padding:2px 8px"; b.textContent=T("보류 선택 다시 시도","Retry parked choice"); b.title=String(x.parkedReason||""); b.onclick=function(){send({act:"conflict-retry",mapId:dv.mapId,cardId:x.cardId},b);}; ib.appendChild(b); });
+            (attention.parkedDelegationItems||[]).forEach(function(x){ const b=document.createElement("button"); b.className="secondary"; b.style.cssText="margin:6px 5px 0 0;font-size:12px;padding:2px 8px"; b.textContent=T("보류 위임 다시 시도","Retry parked delegation"); b.title=String(x.parkedReason||""); b.onclick=function(){send({act:"delegation-retry",mapId:dv.mapId,oldPatchId:x.oldPatchId},b);}; ib.appendChild(b); });
           }
         }
         if(rv&&rv.needed){
-          const rec=document.createElement("div"); rec.className="card"; rec.style.cssText="margin:8px 0 0;padding:10px;border-left:3px solid var(--vscode-charts-red)";
+          const rec=document.createElement("div"); rec.className="card"; rec.style.cssText="margin:8px 0 0;padding:10px;border-color:var(--vscode-inputValidation-errorBorder,#d44)";
           const rh=document.createElement("b"); rh.textContent=rv.kind==="topology-corruption"?T("구조 지도 복구","Recover structure map"):T("남은 MAP 잠금","Leftover MAP lock"); rec.appendChild(rh);
           if(rv.kind==="topology-corruption"){
             const why=document.createElement("div"); why.className="muted"; why.style.marginTop="4px"; why.textContent=T("현재 topology.json을 정상적으로 읽을 수 없습니다. 복구본 생성은 원본을 바꾸지 않고, 교체는 별도 확인 뒤에만 진행됩니다.","topology.json cannot be read as a valid map. Creating a recovery copy does not alter the original; replacement requires a separate confirmation."); rec.appendChild(why);
             const cands=rv.candidates||[];
             if(!cands.length){ const no=document.createElement("div"); no.className="integrity"; no.style.marginTop="6px"; no.textContent=T("decision·스냅샷·최근 git 이력에서 복구할 지도 세대를 찾지 못했습니다. 새 지도 만들기(bootstrap)가 필요합니다.","No recoverable map generation was found in decisions, snapshots, or recent git history. Bootstrap a new map."); rec.appendChild(no); }
-            cands.forEach(function(c){ const line=document.createElement("div"); line.style.cssText="margin-top:7px;font-size:11px"; line.appendChild(document.createTextNode(String(c.mapId).slice(0,8)+"… · "+(c.sources||[]).join(", "))); const b=document.createElement("button"); b.className="secondary"; b.style.cssText="margin-left:7px;font-size:11px;padding:2px 8px"; b.textContent=T("복구본 만들기","Create recovery copy"); b.onclick=function(){send({act:"recovery-prepare",mapId:c.mapId},b);}; line.appendChild(b); rec.appendChild(line); });
+            cands.forEach(function(c){ const line=document.createElement("div"); line.style.cssText="margin-top:7px;font-size:12px"; line.appendChild(document.createTextNode(String(c.mapId).slice(0,8)+"… · "+(c.sources||[]).join(", "))); const b=document.createElement("button"); b.className="secondary"; b.style.cssText="margin-left:7px;font-size:12px;padding:2px 8px"; b.textContent=T("복구본 만들기","Create recovery copy"); b.onclick=function(){send({act:"recovery-prepare",mapId:c.mapId},b);}; line.appendChild(b); rec.appendChild(line); });
             const prepared=rv.prepared||null;
             if(prepared){ const line=document.createElement("div"); line.className="hint"; line.style.marginTop="8px"; line.appendChild(document.createTextNode(T("검증된 복구본과 확인 계획이 준비됨 — 손상 원본은 아직 그대로입니다.","Validated recovery copy and confirmation plan ready — damaged original is still unchanged."))); const b=document.createElement("button"); b.style.cssText="margin-left:7px"; b.textContent=T("복구본으로 교체","Replace with recovery copy"); b.onclick=function(){send({act:"recovery-confirm",mapId:prepared.mapId,hash:prepared.hash,planId:prepared.planId,nonce:prepared.nonce},b);}; line.appendChild(b); rec.appendChild(line); }
           } else {
@@ -9505,19 +9409,19 @@ class Dashboard {
       safe(function(){
         const sm=d.scoutMaps, ml=d.mapLedger, c=ml&&ml.counts;
         const flow=document.createElement("div"); flow.className="rflow";
-        const node=(color,icon,name,badge,line,tip)=>{const n=document.createElement("div"); n.className="rnode"; n.style.borderColor=color; if(tip){n.title=tip; n.style.cursor="help";}
-          const t1=document.createElement("b"); t1.textContent=icon+" "+name; t1.style.color=color;
-          const b=document.createElement("span"); b.className="rbdg"; b.textContent=badge; b.style.borderColor=color; b.style.color=color;
+        const node=(icon,name,badge,line,tip)=>{const n=document.createElement("div"); n.className="rnode"; if(tip){n.title=tip; n.style.cursor="help";}
+          const t1=document.createElement("b"); t1.textContent=icon+" "+name;
+          const b=document.createElement("span"); b.className="rbdg"; b.textContent=badge;
           const t2=document.createElement("div"); t2.className="rmini"; t2.textContent=line;
           n.appendChild(t1); n.appendChild(b); n.appendChild(t2); flow.appendChild(n); return n;};
         const arw=(label)=>{const a=document.createElement("div"); a.className="rarw"; a.textContent=label+" →"; flow.appendChild(a);};
-        node("#3ca89a","⚙",T("변경 감지","Sensing"),T("자동 · AI 없음","auto · no AI"),T("고치는 파일을 지켜봄","watches what you edit"));
+        node("⚙",T("변경 감지","Sensing"),T("자동 · AI 없음","auto · no AI"),T("고치는 파일을 지켜봄","watches what you edit"));
         arw(T("파일이 바뀌면","files change"));
-        node("#9a6cdc","⚡",T("영향지도","Impact map"),T("AI 1회","1 AI call"),(sm&&sm.count?T("지도 "+sm.count+"장","maps: "+sm.count):T("어디까지 번질지 보고서","'how far it reaches' report")));
+        node("⚡",T("영향지도","Impact map"),T("AI 1회","1 AI call"),(sm&&sm.count?T("지도 "+sm.count+"장","maps: "+sm.count):T("어디까지 번질지 보고서","'how far it reaches' report")));
         arw(T("검증을 지나며","through verify"));
-        node("#3ca89a","⚙",T("관찰 일지","Journal"),T("자동 누적","auto-accrues"),(c&&(c.trusted+c.reference+c.disputed)>0?T("신뢰 "+c.trusted+"·미검증 "+c.reference+"·틀림 "+c.disputed,"✔"+c.trusted+"·?"+c.reference+"·✖"+c.disputed):T("맞은 예측이 지식으로","right predictions become knowledge")));
+        node("⚙",T("관찰 일지","Journal"),T("자동 누적","auto-accrues"),(c&&(c.trusted+c.reference+c.disputed)>0?T("신뢰 "+c.trusted+"·미검증 "+c.reference+"·틀림 "+c.disputed,"✔"+c.trusted+"·?"+c.reference+"·✖"+c.disputed):T("맞은 예측이 지식으로","right predictions become knowledge")));
         arw(T("원할 때만","when you want"));
-        node("#d9a441","👤",T("확정 교범","Manual"),T("선택","optional"),(ml&&ml.mapExists?T("도장 "+(ml.mapApproved||0)+"건","stamped: "+(ml.mapApproved||0)):T("도장 찍은 것만 문서로","stamped items → repo doc")),T("확실해진 지식에 도장을 찍어 저장소 문서로 박제 — 팀·다른 PC와 공유되고, 다음 정찰이 확정 사실로 참고. 자동 주입 아님(누른 항목만 1회). 상세는 아래 관찰 일지 카드의 📕 설명","Stamp settled knowledge into a repo doc — shared with teammates/other PCs and treated as fact by future recon. Not auto-injection (only what you click, once). See 📕 in the journal card"));
+        node("👤",T("확정 교범","Manual"),T("선택","optional"),(ml&&ml.mapExists?T("도장 "+(ml.mapApproved||0)+"건","stamped: "+(ml.mapApproved||0)):T("도장 찍은 것만 문서로","stamped items → repo doc")),T("확실해진 지식에 도장을 찍어 저장소 문서로 박제 — 팀·다른 PC와 공유되고, 다음 정찰이 확정 사실로 참고. 자동 주입 아님(누른 항목만 1회). 상세는 아래 관찰 일지 카드의 📕 설명","Stamp settled knowledge into a repo doc — shared with teammates/other PCs and treated as fact by future recon. Not auto-injection (only what you click, once). See 📕 in the journal card"));
         box.appendChild(flow);
         // 수명주기 한 줄 — 지식이 언제 신설/승격/교체/폐기되는지(커뮤니티 질문 1: '언제 뭘 반영하나')
         const life=document.createElement("div"); life.className="rlife";
@@ -9525,20 +9429,20 @@ class Dashboard {
           const ch=document.createElement("span"); ch.className="rlchip"; ch.textContent=p[0]+" "+p[1];
           ch.title=p[2]; ch.setAttribute("aria-label", p[1]+": "+p[2]); life.appendChild(ch); // title은 hover 한정 — aria-label 병기(접근성 보완)
         });
-        const lt=document.createElement("span"); lt.className="muted"; lt.style.fontSize="10.5px";
+        const lt=document.createElement("span"); lt.className="muted"; lt.style.fontSize = "12px";
         lt.textContent=T("— 전부 자동 · 사람 개입(고정/차단/도장)은 선택","— all automatic · human touch (pin/ban/stamp) optional");
         life.appendChild(lt); box.appendChild(life);
         // API 한눈 비교(커뮤니티 질문 2: 'DeepSeek 없인 못 쓰나?') — 두 박스, 답이 첫 줄에.
         const api=document.createElement("div"); api.className="rapi";
-        const apiBox=(color,head,lines)=>{const bx=document.createElement("div"); bx.className="rapibox"; bx.style.borderColor=color;
-          const h=document.createElement("b"); h.textContent=head; h.style.color=color; bx.appendChild(h);
+        const apiBox=(head,lines)=>{const bx=document.createElement("div"); bx.className="rapibox";
+          const h=document.createElement("b"); h.textContent=head; bx.appendChild(h);
           lines.forEach(function(s){const dv=document.createElement("div"); dv.className="rmini"; dv.textContent=s; bx.appendChild(dv);});
           api.appendChild(bx); return bx;};
-        apiBox("#3ca89a",
+        apiBox(
           !noKeyReady9(d.scoutArm) ? T("지금 이대로(키 없음) = 정찰 담당 준비 뒤 기본 흐름 동작","As-is (no key) = the default flow works once the scout is ready") : T("지금 이대로(키 없음) = 기본 흐름 전부 동작","As-is (no key) = the entire default flow works"), // 키 없을 때 실행될 담당의 준비 상태 기준(5판 blocker)
           [T("정찰 AI = "+armText(noKeyArm9(d.scoutArm))+(noKeyReady9(d.scoutArm)?"":"(지금 준비 안 됨)"),"scout AI = "+armText(noKeyArm9(d.scoutArm))+(noKeyReady9(d.scoutArm)?"":" (not ready now)")), // 키 없을 때 실제 실행될 담당+그 담당의 준비 상태(4·5판 blocker)
            T("지도·일지·교범·자동 승격 전부 이 상태로 됩니다","maps, journal, manual, auto-promotion — all included")]);
-        apiBox("#9a6cdc",
+        apiBox(
           T("DeepSeek 키를 넣으면(선택) = DeepSeek 을 담당으로 고를 수 있음","Add a DeepSeek key (optional) = DeepSeek becomes selectable"),
           [T("탐색 담당·의미 보강 담당을 DeepSeek 에 맡겨 "+armName(noKeyArm9(d.scoutArm))+" 사용량 절약(키 과금)","hand the scout or enrichment to DeepSeek · saves "+armName(noKeyArm9(d.scoutArm))+" usage (billed to the key)"),
            d.deepseek&&d.deepseek.hasKey?T("현재: 등록됨 — 담당으로 고를 수 있어요","now: registered — selectable as a provider"):T("실측(2026-07)에선 "+armName("self")+"이 더 정확했어요 — 필수 아님","in our 2026-07 test the "+armName("self")+" was more accurate — not required")]);
@@ -9564,7 +9468,7 @@ class Dashboard {
         gb.addEventListener("click", function(){ vscode.postMessage({type:"openReconGuide"}); });
         box.appendChild(gb);
       });
-      (function(){ const h=add(T("변경 감지 ⚙ 자동·AI 호출 없음 — 지금 고치는 파일 + 예전에 같이 바뀌곤 했던 파일 힌트","Change sensing ⚙ auto · no AI calls — files you're editing + hints that used to change with them"),"sbhead"); h.style.cssText="border-left:3px solid #3ca89a;padding-left:8px"; })();
+      (function(){ const h=add(T("변경 감지 ⚙ 자동·AI 호출 없음 — 지금 고치는 파일 + 예전에 같이 바뀌곤 했던 파일 힌트","Change sensing ⚙ auto · no AI calls — files you're editing + hints that used to change with them"),"sbhead"); })();
       // 탐색 상태 요약 1줄(사용자 지적: 침묵을 상태로 번역) — 지금 무엇이 돌고/안 돌고 있고, 다음 행동이 뭔지.
       (function(){
         const sc=d.scope; let line;
@@ -9583,7 +9487,7 @@ class Dashboard {
           c9(T("마지막 확인","last check"), when, false);
           c9(T("검토한 과거 변경","past changes reviewed"), sc.logCount, !sc.logCount);
           c9(T("후보","candidates"), cand, !cand);
-          const nx9=document.createElement("span"); nx9.className="muted"; nx9.style.fontSize="10.5px";
+          const nx9=document.createElement("span"); nx9.className="muted"; nx9.style.fontSize = "12px";
           nx9.textContent=T("지도는 직접/자동 지시 실행 대기","maps await a direct/auto-directive run");
           el9.appendChild(nx9);
           box.appendChild(el9);
@@ -9622,7 +9526,7 @@ class Dashboard {
     // AI 역할의 시각적 확인). 확장은 지도를 생성·전송하지 않는다 — 빈 게시판엔 생성 명령을 정직하게 안내.
     safe(function(){
       const box=$("scoutBox"); if(!box || box.style.display==="none") return; // 3트랙 카드가 보일 때만 이어붙임
-      const sec=document.createElement("div"); sec.className="rsec"; sec.style.borderLeft="3px solid #9a6cdc"; box.appendChild(sec); // 섹션 카드(디자인 분리 — 2026-07-09 지적 4)
+      const sec=document.createElement("div"); sec.className="rsec"; box.appendChild(sec); // 섹션 카드(디자인 분리 — 2026-07-09 지적 4)
       const add=(txt,cls)=>{const el=document.createElement("div"); el.className=cls||"sbrow"; el.textContent=txt; sec.appendChild(el); return el;};
       (function(){ const h=add(T("영향지도(정찰 보고) ⚡ AI 호출 — 정찰 AI가 보낸 최근 지도","Impact maps (recon reports) ⚡ AI call — recent maps from the scout AI"),"sbhead"); })();
       safe(function(){
@@ -9664,7 +9568,7 @@ class Dashboard {
         // 펼침 유지 키는 지도 시각 기반 — 새 지도가 오면 기본 접힘(옛 지도에서 연 상태가 새 지도로 새지 않게 — Codex 보완)
         const det=keyedDetails("map:"+(sm.latest.ts||"?"), T("최신 지도 펼쳐보기 ("+armName(sm.latest.arm)+")","Open latest map ("+armName(sm.latest.arm)+")"));
         const pre=document.createElement("pre");
-        pre.style.cssText="white-space:pre-wrap;max-height:340px;overflow:auto;font-size:11px";
+        pre.style.cssText="white-space:pre-wrap;max-height:340px;overflow:auto;font-size:12px";
         pre.textContent=sm.latest.text + (sm.latest.truncated?T("\\n… (길어서 접힘 — 전문은 브릿지 홈 scouts 폴더 파일)","\\n… (truncated — full text in the bridge home scouts folder)"):""); // ★백슬래시 두 겹 필수: 이 스크립트는 바깥 템플릿 안이라 한 겹이면 HTML 생성 시 실제 개행으로 변환돼 웹뷰 JS 전체가 문법 오류로 죽는다(2026-07-06 실사고 — tests/webview-syntax가 검출)
         keepInnerScroll(pre, "mapPre:"+(sm.latest.ts||"?")); // 내부 스크롤 보존(새 지도=새 키라 자연 리셋)
         det.appendChild(pre); sec.appendChild(det);
@@ -9727,13 +9631,13 @@ class Dashboard {
       card.appendChild(chips);
       safe(function(){
         const shown=ml.entries.length, total=Number.isFinite(ml.totalEntries)?ml.totalEntries:shown;
-        const line=document.createElement("div"); line.className="muted"; line.style.cssText="font-size:10.5px;margin:3px 0 5px";
+        const line=document.createElement("div"); line.className="muted"; line.style.cssText="font-size:12px;margin:3px 0 5px";
         line.textContent=T("목록은 최근 "+shown+"/전체 "+total+"개를 표시합니다. 위 상태 수·관찰 신호·자동 선별은 화면의 12개가 아니라 전체 "+total+"개를 계산합니다.","The list shows the latest "+shown+" of "+total+" items. Status counts, observation signals, and automatic selection use all "+total+" items, not just the 12 shown.");
         card.appendChild(line);
       });
       safe(function(){
         const ae=ml.autoEvidence||{machineRecorded:0,promotable:0,unknown:0,humanConfirmed:0};
-        const line=document.createElement("div"); line.className="muted"; line.style.cssText="font-size:10.5px;margin:3px 0 5px";
+        const line=document.createElement("div"); line.className="muted"; line.style.cssText="font-size:12px;margin:3px 0 5px";
         line.textContent=T("자동 확인 통로: 기계 확인 기록 "+ae.machineRecorded+" · 승격 가능한 증거 사건 "+ae.promotable+" · 파일 취급 흔적 판정 불가 "+ae.unknown+(ae.humanConfirmed?" · 사람 확인 "+ae.humanConfirmed:""),"Automatic evidence path: machine confirmations "+ae.machineRecorded+" · promotion-eligible evidence events "+ae.promotable+" · file-handling evidence unknown "+ae.unknown+(ae.humanConfirmed?" · human confirmations "+ae.humanConfirmed:""));
         line.title=T("명시적으로 결합을 골라 정확한 경로를 실제로 다룬 강한 확인은 1회, 결합을 고르지 않은 공동 인용과 구형 기록은 서로 다른 실행 2회가 필요합니다. 과거의 '확인 불가' 기록은 소급해 성공으로 바꾸지 않고, 이후의 새 확인 사건으로 승격합니다.","One strong confirmation that explicitly selects a coupling and handles its exact paths is enough; incidental co-citations and legacy records require two separate runs. Historical unknown records are not rewritten as successes; later evidence adds a new confirmation event.");
         card.appendChild(line);
@@ -9776,7 +9680,7 @@ class Dashboard {
           if(h.reinterpreted>0) chip9(T("재해석 강등","reinterpreted"), h.reinterpreted, "note");
           chip9(T("반박","disputed"), h.disputedEntries, h.disputedEntries?"warn":"z", T("명시 반박 표지(근거 미충족 기록 포함) + 사람 정정 이력","explicit refute markers (including record-only markers) + human correction history"));
           chip9(T("복권","rehabilitated"), h.rehabilitated, h.rehabilitated?"okc":"z");
-          const bi=document.createElement("span"); bi.className="muted"; bi.style.cssText="font-size:10px;cursor:help"; bi.textContent="ⓘ";
+          const bi=document.createElement("span"); bi.className="muted"; bi.style.cssText="font-size:12px;cursor:help"; bi.textContent="ⓘ";
           bi.title=lb9.title; line.appendChild(bi);
         }
         // [묶음 4-나 · E11] 갈라진 묶음 수 — 같은 연결이 다른 문장으로 따로 쌓여 확인·반박이 나뉘어 쌓이는 묶음(자동 병합 없음 · 목록은 건강 리포트)
@@ -9853,14 +9757,14 @@ class Dashboard {
         const t2=document.createElement("div"); t2.className="muted";
         t2.textContent=T("옛 확정 교범의 "+cc.n+"건이 새 화면에 나타나지 않게 돼요(증거층 보존). 아래 버튼 하나로 확인·전환합니다 — 명령 입력 없음.","In the old ledger, "+cc.n+" row(s) will not appear in the new view (kept in evidence). One click below confirms and switches — no command typing.");
         box9.appendChild(t1); box9.appendChild(t2);
-        (cc.rows||[]).forEach(function(r9){ const li=document.createElement("div"); li.className="muted"; li.style.fontSize="10.5px"; li.textContent="· ["+r9.why+"] "+r9.text; box9.appendChild(li); });
+        (cc.rows||[]).forEach(function(r9){ const li=document.createElement("div"); li.className="muted"; li.style.fontSize = "12px"; li.textContent="· ["+r9.why+"] "+r9.text; box9.appendChild(li); });
         const b9=document.createElement("button"); b9.style.cssText="margin-top:6px;font-weight:700";
         b9.textContent=T("확인하고 전환","Confirm & switch");
         b9.addEventListener("click", function(){ vscode.postMessage({type:"cutoverConfirm", n: cc.n, repo: cc.repo}); }); // 대상 결속(2차 blocker④)
         box9.appendChild(b9); card.appendChild(box9);
       }
       if(ml.mapSource==="v2" && ml.mapAutoCutoverDone){ // C-7: 자동 전환됨 — 필수 리로드 고지(quiescence 생략의 사후 조치)
-        const rl=document.createElement("div"); rl.style.cssText="font-size:11px;color:var(--vscode-editorWarning-foreground,#d9a441);font-weight:600";
+        const rl=document.createElement("div"); rl.style.cssText="font-size:12px;color:var(--vscode-editorWarning-foreground,#d9a441);font-weight:600";
         rl.textContent=ml.mapAutoCutoverLedger==="absent"
           ? T("Project MAP 전환 완료 — 전환 당시 옛 장부 파일 없음 · 반영하려면 창을 리로드하세요","Project MAP cutover complete — no legacy ledger existed · reload the window to apply")
           : T("Project MAP 자동 전환됨 — 모든 VS Code 창을 리로드하세요","Project MAP switched automatically — reload every VS Code window");
@@ -9874,13 +9778,13 @@ class Dashboard {
         const pr=ml.mapFrozenProbe;
         const ln=document.createElement("div");
         if(pr.state==="violated"){ ln.className="integrity"; ln.textContent=T("🚨 동결 위반: 이관 소스(구 확정 교범)가 전환 후 변경됨 — 리로드 전 창·구세대 도구의 쓰기로 의심. 변경분은 Project MAP 경로로 다시 승인해야 반영돼요.","🚨 Freeze violation: the migration source (old ledger) changed after cutover — likely a pre-reload window or old tooling. Re-approve changes through Project MAP."); }
-        else if(pr.state==="baseline-unknown"){ ln.style.cssText="font-size:11px;color:var(--vscode-editorWarning-foreground,#d9a441)"; ln.textContent=T("⚠ 동결 기준선 불명 — 감시 판정 불가(위장 없이 표시)","⚠ Freeze baseline unknown — probe cannot judge (shown honestly)"); } // 1차 [보완]: 경고 수준 표시(muted 강등 금지)
+        else if(pr.state==="baseline-unknown"){ ln.style.cssText="font-size:12px;color:var(--vscode-editorWarning-foreground,#d9a441)"; ln.textContent=T("⚠ 동결 기준선 불명 — 감시 판정 불가(위장 없이 표시)","⚠ Freeze baseline unknown — probe cannot judge (shown honestly)"); } // 1차 [보완]: 경고 수준 표시(muted 강등 금지)
         else if(pr.state==="ok"){ ln.className="muted"; ln.textContent=T("동결 감시: 정상(이관 소스 무변경)","Freeze probe: ok (migration source unchanged)"); }
         if(ln.textContent){ if(typeof pr.unmigratedTotal==="number" && pr.unmigratedTotal>0) ln.textContent+=T(" · 미표현 "+pr.unmigratedTotal+"행(정보 — v2 뷰 밖·증거층 보존)"," · "+pr.unmigratedTotal+" unmigrated row(s) (info — outside v2 view, kept in evidence layer)"); card.appendChild(ln); }
       }
       if(ml.mapSource==="blocked"){
         // P3b B-1: blocked=원문 숨김+사유만(빈 정상·'없음'으로 위장 금지)
-        const wB=document.createElement("div"); wB.style.cssText="font-size:11px;color:var(--vscode-editorWarning-foreground,#d9a441);margin-top:4px";
+        const wB=document.createElement("div"); wB.style.cssText="font-size:12px;color:var(--vscode-editorWarning-foreground,#d9a441);margin-top:4px";
         wB.textContent=T("⚠ 확정층 판독 불가: ","⚠ Stable layer unreadable: ")+(ml.mapBlockedReason||"");
         card.appendChild(wB);
       } else if(ml.mapExists){
@@ -9888,7 +9792,7 @@ class Dashboard {
         const staleTag=ml.mapSource==="v2"&&(ml.mapStale||ml.mapRetired)?T(" · 낡음 "+ml.mapStale+"·퇴역 "+ml.mapRetired," · stale "+ml.mapStale+" · retired "+ml.mapRetired):"";
         // 재검증 blocker③: 일반 details는 재렌더마다 닫혀 내부 스크롤 복원이 무의미 — keyedDetails로 펼침 유지+내부 좌표 보존을 함께
         const det=keyedDetails("ledger:"+(ml.mapRel||"?"), T("확정 장부 열람 ("+ml.mapRel+" · 승인 "+ml.mapApproved+"건/전체 항목 "+ml.mapTotalItems+"건"+srcTag+staleTag+")","Open ledger ("+ml.mapRel+" · "+ml.mapApproved+" approved / "+ml.mapTotalItems+" items"+srcTag+staleTag+")"));
-        const pre=document.createElement("pre"); pre.style.cssText="white-space:pre-wrap;max-height:260px;overflow:auto;font-size:11px";
+        const pre=document.createElement("pre"); pre.style.cssText="white-space:pre-wrap;max-height:260px;overflow:auto;font-size:12px";
         const frozenTag=ml.mapSource==="v2"?T("[동결(이관 소스) — 신규 승인은 Project MAP 경로]\\n","[frozen migration source — new approvals go through Project MAP]\\n"):"";
         pre.textContent=frozenTag+ml.mapText+(ml.mapTruncated?T("\\n… (길어서 접힘 — 전문은 파일)","\\n… (truncated — full text in the file)"):""); // ★백슬래시 두 겹 — 웹뷰 JS 개행 지뢰(webview-syntax.test.js 검출)
         keepInnerScroll(pre, "ledgerPre:"+(ml.mapRel||"?")); // 내부 스크롤 보존(장부 파일 단위 키)
@@ -10073,7 +9977,7 @@ class Dashboard {
       pinRo.replaceChildren();
       if (pinD && !(d.contract&&d.contract.harnessMode==="codex-codex")) {
         pinRo.appendChild(document.createTextNode(pinD.error || (pinD.items.length ? T("이 프로젝트 고정: ","pinned here: ") + pinD.items.join(" · ") : (pinD.enabled ? T("이 프로젝트 고정 없음","not pinned here") : T("프로젝트별 고정 꺼짐","per-project pin off")))));
-        if (pinD.items.length) { const unpinB = el("button","linklike",T(" 풀기"," unpin")); unpinB.style.padding = "0 0 0 4px"; unpinB.style.fontSize = "11px"; unpinB.addEventListener("click", function(){ vscode.postMessage({type:"ccUnpin", ws:d.workspace||""}); }); pinRo.appendChild(unpinB); }
+        if (pinD.items.length) { const unpinB = el("button","linklike",T(" 풀기"," unpin")); unpinB.style.padding = "0 0 0 4px"; unpinB.style.fontSize = "12px"; unpinB.addEventListener("click", function(){ vscode.postMessage({type:"ccUnpin", ws:d.workspace||""}); }); pinRo.appendChild(unpinB); }
       }
     }
     // statusline: 검증 모드 배지 + 연결 요약
@@ -10115,7 +10019,7 @@ class Dashboard {
       const sp=document.createElement("span");
       sp.textContent=T("브릿지가 갱신됐어요 — 이 창은 아직 이전 판으로 읽고 있어요. 지금 보이는 상태(특히 '기록을 읽지 못함')는 창을 다시 로드한 뒤에 확정돼요.","The bridge files were updated — this window is still reading with the previous version. What you see now (especially 'could not read records') is only certain after a reload.")+" ("+(bs.changed||[]).slice(0,3).join(", ")+")";
       bb.appendChild(sp);
-      const rb=document.createElement("button"); rb.type="button"; rb.className="secondary"; rb.style.cssText="margin-left:8px;font-size:11px;padding:2px 8px";
+      const rb=document.createElement("button"); rb.type="button"; rb.className="secondary"; rb.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px";
       rb.textContent=T("창 다시 로드","Reload window");
       rb.addEventListener("click", function(){ rb.disabled=true; vscode.postMessage({type:"reloadWindow"}); });
       bb.appendChild(rb);
@@ -10303,7 +10207,7 @@ class Dashboard {
     if (!d.candidates.length && d.sessionDiag) {
       const g = d.sessionDiag;
       const box = el("div","card");
-      box.style.cssText = "border-left:3px solid var(--vscode-inputValidation-warningBorder,#c90);background:var(--vscode-inputValidation-warningBackground,rgba(204,153,0,0.12));font-size:12px;line-height:1.7";
+      box.style.cssText = "border-color:var(--vscode-inputValidation-warningBorder,#c90);background:var(--vscode-inputValidation-warningBackground,rgba(204,153,0,0.12));font-size:12px;line-height:1.7";
       box.appendChild(el("div","", T("⚠ 찾은 Codex 세션이 없습니다 — 지금 이 위치를 보고 있어요:","⚠ No Codex sessions found — currently looking at:")));
       const line = (label,val,note) => { const r=el("div"); r.appendChild(el("span","muted",label)); r.appendChild(el("code","",val)); if(note) r.appendChild(el("span","muted"," "+note)); box.appendChild(r); };
       line(T("세션 폴더: ","sessions dir: "), g.sessionsDir, g.sessionsExists ? T("(있음·비어있음)","(exists · empty)") : T("(폴더 없음)","(missing)"));
@@ -10350,7 +10254,7 @@ class Dashboard {
     // (Claude 두뇌 카드 렌더도 제거됨 — 동일하게 상태바 drift(무결성 채널)로 이동.)
     // 스크롤 복원(②의 나머지 반쪽): 재구성이 끝나 높이가 돌아온 시점에 캡처 좌표로 되돌린다. 명시 이동
     // (scrollIntoView smooth)은 비동기 애니메이션이라 이 동기 복원 뒤에도 제 목표로 진행 — 충돌 없음.
-    safe(function(){ if (d.uiTheme && d.uiTheme !== curTheme) applyTheme(d.uiTheme); }); // 다른 창의 테마 변경 동기화(같은 전역 파일)
+    safe(function(){ if (d.uiPrefs && JSON.stringify(d.uiPrefs) !== JSON.stringify(uiPrefs)) applyUiPrefs(d.uiPrefs); }); // 다른 창의 테마 변경 동기화(같은 전역 파일)
     safe(function(){ renderOverview(d); }); // [UI 개편 2차] 개요 패널 — 같은 상태 푸시 재조립
     safe(function(){ renderRulesFlow(d); }); // [§B3 · D4] 수칙 흐름 4칸(개요)
     safe(function(){ renderRulesMap(d); }); // [2026-10-18] 한눈에 보기 수칙 줄 + 고급설정 '이 프로젝트에서 쓰는 곳'

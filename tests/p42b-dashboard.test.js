@@ -55,7 +55,7 @@ t("P9 — why 매처가 경위 질문으로 새 항목을 찾는다(규약 1회 
 t("대시보드 상태 — decisions(open+렌더 블록)·usedMemory.selOver 배선(소스 계약)", () => {
   assert.ok(ext.includes("decisions: { open: number; items: Array<{ id: string; question: string; kind: string; origin: string; ts: string; block: string }> } | null;"), "state type");
   assert.ok(ext.includes("typeof lib.readDecisions !== \"function\") return null;") && ext.includes("lib.renderDecisionBlock(x, en)") && ext.includes("return { open: open.length, items };"), "computeState decisions block");
-  const dcBeg = ext.indexOf("decisions: (() => {"); const dcEnd = ext.indexOf("uiTheme: loadUiTheme(),", dcBeg);
+  const dcBeg = ext.indexOf("decisions: (() => {"); const dcEnd = ext.indexOf("uiPrefs: loadUiPrefs(),", dcBeg);
   assert.ok(dcBeg > 0 && dcEnd > dcBeg && !/\.slice\(0, \d+\)/.test(ext.slice(dcBeg, dcEnd)) && ext.slice(dcBeg, dcEnd).includes("const items = open.map("), "no silent truncation — every open decision reaches the card (1회차 blocker)");
   assert.ok(ext.includes("selOver: j.selOver && typeof j.selOver === \"object\" ? { count: Number(j.selOver.count || 0), bytesTotal: Number(j.selOver.bytesTotal || 0), itemsMax: Number(j.selOver.itemsMax || 0), bytesMax: Number(j.selOver.bytesMax || 0) } : null"), "usedMemory.selOver from attach row");
   const cb = fs.readFileSync(path.join(ROOT, "bridge", "codex-bridge.js"), "utf8");

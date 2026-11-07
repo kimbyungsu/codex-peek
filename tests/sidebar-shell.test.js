@@ -102,7 +102,7 @@ console.log("[3c] 교차 패널 이동 — 비활성 패널 안 대상도 도달
 
 console.log("[4] 래퍼 짝 — 골격이 본문을 삼키지 않는다");
 {
-  const bodyStart = src.indexOf('<body><div class="app"');
+  const bodyStart = src.indexOf('<body><div class="app ${uiAppClass(loadUiPrefs())}"');
   const body = src.slice(bodyStart, src.indexOf("</body></html>", bodyStart));
   ok(bodyStart > 0 && body.length > 1000, "대시보드 본문 슬라이스 성립(타 웹뷰 템플릿과 미혼동)");
   ok(body.indexOf('<main class="shell">') > 0 && /<\/main>\s*<\/div>\s*<\/div>\s*<script /.test(body), "shell 닫힘 뒤 maincol·app 래퍼 닫힘(EOL 무관)");
