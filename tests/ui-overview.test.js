@@ -303,7 +303,7 @@ console.log("[7] 웹뷰에 들어가는 함수 원문 — 이 파일의 다른 �
   const s = stage("ko");
   fns.renderOverviewV2(base({ decisions: { open: 1, items: [] } }));
   ok(txt(s.byId.ovHeadline) === "정할 것이 1건 있어요", "원문만으로 실행해도 같은 결과");
-  ok(src.includes("function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }\n  ${overviewScript()}\n  ${verifyScript()}\n  bindShellOnce();\n  bindVerifyOnce();") && src.includes("  ${uiThemeCss()}\n  ${uiShellCss()}\n  ${uiVerifyCss()}\n</style></head>"), "extension.ts 가 함수 원문·골격 CSS 를 넣음(개요·실시간 검증)");
+  ok(src.includes("function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }\n  ${overviewScript()}\n  ${verifyScript()}\n  ${setupScript()}\n  bindShellOnce();\n  bindVerifyOnce();\n  bindSetupOnce();") && src.includes("  ${uiThemeCss()}\n  ${uiShellCss()}\n  ${uiVerifyCss()}\n  ${uiSetupCss()}\n</style></head>"), "extension.ts 가 함수 원문·골격 CSS 를 넣음(개요·실시간 검증·검증 설정)");
 }
 
 console.log("[8] 화면 틀 — 메뉴·상단·개요 칸");

@@ -13,6 +13,7 @@ import { parseGitLog, suggest as scopeSuggest, ScopeSuggestion } from "./scope-l
 import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UI_PREF_FIELDS, UiPrefs, composeUiPrefs, isValidUiPref, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
 import { UI_ICONS, overviewScript, uiShellCss } from "./ui-shell";
 import { verifyScript, uiVerifyCss } from "./ui-verify";
+import { setupScript, uiSetupCss } from "./ui-setup";
 import { recentVerifs, RecentVerifs } from "./ui-recent";
 import { liveRounds, LiveRounds, JobHead, readJobHeads, readAnswer } from "./ui-live";
 import { maskKey, isPlausibleKey, mergeDeepseekConfig } from "./deepseek-config";
@@ -6564,6 +6565,7 @@ class Dashboard {
   ${uiThemeCss()}
   ${uiShellCss()}
   ${uiVerifyCss()}
+  ${uiSetupCss()}
 </style></head>
 <body><div class="app ${uiAppClass(loadUiPrefs())}" id="appShell">
 <aside class="sidebar">
@@ -6741,15 +6743,90 @@ class Dashboard {
   </section>
   </div><!-- /tab-verify -->
   <div id="tab-setup" class="tab-panel">
+  <!-- [UI 개편 묶음 5] 목업 VerifySetup 순서 — 입력 칸·저장·운용 전환 동작은 옛 것 그대로(칸 이름 유지 · 시험 tests/ui-inventory). 요약·미리보기·저장 띠는 src/ui-setup.ts -->
+  <div class="vshead">
+    <div><h1>${t("검증 설정", "Verify setup")}</h1><p class="vssub">${t("이 프로젝트에만 적용돼요. 운용 방식을 누르면 실제 운용이 바뀌고, 그 방식에 저장된 값이 나와요.", "Applies to this project only. Pressing a mode switches the actual mode and shows the values saved for it.")}</p></div>
   <div class="setup-modes">
   <div class="modebar"><span class="ml">${t("운용", "Mode")}</span><button type="button" class="modebtn" id="modeClaude" data-mode="claude-codex">Claude Code ↔ Codex</button><button type="button" class="modebtn" id="modeCodex" data-mode="codex-codex">Codex ↔ Codex</button></div>
   <div class="trackseg" id="tbTrack" style="display:none" title="${t("작업 깊이(적용값) — 누르면 설정 위치로 이동", "Track depth (applied) — click to jump to the setting")}"><span class="ml">${t("깊이", "Depth")}</span><button type="button" data-tbsm="off">${t("2트랙", "2-track")}</button><button type="button" data-tbsm="on">${t("3트랙", "3-track")}</button></div>
   </div>
-  <h2 class="sec claude"><span id="implRulesTitle">${t("Claude 규칙", "Claude Rules")}</span> <span class="to claude" id="implRulesTo">${t("→ Claude에게", "→ to Claude")}</span> <span class="sub2" id="implRulesDesc">${t("Claude가 지킬 행동규칙 — 검증과 별개", "Behavior rules Claude must follow — separate from verification")}</span></h2>
-  <details id="movedRulesFold" class="backlog-fold" style="display:none"><summary class="sec" id="movedRulesSum"></summary><div class="card"><div class="hint">${t("이 문장들은 글로 시키지 않습니다 — 종료·판단 관문이 실제로 막고, 그 자리에서 알려줍니다.", "These sentences are no longer given as prose — the stop/judgment gates enforce them and say so on the spot.")}</div><div id="movedRulesList"></div></div></details>
-  <div class="card">
-    <div class="hint" id="slotNote" style="display:none"></div>
-    <div class="cblock claude">
+  </div>
+  <div id="cardHold" class="hint" style="display:none;color:var(--vscode-editorWarning-foreground, var(--vscode-errorForeground))"></div>
+  <section class="vscard" aria-label="${t("검증 방식", "How to verify")}">
+    <div class="vsrow">
+      <div class="vsl"><div class="vst">${t("언제 검증할까요", "When to verify")}</div><div class="vsn" id="vsVmNote"></div></div>
+      <div class="vsc">
+      <span class="seg" id="segVerify">
+        <button type="button" data-vm="off">${t("꺼짐<small>강제 안 함</small>", "Off<small>not forced</small>")}</button><button type="button" data-vm="code">${t("코드 변경 시<small>편집한 턴</small>", "On code change<small>edited turns</small>")}</button><button type="button" data-vm="plancode">${t("플랜 확정/코드 변경<small>플랜·편집 턴</small>", "Plan confirm/code<small>plan·edit turns</small>")}</button><button type="button" data-vm="always">${t("모든 턴<small>매 응답</small>", "Every turn<small>all replies</small>")}</button>
+      </span>
+      </div>
+      <details class="vsmore"><summary>${t("자세히", "Details")}</summary>
+      <div class="hint">${t("검증 모드 — <b>언제</b> Codex 검증→보고를 강제할지", "Verify mode — <b>when</b> to force the Codex verify→report loop")}</div>
+      <div class="hint"><span class="sub2" id="verifyDesc">${t("Codex에게 검증받기 — 끄면 검증만 안 함(Claude 규칙은 별개)", "Get verified by Codex — turning this off only disables verification (Claude rules are separate)")}</span></div>
+      <div class="hint"><span class="ic" id="planConfirmHelp" title="${t("플랜 확정 = 플랜 모드(shift+Tab)에서 세운 계획을 확정·제출하는 그 턴(ExitPlanMode). 플랜 모드 '내내'가 아니라 확정하는 '순간'이에요. '플랜 확정/코드 변경'은 이 플랜 확정 턴이거나 파일을 바꾼 턴에 검증을 강제합니다.", "Plan confirm = the turn that submits the plan (ExitPlanMode) — the moment of confirming, not the whole plan mode. 'Plan confirm/code' forces verification on that turn or on file-changing turns.")}">ⓘ ${t("'플랜 확정'이 뭐야?", "What is 'plan confirm'?")}</span> · <span class="ic" title="${t("검증이 필요한 턴은 선택한 모드가 정해요. 모든 턴=매 답변, 코드 변경 시=파일을 만든/고친 턴, 플랜 확정/코드 변경=플랜을 확정했거나 파일을 고친 턴. 그 턴엔 Codex 검증 결과를 반영해 보고해야 끝낼 수 있어요.", "The selected mode decides which turns require verification. Every turn = all replies; on code change = turns that create/modify files; plan confirm/code = plan-confirm or file-changing turns. Those turns can only finish after reporting with Codex verification.")}">ⓘ ${t("언제 검증되나?", "When is it verified?")}</span></div>
+      </details>
+    </div>
+    <div class="vsrow">
+      <div class="vsl"><div class="vst">${t("얼마나 넓게 볼까요", "How widely to look")}</div><div class="vsn" id="vsVpNote"></div></div>
+      <div class="vsc">
+      <span class="seg" id="segProfile">
+        <button type="button" data-vp="integrity">${t("무결성<small>넓게 탐색 (기본)</small>", "Integrity<small>wide search (default)</small>")}</button><button type="button" data-vp="core">${t("핵심<small>직접 영향 중심</small>", "Core<small>direct impact</small>")}</button>
+      </span>
+      </div>
+      <details class="vsmore"><summary>${t("자세히", "Details")}</summary>
+      <div class="hint">${t("검증 강도 — <b>어떻게</b> 검증할지 (P-12)", "Verify intensity — <b>how</b> to verify (P-12)")}</div>
+      <div class="hfgrid">
+      <div class="hfcol"><div class="hfhead">${t("무결성 — 기본", "Integrity — default")}</div>${t("관련 호출부·경합·회귀·문서까지 넓게 탐색", "Searches widely across call sites, races, regressions, and docs")}<div class="muted">${t("모든 결함 부재를 보증하지는 않음", "does not guarantee absence of all defects")}</div></div>
+      <div class="hfcol core"><div class="hfhead">${t("핵심 — 직접 영향 중심", "Core — direct impact")}</div>${t("선언된 요구·직접 영향 중심으로 좁게·빠르게", "Focuses narrowly and quickly on the declared requirements and their direct impact")}<div class="muted">${t("범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정", "residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)")}</div></div>
+    </div>
+      <div class="hint">${t("핵심의 비차단 지적 세 갈래(v2.4):", "Core's three non-blocking finding lanes (v2.4):")} <span class="ftag warn">${t("[주의]", "[caution]")}</span>${t("보안·데이터 인접 — 재판단(지금 고침/승격해 보관함)", "security/data-adjacent — re-judged (fix now / escalate & park)")} <span class="ftag note">${t("[보완]", "[notes]")}</span>${t("자명·국소 — 그 루프에서 일괄+확인 1회", "obvious & local — batched in that loop + one confirmation")} <span class="ftag bl">${t("[백로그]", "[backlog]")}</span>${t("범위 밖 제안 — 보관함·갚을 의무 없음", "out-of-scope — parked, no repayment duty")}</div>
+      <details class="hintfold"><summary>${t("ⓘ 전환하면 언제부터 적용되나", "ⓘ When does switching take effect")}</summary><div class="hint">${t("프로필·언어 선택은 이후 시작되는 검증(ask)부터 즉시 적용됩니다 — 이미 진행 중인 턴의 주입 지침은 바뀌지 않아 한 턴 안에서 규약이 섞일 수 있으니, 턴 전체 일관성이 필요하면 다음 프롬프트를 보내기 전에 전환하세요. 핵심으로 작업했다면 push·배포 전에 무결성 승격 검증 1회를 권장합니다.", "Profile/language choices apply immediately to verifications (asks) started afterwards — directives already injected into the current turn do not change, so protocols can mix within one turn; switch before your next prompt if you need whole-turn consistency. If you worked in Core, one Integrity escalation verification before push/deploy is recommended.")}</div></details>
+      </details>
+    </div>
+    <div class="vsrow">
+      <div class="vsl"><div class="vst">${t("한 지시에 몇 번까지 검증할까요", "How many rounds per instruction")}</div><div class="vsn" id="vsCapNote"></div></div>
+      <div class="vsc">
+    <div class="seg" id="vbPresets" role="group" aria-label="${t("왕복 상한 추천값", "Round cap presets")}"><button type="button" data-vb="">${t("Claude 값 따름", "Follow Claude value")}</button><button type="button" data-vb="2">${t("2 소형 수정", "2 small fix")}</button><button type="button" data-vb="3">${t("3 일상 개발 (권장)", "3 daily dev (recommended)")}</button><button type="button" data-vb="5">${t("5 대형·복잡", "5 large/complex")}</button><button type="button" data-vb="0">${t("무제한", "Unlimited")}</button></div>
+      <label class="vsbudget">${t("직접", "Custom")}
+        <input id="vBudget" type="number" min="0" step="1" style="width:76px" placeholder="${t("무제한", "unlimited")}">
+      </label>
+      </div>
+      <span class="muted" id="vBudgetNote" style="font-size:12px"></span>
+      <div class="vsprev" id="vsCapPrev">
+        <div class="vsprevh"><span>${t("실시간 검증에는 이렇게 보여요", "How Live Verify will show it")}</span><span class="vsbadge" id="vsCapBadge"></span></div>
+        <div class="vscells" id="vsCapCells"></div>
+        <div class="vshow" id="vsCapHow"></div>
+      </div>
+      <details class="vsmore"><summary>${t("자세히", "Details")}</summary>
+      <div class="hint">${t("검증 왕복 상한 — 한 번의 지시(사용자 턴)당 검증을 몇 번까지 돌지", "Verification round cap — how many verify round-trips per instruction (user turn)")}</div>
+      <div class="hint"><span class="muted">${t("클릭=자동 입력 — 직접 숫자를 적어도 돼요(저장 후 다음 지시부터)", "click to fill — manual entry works too (applies from the next instruction after saving)")}</span></div>
+      <div class="hint" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="pfm">${t("빈값", "empty")} <b>${t("무제한(기본)", "unlimited (default)")}</b></span><span class="pfm">${t("숫자 n", "number n")} <b>${t("지시당 n회까지", "up to n per instruction")}</b></span><span class="pfm note">${t("마지막 회차", "final round")} <b>${t("예고 부착", "notice attached")}</b></span><span class="pfm bad">${t("초과", "beyond cap")} <b>${t("기계적 거부", "mechanically refused")}</b></span></div>
+      <details class="hintfold"><summary>${t("ⓘ 상한에 걸리면 어떻게 되나", "ⓘ What happens at the cap")}</summary><div class="hint">${t("마지막 검증 지적만 수용·처리 / 근거 있는 반박 / 영수증 있는 보관함 / 사용자 판단으로 나눕니다. 앞의 세 갈래는 구현 담당이 정리하고, 구현자가 대신 정할 수 없는 선택이 있을 때만 질문 하나로 묶습니다. 질문이 없어 자동 정리돼도 검증 통과는 아닙니다. 저장한 상한 변경은 다음 지시부터 적용되며, 내부 기록이 실패한 왕복은 '미집계'로 표시됩니다(절대 상한 아님 — 무제한일 땐 세지 않고 표시도 없음).", "Only the latest findings are split into accepted-and-handled, evidence-backed rebuttal, receipt-backed parking, or user decision. The implementer closes the first three and asks one combined question only for a choice it cannot make. Automatic triage is still not a verification pass. Saved cap changes apply from the next instruction; rounds with failed bookkeeping are shown as untracked (not an absolute cap — unlimited mode is not counted or shown).")}</div></details>
+      </details>
+    </div>
+    <div class="vsrow">
+      <div class="vsl"><div class="vst">${t("정찰도 함께 돌릴까요", "Run recon too")}</div><div class="vsn" id="vsTrackNote"></div></div>
+      <div class="vsc">
+      <span class="seg" id="segScout">
+        <button type="button" data-sm="off">${t("2트랙<small>구현↔검증 (기본)</small>", "2-track<small>implement↔verify (default)</small>")}</button><button type="button" data-sm="on">${t("3트랙<small>+정찰 (관찰)</small>", "3-track<small>+recon (advisory)</small>")}</button>
+      </span>
+      </div>
+      <details class="vsmore"><summary>${t("자세히", "Details")}</summary>
+      <div class="hint">${t("트랙 — 구현·검증 흐름에 <b>정찰(영향 미리보기·관찰 일지)</b>을 더할지", "Track — add <b>recon (impact preview · field journal)</b> to the implement·verify flow")}</div>
+      <div class="hint"><span class="ic" title="${t("정찰(3트랙) = 4단계 흐름 — ①변경 감지(기계·AI 없음): 지금 고치는 파일+예전에 같이 바뀌던 파일 힌트 ②영향지도(정찰 AI 호출): 이 변경이 어디까지 번질지 미리보기 ③관찰 일지(자동·추가 LLM 없음): 검증을 지나며 맞은 것/틀린 것이 저절로 쌓임 ④확정 교범(👤 선택): 원할 때만 도장 찍어 저장소 문서로 — 안 써도 ①~③은 자동. 관찰(advisory) 중심 — 단 하나의 예외는 플랜 게이트(3트랙 기본 켜짐): 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청(세션당 2회까지·이후 통과·언제든 끌 수 있음), 그 외에는 아무것도 막거나 강제하지 않음. 외부로 나가는 경로는 네 갈래 — Codex 검증 시(요청문+자동 동봉이 쓰시던 codex CLI 경유) / DeepSeek 키 등록 시(②의 꾸러미+연결 점검 1회, 키 등록=동의) / Claude 정찰 실행 시(같은 꾸러미가 쓰시던 Claude CLI 경유 — 별도 결제 없음 · 클로드-코덱스 모드의 기본 담당) / Codex 정찰 선택·실행 시(같은 꾸러미가 쓰시던 codex CLI 경유 — 검증과 분리된 독립 실행·계정 사용량 범위). 이 설정은 프로젝트별 저장.", "Recon (3-track) = a 4-step flow — ① change sensing (machine, no AI): files you're editing + hints of files that changed together before ② impact map (scout AI call): preview how far this change reaches ③ field journal (auto, no extra LLM): right/wrong accrues by itself through verification ④ field manual (👤 optional): stamp items into repo docs only when you want — ①–③ run without it. Advisory-centred — the one exception is the plan gate (on by default in 3-track): if the map is missing/stale it asks for a map before plan confirmation (up to 2×/session, then passes · can be turned off anytime); everything else blocks/forces nothing. Data leaves via four routes — whenever a Codex verification is sent (the request plus automatic attachments through your existing codex CLI) / with a DeepSeek key (②'s package plus one connection check; key registration = consent) / when the Claude scout runs (the same package via your existing Claude CLI — no separate billing · the default in Claude↔Codex mode) / when the Codex scout is selected and runs (the same package via your existing codex CLI — one independent run separate from verification, within your account usage). Saved per project.")}">ⓘ ${t("정찰이란? (4단계 흐름)", "What is recon? (the 4-step flow)")}</span></div>
+      </details>
+    </div>
+  </section>
+  <section class="vsrules" aria-label="${t("규칙과 수칙", "Rules and rulebook")}">
+  <h2>${t("규칙과 수칙", "Rules and rulebook")}</h2>
+      <div class="hint" id="slotNote" style="display:none"></div>
+  <div class="vreclist">
+    <details id="vsImplFold">
+      <summary><span class="vrt9"><span id="implRulesTitle">${t("Claude 규칙", "Claude Rules")}</span></span><span class="sub2" id="vsImplSum"></span><span class="chev">${UI_ICONS.chev}</span></summary>
+      <div class="card">
+        <div class="hint"><b><span class="to claude" id="implRulesTo">${t("→ Claude에게", "→ to Claude")}</span></b> · <span class="sub2" id="implRulesDesc">${t("Claude가 지킬 행동규칙 — 검증과 별개", "Behavior rules Claude must follow — separate from verification")}</span></div>
+    <details id="movedRulesFold" class="backlog-fold" style="display:none"><summary class="sec" id="movedRulesSum"></summary><div class="card"><div class="hint">${t("이 문장들은 글로 시키지 않습니다 — 종료·판단 관문이 실제로 막고, 그 자리에서 알려줍니다.", "These sentences are no longer given as prose — the stop/judgment gates enforce them and say so on the spot.")}</div><div id="movedRulesList"></div></div></details>
+      <div class="cblock claude">
       <div class="chead">${t("규칙", "Rules")} <span class="muted" style="font-weight:400">${t("· 기본 원칙 말고, 이 프로젝트에만 필요한 것", "· not the baseline — only what this project needs")}</span></div>
       <textarea id="cClaude" rows="3" placeholder="${t("예) 이 레포에선 ○○ 라이브러리·패턴 쓰지 마라&#10;예) 보고는 기술용어 빼고 예시로 정리해라&#10;예) 플랜 모드로 쓸 때: 영향받는 호출부·마이그레이션 순서를 플랜에 포함해라", "e.g.) Do not use the ○○ library/pattern in this repo&#10;e.g.) Report with examples, not jargon&#10;e.g.) In plan mode: include affected call sites & migration order in the plan")}"></textarea>
       <div class="rulemeta"><span class="rchip opt">${t("선택", "optional")}</span><span class="rchip">${t("⏎ 한 줄 = 규칙 1개", "⏎ one line = one rule")}</span><span class="rchip">${t("∅ 비우면 이 칸의 규칙만 안 붙음", "∅ empty = this box injects nothing")}</span></div>
@@ -6757,122 +6834,114 @@ class Dashboard {
       <label class="ck"><input type="checkbox" id="ckClaude" disabled> ${t("체크리스트 강제 — 각 규칙마다 [준수/위반+근거] 달게 함", "Enforce checklist — require [complies/violated + reason] per rule")}</label>
       <div class="hint">${t("☑ 켜짐 → 답변 끝에 <code>[계약점검] 1) 준수 — &lt;근거&gt; / 2) 위반 — &lt;근거&gt;</code> 형식으로 규칙별 자가보고를 강제 · ☐ 꺼짐 → 규칙 텍스트만 주입", "☑ on → forces a per-rule self-report block <code>[Contract Check] 1) complies — &lt;reason&gt;</code> at the end of each answer · ☐ off → injects rule text only")}</div>
     </div>
-    <label class="ck verify"><span id="injectTimingLabel">${t("넣는 시점 — 이 규칙을 <b>언제</b> Claude에 넣을지", "Injection timing — <b>when</b> to inject these rules into Claude")}</span> <span id="planNow" class="nowbadge" style="display:none"></span>
+      <label class="ck verify"><span id="injectTimingLabel">${t("넣는 시점 — 이 규칙을 <b>언제</b> Claude에 넣을지", "Injection timing — <b>when</b> to inject these rules into Claude")}</span> <span id="planNow" class="nowbadge" style="display:none"></span>
       <span class="seg" id="segInject">
         <button type="button" data-im="off">${t("꺼짐<small>안 넣음</small>", "Off<small>never</small>")}</button><button type="button" data-im="plan">${t("플랜 모드<small>플랜 때만</small>", "Plan mode<small>plan only</small>")}</button><button type="button" data-im="always">${t("항상<small>매 턴</small>", "Always<small>every turn</small>")}</button>
       </span>
     </label>
-    <div class="hint"><span class="ic" id="planModeHelp" title="${t("플랜 모드 = Claude Code에서 shift+Tab으로 켜는 '계획 먼저 세우기' 모드. '플랜 모드'를 고르면 그 모드로 일할 때만 이 규칙이 들어갑니다.", "Plan mode = Claude Code's plan-first mode (shift+Tab). Choosing 'Plan mode' injects these rules only while working in that mode.")}">ⓘ ${t("플랜 모드란?", "What is plan mode?")}</span> · <span class="ic" title="${t("'코드 변경 시'가 없는 이유: 코드 변경은 턴이 끝나야 아는 신호라, 턴 시작에 넣는 이 축에선 못 씁니다. 검증 모드와 무관한 별도 축이에요.", "Why no 'on code change' here: code changes are only known when a turn ends, so a turn-start injection can't use it. This axis is independent of verify mode.")}">ⓘ ${t("'코드 변경 시'가 없는 이유", "Why no 'on code change'?")}</span></div>
-  </div>
-
-  <h2 class="sec codex">${t("검증", "Verification")} <span class="to codex">→ Codex</span> <span class="sub2" id="verifyDesc">${t("Codex에게 검증받기 — 끄면 검증만 안 함(Claude 규칙은 별개)", "Get verified by Codex — turning this off only disables verification (Claude rules are separate)")}</span></h2>
-  <div class="card">
-    <div class="cblock codex">
+      <div class="hint"><span class="ic" id="planModeHelp" title="${t("플랜 모드 = Claude Code에서 shift+Tab으로 켜는 '계획 먼저 세우기' 모드. '플랜 모드'를 고르면 그 모드로 일할 때만 이 규칙이 들어갑니다.", "Plan mode = Claude Code's plan-first mode (shift+Tab). Choosing 'Plan mode' injects these rules only while working in that mode.")}">ⓘ ${t("플랜 모드란?", "What is plan mode?")}</span> · <span class="ic" title="${t("'코드 변경 시'가 없는 이유: 코드 변경은 턴이 끝나야 아는 신호라, 턴 시작에 넣는 이 축에선 못 씁니다. 검증 모드와 무관한 별도 축이에요.", "Why no 'on code change' here: code changes are only known when a turn ends, so a turn-start injection can't use it. This axis is independent of verify mode.")}">ⓘ ${t("'코드 변경 시'가 없는 이유", "Why no 'on code change'?")}</span></div>
+      </div>
+    </details>
+    <details id="vsCodexFold">
+      <summary><span class="vrt9">${t("Codex 규칙", "Codex rules")}</span><span class="sub2" id="vsCodexSum"></span><span class="chev">${UI_ICONS.chev}</span></summary>
+      <div class="card">
+        <div class="hint"><b>→ Codex</b> · ${t("Codex 검증 때마다 붙는 이 프로젝트 규칙", "this project's rules attached to every Codex verification")}</div>
+      <div class="cblock codex">
       <div class="chead">${t("Codex 규칙", "Codex Rules")} <span class="muted" style="font-weight:400">${t("· 기본 검증원칙 말고, 이 프로젝트에서 특히 볼 것 · Codex 검증 때마다 붙음", "· not the baseline — what to focus on in this project · attached to every Codex verification")}</span></div>
       <textarea id="cCodex" rows="3" placeholder="${t("예) 동시성·레이스 컨디션을 중점으로 봐라&#10;예) 결제·정산은 중복 청구·반올림 오차·롤백까지 확인해라&#10;예) 단순 포맷·스타일 지적은 검증에서 빼라", "e.g.) Focus on concurrency & race conditions&#10;e.g.) For payments: check double-charging, rounding, rollback&#10;e.g.) Exclude pure formatting/style nits from verification")}"></textarea>
       <div class="rulemeta"><span class="rchip opt">${t("선택", "optional")}</span><span class="rchip">${t("⏎ 한 줄 = 규칙 1개", "⏎ one line = one rule")}</span><span class="rchip">${t("∅ 비우면 이 칸의 규칙만 안 붙음", "∅ empty = this box injects nothing")}</span></div>
       <label class="ck"><input type="checkbox" id="ckCodex" disabled> ${t("체크리스트 강제 — 검증 답에 규칙별 [준수/위반+근거] 달게 함", "Enforce checklist — require [complies/violated + reason] per rule in verification answers")}</label>
       <div class="hint">${t("☑ 켜짐 → Codex 검증 답에도 규칙별 <code>[계약점검]</code> 자가보고 강제 · ☐ 꺼짐 → 규칙 텍스트만 붙음", "☑ on → Codex answers must include a per-rule <code>[Contract Check]</code> self-report · ☐ off → rule text only")}</div>
     </div>
-    <label class="ck verify">${t("검증 모드 — <b>언제</b> Codex 검증→보고를 강제할지", "Verify mode — <b>when</b> to force the Codex verify→report loop")}
-      <span class="seg" id="segVerify">
-        <button type="button" data-vm="off">${t("꺼짐<small>강제 안 함</small>", "Off<small>not forced</small>")}</button><button type="button" data-vm="code">${t("코드 변경 시<small>편집한 턴</small>", "On code change<small>edited turns</small>")}</button><button type="button" data-vm="plancode">${t("플랜 확정/코드 변경<small>플랜·편집 턴</small>", "Plan confirm/code<small>plan·edit turns</small>")}</button><button type="button" data-vm="always">${t("모든 턴<small>매 응답</small>", "Every turn<small>all replies</small>")}</button>
-      </span>
-    </label>
-    <label class="ck verify">${t("검증 강도 — <b>어떻게</b> 검증할지 (P-12)", "Verify intensity — <b>how</b> to verify (P-12)")}
-      <span class="seg" id="segProfile">
-        <button type="button" data-vp="integrity">${t("무결성<small>넓게 탐색 (기본)</small>", "Integrity<small>wide search (default)</small>")}</button><button type="button" data-vp="core">${t("핵심<small>직접 영향 중심</small>", "Core<small>direct impact</small>")}</button>
-      </span>
-    </label>
-    <div class="hfgrid">
-      <div class="hfcol"><div class="hfhead">${t("무결성 — 기본", "Integrity — default")}</div>${t("관련 호출부·경합·회귀·문서까지 넓게 탐색", "Searches widely across call sites, races, regressions, and docs")}<div class="muted">${t("모든 결함 부재를 보증하지는 않음", "does not guarantee absence of all defects")}</div></div>
-      <div class="hfcol core"><div class="hfhead">${t("핵심 — 직접 영향 중심", "Core — direct impact")}</div>${t("선언된 요구·직접 영향 중심으로 좁게·빠르게", "Focuses narrowly and quickly on the declared requirements and their direct impact")}<div class="muted">${t("범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정", "residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)")}</div></div>
-    </div>
-    <div class="hint">${t("핵심의 비차단 지적 세 갈래(v2.4):", "Core's three non-blocking finding lanes (v2.4):")} <span class="ftag warn">${t("[주의]", "[caution]")}</span>${t("보안·데이터 인접 — 재판단(지금 고침/승격해 보관함)", "security/data-adjacent — re-judged (fix now / escalate & park)")} <span class="ftag note">${t("[보완]", "[notes]")}</span>${t("자명·국소 — 그 루프에서 일괄+확인 1회", "obvious & local — batched in that loop + one confirmation")} <span class="ftag bl">${t("[백로그]", "[backlog]")}</span>${t("범위 밖 제안 — 보관함·갚을 의무 없음", "out-of-scope — parked, no repayment duty")}</div>
-    <details class="hintfold"><summary>${t("ⓘ 전환하면 언제부터 적용되나", "ⓘ When does switching take effect")}</summary><div class="hint">${t("프로필·언어 선택은 이후 시작되는 검증(ask)부터 즉시 적용됩니다 — 이미 진행 중인 턴의 주입 지침은 바뀌지 않아 한 턴 안에서 규약이 섞일 수 있으니, 턴 전체 일관성이 필요하면 다음 프롬프트를 보내기 전에 전환하세요. 핵심으로 작업했다면 push·배포 전에 무결성 승격 검증 1회를 권장합니다.", "Profile/language choices apply immediately to verifications (asks) started afterwards — directives already injected into the current turn do not change, so protocols can mix within one turn; switch before your next prompt if you need whole-turn consistency. If you worked in Core, one Integrity escalation verification before push/deploy is recommended.")}</div></details>
-    <div class="hint"><span class="ic" id="planConfirmHelp" title="${t("플랜 확정 = 플랜 모드(shift+Tab)에서 세운 계획을 확정·제출하는 그 턴(ExitPlanMode). 플랜 모드 '내내'가 아니라 확정하는 '순간'이에요. '플랜 확정/코드 변경'은 이 플랜 확정 턴이거나 파일을 바꾼 턴에 검증을 강제합니다.", "Plan confirm = the turn that submits the plan (ExitPlanMode) — the moment of confirming, not the whole plan mode. 'Plan confirm/code' forces verification on that turn or on file-changing turns.")}">ⓘ ${t("'플랜 확정'이 뭐야?", "What is 'plan confirm'?")}</span> · <span class="ic" title="${t("검증이 필요한 턴은 선택한 모드가 정해요. 모든 턴=매 답변, 코드 변경 시=파일을 만든/고친 턴, 플랜 확정/코드 변경=플랜을 확정했거나 파일을 고친 턴. 그 턴엔 Codex 검증 결과를 반영해 보고해야 끝낼 수 있어요.", "The selected mode decides which turns require verification. Every turn = all replies; on code change = turns that create/modify files; plan confirm/code = plan-confirm or file-changing turns. Those turns can only finish after reporting with Codex verification.")}">ⓘ ${t("언제 검증되나?", "When is it verified?")}</span></div>
-    <label class="ck verify">${t("검증 왕복 상한 — 한 번의 지시(사용자 턴)당 검증을 몇 번까지 돌지", "Verification round cap — how many verify round-trips per instruction (user turn)")}
-      <input id="vBudget" type="number" min="0" step="1" style="width:76px" placeholder="${t("무제한", "unlimited")}">
-      <span class="muted" id="vBudgetNote" style="font-size:12px"></span>
-    </label>
-    <div class="hint" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="pfm">${t("빈값", "empty")} <b>${t("무제한(기본)", "unlimited (default)")}</b></span><span class="pfm">${t("숫자 n", "number n")} <b>${t("지시당 n회까지", "up to n per instruction")}</b></span><span class="pfm note">${t("마지막 회차", "final round")} <b>${t("예고 부착", "notice attached")}</b></span><span class="pfm bad">${t("초과", "beyond cap")} <b>${t("기계적 거부", "mechanically refused")}</b></span></div>
-    <div class="hint" id="vbPresets" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">${t("추천값:", "Suggested:")} <button type="button" data-vb="2">${t("소형 수정 · 2", "small fix · 2")}</button><button type="button" data-vb="3">${t("일상 개발 · 3 (권장)", "daily dev · 3 (recommended)")}</button><button type="button" data-vb="5">${t("대형·복잡 · 5", "large/complex · 5")}</button><button type="button" data-vb="0">${t("무제한 · 0", "unlimited · 0")}</button> <span class="muted">${t("클릭=자동 입력 — 직접 숫자를 적어도 돼요(저장 후 다음 지시부터)", "click to fill — manual entry works too (applies from the next instruction after saving)")}</span></div>
-    <div id="envCard" class="hint" style="display:none;margin-top:6px;padding:7px;border:1px solid var(--vscode-widget-border,#555);border-radius:6px"></div>
-    <div id="uwCard" class="hint" style="display:none;margin-top:6px;padding:7px;border:1px solid var(--vscode-widget-border,#555);border-radius:6px"></div>
-    <details class="hintfold"><summary>${t("ⓘ 상한에 걸리면 어떻게 되나", "ⓘ What happens at the cap")}</summary><div class="hint">${t("마지막 검증 지적만 수용·처리 / 근거 있는 반박 / 영수증 있는 보관함 / 사용자 판단으로 나눕니다. 앞의 세 갈래는 구현 담당이 정리하고, 구현자가 대신 정할 수 없는 선택이 있을 때만 질문 하나로 묶습니다. 질문이 없어 자동 정리돼도 검증 통과는 아닙니다. 저장한 상한 변경은 다음 지시부터 적용되며, 내부 기록이 실패한 왕복은 '미집계'로 표시됩니다(절대 상한 아님 — 무제한일 땐 세지 않고 표시도 없음).", "Only the latest findings are split into accepted-and-handled, evidence-backed rebuttal, receipt-backed parking, or user decision. The implementer closes the first three and asks one combined question only for a choice it cannot make. Automatic triage is still not a verification pass. Saved cap changes apply from the next instruction; rounds with failed bookkeeping are shown as untracked (not an absolute cap — unlimited mode is not counted or shown).")}</div></details>
-    <label class="ck verify">${t("트랙 — 구현·검증 흐름에 <b>정찰(영향 미리보기·관찰 일지)</b>을 더할지", "Track — add <b>recon (impact preview · field journal)</b> to the implement·verify flow")}
-      <span class="seg" id="segScout">
-        <button type="button" data-sm="off">${t("2트랙<small>구현↔검증 (기본)</small>", "2-track<small>implement↔verify (default)</small>")}</button><button type="button" data-sm="on">${t("3트랙<small>+정찰 (관찰)</small>", "3-track<small>+recon (advisory)</small>")}</button>
-      </span>
-    </label>
-    <div class="hint"><span class="ic" title="${t("정찰(3트랙) = 4단계 흐름 — ①변경 감지(기계·AI 없음): 지금 고치는 파일+예전에 같이 바뀌던 파일 힌트 ②영향지도(정찰 AI 호출): 이 변경이 어디까지 번질지 미리보기 ③관찰 일지(자동·추가 LLM 없음): 검증을 지나며 맞은 것/틀린 것이 저절로 쌓임 ④확정 교범(👤 선택): 원할 때만 도장 찍어 저장소 문서로 — 안 써도 ①~③은 자동. 관찰(advisory) 중심 — 단 하나의 예외는 플랜 게이트(3트랙 기본 켜짐): 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청(세션당 2회까지·이후 통과·언제든 끌 수 있음), 그 외에는 아무것도 막거나 강제하지 않음. 외부로 나가는 경로는 네 갈래 — Codex 검증 시(요청문+자동 동봉이 쓰시던 codex CLI 경유) / DeepSeek 키 등록 시(②의 꾸러미+연결 점검 1회, 키 등록=동의) / Claude 정찰 실행 시(같은 꾸러미가 쓰시던 Claude CLI 경유 — 별도 결제 없음 · 클로드-코덱스 모드의 기본 담당) / Codex 정찰 선택·실행 시(같은 꾸러미가 쓰시던 codex CLI 경유 — 검증과 분리된 독립 실행·계정 사용량 범위). 이 설정은 프로젝트별 저장.", "Recon (3-track) = a 4-step flow — ① change sensing (machine, no AI): files you're editing + hints of files that changed together before ② impact map (scout AI call): preview how far this change reaches ③ field journal (auto, no extra LLM): right/wrong accrues by itself through verification ④ field manual (👤 optional): stamp items into repo docs only when you want — ①–③ run without it. Advisory-centred — the one exception is the plan gate (on by default in 3-track): if the map is missing/stale it asks for a map before plan confirmation (up to 2×/session, then passes · can be turned off anytime); everything else blocks/forces nothing. Data leaves via four routes — whenever a Codex verification is sent (the request plus automatic attachments through your existing codex CLI) / with a DeepSeek key (②'s package plus one connection check; key registration = consent) / when the Claude scout runs (the same package via your existing Claude CLI — no separate billing · the default in Claude↔Codex mode) / when the Codex scout is selected and runs (the same package via your existing codex CLI — one independent run separate from verification, within your account usage). Saved per project.")}">ⓘ ${t("정찰이란? (4단계 흐름)", "What is recon? (the 4-step flow)")}</span></div>
-    <div id="scoutApiLine" class="muted" style="display:none;font-size:12px;margin:4px 0 0 2px"></div>
+      </div>
+    </details>
+    <details id="vsRulebookFold">
+      <summary><span class="vrt9">${t("수칙서", "Rulebook")}</span><span class="sub2" id="vsRbSum"></span><span class="chev">${UI_ICONS.chev}</span></summary>
+      <div class="card">
+      <div id="envCard" class="hint" style="display:none;margin-top:6px;padding:7px;border:1px solid var(--vscode-widget-border,#555);border-radius:6px"></div>
+      <div id="uwCard" class="hint" style="display:none;margin-top:6px;padding:7px;border:1px solid var(--vscode-widget-border,#555);border-radius:6px"></div>
+      </div>
+    </details>
+    <details id="vsMapFold">
+      <summary><span class="vrt9">${t("지도 담당", "Map roles")}</span><span class="sub2" id="vsMapSum"></span><span class="chev">${UI_ICONS.chev}</span></summary>
+      <div class="card">
+      <div id="scoutApiLine" class="muted" style="display:none;font-size:12px;margin:4px 0 0 2px"></div>
     <div id="scoutArmRow" style="display:none;font-size:12px;margin:6px 0 0 2px"></div>
     <div id="mapModeRow" style="display:none;font-size:12px;margin:6px 0 0 2px"></div>
     <div id="intentBox" class="stagebox" style="display:none"></div>
     <div id="scoutBox" class="stagebox" style="display:none"></div>
-    <div class="stagebox" id="stageBox">
-      <div class="sbhead" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${t("↑ 위 검증을 켜면 <b>흐름 단계마다 '단계별 기본 원칙'</b>이 적용돼요", "↑ With verification on, the <b>stage baselines</b> apply at each step of the flow")} <span class="badge" id="sbStateBadge" style="margin-left:auto"><span class="muted" style="font-weight:400">${t("지금 검증", "verify now")}</span> <b id="sbState">—</b></span></div>
-      <div class="hint" style="margin:2px 0 6px">${t("각 단계에 들어가는 문구는 아래 '단계별 기본 원칙'에서 편집해요", "Edit each step's text below in Stage Baselines")}</div>
+      </div>
+    </details>
+    <details id="vsGlanceFold">
+      <summary><span class="vrt9">${t("한눈에 보기", "At a glance")}</span><span class="sub2">${t("누구에게 · 뭐가 · 언제 들어가나", "who gets what, and when")}</span><span class="chev">${UI_ICONS.chev}</span></summary>
+      <div class="card">
+        <div class="hint">${t("누구에게 · 뭐가 · 언제 들어가나 — 지금 저장된 설정 기준이에요(저장하면 바뀐 곳이 깜빡여요).", "Who gets what, and when — based on saved settings (changes flash on save).")}</div>
+      <div class="stagebox" id="stageBox">
+      <div class="sbhead" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${t("검증을 켜면 <b>흐름 단계마다 '단계별 기본 원칙'</b>이 적용돼요", "With verification on, the <b>stage baselines</b> apply at each step of the flow")} <span class="badge" id="sbStateBadge" style="margin-left:auto"><span class="muted" style="font-weight:400">${t("지금 검증", "verify now")}</span> <b id="sbState">—</b></span></div>
+      <div class="hint" style="margin:2px 0 6px">${t("각 단계에 들어가는 문구는 설정 화면의 '단계별 기본 원칙'에서 편집해요", "Edit each step's text in Settings → Stage Baselines")}</div>
       <div class="sbrow" id="sbTransmit"><span class="sbmark"></span><b id="sbTransmitText">${t("① Claude→Codex 넘길 때", "① When Claude hands off to Codex")}</b> ${t("· 전달 원칙", "· transmission principles")} <span class="who2 claude" id="sbImplWho">Claude</span> <span class="sbwhy"></span></div>
       <div class="sbrow" id="sbVerify"><span class="sbmark"></span><b>${t("② Codex가 검증할 때", "② When Codex verifies")}</b> ${t("· 검증 기본원칙 + Codex 규칙", "· verification baseline + Codex rules")} <span class="who2 codex">Codex</span> <span class="sbwhy"></span></div>
       <div class="sbrow" id="sbRejudge"><span class="sbmark"></span><b>${t("③ Codex 답을 되짚을 때", "③ When re-judging Codex's answer")}</b> ${t("· 재판단 원칙", "· re-judgment principles")} <span class="who2 claude" id="sbRejudgeWho">Claude</span> <span class="sbwhy"></span></div>
       <div class="sbrow" id="sbScout" style="display:none"><span class="sbmark"></span><b>${t("④ 정찰이 지도를 그릴 때", "④ When the scout draws a map")}</b> ${t("· 정찰 기본 원칙 (3트랙)", "· scout baseline (3-track)")} <span class="sbwhy"></span></div>
     </div>
-  </div>
-  <div id="cardHold" class="hint" style="display:none;color:var(--vscode-editorWarning-foreground, var(--vscode-errorForeground))"></div>
-  <div class="row"><button id="saveC">${t("저장", "Save")}</button><button id="revertC" type="button" class="secondary" title="${t("저장하지 않은 계약 변경을 버리고 현재 모드의 저장값을 다시 불러옵니다", "Discard unsaved contract edits and reload the saved values for the current mode")}">${t("되돌리기", "Revert")}</button><span id="savedAt" class="muted">${t("· 위 Claude 규칙 · Codex 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 켜고 끄는 즉시 저장)", "· saves the Claude rules, Codex rules and verify mode together (checklist enforcement saves instantly on toggle)")}</span></div>
-
-  <h2 class="sec accent-teal">${t("한눈에 보기", "At a Glance")} <span class="sub2">${t("누구에게 · 뭐가 · 언제 들어가나 — 지금 저장된 설정 기준 (저장하면 바뀐 곳이 깜빡여요)", "who gets what, and when — based on saved settings (changes flash on save)")}</span></h2>
-  <section class="flowmap card" id="fmSection">
-    <div class="fmlane">${t("구현·검증", "Implement · verify")} <span class="tag">${t("2·3트랙 공통", "2- and 3-track")}</span></div>
-    <div class="flow">
-      <div class="fnode rule" id="flowImplRules">${t("Claude<br>규칙", "Claude<br>rules")}</div>
-      <div class="farrow" id="faInject"><span class="lbl">${t("넣는 시점", "inject when")}<br><b id="faInjectVal">${t("항상", "always")}</b></span><span class="ln"></span></div>
-      <div class="fnode actor claude"><span class="mono c" id="flowImplMono">C</span><span id="flowImplName">Claude</span><small>${t("구현", "implement")}</small></div>
-      <div class="farrow off" id="faVerify"><span class="lbl">${t("검증 맡김", "verify when")}<br><b id="faVerifyVal">${t("안 함", "off")}</b></span><span class="ln"></span></div>
-      <div class="fnode actor codex"><span class="mono x">Cx</span>Codex<small>${t("검증", "verify")}</small></div>
-    </div>
-    <!-- 탐색(3트랙) 줄 — 검증 흐름과 별개 축이라 둘째 줄로 분리(일렬로 붙이면 '검증 후 탐색'으로 오독 — 사용자 지적).
-         실제 흐름: Claude(하네스)가 증거 봉투를 꾸려 탐색자에게 보내고, 지도가 게시판(과 Claude)으로 돌아온다. -->
-    <!-- [2026-10-18 사용자 요청] 수칙 줄 — 2·3트랙 공통. 누가(어느 회사)·어디서(대화/별도 1회 실행/사용자)·어떤 모델로 판단하고 결과가 어디로 가는지.
-         회사·모델 글자는 renderRulesMap(d)가 채운다(정리 담당 회사=브릿지 curatorArmView — 실행과 같은 함수). -->
-    <div class="rfmap" id="rulesMap">
-      <div class="fmlane">${t("수칙", "Rules")} <span class="tag">${t("2·3트랙 공통", "2- and 3-track")}</span> <span class="muted" style="font-weight:400">${t("누가 · 어디서 판단하고 누가 정하나", "who judges where, and who decides")}</span> <button type="button" class="secondary" id="rfmGuide" style="margin-left:auto;font-size:12px;padding:2px 8px">${t("📖 수칙 흐름 자세히 보기 (새탭)", "📖 Rules flow in detail (new tab)")}</button></div>
-      <div class="rfgrid">
-        <div class="fnode src" style="grid-column:1;grid-row:1">${t("🗣 사용자 말", "🗣 Your words")}<small>${t("대화에서 하신 말", "said in the chat")}</small></div>
-        <div class="farrow" style="grid-column:2;grid-row:1" title="${t("검증이 통과하거나 왕복 상한에 닿아 한 묶음이 끝날 때(최소 10분 간격) 모아 둔 말을 살펴봐요.", "When a verification bundle closes (pass or round cap; at least 10 minutes apart) the collected words are looked at.")}"><span class="lbl">${t("검증 묶음이<br><b>끝날 때</b>", "when a verify bundle<br><b>closes</b>")}</span><span class="ln"></span></div>
-        <div class="fnode helper" style="grid-column:3;grid-row:1" id="rfmCls" title="${t("구현 대화가 직접 하지 않아요 — 그 말이 나온 대화와 같은 회사의 별도 1회 실행이 성격만 나눠요(어디에도 직접 쓰지 않음).", "Not done by the implementer chat itself — a separate one-off run of the same company as the chat the words came from only sorts them (writes nothing anywhere).")}">${t("⚙ 분류", "⚙ Classify")}<small class="who" id="rfmClsWho">–</small><small id="rfmClsModel"></small></div>
-        <div class="farrow" style="grid-column:4;grid-row:1" title="${t("같은 프로젝트에서 같은 회사의 구현 대화가 다음 사용자 차례에 받아요(원래 대화로만 가는 것은 아니에요). 두 번 받고도 판단하지 않으면 '구현 담당 미처리'로 끝나요. '일하는 방식'에 관한 말은 대시보드 알림만, '다시 강조'는 자료로만 가요.", "The implementer chat of the same company in this project receives it on the next user turn (not necessarily the original chat). If it receives it twice without deciding, it ends as 'left undecided'. Words about working style only become a dashboard notice; re-emphasis goes as material only.")}"><span class="lbl">${t("판정 기준 후보만<br><b>다음 차례에</b>", "boundary candidates<br><b>next turn</b>")}</span><span class="ln"></span></div>
-        <div class="fnode actor claude" style="grid-column:5;grid-row:1" id="rfmImpl">${t("🧑 구현 대화", "🧑 Implementer chat")}<small>${t("올림 / 안 올림", "raise / skip")}</small><small class="who" id="rfmImplWho">–</small></div>
-        <div class="farrow" style="grid-column:6;grid-row:1"><span class="lbl">${t("올린 것만", "raised only")}</span><span class="ln"></span></div>
-        <div class="fnode src" style="grid-column:1;grid-row:2">${t("📒 검증 장부", "📒 Verify ledgers")}<small>${t("반복 지적·미사용 수칙", "repeats · unused rules")}</small></div>
-        <div class="farrow" style="grid-column:2;grid-row:2" id="rfmCurWhen"><span class="lbl">${t("조건이<br><b>차면</b>", "when conditions<br><b>are met</b>")}</span><span class="ln"></span></div>
-        <div class="fnode helper" style="grid-column:3;grid-row:2" id="rfmCur" title="${t("구현 대화·검증 대화가 아니라 별도 1회 실행이에요. 장부만 읽고 수칙 넣기·빼기를 제안할 뿐, 수칙서를 바꾸지 않아요. 신호가 없거나 같은 입력이면 부르지 않아요.", "Not the implementer or verifier chat — a separate one-off run. It reads ledgers only and proposes adding/removing rules; it never changes the rulebook. No signal or the same input = not called.")}">${t("⚙ 정리 담당", "⚙ Curator")}<small class="who" id="rfmCurWho">–</small><small id="rfmCurSrc"></small></div>
-        <div class="farrow" style="grid-column:4 / span 3;grid-row:2"><span class="lbl">${t("넣기·빼기<br><b>제안</b>", "add / remove<br><b>proposals</b>")}</span><span class="ln"></span></div>
-        <div class="rfstack" style="grid-column:7;grid-row:1 / span 2">
-          <div class="fnode box">${t("📥 제안함", "📥 Proposals")}<small>${t("승인 대기", "awaiting you")}</small></div>
-          <div class="rfdown">${t("↓ 👤 사용자 도장", "↓ 👤 your stamp")}</div>
-          <div class="fnode rule">${t("📘 수칙서", "📘 Rulebook")}<small>${t("사용자만 바꿈", "only you change it")}</small></div>
-        </div>
-        <div class="fnode rule" style="grid-column:1;grid-row:3">${t("📘 승인된 수칙", "📘 Approved rules")}<small>${t("항상 적용분은 그대로", "always-on ones as is")}</small></div>
-        <div class="farrow" style="grid-column:2;grid-row:3"><span class="lbl">${t("검증<br><b>요청마다</b>", "every verify<br><b>request</b>")}</span><span class="ln"></span></div>
-        <div class="fnode helper" style="grid-column:3;grid-row:3" id="rfmSel" title="${t("'관련될 때만 적용되는 수칙' 중 이번 작업에 맞는 것만 골라요 — 그 차례 구현 담당과 같은 회사의 별도 1회 실행. 그 칸이 비어 있으면 실행하지 않아요.", "Picks only the 'apply when relevant' rules that fit this work — a separate one-off run of the same company as that turn's implementer. Not run when that box is empty.")}">${t("⚙ 서고 선별", "⚙ Rule selection")}<small class="who" id="rfmSelWho">–</small><small id="rfmSelModel"></small></div>
-        <div class="farrow" style="grid-column:4;grid-row:3"><span class="lbl">${t("관련분만<br><b>함께 보냄</b>", "relevant ones<br><b>attached</b>")}</span><span class="ln"></span></div>
-        <div class="fnode actor codex" style="grid-column:5;grid-row:3">${t("🔍 검증 대화", "🔍 Verifier chat")}<small>${t("이 기준으로 판정", "judges by them")}</small><small class="who">${t("Codex · 검증 두뇌 설정", "Codex · verify brain")}</small></div>
+    <section class="flowmap card" id="fmSection">
+      <div class="fmlane">${t("구현·검증", "Implement · verify")} <span class="tag">${t("2·3트랙 공통", "2- and 3-track")}</span></div>
+      <div class="flow">
+        <div class="fnode rule" id="flowImplRules">${t("Claude<br>규칙", "Claude<br>rules")}</div>
+        <div class="farrow" id="faInject"><span class="lbl">${t("넣는 시점", "inject when")}<br><b id="faInjectVal">${t("항상", "always")}</b></span><span class="ln"></span></div>
+        <div class="fnode actor claude"><span class="mono c" id="flowImplMono">C</span><span id="flowImplName">Claude</span><small>${t("구현", "implement")}</small></div>
+        <div class="farrow off" id="faVerify"><span class="lbl">${t("검증 맡김", "verify when")}<br><b id="faVerifyVal">${t("안 함", "off")}</b></span><span class="ln"></span></div>
+        <div class="fnode actor codex"><span class="mono x">Cx</span>Codex<small>${t("검증", "verify")}</small></div>
       </div>
-      <div class="rflegend">${t("🧑 대화 = 사람과 주고받는 세션(구현 담당·검증 담당) · ⚙ 별도 1회 실행 = 대화가 아닌 한 번짜리 실행 — 구현·검증 대화에 끼어들지 않고 결과만 장부에 남겨요 · 👤 수칙서는 사용자 도장으로만 바뀌어요 · 구현 대화에도 승인된 수칙이 '알림'으로 가지만 판정은 검증 대화가 해요", "🧑 chat = a session you talk with (implementer, verifier) · ⚙ separate one-off run = not a chat; a single run that never joins the implementer/verifier chats and only leaves results in the ledgers · 👤 the rulebook changes only with your stamp · the implementer chat also receives approved rules as a notice, but the verifier chat does the judging")}</div>
-    </div>
-    <div class="flow" id="scoutFlow" style="display:none;margin-top:9px;border-top:1px dashed var(--vscode-panel-border);padding-top:9px">
-      <div class="fmlane">${t("정찰", "Recon")} <span class="tag">${t("3트랙만", "3-track only")}</span></div>
-      <div class="fnode actor claude"><span class="mono c">C</span><span id="scoutImplName">Claude</span><small>${t("증거 봉투 꾸림", "packs evidence")}</small></div>
-      <div class="farrow" id="faScout"><span class="lbl">${t("정찰(3트랙)", "recon (3-track)")}<br><b id="faScoutVal">${t("직접/자동 지시 실행 시", "on direct/auto-directive runs")}</b></span><span class="ln"></span></div>
-      <div class="fnode actor scout" id="fnScout"><span class="mono s">S</span>${t("정찰자", "Scout")}<small>${t("영향지도 ⚡LLM", "impact map ⚡LLM")}</small></div>
-      <div class="farrow"><span class="lbl">${t("지도 반환", "returns map")}<br><b>${t("게시판+Claude", "board + Claude")}</b></span><span class="ln"></span></div>
-      <div class="fnode rule">${t("영향지도<br>게시판", "impact-map<br>board")}</div>
-    </div>
-    <div class="dirtyhint" id="dirtyHint" style="display:none">${t("● 토글을 바꿨어요 — <b>저장</b>해야 실제로 적용됩니다", "● Toggles changed — press <b>Save</b> to actually apply")}</div>
+      <!-- 탐색(3트랙) 줄 — 검증 흐름과 별개 축이라 둘째 줄로 분리(일렬로 붙이면 '검증 후 탐색'으로 오독 — 사용자 지적).
+           실제 흐름: Claude(하네스)가 증거 봉투를 꾸려 탐색자에게 보내고, 지도가 게시판(과 Claude)으로 돌아온다. -->
+      <!-- [2026-10-18 사용자 요청] 수칙 줄 — 2·3트랙 공통. 누가(어느 회사)·어디서(대화/별도 1회 실행/사용자)·어떤 모델로 판단하고 결과가 어디로 가는지.
+           회사·모델 글자는 renderRulesMap(d)가 채운다(정리 담당 회사=브릿지 curatorArmView — 실행과 같은 함수). -->
+      <div class="rfmap" id="rulesMap">
+        <div class="fmlane">${t("수칙", "Rules")} <span class="tag">${t("2·3트랙 공통", "2- and 3-track")}</span> <span class="muted" style="font-weight:400">${t("누가 · 어디서 판단하고 누가 정하나", "who judges where, and who decides")}</span> <button type="button" class="secondary" id="rfmGuide" style="margin-left:auto;font-size:12px;padding:2px 8px">${t("📖 수칙 흐름 자세히 보기 (새탭)", "📖 Rules flow in detail (new tab)")}</button></div>
+        <div class="rfgrid">
+          <div class="fnode src" style="grid-column:1;grid-row:1">${t("🗣 사용자 말", "🗣 Your words")}<small>${t("대화에서 하신 말", "said in the chat")}</small></div>
+          <div class="farrow" style="grid-column:2;grid-row:1" title="${t("검증이 통과하거나 왕복 상한에 닿아 한 묶음이 끝날 때(최소 10분 간격) 모아 둔 말을 살펴봐요.", "When a verification bundle closes (pass or round cap; at least 10 minutes apart) the collected words are looked at.")}"><span class="lbl">${t("검증 묶음이<br><b>끝날 때</b>", "when a verify bundle<br><b>closes</b>")}</span><span class="ln"></span></div>
+          <div class="fnode helper" style="grid-column:3;grid-row:1" id="rfmCls" title="${t("구현 대화가 직접 하지 않아요 — 그 말이 나온 대화와 같은 회사의 별도 1회 실행이 성격만 나눠요(어디에도 직접 쓰지 않음).", "Not done by the implementer chat itself — a separate one-off run of the same company as the chat the words came from only sorts them (writes nothing anywhere).")}">${t("⚙ 분류", "⚙ Classify")}<small class="who" id="rfmClsWho">–</small><small id="rfmClsModel"></small></div>
+          <div class="farrow" style="grid-column:4;grid-row:1" title="${t("같은 프로젝트에서 같은 회사의 구현 대화가 다음 사용자 차례에 받아요(원래 대화로만 가는 것은 아니에요). 두 번 받고도 판단하지 않으면 '구현 담당 미처리'로 끝나요. '일하는 방식'에 관한 말은 대시보드 알림만, '다시 강조'는 자료로만 가요.", "The implementer chat of the same company in this project receives it on the next user turn (not necessarily the original chat). If it receives it twice without deciding, it ends as 'left undecided'. Words about working style only become a dashboard notice; re-emphasis goes as material only.")}"><span class="lbl">${t("판정 기준 후보만<br><b>다음 차례에</b>", "boundary candidates<br><b>next turn</b>")}</span><span class="ln"></span></div>
+          <div class="fnode actor claude" style="grid-column:5;grid-row:1" id="rfmImpl">${t("🧑 구현 대화", "🧑 Implementer chat")}<small>${t("올림 / 안 올림", "raise / skip")}</small><small class="who" id="rfmImplWho">–</small></div>
+          <div class="farrow" style="grid-column:6;grid-row:1"><span class="lbl">${t("올린 것만", "raised only")}</span><span class="ln"></span></div>
+          <div class="fnode src" style="grid-column:1;grid-row:2">${t("📒 검증 장부", "📒 Verify ledgers")}<small>${t("반복 지적·미사용 수칙", "repeats · unused rules")}</small></div>
+          <div class="farrow" style="grid-column:2;grid-row:2" id="rfmCurWhen"><span class="lbl">${t("조건이<br><b>차면</b>", "when conditions<br><b>are met</b>")}</span><span class="ln"></span></div>
+          <div class="fnode helper" style="grid-column:3;grid-row:2" id="rfmCur" title="${t("구현 대화·검증 대화가 아니라 별도 1회 실행이에요. 장부만 읽고 수칙 넣기·빼기를 제안할 뿐, 수칙서를 바꾸지 않아요. 신호가 없거나 같은 입력이면 부르지 않아요.", "Not the implementer or verifier chat — a separate one-off run. It reads ledgers only and proposes adding/removing rules; it never changes the rulebook. No signal or the same input = not called.")}">${t("⚙ 정리 담당", "⚙ Curator")}<small class="who" id="rfmCurWho">–</small><small id="rfmCurSrc"></small></div>
+          <div class="farrow" style="grid-column:4 / span 3;grid-row:2"><span class="lbl">${t("넣기·빼기<br><b>제안</b>", "add / remove<br><b>proposals</b>")}</span><span class="ln"></span></div>
+          <div class="rfstack" style="grid-column:7;grid-row:1 / span 2">
+            <div class="fnode box">${t("📥 제안함", "📥 Proposals")}<small>${t("승인 대기", "awaiting you")}</small></div>
+            <div class="rfdown">${t("↓ 👤 사용자 도장", "↓ 👤 your stamp")}</div>
+            <div class="fnode rule">${t("📘 수칙서", "📘 Rulebook")}<small>${t("사용자만 바꿈", "only you change it")}</small></div>
+          </div>
+          <div class="fnode rule" style="grid-column:1;grid-row:3">${t("📘 승인된 수칙", "📘 Approved rules")}<small>${t("항상 적용분은 그대로", "always-on ones as is")}</small></div>
+          <div class="farrow" style="grid-column:2;grid-row:3"><span class="lbl">${t("검증<br><b>요청마다</b>", "every verify<br><b>request</b>")}</span><span class="ln"></span></div>
+          <div class="fnode helper" style="grid-column:3;grid-row:3" id="rfmSel" title="${t("'관련될 때만 적용되는 수칙' 중 이번 작업에 맞는 것만 골라요 — 그 차례 구현 담당과 같은 회사의 별도 1회 실행. 그 칸이 비어 있으면 실행하지 않아요.", "Picks only the 'apply when relevant' rules that fit this work — a separate one-off run of the same company as that turn's implementer. Not run when that box is empty.")}">${t("⚙ 서고 선별", "⚙ Rule selection")}<small class="who" id="rfmSelWho">–</small><small id="rfmSelModel"></small></div>
+          <div class="farrow" style="grid-column:4;grid-row:3"><span class="lbl">${t("관련분만<br><b>함께 보냄</b>", "relevant ones<br><b>attached</b>")}</span><span class="ln"></span></div>
+          <div class="fnode actor codex" style="grid-column:5;grid-row:3">${t("🔍 검증 대화", "🔍 Verifier chat")}<small>${t("이 기준으로 판정", "judges by them")}</small><small class="who">${t("Codex · 검증 두뇌 설정", "Codex · verify brain")}</small></div>
+        </div>
+        <div class="rflegend">${t("🧑 대화 = 사람과 주고받는 세션(구현 담당·검증 담당) · ⚙ 별도 1회 실행 = 대화가 아닌 한 번짜리 실행 — 구현·검증 대화에 끼어들지 않고 결과만 장부에 남겨요 · 👤 수칙서는 사용자 도장으로만 바뀌어요 · 구현 대화에도 승인된 수칙이 '알림'으로 가지만 판정은 검증 대화가 해요", "🧑 chat = a session you talk with (implementer, verifier) · ⚙ separate one-off run = not a chat; a single run that never joins the implementer/verifier chats and only leaves results in the ledgers · 👤 the rulebook changes only with your stamp · the implementer chat also receives approved rules as a notice, but the verifier chat does the judging")}</div>
+      </div>
+      <div class="flow" id="scoutFlow" style="display:none;margin-top:9px;border-top:1px dashed var(--vscode-panel-border);padding-top:9px">
+        <div class="fmlane">${t("정찰", "Recon")} <span class="tag">${t("3트랙만", "3-track only")}</span></div>
+        <div class="fnode actor claude"><span class="mono c">C</span><span id="scoutImplName">Claude</span><small>${t("증거 봉투 꾸림", "packs evidence")}</small></div>
+        <div class="farrow" id="faScout"><span class="lbl">${t("정찰(3트랙)", "recon (3-track)")}<br><b id="faScoutVal">${t("직접/자동 지시 실행 시", "on direct/auto-directive runs")}</b></span><span class="ln"></span></div>
+        <div class="fnode actor scout" id="fnScout"><span class="mono s">S</span>${t("정찰자", "Scout")}<small>${t("영향지도 ⚡LLM", "impact map ⚡LLM")}</small></div>
+        <div class="farrow"><span class="lbl">${t("지도 반환", "returns map")}<br><b>${t("게시판+Claude", "board + Claude")}</b></span><span class="ln"></span></div>
+        <div class="fnode rule">${t("영향지도<br>게시판", "impact-map<br>board")}</div>
+      </div>
+      <div class="dirtyhint" id="dirtyHint" style="display:none">${t("● 토글을 바꿨어요 — <b>저장</b>해야 실제로 적용됩니다", "● Toggles changed — press <b>Save</b> to actually apply")}</div>
+    </section>
+      </div>
+    </details>
+  </div>
   </section>
+  <div class="vssave" id="vsSaveBar" data-dirty="0">
+    <span class="vssmsg">${t("바꾼 내용은 저장해야 적용돼요. 상한은 다음 지시부터 적용돼요.", "Changes apply after saving. The round cap applies from the next instruction.")}</span>
+    <span class="vssbtns"><button id="revertC" type="button" class="secondary" title="${t("저장하지 않은 계약 변경을 버리고 현재 모드의 저장값을 다시 불러옵니다", "Discard unsaved contract edits and reload the saved values for the current mode")}">${t("되돌리기", "Revert")}</button><button id="saveC">${t("저장", "Save")}</button></span>
+    <span id="savedAt" class="muted">${t("· 위 Claude 규칙 · Codex 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 켜고 끄는 즉시 저장)", "· saves the Claude rules, Codex rules and verify mode together (checklist enforcement saves instantly on toggle)")}</span>
+  </div>
 
   </div><!-- /tab-setup -->
   <div id="tab-sessions" class="tab-panel">
@@ -7509,6 +7578,7 @@ class Dashboard {
   // 조용히 무효(display:none)라, 담는 패널을 먼저 활성화(기존 tabbtn 클릭=단일 전환 경로)한 뒤 스크롤한다.
   function gotoEl(t){
     if(!t) return;
+    for (var a9=t.parentElement; a9; a9=a9.parentElement){ if (a9.tagName==="DETAILS" && !a9.open) a9.open=true; } // [UI 개편 묶음 5] 접힌 줄 안의 자리로 갈 때 그 줄을 먼저 펼침(검증 설정 '규칙과 수칙'·실시간 검증 '기록')
     var p9=t.closest(".tab-panel");
     if(p9 && !p9.classList.contains("active")){ var tb9=document.querySelector('.tabbtn[data-tab="'+p9.id.replace(/^tab-/,"")+'"]'); if(tb9) tb9.click(); }
     t.scrollIntoView({behavior:"smooth",block:"center"});
@@ -7915,8 +7985,10 @@ class Dashboard {
   function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }
   ${overviewScript()}
   ${verifyScript()}
+  ${setupScript()}
   bindShellOnce();
   bindVerifyOnce();
+  bindSetupOnce();
   // 화면 테마 — 목록은 src/ui-theme.ts 가 단일 출처(JSON 주입). 적용은 #appShell 클래스뿐이고 색은 CSS 가 맡는다.
   var UI_THEMES = ${JSON.stringify(UI_THEMES.map((x) => ({ id: x.id, scheme: x.scheme })))};
   var UI_ACCENT_IDS = ${JSON.stringify(UI_ACCENTS.map((x) => x.id))};
@@ -10265,6 +10337,7 @@ class Dashboard {
     safe(function(){ renderOverview(d); }); // [UI 개편 2차] 개요 패널 — 같은 상태 푸시 재조립
     safe(function(){ renderRulesFlow(d); }); // [§B3 · D4] 수칙 흐름 4칸(개요)
     safe(function(){ renderRulesMap(d); }); // [2026-10-18] 한눈에 보기 수칙 줄 + 고급설정 '이 프로젝트에서 쓰는 곳'
+    safe(function(){ renderSetupV2(d); }); // [UI 개편 묶음 5] 검증 설정 — 고른 값 설명·상한 미리보기·규칙 줄 요약·저장 띠(src/ui-setup.ts · 쓰기 경로 없음)
     safe(function(){ if (Math.abs(window.scrollY - keepY) > 1) window.scrollTo(0, keepY); });
   });
   // 부팅 자가 치유(3요원 조사 합의): 이 화면은 원래 스스로 데이터를 요청하지 않아(push 전용), 초기 post가 어떤 이유로든
