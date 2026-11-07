@@ -177,7 +177,8 @@ console.log("[5] 웹뷰에 넣는 함수 원문 — 이 파일 밖 값 참조 �
   const s = stage("ko");
   fns.renderSetupV2(D());
   ok(txt(s.byId.vsImplSum) === "4줄 · 답마다 준수 표시 · 항상 넣음", "원문만으로 실행해도 같은 결과");
-  ok(src.includes("  ${setupScript()}\n  bindShellOnce();\n  bindVerifyOnce();\n  bindSetupOnce();") && src.includes("safe(function(){ renderSetupV2(d); });") && src.includes("  ${uiSetupCss()}\n</style></head>"), "extension.ts 가 함수 원문·CSS 를 넣고 갱신마다 부름");
+  const inOrder = (parts) => { let at = -1; for (const p of parts) { const i = src.indexOf(p, at + 1); if (i <= at) return false; at = i; } return true; };
+  ok(inOrder(["  ${verifyScript()}\n", "  ${setupScript()}\n", "  bindVerifyOnce();\n", "  bindSetupOnce();\n"]) && inOrder(["  ${uiVerifyCss()}\n", "  ${uiSetupCss()}\n", "</style></head>"]) && src.includes("safe(function(){ renderSetupV2(d); });"), "extension.ts 가 함수 원문·CSS 를 넣고 갱신마다 부름");
   const a = src.indexOf("    safe(function(){ renderSetupV2(d); });"), b = src.indexOf("if (!segTouched.vm){ curVM=appVM; highlightSeg(");
   ok(a > b && b > 0, "요약은 세그 표시·상한 값이 갱신된 다음에 그림(같은 갱신 안 순서)");
 }

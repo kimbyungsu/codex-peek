@@ -327,7 +327,11 @@ console.log("[7] 옛 테마 잔재·글자 크기 다섯 단계");
 {
   ok(!/\.app\.themed|--tAccA|--tWidget|function applyTheme|curTheme/.test(src), "옛 테마 CSS·스크립트 제거");
   ok(!/saveUiThemeExt|loadUiTheme\b/.test(src), "옛 저장·읽기 함수 제거");
-  ok(src.indexOf("${uiThemeCss()}\n  ${uiShellCss()}\n  ${uiVerifyCss()}\n  ${uiSetupCss()}\n</style></head>") > 0, "새 규칙이 스타일 맨 끝(앞 규칙을 덮음 · 골격·실시간 검증·검증 설정 규칙이 그 뒤)");
+  { // 테마 규칙은 옛 스타일 다음(앞 규칙을 덮음), 골격·화면별 규칙은 그 뒤, 그다음 바로 </style> — 화면이 더해져도 순서로만 본다
+    const iT = src.indexOf("  ${uiThemeCss()}\n  ${uiShellCss()}\n"), iE = src.indexOf("</style></head>", iT);
+    const between = iT > 0 && iE > iT ? src.slice(iT, iE) : "";
+    ok(between.length > 0 && /^(  \$\{ui\w+Css\(\)\}\n)+$/.test(between), "새 규칙이 스타일 맨 끝(앞 규칙을 덮음 · 골격·화면별 규칙이 그 뒤)");
+  }
   const start = src.indexOf("this.htmlLang = uiLang;"), end = src.indexOf("export function activate(", start);
   ok(start > 0 && end > start, "대시보드 구간을 찾음");
   const dash = src.slice(start, end);

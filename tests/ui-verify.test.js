@@ -311,7 +311,8 @@ console.log("[7] 웹뷰에 넣는 함수 원문 — 이 파일 밖 값 참조 �
   const s = stage("ko");
   fns.renderVerifyV2(base());
   ok(txt(s.byId.vHeadline) === "Codex가 검증하고 있어요" && s.byId.vRounds.children.length === 5, "원문만으로 실행해도 같은 결과");
-  ok(src.includes("  ${overviewScript()}\n  ${verifyScript()}\n  ${setupScript()}\n  bindShellOnce();\n  bindVerifyOnce();\n  bindSetupOnce();") && src.includes("safe(function(){ renderVerifyV2(d); });"), "extension.ts 가 함수 원문을 넣고 갱신마다 부름");
+  const inOrder = (parts) => { let at = -1; for (const p of parts) { const i = src.indexOf(p, at + 1); if (i <= at) return false; at = i; } return true; };
+  ok(inOrder(["  ${overviewScript()}\n", "  ${verifyScript()}\n", "  bindShellOnce();\n", "  bindVerifyOnce();\n"]) && inOrder(["  ${uiShellCss()}\n", "  ${uiVerifyCss()}\n", "</style></head>"]) && src.includes("safe(function(){ renderVerifyV2(d); });"), "extension.ts 가 함수 원문·CSS 를 넣고 갱신마다 부름");
   ok(!/\$\("lsArrow"\)\.textContent|\$\("lsClaude"\)\.textContent|lsbox claude|st\.appendChild\(el\("span","badge b-"/.test(src), "옛 진행 띠·상태 줄 그리기 제거(새 자리를 덮어쓰지 않음)");
 }
 

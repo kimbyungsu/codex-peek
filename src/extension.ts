@@ -14,6 +14,7 @@ import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UI_PREF_FIELDS, UiPrefs, composeUiP
 import { UI_ICONS, overviewScript, uiShellCss } from "./ui-shell";
 import { verifyScript, uiVerifyCss } from "./ui-verify";
 import { setupScript, uiSetupCss } from "./ui-setup";
+import { advScript, uiAdvCss } from "./ui-adv";
 import { recentVerifs, RecentVerifs } from "./ui-recent";
 import { liveRounds, LiveRounds, JobHead, readJobHeads, readAnswer } from "./ui-live";
 import { maskKey, isPlausibleKey, mergeDeepseekConfig } from "./deepseek-config";
@@ -5634,7 +5635,7 @@ class Dashboard {
             void vscode.window.showInformationMessage(tE(
               "3트랙(정찰)이 켜졌어요 — 정찰은 " + scoutArmTextExt(wsK, effK, "ko") + "이 맡아요" + nrKo + "." + (dsNoKey ? " 탐색 담당이 DeepSeek 으로 골라져 있지만 키가 없어 대신 맡고 있어요(⚙️ 설정에서 등록)." : "") + " 정찰이 한 번도 실행되지 않으면 3트랙의 효과가 미비할 수 있어요 — 상세는 정찰 카드의 '정찰 구조 자세히 보기 (새탭)'.",
               "3-track (recon) is on — recon is handled by " + scoutArmTextExt(wsK, effK, "en") + nrEn + "." + (dsNoKey ? " DeepSeek is selected as the scout but no key is registered, so it stands in (register in ⚙️ Settings)." : "") + " If recon never actually runs, 3-track delivers little — see 'Recon structure in detail (new tab)' on the recon card."),
-              ...(dsNoKey ? [goK] : [])).then((pick) => { if (pick === goK) this.panel?.webview.postMessage({ type: "switchTab", tab: "adv" }); });
+              ...(dsNoKey ? [goK] : [])).then((pick) => { if (pick === goK) this.panel?.webview.postMessage({ type: "switchTab", tab: "adv", sub: "model" }); });
           }
           this.post();
           // reqId 결속(2026-07-15): 계약 저장 응답만 웹뷰 cardMachine의 pending을 끝낸다(타 저장 응답의 조기 해제 차단).
@@ -6566,6 +6567,7 @@ class Dashboard {
   ${uiShellCss()}
   ${uiVerifyCss()}
   ${uiSetupCss()}
+  ${uiAdvCss()}
 </style></head>
 <body><div class="app ${uiAppClass(loadUiPrefs())}" id="appShell">
 <aside class="sidebar">
@@ -7085,18 +7087,61 @@ class Dashboard {
     </div>
   </section>
   <section id="tab-adv" class="tab-panel">
-    <h2 class="sec accent-teal">${t("화면", "Appearance")} <span class="sub2">${t("모든 프로젝트와 창에 함께 적용돼요", "applies to all projects and windows")}</span></h2>
-    <div class="card">
-      <div class="chead">${t("테마", "Theme")}</div>
-      <div id="themeGrid" class="theme-grid">${uiThemeCardsHtml(EN)}</div>
-      <div class="uirow"><span class="ulbl">${t("강조색", "Accent")}</span><div id="accentGrid" class="acgrid">${uiAccentCardsHtml(EN)}</div></div>
-      <div class="uirow"><span class="ulbl">${t("글자 대비", "Text contrast")}</span><span id="contrastSeg" class="uiseg"><button type="button" data-contrast="normal">${t("보통", "Normal")}</button><button type="button" data-contrast="high">${t("높게", "High")}</button></span></div>
-      <div class="uirow"><span class="ulbl">${t("줄 간격", "Spacing")}</span><span id="densitySeg" class="uiseg"><button type="button" data-density="comfy">${t("여유 있게", "Comfortable")}</button><button type="button" data-density="compact">${t("촘촘하게", "Compact")}</button></span></div>
-      <div class="uirow"><span class="ulbl">${t("언어", "Language")}</span><span class="langseg" title="${t("전역 언어 — UI·주입 지침·규칙 슬롯의 언어(모든 프로젝트 공통)", "Global language — UI · injected directives · rule slots (shared by all projects)")}"><button type="button" class="langbtn" id="langKo" data-lang="ko">한국어</button><button type="button" class="langbtn" id="langEn" data-lang="en">English</button></span></div>
-      <div class="uirow"><span class="ulbl">${t("시작하기", "Getting started")}</span><button type="button" class="secondary" id="obReopen2">${t("시작하기 다시 보기", "Show Getting Started again")}</button></div>
-      <div class="hint" style="margin-top:12px">${t("누르면 바로 적용되고 저장돼요. 상태 색과 판정 칩은 테마와 강조색을 바꿔도 뜻이 같아요.", "Changes apply and save right away. Status colors and verdict chips keep their meaning in every theme and accent.")}</div>
+  <!-- [UI 개편 묶음 6] 목업 Appearance — 설정을 탭 다섯(화면·모델·검증 원칙·대기시간·언어)으로. 칸·입력·저장 동작은 옛 것 그대로(칸 이름 유지 · 시험 tests/ui-inventory). 탭 전환은 src/ui-adv.ts -->
+  <div class="advhead">
+    <h1>${t("설정", "Settings")}</h1>
+    <div class="advtabs" role="tablist" aria-label="${t("설정 구분", "Settings sections")}"><button type="button" role="tab" class="advtab on" data-advtab="screen" aria-selected="true" tabindex="0">${t("화면", "Appearance")}</button><button type="button" role="tab" class="advtab" data-advtab="model" aria-selected="false" tabindex="-1">${t("모델", "Models")}</button><button type="button" role="tab" class="advtab" data-advtab="base" aria-selected="false" tabindex="-1">${t("검증 원칙", "Verify principles")}</button><button type="button" role="tab" class="advtab" data-advtab="timeout" aria-selected="false" tabindex="-1">${t("대기시간", "Timeout")}</button><button type="button" role="tab" class="advtab" data-advtab="lang" aria-selected="false" tabindex="-1">${t("언어", "Language")}</button></div>
+  </div>
+  <div class="advpane on" data-pane="screen" role="tabpanel">
+    <p class="advsub">${t("모든 프로젝트와 창에 함께 적용돼요.", "Applies to all projects and windows.")}</p>
+      <section class="advsec"><h2>${t("테마", "Theme")}</h2>
+        <div id="themeGrid" class="theme-grid">${uiThemeCardsHtml(EN)}</div>
+      </section>
+    <div class="advcols">
+      <div class="advleft">
+      <section class="advsec"><h2>${t("강조색", "Accent")}</h2>
+        <div id="accentGrid" class="acgrid">${uiAccentCardsHtml(EN)}</div>
+      </section>
+      <section class="advsec"><h2>${t("글자 대비", "Text contrast")}</h2>
+        <span id="contrastSeg" class="uiseg"><button type="button" data-contrast="normal">${t("보통", "Normal")}</button><button type="button" data-contrast="high">${t("높게", "High")}</button></span>
+      </section>
+      <section class="advsec"><h2>${t("줄 간격", "Spacing")}</h2>
+        <span id="densitySeg" class="uiseg"><button type="button" data-density="comfy">${t("여유 있게", "Comfortable")}</button><button type="button" data-density="compact">${t("촘촘하게", "Compact")}</button></span>
+      </section>
+      <section class="advsec"><h2>${t("시작하기", "Getting started")}</h2>
+        <button type="button" class="secondary" id="obReopen2">${t("시작하기 다시 보기", "Show Getting Started again")}</button>
+      </section>
+      </div>
+      <section class="advsec advprev"><h2>${t("미리보기 (예시)", "Preview (example)")}</h2>
+        <div class="advprevbox" aria-hidden="true">
+          <div class="advprow"><span class="ovchip pass">${t("통과", "pass")}</span><span class="t">${t("지적 없음", "No findings")}</span><span class="w">${t("41분 전", "41m ago")}</span></div>
+          <div class="advprow prog"><span class="dot"></span><span class="t">${t("Codex가 3/5회차를 검증하고 있어요", "Codex is verifying round 3/5")}</span><span class="w">${t("1분 12초째", "1m 12s so far")}</span></div>
+          <div class="advprow act"><svg class="ic act" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"></circle><path d="M6.4 5.6v4.8M9.6 5.6v4.8"></path></svg><span class="t">${t("지도 자동 보강이 멈췄어요", "Map auto-enrichment stopped")}</span><span class="fakebtn">${t("다시 시도", "Retry")}</span></div>
+          <div class="advprow bad"><svg class="ic bad" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 14.5 13.5h-13zM8 6.5V10M8 12v.01"></path></svg><span class="t">${t("검증을 시작할 수 없어요", "Verification cannot start")}</span><span class="fakelink">${t("바뀐 내용 확인", "Review changes")}</span></div>
+        </div>
+        <div class="hint" style="margin-top:12px">${t("누르면 바로 적용되고 저장돼요. 상태 색과 판정 칩은 테마와 강조색을 바꿔도 뜻이 같아요.", "Changes apply and save right away. Status colors and verdict chips keep their meaning in every theme and accent.")}</div>
+        <div class="hint">${t("강조색은 버튼·링크·선택 표시에만 쓰여요.", "The accent is used only for buttons, links and selection.")}</div>
+      </section>
     </div>
-    <h2 class="sec base accent-yellow">${t("도우미 모델·키", "Helper models & keys")} <span class="sub2">${t("별도 1회 실행 도우미(수칙 분류·서고 선별·정리 담당 · 3트랙의 정찰·의미 보강)가 쓰는 키·모델 — 전역 설정(모든 프로젝트 공통)", "keys & models used by the separate one-off helper runs (rule classification · rule selection · curator · 3-track recon & enrichment) — global (shared by all projects)")}</span></h2>
+  </div>
+  <div class="advpane" data-pane="model" role="tabpanel" hidden>
+    <h2 class="sec base accent-orange"><span id="brainTitle">${t("코덱스 두뇌 설정", "Codex Brain Settings")}</span> <span class="sub2" id="brainSub">${t("이 프로젝트에서 코덱스가 쓰는 모델·생각강도 (진행 중 대화에도 적용)", "model & reasoning effort Codex uses in this project (applies to the ongoing session too)")}</span></h2>
+    <div class="mcard">
+    <div class="muted">${t("지금 쓰는 값(최근 기록):", "Current values (latest record):")} <b id="mCur">—</b></div>
+    <div id="modelInheritance" class="modeinherit" style="display:none"><span id="modelInheritanceText"></span> <button type="button" id="resetModeModel" class="secondary" style="display:none;margin-left:6px">${t("Claude 모드 설정으로 되돌리기", "Return to Claude-mode settings")}</button></div>
+    <div id="mCacheWarn" class="hint" style="display:none;margin:6px 0 0 0"></div>
+    <!-- 코덱스 모델/생각강도 어긋남 인라인 경고(#mDrift) 제거: 두뇌 drift는 무결성 채널(상태바/배너+확인) 단일 경로로 일원화. (ack 불가·정책상이 중복 해소) -->
+    <div class="mrow"><span class="mlbl">${t("모델", "Model")}</span>
+      <select id="mModel" title="${t("이 프로젝트에서 코덱스가 쓸 모델 — 계정에서 받은 목록(없으면 기본값)", "Model Codex uses in this project — list comes from your account (default if empty)")}"></select>
+    </div>
+    <div class="mrow"><span class="mlbl">${t("생각강도", "Reasoning")}</span>
+      <span id="segReason" class="seg"></span>
+    </div>
+    <div class="row" style="margin-top:10px"><button id="saveModel">${t("두뇌 설정 저장", "Save brain settings")}</button><span id="savedModel" class="muted"></span></div>
+    <div class="muted" style="margin-top:6px">${t("선택은 <b>다음 코덱스 응답부터</b> 적용 · 비우면 코덱스 기본값 · 코덱스에 말 걸 때마다 자동으로 다시 실어줌", "Applies from the <b>next Codex response</b> · empty = Codex default · re-sent automatically on every Codex call")}</div>
+  </div>
+    <!-- Claude Code 두뇌 관리 카드 제거: 앱 /model·/effort가 이미 settings.json에 영속하고 모델별 effort도 정확히 다룬다(카드는 중복·충돌·effort표 부정확이었음). 모델 계열/추론 어긋남은 상태바 drift 경고로 표시(computeState의 syncBrainDrift). -->
+      <h2 class="sec base accent-yellow">${t("도우미 모델·키", "Helper models & keys")} <span class="sub2">${t("별도 1회 실행 도우미(수칙 분류·서고 선별·정리 담당 · 3트랙의 정찰·의미 보강)가 쓰는 키·모델 — 전역 설정(모든 프로젝트 공통)", "keys & models used by the separate one-off helper runs (rule classification · rule selection · curator · 3-track recon & enrichment) — global (shared by all projects)")}</span></h2>
     <div class="card">
       <div class="chead">${t("DeepSeek API 키", "DeepSeek API key")} <span class="muted" style="font-weight:400">${t("· 3트랙에서 탐색 담당·의미 보강 담당을 DeepSeek 으로 고를 때만 필요(3트랙에서는 정리 담당도 탐색 담당을 따름 · 2트랙에서는 쓰이지 않음) — 키 없이도 변경 감지와 모드 기본 담당(클로드-코덱스=Claude 정찰·별도 과금 없음 / 코덱스-코덱스=Codex 정찰)의 영향지도는 동작해요", "· only needed when you pick DeepSeek as the scout or the enrichment provider in 3-track (in 3-track the curator follows the scout too · never used in 2-track) — change sensing and impact maps by the mode's default scout (Claude↔Codex = Claude scout, no separate billing / Codex↔Codex = Codex scout) work without it")}</span></div>
       <div class="hint">${t("키는 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/deepseek.json</code>)에만 저장되고 저장소(GitHub)에는 절대 들어가지 않아요. 자료 꾸러미 전송은 <b>지도 생성이 실행될 때만</b> 일어나요 — 당신이 직접 실행하거나, <b>키 등록=동의 모델</b>에 따라 3트랙 자동 지시를 받은 구현 담당(운용 모드에 따라 Claude 또는 구현 Codex)이 실행(조건: 지도가 없거나 낡았을 때 그 상태에 1회 지시 — 확장·훅 자체는 전송하지 않음). <b>연결 점검</b>(꾸러미 아님 — 접속 확인용 요청 1회)은 탐색 담당을 DeepSeek 으로 새로 고를 때만 보내요. 의미 보강·정리 담당을 DeepSeek 이 맡을 때 보내는 것은 PRIVACY 에 따로 적혀 있어요. 대시보드를 보는 것만으로는 전송 없음. 발동 조건과 전송·제외 내용은 PRIVACY에 명시돼 있어요.", "The key is stored only in this machine's bridge home (<code>~/.codex-bridge/deepseek.json</code>) and never enters the repo (GitHub). The evidence package is sent <b>only when map generation runs</b> — you run it directly, or under the <b>key-registration=consent model</b> the implementer of the current mode (Claude, or an implementer Codex) runs it on the 3-track auto-directive (issued once per missing/stale-map state — the extension/hooks themselves never transmit). The <b>connection check</b> (not a package — a single reachability request) is sent only when you newly pick DeepSeek as the scout. What is sent when DeepSeek handles enrichment or curation is listed separately in PRIVACY. Viewing the dashboard sends nothing. Trigger conditions and what is sent/excluded are documented in PRIVACY.")}</div>
@@ -7124,7 +7169,10 @@ class Dashboard {
       <div class="hint" id="scState" style="margin-top:6px"></div>
       <div class="hint" id="scUse" style="margin-top:4px"></div>
     </div>
-  <details class="card baseline" id="baseDetails" style="margin-top:10px">
+  </div>
+  <div class="advpane" data-pane="base" role="tabpanel" hidden>
+    <p class="advsub">${t("검증 흐름 단계마다 들어가는 고정 기준이에요. 필요할 때만 편집하세요(기본값 내장 · 되돌리기 가능).", "Fixed baselines injected at each step of the verify flow. Edit only when needed (defaults built in · restorable).")}</p>
+    <details class="card baseline" id="baseDetails" style="margin-top:0" open>
     <summary style="cursor:pointer;font-weight:600;font-size:13px">${t("단계별 기본 원칙", "Stage Baselines")} <span class="fixedbadge">${t("고정 기준 · 기본값 내장", "fixed baseline · defaults built-in")}</span> <span class="muted" style="font-weight:400">${t("· 검증 흐름 3단계의 기본값 (필요할 때만 편집)", "· defaults for the 3 verification stages (edit only if needed)")}</span> <span id="baseOv" class="muted" style="font-weight:400"></span></summary>
     <div id="baseGlobalWarn" style="margin:8px 0 0 0;font-size:12px;line-height:1.55;border:1px solid var(--vscode-inputValidation-warningBorder,#c90);background:var(--vscode-inputValidation-warningBackground,rgba(204,153,0,0.12));border-radius:6px;padding:9px 12px">${t("⚠ <b>전역 공통값입니다.</b> 위 <b>Claude·Codex 규칙</b>(프로젝트마다 따로 적용)과 달리, 이건 하네스의 기본 동작을 보장하는 <b>전역 기준</b>이라 <b>여기서 고쳐 저장하면 모든 프로젝트에 공통으로 적용</b>됩니다. 평소엔 손댈 필요 없고, 잘못 고쳐도 아래 <b>기본값 복원</b>으로 되돌아갑니다.", "⚠ <b>This is a global value.</b> Unlike the <b>Claude/Codex rules</b> above (per-project), this is the <b>global baseline</b> that guarantees the harness's core behavior — <b>editing and saving here applies to every project</b>. Normally you never need to touch it, and <b>Restore defaults</b> below always brings it back.")}</div>
     <div class="chead" style="margin-top:12px">${t("① 전달 원칙", "① Transmission principles")} <span class="muted" id="baseTransmitTo" style="font-weight:400">${t("→ Claude에게 · Claude가 Codex에 넘길 때 · 검증 ON일 때만", "→ to Claude · when handing off to Codex · only while verify is ON")}</span></div>
@@ -7142,30 +7190,23 @@ class Dashboard {
     </div>
     <div class="row"><button id="saveB">${t("단계별 기본 원칙 저장", "Save stage baselines")}</button><button id="resetB" class="secondary">${t("기본값 복원", "Restore defaults")}</button><button id="revertB" type="button" class="secondary" title="${t("저장하지 않은 편집을 버리고 저장된 값을 다시 불러옵니다", "Discard unsaved edits and reload the saved values")}">${t("되돌리기", "Revert")}</button><span id="savedB" class="muted"></span></div>
   </details>
-  <h2 class="sec base accent-orange"><span id="brainTitle">${t("코덱스 두뇌 설정", "Codex Brain Settings")}</span> <span class="sub2" id="brainSub">${t("이 프로젝트에서 코덱스가 쓰는 모델·생각강도 (진행 중 대화에도 적용)", "model & reasoning effort Codex uses in this project (applies to the ongoing session too)")}</span></h2>
-  <div class="mcard">
-    <div class="muted">${t("지금 쓰는 값(최근 기록):", "Current values (latest record):")} <b id="mCur">—</b></div>
-    <div id="modelInheritance" class="modeinherit" style="display:none"><span id="modelInheritanceText"></span> <button type="button" id="resetModeModel" class="secondary" style="display:none;margin-left:6px">${t("Claude 모드 설정으로 되돌리기", "Return to Claude-mode settings")}</button></div>
-    <div id="mCacheWarn" class="hint" style="display:none;margin:6px 0 0 0"></div>
-    <!-- 코덱스 모델/생각강도 어긋남 인라인 경고(#mDrift) 제거: 두뇌 drift는 무결성 채널(상태바/배너+확인) 단일 경로로 일원화. (ack 불가·정책상이 중복 해소) -->
-    <div class="mrow"><span class="mlbl">${t("모델", "Model")}</span>
-      <select id="mModel" title="${t("이 프로젝트에서 코덱스가 쓸 모델 — 계정에서 받은 목록(없으면 기본값)", "Model Codex uses in this project — list comes from your account (default if empty)")}"></select>
-    </div>
-    <div class="mrow"><span class="mlbl">${t("생각강도", "Reasoning")}</span>
-      <span id="segReason" class="seg"></span>
-    </div>
-    <div class="row" style="margin-top:10px"><button id="saveModel">${t("두뇌 설정 저장", "Save brain settings")}</button><span id="savedModel" class="muted"></span></div>
-    <div class="muted" style="margin-top:6px">${t("선택은 <b>다음 코덱스 응답부터</b> 적용 · 비우면 코덱스 기본값 · 코덱스에 말 걸 때마다 자동으로 다시 실어줌", "Applies from the <b>next Codex response</b> · empty = Codex default · re-sent automatically on every Codex call")}</div>
   </div>
-  <!-- Claude Code 두뇌 관리 카드 제거: 앱 /model·/effort가 이미 settings.json에 영속하고 모델별 effort도 정확히 다룬다(카드는 중복·충돌·effort표 부정확이었음). 모델 계열/추론 어긋남은 상태바 drift 경고로 표시(computeState의 syncBrainDrift). -->
-  <h2 class="sec base accent-teal">${t("검증 대기시간", "Verify Timeout")} <span class="sub2">${t("실제 내구 검증 작업의 deadline — 입력한 시간 그대로 대기 (전역·모든 프로젝트 공통)", "the durable verification job's real deadline — waits exactly the configured duration (global, all projects)")}</span></h2>
-  <div class="mcard">
+  <div class="advpane" data-pane="timeout" role="tabpanel" hidden>
+    <h2 class="sec base accent-teal">${t("검증 대기시간", "Verify Timeout")} <span class="sub2">${t("실제 내구 검증 작업의 deadline — 입력한 시간 그대로 대기 (전역·모든 프로젝트 공통)", "the durable verification job's real deadline — waits exactly the configured duration (global, all projects)")}</span></h2>
+    <div class="mcard">
     <div class="mrow"><span class="mlbl">${t("대기시간", "Timeout")}</span>
       <input id="vtMin" type="number" min="1" max="60" step="1" style="width:72px" title="${t("코덱스 검증이 이 시간을 넘기면 실패로 처리합니다. 깊은 추론이 길어지면 늘리세요(1~60분).", "Verification longer than this is treated as failed. Raise it for deep reasoning (1–60 min).")}">
       <span class="muted">${t("분 · 기본 8", "min · default 8")}</span>
     </div>
     <div class="row" style="margin-top:10px"><button id="saveVT">${t("대기시간 저장", "Save timeout")}</button><span id="savedVT" class="muted"></span></div>
     <div class="muted" style="margin-top:6px">${t("코덱스가 답하는 데 이 시간보다 오래 걸리면 검증이 실패로 끝나요. 추론이 8분을 넘는 경우가 있으면 늘려 두세요.", "If Codex takes longer than this, the verification ends as failed. Raise it if reasoning ever exceeds 8 minutes.")}</div>
+  </div>
+  </div>
+  <div class="advpane" data-pane="lang" role="tabpanel" hidden>
+    <p class="advsub">${t("전역 언어 — 화면·주입 지침·규칙 칸의 언어예요(모든 프로젝트 공통).", "Global language — for the screens, injected directives and rule boxes (shared by all projects).")}</p>
+      <section class="advsec"><h2>${t("언어", "Language")}</h2>
+        <span class="langseg" title="${t("전역 언어 — UI·주입 지침·규칙 슬롯의 언어(모든 프로젝트 공통)", "Global language — UI · injected directives · rule slots (shared by all projects)")}"><button type="button" class="langbtn" id="langKo" data-lang="ko">한국어</button><button type="button" class="langbtn" id="langEn" data-lang="en">English</button></span>
+      </section>
   </div>
   </section>
 </main>
@@ -7578,6 +7619,7 @@ class Dashboard {
   // 조용히 무효(display:none)라, 담는 패널을 먼저 활성화(기존 tabbtn 클릭=단일 전환 경로)한 뒤 스크롤한다.
   function gotoEl(t){
     if(!t) return;
+    if (typeof advReveal === "function") advReveal(t); // [UI 개편 묶음 6] 설정 안의 자리면 그 자리가 든 탭을 먼저 연다(src/ui-adv.ts)
     for (var a9=t.parentElement; a9; a9=a9.parentElement){ if (a9.tagName==="DETAILS" && !a9.open) a9.open=true; } // [UI 개편 묶음 5] 접힌 줄 안의 자리로 갈 때 그 줄을 먼저 펼침(검증 설정 '규칙과 수칙'·실시간 검증 '기록')
     var p9=t.closest(".tab-panel");
     if(p9 && !p9.classList.contains("active")){ var tb9=document.querySelector('.tabbtn[data-tab="'+p9.id.replace(/^tab-/,"")+'"]'); if(tb9) tb9.click(); }
@@ -7986,9 +8028,11 @@ class Dashboard {
   ${overviewScript()}
   ${verifyScript()}
   ${setupScript()}
+  ${advScript()}
   bindShellOnce();
   bindVerifyOnce();
   bindSetupOnce();
+  bindAdvOnce();
   // 화면 테마 — 목록은 src/ui-theme.ts 가 단일 출처(JSON 주입). 적용은 #appShell 클래스뿐이고 색은 CSS 가 맡는다.
   var UI_THEMES = ${JSON.stringify(UI_THEMES.map((x) => ({ id: x.id, scheme: x.scheme })))};
   var UI_ACCENT_IDS = ${JSON.stringify(UI_ACCENTS.map((x) => x.id))};
@@ -8529,7 +8573,7 @@ class Dashboard {
     }
     if (ev.data?.type === "switchTab" && ev.data.tab) {
       // 확장 → 웹뷰 탭 전환(예: 3트랙 경고의 '등록하러 가기' → 고급설정) — 기존 탭 버튼 클릭과 동일 경로 재사용
-      safe(function(){ const btn=document.querySelector('.tabbtn[data-tab="'+ev.data.tab+'"]'); if(btn) btn.click(); });
+      safe(function(){ const btn=document.querySelector('.tabbtn[data-tab="'+ev.data.tab+'"]'); if(btn) btn.click(); if (ev.data.tab === "adv" && ev.data.sub && typeof advPane === "function") advPane(String(ev.data.sub)); }); // [UI 개편 묶음 6] 설정 안의 탭까지(키·모델=모델 탭)
       return;
     }
     if (ev.data?.type === "saveResult") {
@@ -8678,7 +8722,7 @@ class Dashboard {
       var ph=$("planModeHelp");if(ph)ph.title=ccCard?T("Codex 플랜 모드(permission mode=plan). '플랜 모드'를 고르면 그 모드의 구현 턴에만 규칙을 넣습니다.","Codex plan mode (permission mode=plan). Choosing Plan mode injects these rules only during implementer turns in that mode."):T("플랜 모드 = Claude Code에서 shift+Tab으로 켜는 '계획 먼저 세우기' 모드. '플랜 모드'를 고르면 그 모드로 일할 때만 이 규칙이 들어갑니다.","Plan mode = Claude Code's plan-first mode (shift+Tab). Choosing Plan mode injects these rules only while working in that mode.");
       var pch=$("planConfirmHelp");if(pch)pch.title=ccCard?T("Codex↔Codex에서는 구현 세션이 permission mode=plan인 상태로 응답을 끝내는 Stop 턴을 플랜 게이트로 봅니다. ExitPlanMode 순간을 뜻하지 않습니다.","In Codex↔Codex, the plan gate is the implementer Stop turn while permission mode is plan; it is not an ExitPlanMode event."):T("플랜 확정 = 플랜 모드(shift+Tab)에서 세운 계획을 확정·제출하는 그 턴(ExitPlanMode). 플랜 모드 내내가 아니라 확정 순간입니다.","Plan confirm is the Claude Code turn that submits the plan (ExitPlanMode), not the whole time spent in plan mode.");
       $("workTokenSub").textContent=cc?T("(연결된 구현 세션 누적 · 검증 세션과 분리)","(linked implementer session cumulative · separate from verifier)"):T("(이 폴더 · 최근 28일 · 검증과 별개인 작업 비용)","(this folder · last 28d · work cost, separate from verification)");
-      $("baseGlobalWarn").innerHTML=ccCard?T("⚠ <b>전역 공통값입니다.</b> 위 <b>Codex 구현·검증 규칙</b>은 프로젝트·언어·운용 모드별로 분리되지만, 단계별 기본 원칙은 두 운용 모드가 공유합니다.","⚠ <b>This is global.</b> The Codex implementer/verifier rules above are separated by project, language, and harness mode; stage baselines are shared by both harness modes."):T("⚠ <b>전역 공통값입니다.</b> 위 <b>Claude·Codex 규칙</b>은 프로젝트별이지만, 단계별 기본 원칙은 모든 프로젝트에 공통 적용됩니다.","⚠ <b>This is global.</b> The Claude/Codex rules above are per-project, while stage baselines apply to every project.");
+      $("baseGlobalWarn").innerHTML=ccCard?T("⚠ <b>전역 공통값입니다.</b> 검증 설정의 <b>Codex 구현·검증 규칙</b>은 프로젝트·언어·운용 모드별로 분리되지만, 단계별 기본 원칙은 두 운용 모드가 공유합니다.","⚠ <b>This is global.</b> The Codex implementer/verifier rules in Verify setup are separated by project, language, and harness mode; stage baselines are shared by both harness modes."):T("⚠ <b>전역 공통값입니다.</b> 검증 설정의 <b>Claude·Codex 규칙</b>은 프로젝트별이지만, 단계별 기본 원칙은 모든 프로젝트에 공통 적용됩니다.","⚠ <b>This is global.</b> The Claude/Codex rules in Verify setup are per-project, while stage baselines apply to every project.");
       $("baseTransmitTo").textContent=ccCard?T("→ 구현 Codex에게 · 검증 Codex에 넘길 때 · 검증 ON일 때만","→ to implementer Codex · when handing off to verifier Codex · verify ON only"):T("→ Claude에게 · Claude가 Codex에 넘길 때 · 검증 ON일 때만","→ to Claude · when handing off to Codex · verify ON only");
       $("baseRejudgeTo").textContent=ccCard?T("→ 구현 Codex에게 · 검증 답을 되짚을 때 · 검증 ON일 때만","→ to implementer Codex · when re-judging the verifier answer · verify ON only"):T("→ Claude에게 · Codex 답을 되짚을 때 · 검증 ON일 때만","→ to Claude · when re-judging Codex's answer · verify ON only");
       $("savedAt").textContent=ccCard?T("· 위 Codex 구현 규칙 · Codex 검증 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 즉시 저장)","· saves Codex implementer rules, verifier rules, and verify mode together (checklist saves instantly)"):T("· 위 Claude 규칙 · Codex 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 즉시 저장)","· saves Claude rules, Codex rules and verify mode together (checklist saves instantly)");
@@ -9192,7 +9236,7 @@ class Dashboard {
           row.appendChild(seg);
           // 고급설정 바로가기(2026-07-23 사용자 요청 ③): 딥시크·코덱스 선택 시 '옵션이 고급설정에 있다'는
           // 안내와 함께 한 번에 이동하는 버튼 — 경로 설명만 있고 이동 수단이 없던 공백 해소(탭 버튼 로컬 클릭).
-          const advBtn=function(){ const b=document.createElement("button"); b.type="button"; b.className="secondary"; b.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px"; b.textContent=T("⚙️ 설정 열기","⚙️ Open Settings"); b.addEventListener("click", function(){ const t=document.querySelector('.tabbtn[data-tab=\"adv\"]'); if(t) t.click(); }); return b; };
+          const advBtn=function(){ const b=document.createElement("button"); b.type="button"; b.className="secondary"; b.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px"; b.textContent=T("⚙️ 설정 열기","⚙️ Open Settings"); b.addEventListener("click", function(){ const t=document.querySelector('.tabbtn[data-tab=\"adv\"]'); if(t) t.click(); if (typeof advPane === "function") advPane("model"); }); return b; }; // [UI 개편 묶음 6] 키·모델 옵션=설정의 모델 탭
           if(slotMismatch) note.textContent=T("언어 전환 반영 중 — 새 화면에서 다시 조작해 주세요","Language switch in progress — reopen controls on the refreshed screen");
           else if(av.raw==="deepseek"&&!av.hasKey){ note.textContent=T("선호=DeepSeek이나 키 미등록 — 키 등록 전까지 "+armText(av.eff)+"이 맡아요","Preference=DeepSeek but no key — "+armText(av.eff)+" runs until you register one"); note.appendChild(advBtn()); } // 강등 실효(=모드 기본)
           else if(av.raw==="deepseek"){ note.textContent=T("키·모델 옵션은 ⚙️ 설정에 있어요(전역)","Key & model options live in ⚙️ Settings (global)"); note.appendChild(advBtn()); }
