@@ -46,11 +46,15 @@ console.log("[2] 읽기·저장 값 규칙");
   ok(UT.isValidUiPrefs(good), "정상 저장 요청 통과");
   const badOnes = [null, {}, { ...good, theme: "colorful" }, { ...good, theme: "없는것" }, { ...good, accent: "red" }, { ...good, contrast: "x" }, { ...good, density: undefined }];
   ok(badOnes.every((x) => !UT.isValidUiPrefs(x)), "옛 이름·모르는 값·빠진 칸은 저장 거부");
-  const cur = { theme: "paper", accent: "teal", contrast: "normal", density: "comfy" };
-  ok(JSON.stringify(UT.mergeUiPref(cur, "density", "compact")) === JSON.stringify({ ...cur, density: "compact" }), "한 칸 저장은 그 칸만 바꿈");
+  ok(UT.UI_PREF_FIELDS.join() === "theme,accent,contrast,density", "저장 칸 네 개");
+  ok([["theme", "paper"], ["accent", "teal"], ["contrast", "high"], ["density", "compact"]].every(([f, v]) => UT.isValidUiPref(f, v)), "정상 칸·값 통과");
   const refused = [["theme", "colorful"], ["theme", "없는것"], ["accent", "red"], ["contrast", 1], ["density", null], ["extra", "x"], ["__proto__", {}], ["constructor", "x"], [undefined, "paper"], [3, "paper"]];
-  ok(refused.every(([f, v]) => UT.mergeUiPref(cur, f, v) === null), "모르는 칸·모르는 값은 거부");
-  ok(JSON.stringify(cur) === JSON.stringify({ theme: "paper", accent: "teal", contrast: "normal", density: "comfy" }) && !Object.prototype.polluted, "거부해도 원래 값이 그대로");
+  ok(refused.every(([f, v]) => !UT.isValidUiPref(f, v)), "모르는 칸·모르는 값은 거부");
+  const C = UT.composeUiPrefs;
+  ok(JSON.stringify(C({ theme: "colorful" }, {})) === JSON.stringify({ theme: "vscode", accent: "default", contrast: "normal", density: "comfy" }), "칸 저장값이 없으면 옛 값을 옮겨 읽음");
+  ok(JSON.stringify(C({ theme: "paper", accent: "teal" }, { density: "compact" })) === JSON.stringify({ theme: "paper", accent: "teal", contrast: "normal", density: "compact" }), "칸 저장값만 얹고 나머지는 옛 값");
+  const odd = C({ theme: "paper", accent: "teal" }, { theme: "colorful", accent: "red", contrast: 1, density: undefined });
+  ok(JSON.stringify(odd) === JSON.stringify({ theme: "paper", accent: "teal", contrast: "normal", density: "comfy" }), "칸 저장값이 이상하면 그 칸만 옛 값");
 }
 
 // ── 빌드된 확장을 가짜 VS Code 위에서 띄운다(집 폴더는 임시 폴더, 외부 실행 차단) ──
@@ -95,6 +99,9 @@ const ext = require(path.join(ROOT, "out", "extension.js"));
 ext.activate({ subscriptions: [], extensionUri: uri(ROOT), extensionPath: ROOT, extension: { packageJSON: { version: "test" } }, globalState: { get: (k, d) => d, update: () => Promise.resolve(), keys: () => [] }, workspaceState: { get: (k, d) => d, update: () => Promise.resolve(), keys: () => [] }, globalStorageUri: uri(path.join(tmp, "gs")), storageUri: uri(path.join(tmp, "st")), asAbsolutePath: (p) => path.join(ROOT, p), environmentVariableCollection: stub("evc") });
 const stateNow = () => { posted.length = 0; onMessage({ type: "ready", boot: true }); return (posted.filter((x) => x && x.type === "data").pop() || {}).data; };
 
+const prefFile = (f) => path.join(bridge, `ui-pref-${f}.json`);
+const prefFiles = () => fs.readdirSync(bridge).filter((n) => n.startsWith("ui-pref-")).sort();
+const clearPrefs = () => { for (const n of prefFiles()) fs.rmSync(path.join(bridge, n), { force: true }); };
 // 패널은 한 번만 그려지므로, 저장 값을 먼저 써 두고 첫 화면을 받는다([4] 에서 확인)
 fs.writeFileSync(THEME_FILE, JSON.stringify({ theme: "paper", accent: "teal", contrast: "high", density: "compact" }));
 commands["codexBridge.openDashboard"]();
@@ -113,17 +120,28 @@ console.log("[3] 실제 저장·읽기 — 확장을 띄워 메시지를 보낸�
   fs.writeFileSync(THEME_FILE, "{깨짐");
   ok(stateNow().uiPrefs.theme === "vscode", "깨진 파일 → 기본");
   const good = { theme: "linen", accent: "violet", contrast: "high", density: "compact" };
-  fs.writeFileSync(THEME_FILE, JSON.stringify(good));
+  const legacyText = JSON.stringify(good);
+  clearPrefs(); fs.writeFileSync(THEME_FILE, legacyText);
+  ok(JSON.stringify(stateNow().uiPrefs) === legacyText, "옛 파일의 네 칸을 그대로 읽음");
   const bad = [{ field: "theme", value: "없는것" }, { field: "theme", value: "colorful" }, { field: "accent", value: "red" }, { field: "__proto__", value: {} }, { field: "extra", value: "x" }, { theme: "paper", accent: "default", contrast: "normal", density: "comfy" }, {}];
   for (const b of bad) onMessage({ type: "saveUiTheme", ...b });
-  ok(JSON.stringify(JSON.parse(fs.readFileSync(THEME_FILE, "utf8"))) === JSON.stringify(good), "모르는 칸·값·옛 이름·칸 없는 요청은 파일을 안 바꿈");
-  onMessage({ type: "saveUiTheme", field: "theme", value: "midnight", junk: "버림" });
-  const next = { ...good, theme: "midnight" };
-  ok(JSON.stringify(JSON.parse(fs.readFileSync(THEME_FILE, "utf8"))) === JSON.stringify(next), "정상 저장 — 고른 칸만 바뀌고 네 칸만 파일에 남음");
-  ok(JSON.stringify(stateNow().uiPrefs) === JSON.stringify(next), "저장 값이 다음 상태에 실림(다른 창 동기화 재료)");
-  fs.writeFileSync(THEME_FILE, '{"theme":"colorful"}');
+  ok(prefFiles().length === 0 && fs.readFileSync(THEME_FILE, "utf8") === legacyText, "모르는 칸·값·옛 이름·칸 없는 요청은 아무것도 안 씀");
+  // 저장은 읽지 않고 그 칸 파일만 바꾼다 — 읽고 합치는 과정이 있으면 다른 창 저장과 겹칠 때 값이 사라진다
+  const seq = [], realRead = fs.readFileSync, realRename = fs.renameSync;
+  fs.readFileSync = function (f, ...a) { if (/ui-(theme|pref-)/.test(String(f))) seq.push("read"); return realRead.call(fs, f, ...a); };
+  fs.renameSync = function (a, b) { if (/ui-pref-/.test(String(b))) seq.push("write:" + path.basename(String(b))); return realRename.call(fs, a, b); };
+  try { onMessage({ type: "saveUiTheme", field: "theme", value: "midnight", junk: "버림" }); } finally { fs.readFileSync = realRead; fs.renameSync = realRename; }
+  ok(seq[0] === "write:ui-pref-theme.json", `저장은 설정 파일을 읽기 전에 곧바로 그 칸 파일을 바꿈(첫 동작 ${seq[0]})`);
+  ok(seq.filter((x) => x.startsWith("write:")).length === 1, "한 번 저장에 파일 하나만 바뀜");
+  ok(prefFiles().join() === "ui-pref-theme.json" && fs.readFileSync(THEME_FILE, "utf8") === legacyText, "옛 파일은 그대로이고 칸 파일 하나만 생김");
+  ok(JSON.parse(fs.readFileSync(prefFile("theme"), "utf8")) === "midnight", "칸 파일에 값만 저장");
+  ok(JSON.stringify(stateNow().uiPrefs) === JSON.stringify({ ...good, theme: "midnight" }), "저장 값이 다음 상태에 실림(다른 창 동기화 재료)");
+  clearPrefs(); fs.writeFileSync(THEME_FILE, '{"theme":"colorful"}');
   onMessage({ type: "saveUiTheme", field: "density", value: "compact" });
-  ok(JSON.stringify(JSON.parse(fs.readFileSync(THEME_FILE, "utf8"))) === JSON.stringify({ theme: "vscode", accent: "default", contrast: "normal", density: "compact" }), "옛 값 파일에서 칸을 고르면 옮긴 값에 합쳐 저장");
+  ok(JSON.stringify(stateNow().uiPrefs) === JSON.stringify({ theme: "vscode", accent: "default", contrast: "normal", density: "compact" }) && fs.readFileSync(THEME_FILE, "utf8") === '{"theme":"colorful"}', "옛 값 파일에서 칸을 골라도 옛 파일은 그대로이고 옮긴 값 위에 얹음");
+  clearPrefs(); fs.writeFileSync(THEME_FILE, legacyText); fs.writeFileSync(prefFile("accent"), "{깨짐"); fs.writeFileSync(prefFile("density"), '"없는값"');
+  ok(JSON.stringify(stateNow().uiPrefs) === legacyText, "칸 파일이 깨졌거나 모르는 값이면 그 칸만 옛 값");
+  clearPrefs();
 }
 
 console.log("[4] 첫 화면 클래스와 웹뷰 적용 함수가 같은 규칙을 쓴다");
@@ -161,10 +179,10 @@ console.log("[4] 첫 화면 클래스와 웹뷰 적용 함수가 같은 규칙�
   const windowPick = (remembered) => new Function("applyUiPrefs", "vscode", "uiPrefs", h.slice(ps, pe) + "\nreturn pickUiPref;")(() => {}, { postMessage: (m) => onMessage(m) }, remembered);
   const clickOn = (attr, val) => ({ target: { closest: (q) => (q === "[" + attr + "]" ? { getAttribute: () => val } : null) } });
   const start = { theme: "vscode", accent: "default", contrast: "normal", density: "comfy" };
-  fs.writeFileSync(THEME_FILE, JSON.stringify(start));
+  clearPrefs(); fs.writeFileSync(THEME_FILE, JSON.stringify(start));
   windowPick({ ...start })(clickOn("data-accent", "teal"), "data-accent", "accent"); // A창
   windowPick({ ...start })(clickOn("data-density", "compact"), "data-density", "density"); // B창 — accent 를 아직 default 로 기억
-  ok(JSON.stringify(JSON.parse(fs.readFileSync(THEME_FILE, "utf8"))) === JSON.stringify({ ...start, accent: "teal", density: "compact" }), "다른 창에서 저장한 칸이 옛 값으로 되돌아가지 않음");
+  ok(JSON.stringify(stateNow().uiPrefs) === JSON.stringify({ ...start, accent: "teal", density: "compact" }), "다른 창에서 저장한 칸이 옛 값으로 되돌아가지 않음");
 }
 
 // CSS 규칙을 실제 우선순위대로 풀어 색을 구한다 — 값만 맞고 규칙이 밀려 안 먹는 일을 잡는다.

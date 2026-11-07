@@ -77,12 +77,16 @@ export function isValidUiPrefs(raw: any): boolean {
     && (raw.contrast === "normal" || raw.contrast === "high") && (raw.density === "comfy" || raw.density === "compact");
 }
 
-// 한 칸만 바꾸는 저장 — 나머지 칸은 저장 순간의 파일 값을 그대로 둔다. 화면이 기억하는 값을 통째로 쓰면, 다른 창에서 방금 바꾼 칸이 옛 값으로 되돌아간다.
-const UI_PREF_FIELDS = ["theme", "accent", "contrast", "density"];
-export function mergeUiPref(current: UiPrefs, field: unknown, value: unknown): UiPrefs | null {
-  if (typeof field !== "string" || !UI_PREF_FIELDS.includes(field)) return null;
-  const next = { ...current, [field]: value };
-  return isValidUiPrefs(next) ? next : null;
+// 저장은 칸마다 파일 하나다 — 읽고 합쳐 다시 쓰는 과정이 없어, 두 창이 같은 순간 서로 다른 칸을 저장해도 어느 쪽도 사라지지 않는다.
+export const UI_PREF_FIELDS = ["theme", "accent", "contrast", "density"];
+export function isValidUiPref(field: unknown, value: unknown): boolean {
+  return typeof field === "string" && UI_PREF_FIELDS.includes(field) && isValidUiPrefs({ ...DEFAULT_UI_PREFS, [field]: value });
+}
+// 옛 파일(ui-theme.json) 값 위에 칸별 저장값을 얹는다. 칸 값이 없거나 이상하면 그 칸만 옛 값을 쓴다.
+export function composeUiPrefs(legacy: unknown, saved: Record<string, unknown>): UiPrefs {
+  const out: UiPrefs = normalizeUiPrefs(legacy);
+  for (const field of UI_PREF_FIELDS) if (isValidUiPref(field, saved[field])) (out as any)[field] = saved[field];
+  return out;
 }
 
 export function uiSchemeOf(themeId: string): Scheme {

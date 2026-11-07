@@ -10,7 +10,7 @@ import { localizeIntegrityDetail } from "./integrity-i18n";
 import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
 import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord } from "./cc-effort";
 import { parseGitLog, suggest as scopeSuggest, ScopeSuggestion } from "./scope-ledger";
-import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UiPrefs, normalizeUiPrefs, mergeUiPref, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
+import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UI_PREF_FIELDS, UiPrefs, composeUiPrefs, isValidUiPref, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
 import { maskKey, isPlausibleKey, mergeDeepseekConfig } from "./deepseek-config";
 import { observeBridgeStale, bridgeWriteStale, FileIdent } from "./bridge-stale";
 import { appendApproved, parseApprovedFromMap, normSig } from "./map-ledger";
@@ -120,14 +120,16 @@ function tE(ko: string, en: string): string {
   return loadLangExt() === "en" ? en : ko;
 }
 // ── 화면 테마(목록·색 규칙은 src/ui-theme.ts · 설계 docs/UI-REDESIGN-2026-11-07.md) ──
-const UI_THEME_FILE = path.join(BRIDGE_DIR, "ui-theme.json");
+const UI_THEME_FILE = path.join(BRIDGE_DIR, "ui-theme.json"); // 옛 판의 저장값 — 읽기만 한다(옛 판으로 돌아가도 값이 남음)
+const uiPrefFile = (field: string): string => path.join(BRIDGE_DIR, `ui-pref-${field}.json`);
 function loadUiPrefs(): UiPrefs {
-  try { return normalizeUiPrefs(JSON.parse(fs.readFileSync(UI_THEME_FILE, "utf8"))); }
-  catch { return normalizeUiPrefs(null); } // 없음/손상 → 기본(VS Code 따라가기)
+  const read = (f: string): unknown => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return undefined; } }; // 없음/손상 → 그 칸만 옛 값·기본값
+  const saved: Record<string, unknown> = {};
+  for (const field of UI_PREF_FIELDS) saved[field] = read(uiPrefFile(field));
+  return composeUiPrefs(read(UI_THEME_FILE), saved);
 }
 function saveUiPrefExt(field: unknown, value: unknown): boolean {
-  const next = mergeUiPref(loadUiPrefs(), field, value); // 고른 칸만 바꾸고 나머지는 지금 파일 값 유지(다른 창 변경 보호)
-  return next ? atomicWrite(UI_THEME_FILE, JSON.stringify(next)) : false;
+  return isValidUiPref(field, value) ? atomicWrite(uiPrefFile(field as string), JSON.stringify(value)) : false; // 읽지 않고 그 칸 파일만 교체
 }
 // 첫 실행 초기화: language.json이 없으면 VS Code UI 언어로 정해 '저장'까지 한다(auto를 동적으로 계속 해석하지 않고
 // 첫 실행 값 고정 — 프로젝트/창 이동 시 예측 가능, Codex 검증 권고). 이미 있으면 손대지 않음.
@@ -180,7 +182,7 @@ interface BridgeState {
   hiddenCandidates: Candidate[];
   contract: Contract;
   lang: Lang;              // 전역 언어(ko/en)
-  uiPrefs: UiPrefs;        // 화면 테마·강조색·글자 대비·줄 간격(전역 ui-theme.json)
+  uiPrefs: UiPrefs;        // 화면 테마·강조색·글자 대비·줄 간격(전역 — 칸마다 ui-pref-*.json)
   otherSlotRules: boolean; // 반대 언어 슬롯에만 규칙 있음(빈칸 안내)
   baseDirective: { verifyBaseline: string; transmit: string; rejudge: string; overridden: boolean; profile: string; editable: boolean }; // profile: 표시 중 문안의 실효 프로필. editable=false는 구런타임의 core 표시(코드 고정 폴백)뿐 — 편집 개방(2026-08-05) 후 정상 경로는 항상 편집 가능
   baseReadOk: boolean; // 기본 원칙(+3트랙 정찰) 오버라이드 파일 판독 신뢰(부재=정상) — false면 웹뷰가 canonical fill·잠금 해제 보류(7차 지적 2)
