@@ -261,6 +261,20 @@ function parentSignals(ws, slot) {
 const RS_PHASES = ["running", "done", "failed", "blocked"];
 function rsValid(d) { return !!d && RS_PHASES.includes(d.phase) && Number.isInteger(d.pid) && typeof d.runId === "string"; } // 최소 계약(2차 #1: {}·[]가 유효 상태로 통과 금지)
 function rsLiving(rsr) { return rsr.st === "ok" && rsValid(rsr.data) && rsr.data.phase === "running" && pidState(rsr.data.pid) !== "dead"; }
+// [지도 준비 잠금 겹침 — 2026-11-08 실사고] 자동 보강이 지도를 쓰는 2초 사이에 이 준비 단계가 같은 지도 잠금을 기다리다 시간이 다 돼
+// '실패'로 남자, 부모가 failed 를 무조건 정지(1차 #5)로 다뤄 대기표가 7주 동안 갱신되지 않았다 → 실행기가 매번 '낡은 대기표'로 그냥 끝남.
+// 잠금 겹침은 기다리면 풀리는 일이라 사람 몫이 아니다: 실패에 errorKind "lock-busy" 를 남기고, 부모는 잠시 뒤 스스로 다시 띄운다.
+// 연속 LOCK_BUSY_MAX_ATTEMPTS 번 겹치면(잠금이 계속 잡혀 있음) 그때는 사람 몫 실패로 본다 — 화면이 멈춤으로 알린다(bootstrapRunStop).
+const LOCK_BUSY_RETRY_MS = 60 * 1000;
+const LOCK_BUSY_MAX_ATTEMPTS = 10;
+// 이 판 이전 기록에는 errorKind 가 없다 — 그때 마무리 단계가 쓴 고정 머리말('정본 잠금 실패: lock-timeout: ')로 같은 실패를 알아본다
+function failedLockBusy(d) {
+  if (!d || d.phase !== "failed") return false;
+  return d.errorKind === "lock-busy" || /^정본 잠금 실패: lock-timeout: /.test(String(d.error || ""));
+}
+// 스스로 다시 시도할 잠금 겹침 실패인가(상한 전) — 부모 게이트 · 자식 선점 · 상태 판정이 같은 판정을 쓴다
+function lockBusyRetryable(d) { return failedLockBusy(d) && (Number(d.attempts) || 1) < LOCK_BUSY_MAX_ATTEMPTS; }
+function lockBusyRetryDue(d, now) { const t = Date.parse((d && d.doneAt) || ""); return !Number.isFinite(t) || now - t >= LOCK_BUSY_RETRY_MS; }
 
 // 트리거③(1-17): ws별 마지막 해석 대상 영속 — 불일치=대상 변경 감지(양쪽 다 topology가 있어도 감지·기록 갱신)
 function noteResolvedRepo(ws, repo) {
@@ -294,7 +308,9 @@ function maybeSpawnBootstrap(ws, slot) {
   if (rsd && rsd.phase === "running" && pidState(rsd.pid) === "dead" && (rsd.attempts || 0) >= 3) {
     return { spawned: false, reason: "failed", repo: sig.repo, error: tB("자동 재시도 상한(3회) 도달 — 수동 bootstrap으로 복구", "auto-retry limit (3) reached — recover with manual bootstrap") }; // 종결 기록 불능 반복의 폭주 차단(2차 #5)
   }
-  if (rsd && rsd.phase === "failed") return { spawned: false, reason: "failed", repo: sig.repo, error: rsd.error }; // 무조건 억제(1차 #5 — topology 유무 무관·수동만)
+  if (rsd && lockBusyRetryable(rsd)) { // 잠금 겹침 실패 — 잠시 뒤 스스로 다시(아래 init/ensure 판정으로 이어감 · 자식 선점도 이 실패를 넘겨받는다)
+    if (!lockBusyRetryDue(rsd, Date.now())) return { spawned: false, reason: "lock-busy-wait", repo: sig.repo, changedFrom }; // 안내 줄은 없음(maybeNote 가 모르는 사유는 무고지) · 대상 바뀜 안내는 그대로
+  } else if (rsd && rsd.phase === "failed") return { spawned: false, reason: "failed", repo: sig.repo, error: rsd.error }; // 무조건 억제(1차 #5 — topology 유무 무관·수동만)
   if (rsd && rsd.phase === "blocked" && sig.topoExists) return { spawned: false, reason: "blocked", repo: sig.repo, error: rsd.error || rsd.reason }; // 대상 파일이 남아있는 동안만(삭제=복구 → absent 재개)
   if (sig.rs.st === "invalid" || sig.rs.st === "unreadable") return { spawned: false, reason: "state-" + sig.rs.st, repo: sig.repo }; // 손상 상태는 자동 경로 정지(수동 복구)
   const needInit = !sig.topoExists;
@@ -393,7 +409,7 @@ function childClaimUnderFunlock(repo, manual, f, fence) {
   const cur = readJson3(f);
   // fail-closed(1차 #2)+스키마 검증(2차 #1): 손상·권한·스키마 위반은 수동만 복구 교체
   const okRep = (x) =>
-    (x.st === "ok" && rsValid(x.data) && ((x.data.phase === "running" && pidState(x.data.pid) === "dead") || x.data.phase === "done" || (manual && (x.data.phase === "failed" || x.data.phase === "blocked"))))
+    (x.st === "ok" && rsValid(x.data) && ((x.data.phase === "running" && pidState(x.data.pid) === "dead") || x.data.phase === "done" || lockBusyRetryable(x.data) || (manual && (x.data.phase === "failed" || x.data.phase === "blocked"))))
     // 손상 rs(invalid·스키마 위반·판독 불가)는 수동도 교체 금지(9차 #3): .reclaim은 복구자끼리만 직렬화하고
     // 활성 작업자는 선점 직후 해제 후 장시간 작업 — 외부 손상된 활성 rs를 교체하면 무거운 작업이 병존한다.
     // 격리는 force-unlock --confirm-corrupt(활성 작업 부재를 운영자가 확인)만.
@@ -406,6 +422,7 @@ function childClaimUnderFunlock(repo, manual, f, fence) {
     if (!okRep(re)) return null;
     const prev = re.st === "ok" && rsValid(re.data) ? re.data : null;
     if (prev && prev.phase === "running") rec.attempts = (prev.attempts || 0) + 1; // 죽은 running 교체=시도 횟수 승계(폭주 상한 재료)
+    if (prev && !manual && failedLockBusy(prev)) rec.attempts = (Number(prev.attempts) || 1) + 1; // 잠금 겹침 연속 횟수 승계(LOCK_BUSY_MAX_ATTEMPTS 재료) · 수동 실행은 1부터
     if (!fence()) return null; // fence: rs 교체 직전(13차) — funlock을 잃은 채 상태를 조작하는 경로 차단
     if (!CL.atomicWrite(f, JSON.stringify(rec))) return null; // 기록 실패=선점 실패(무거운 작업 진입 금지)
     return { rec, prev }; // prev=교체 직전 레코드(2차 #3: 교체 후엔 파일에서 읽을 수 없음 — exclude 승계 재료)
@@ -524,7 +541,7 @@ function runChild(repo, manual) {
       if (!qOk) return { err: "보강 큐 기록 실패" };
       return { mapId: topo.mapId, topoFp: sha1(raw), mapMdFp: sha1(view), rendered };
     });
-    if (!w.ok) { writeRs(repo, claim, { phase: "failed", error: "정본 잠금 실패: " + (w.error || ""), doneAt: new Date().toISOString() }); return 1; }
+    if (!w.ok) { writeRs(repo, claim, { phase: "failed", error: "정본 잠금 실패: " + (w.error || ""), ...(/^lock-timeout\b/.test(String(w.error || "")) ? { errorKind: "lock-busy" } : {}), doneAt: new Date().toISOString() }); return 1; } // 잠금 겹침=스스로 다시(failedLockBusy)
     if (w.result && w.result.err) { writeRs(repo, claim, { phase: "failed", error: w.result.err, doneAt: new Date().toISOString() }); return 1; }
     const r0 = w.result;
     const okRs = writeRs(repo, claim, { phase: "done", doneAt: new Date().toISOString(), mapId: r0.mapId, topoFp: r0.topoFp, mapMdFp: r0.mapMdFp, exclude: excludeOf(r0) });
@@ -565,7 +582,7 @@ function runChild(repo, manual) {
     });
     if (r.st === "already-valid") return finishDone(() => ({})); // 경합 승자 산출물 — 이번 실행 산출물 아님(exclude 없음), 큐만 보장
     if (r.st === "already-v1" || r.st === "already-invalid" || r.st === "already-unreadable") { return writeRs(repo, claim, { phase: "blocked", reason: r.st, error: r.error || "", doneAt: new Date().toISOString() }) ? 2 : 1; }
-    writeRs(repo, claim, { phase: "failed", error: r.st + (r.error ? ": " + r.error : ""), doneAt: new Date().toISOString() });
+    writeRs(repo, claim, { phase: "failed", error: r.st + (r.error ? ": " + r.error : ""), ...(r.st === "lock-failed" ? { errorKind: "lock-busy" } : {}), doneAt: new Date().toISOString() }); // 새 지도 쓰기 잠금 실패=다른 프로그램이 지도를 쓰는 중(죽은 보유자는 잠금 단계가 이미 회수) — 스스로 다시
     return 1; // failed 기록 실패여도 1(attempts 상한이 폭주 차단 — 2차 #5)
   } catch (e) {
     try { writeRs(repo, claim, { phase: "failed", error: String(e && e.message || e), doneAt: new Date().toISOString() }); } catch { /* 무해 */ }
@@ -619,13 +636,15 @@ function lockNeedsManualDelete(lock, state) { // 직접 삭제 안내: 2차 잠�
   return typeof lock === "string" && lock.endsWith(".reclaim.recover");
 }
 
-function bootstrapStatusFor(repo) {
-  const rs = readJson3(rsFileFor(repo));
-  if (rsLiving(rs)) return { state: "bootstrap-running", rs: rs.data };
-  // 부모 게이트와 같은 유도 신호·'우선순위' 공유(3·4차 #2 — 자동 경로는 failed 정지인데 상태는 draft-ready인 상충 금지)
+// 자동 지도 준비가 사람 손 없이는 다시 돌지 않는 상태(부모 게이트가 멈추는 것과 같은 판정) — 화면 경고용으로 가볍게: 작은 상태 파일과 잠금만 읽고
+// 지도(topology)는 열지 않는다. null=자동 경로가 살아 있음(진행 중 · 끝남 · 잠금 겹침 다시 시도 예정 · 아직 처음). rsIn=이미 읽은 상태(재판독 생략).
+// 'blocked'(지도 파일이 v1·형식 위반 등)는 지도가 남아 있는 동안 부모가 멈추므로 여기서도 멈춤이다(bootstrapStatusFor 는 지도 상태로 더 자세히 말한다).
+function bootstrapRunStop(repo, rsIn) {
+  const rs = rsIn || readJson3(rsFileFor(repo));
+  if (rsLiving(rs)) return null;
   if (rs.st === "unreadable") return { state: "state-unreadable", rs: null }; // 손상과 구분(9차 #5 — 판독 실패는 권한/일시 안내가 다름)
   if (rs.st === "invalid" || (rs.st === "ok" && !rsValid(rs.data))) return { state: "state-invalid", rs: rs.st === "ok" ? rs.data : null };
-  if (rs.st === "ok" && rs.data.phase === "failed") return { state: "bootstrap-failed", rs: rs.data }; // 무조건(topology 유무 무관 — 부모 억제와 동일)
+  if (rs.st === "ok" && rs.data.phase === "failed" && !lockBusyRetryable(rs.data)) return { state: "bootstrap-failed", rs: rs.data }; // topology 유무 무관 — 부모 억제와 동일(잠금 겹침 실패는 스스로 다시 — 상한 전)
   if (rs.st === "ok" && rs.data.phase === "running" && pidState(rs.data.pid) === "dead" && (rs.data.attempts || 0) >= 3) return { state: "bootstrap-failed", rs: rs.data };
   const fkSt2 = lockStateOf(readJson3(rsFileFor(repo) + ".funlock"));
   if (fkSt2 !== "absent" && fkSt2 !== "alive") return { state: "state-lock-blocked", rs: rs.st === "ok" ? rs.data : null, lock: rsFileFor(repo) + ".funlock", lockState: fkSt2 }; // funlock 잔재·손상=최우선(10·11차)
@@ -633,6 +652,16 @@ function bootstrapStatusFor(repo) {
     const lkSt = lockStateOf(readJson3(rsFileFor(repo) + lockSuffix));
     if (lkSt !== "absent" && lkSt !== "alive") return { state: "state-lock-blocked", rs: rs.st === "ok" ? rs.data : null, lock: rsFileFor(repo) + lockSuffix, lockState: lkSt };
   }
+  if (rs.st === "ok" && rs.data.phase === "blocked" && fs.existsSync(path.join(repo, "project-map", "topology.json"))) return { state: "bootstrap-blocked", rs: rs.data };
+  return null;
+}
+function bootstrapStatusFor(repo) {
+  const rs = readJson3(rsFileFor(repo));
+  if (rsLiving(rs)) return { state: "bootstrap-running", rs: rs.data };
+  // 부모 게이트와 같은 유도 신호·'우선순위' 공유(3·4차 #2 — 자동 경로는 failed 정지인데 상태는 draft-ready인 상충 금지)
+  const stop = bootstrapRunStop(repo, rs);
+  if (stop && stop.state !== "bootstrap-blocked") return stop; // blocked 는 아래 지도 상태(v1-needs-migrate·invalid 등)가 더 자세히 말한다(종전 그대로)
+  if (rs.st === "ok" && lockBusyRetryable(rs.data)) return { state: "bootstrap-retrying", rs: rs.data }; // 잠금 겹침 — 잠시 뒤 스스로 다시(사람 몫 아님)
   const rsd = rs.st === "ok" ? rs.data : null;
   const MR = require(path.join(__dirname, "map-runtime.js"));
   const rt = MR.readTopoExFor(repo);
@@ -646,7 +675,7 @@ function bootstrapStatusFor(repo) {
   const contentOk = q.st === "ok" && q.data.mapId === rt.topo.mapId && q.data.mapHash === MR.PM.mapHashOf(rt.topo); // CLI는 전체 판독 가능 — 내용까지 대조
   return { state: contentOk ? "draft-ready" : "draft-stale-queue", rs: rsd, mapId: rt.topo.mapId };
 }
-module.exports = { maybeSpawnBootstrap, hookTick, bootstrapStatusFor, lockNeedsManualDelete, lockStateOf, forceUnlock, runChild, parentSignals, repoKeyFor, rsFileFor, queueFileFor, consentFileFor, hasConsent, grantConsent, basisFor, fillHistorylessFp, sameBasisBoundary, pidState, ensureQueue, queueLooksSane, mapAutoExcluded, projectMapMtimeForStatus, snapInvFor, INVENTORY_SNAPSHOT_FILE_CAP, INVENTORY_SNAPSHOT_BYTES_CAP, RUN_DIR, QUEUE_DIR }; // main 블록보다 먼저 — run-manual→runCli→본 모듈 순환 require 시 exports가 채워져 있어야 함(6차 #3 위임의 전제)
+module.exports = { maybeSpawnBootstrap, hookTick, bootstrapStatusFor, bootstrapRunStop, failedLockBusy, lockBusyRetryable, LOCK_BUSY_RETRY_MS, LOCK_BUSY_MAX_ATTEMPTS, lockNeedsManualDelete, lockStateOf, forceUnlock, runChild, parentSignals, repoKeyFor, rsFileFor, queueFileFor, consentFileFor, hasConsent, grantConsent, basisFor, fillHistorylessFp, sameBasisBoundary, pidState, ensureQueue, queueLooksSane, mapAutoExcluded, projectMapMtimeForStatus, snapInvFor, INVENTORY_SNAPSHOT_FILE_CAP, INVENTORY_SNAPSHOT_BYTES_CAP, RUN_DIR, QUEUE_DIR }; // main 블록보다 먼저 — run-manual→runCli→본 모듈 순환 require 시 exports가 채워져 있어야 함(6차 #3 위임의 전제)
 
 if (require.main === module) {
   const mode = process.argv[2];

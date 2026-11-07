@@ -500,6 +500,14 @@ targetId 계약: 생성 op(add_node/add_edge)=금지, split/merge=원본 targetI
   1회' 계약의 책임이 이 승인 경로에서 운영자로 이전) / pid 판별 불가(owner-unverified)=`--confirm-owner-dead`
   (OS 수준 프로세스 부재 확인 — 영구 정지 탈출구) / alive·unreadable=항상 거부. 손상 run-state는 수동
   bootstrap도 자동 교체하지 않는다(활성 작업자 병존 차단). childClaim은 활성 funlock을 존중한다.
+  **[개정 2026-11-08 — 잠금 겹침은 사람 몫이 아니다(실사고)]** 자동 보강이 지도를 쓰는 사이 bootstrap 자식이 같은 지도 잠금을
+  기다리다(한도 약 0.6초) `lock-timeout` 으로 failed 가 되면, 종전의 'failed=무조건 억제(1차 #5)'에 걸려 대기표가 영원히 갱신되지
+  않았다(codex-peek: 2026-09-19 이후 7주 동안 실행기가 5분마다 queue-stale 로 끝남 · 대시보드 표시 없음). 개정: 지도 잠금을 못 잡은
+  실패(마무리 단계 `lock-timeout` · 새 지도 쓰기 `lock-failed`)는 `errorKind: "lock-busy"` 를 남기고(옛 기록은 '정본 잠금 실패:
+  lock-timeout: ' 고정 머리말로 알아봄), 부모는 1분 뒤 스스로 다시 띄우며 자동 자식도 그 실패를 넘겨받는다(연속 횟수 승계).
+  연속 10번 겹치면 그때는 사람 몫 실패로 본다. 다른 failed 는 종전처럼 무조건 억제. 사람 몫 정지(실패·잠금 잔재·상태 손상·막힘)는
+  `bootstrapRunStop`(작은 상태 파일·잠금만 읽음)으로 대시보드 네 곳(정할 것 · 개요 지도 줄 · 검증 설정 지도 담당 · 지도 화면 0회
+  이유)에 보이고, '지도 준비 다시 시도' 버튼이 수동 복구 명령(`scope-map <repo> bootstrap`)을 그대로 띄운다. 시험: tests/map-prep-stop.test.js.
 - **P2** patch pipeline 구현(활성화는 P3b cutover와 동시 — 1-30): 로컬 prepared WAL+저장소 decisions/ 독립 파일(1-19)·CAS
   재설계(1-1)·②b·신설 op 스키마(§3)·patch/decision 계층 마이그레이션(op 변환표)·5상태 분류기·apply별 로컬
   스냅샷 보관(1-18 재료).

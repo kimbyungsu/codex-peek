@@ -257,9 +257,11 @@ export function ovProjectRows(d: any): void {
   if (mapRow) mapRow.style.display = son ? "" : "none";
   if (mapTx) {
     const h = d.mapCurrent && d.mapCurrent.source === "v2" ? d.mapCurrent.health : null;
-    const stalled = !!(d.enrich && d.enrich.humanAction);
+    const prepStop = !!d.mapPrep; // 지도 준비 멈춤(2026-11-08 실사고) — 자동 보강이 작업 기록 '끝남'인 채 매번 그냥 끝나는 원인이라 같은 자리에 먼저 말한다
+    const stalled = prepStop || !!(d.enrich && d.enrich.humanAction);
     let t = h ? T(h.total + "칸 중 " + h.fresh + "칸 최신", h.fresh + " of " + h.total + " cells fresh") : T("자료 없음 — 지도가 아직 없어요", "No data — no map yet");
-    if (stalled) t = T("자동 보강 멈춤 · ", "auto-enrichment stalled · ") + t;
+    if (prepStop) t = T("지도 준비 멈춤 · ", "map preparation stopped · ") + t;
+    else if (stalled) t = T("자동 보강 멈춤 · ", "auto-enrichment stalled · ") + t;
     mapTx.textContent = t; mapTx.className = "ps" + (stalled ? " act" : "");
     if (bar) { const pct = h && h.total > 0 ? Math.round(h.fresh / h.total * 100) : 0; bar.style.visibility = h ? "" : "hidden"; const fill = bar.firstChild; if (fill) fill.style.width = pct + "%"; } // 자리는 남긴다(줄마다 화살표 위치가 같게)
   }

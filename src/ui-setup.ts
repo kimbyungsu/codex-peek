@@ -111,7 +111,34 @@ export function sRules(d: any): void {
   put("vsRbSum", !rf ? "–" : !core || core.st !== "ok" ? T("승인된 수칙서 없음", "no approved rulebook") + (prop && prop.pending ? T(" · 제안 대기 " + prop.pending, " · " + prop.pending + " pending") : "")
     : T("항상 적용 ", "always ") + (core.count && Number.isFinite(core.count.total) ? core.count.total : "?") + T(" · 관련될 때 ", " · when relevant ") + (arch && Number.isFinite(arch.count) ? arch.count : 0) + T(" · 제안 대기 ", " · pending ") + (prop && Number.isFinite(prop.pending) ? prop.pending : 0));
   const sm = sOn("segScout", "data-sm");
-  put("vsMapSum", sm === "on" ? T("탐색 담당 · 의미 보강 · 자동 보강 다시 시도", "scout · enrichment · auto-enrich retry") : T("3트랙일 때만 써요", "used in 3-track only"));
+  const stop = !!(d && d.mapPrep); // 지도 준비 멈춤 — 접혀 있어도 요약 줄에서 보이게(할 일 색)
+  put("vsMapSum", (stop ? T("지도 준비 멈춤 — 펼쳐서 다시 시도 · ", "map preparation stopped — expand to retry · ") : "")
+    + (sm === "on" ? T("탐색 담당 · 의미 보강 · 자동 보강 다시 시도", "scout · enrichment · auto-enrich retry") : T("3트랙일 때만 써요", "used in 3-track only")));
+  const ms = $("vsMapSum"); if (ms && ms.classList) ms.classList.toggle("act", stop);
+}
+
+// [지도 준비 멈춤 — 2026-11-08 실사고] 지도 담당 줄 맨 위 — 자동 지도 준비가 사람 손 없이는 다시 돌지 않으면 무엇이 멈췄고 그 결과가 무엇인지,
+// 그리고 수동 복구와 같은 '다시 시도' 버튼. 상태 이름은 브릿지 판정(bootstrapRunStop)의 것 · 버튼은 보이던 프로젝트·언어 칸·저장소를 함께 보낸다.
+export function sMapPrep(d: any): void {
+  const box = $("mapPrepLine"); if (!box) return;
+  const mp = d && d.mapPrep;
+  if (!mp) { box.style.display = "none"; box.replaceChildren(); return; }
+  const when = (() => { const t = new Date(mp.since || ""); return isNaN(t.getTime()) ? "" : (t.getMonth() + 1) + "/" + t.getDate() + " " + String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0"); })();
+  const what = mp.state === "bootstrap-failed" ? T("지도 준비가 실패로 멈췄어요", "Map preparation stopped on a failure")
+    : mp.state === "bootstrap-blocked" ? T("지도 파일 형식 문제로 지도 준비가 멈췄어요", "Map preparation stopped on a map file format problem")
+    : mp.state === "state-lock-blocked" ? T("지도 준비 잠금이 남아 멈췄어요", "Map preparation stopped on a leftover lock")
+    : T("지도 준비 상태 기록을 읽지 못해 멈췄어요", "Map preparation stopped — its state record could not be read");
+  box.replaceChildren();
+  const head = el("div", "mphead", what + (when ? T(" (" + when + "부터)", " (since " + when + ")") : ""));
+  const why = el("div", "mpwhy", T("그동안 자동 보강은 새 지도를 받지 못해 돌지 않아요 — 코드를 고쳐도 지도에 반영되지 않아요.", "Meanwhile auto-enrichment gets no new map and does not run — code changes are not reflected in the map."));
+  box.appendChild(head); box.appendChild(why);
+  if (mp.error) box.appendChild(el("div", "mperr", T("기록된 사유: ", "Recorded reason: ") + mp.error));
+  const b = el("button", null, T("지도 준비 다시 시도", "Retry map preparation"));
+  b.type = "button";
+  b.title = T("명령줄 수동 복구(scope-map … bootstrap)와 같은 명령을 실행해요 — 외부 호출 없음. 끝나면 결과나 다음 할 일을 알림으로 보여 줘요.", "Runs the same command as the manual CLI recovery (scope-map … bootstrap) — no external calls. Shows the result or the next step as a notification.");
+  b.addEventListener("click", () => { b.disabled = true; vscode.postMessage({ type: "mapPrepRetry", ws: mp.ws, lang: mp.slot, repo: mp.repo }); });
+  box.appendChild(b);
+  box.style.display = "";
 }
 
 // 저장 띠 — 바꾼 내용(초안)이 있거나 저장 중일 때만 주황 띠와 버튼. 평소엔 저장 안내 한 줄만
@@ -129,6 +156,7 @@ export function renderSetupV2(d: any): void {
   const tab = $("tab-setup"); if (tab) tab.__d = d;
   sCard(d);
   sRules(d);
+  sMapPrep(d);
   sSaveBar();
 }
 
@@ -142,11 +170,12 @@ export function bindSetupOnce(): void {
   tab.addEventListener("change", again);
 }
 
-const WEBVIEW_FNS = [sOn, sLines, sCodexCard, sCap, sCard, sRules, sSaveBar, renderSetupV2, bindSetupOnce];
+const WEBVIEW_FNS = [sOn, sLines, sCodexCard, sCap, sCard, sRules, sMapPrep, sSaveBar, renderSetupV2, bindSetupOnce];
 export function setupScript(): string { return WEBVIEW_FNS.map((f) => f.toString()).join("\n"); }
 
 declare function cardDirtyNow(): boolean;
 declare const cardM: any;
+declare const vscode: any;
 
 // ── 검증 설정 CSS(테마 규칙 뒤에 붙어 앞 규칙을 덮는다) ──
 export function uiSetupCss(): string {
@@ -156,6 +185,13 @@ export function uiSetupCss(): string {
   .vshead h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em;color:var(--u-fg)}
   .vshead .vssub{margin:6px 0 0;color:var(--u-fg2)}
   #tab-setup .setup-modes{margin:0}
+  /* 지도 준비 멈춤(sMapPrep) — 할 일 색 띠 · 요약 줄도 할 일 색 */
+  #vsMapSum.act{color:var(--u-act)}
+  .mpline{margin:2px 0 10px;padding:10px 12px;border:1px solid var(--u-act-line,var(--u-line));border-left:3px solid var(--u-act);border-radius:6px;background:var(--u-act-bg,transparent)}
+  .mpline .mphead{font-weight:600;color:var(--u-act)}
+  .mpline .mpwhy{margin:4px 0 0;color:var(--u-fg)}
+  .mpline .mperr{margin:4px 0 0;color:var(--u-fg2);font-size:12px;overflow-wrap:anywhere}
+  .mpline button{margin-top:8px}
   #tab-setup .modebar{display:inline-flex;gap:0;padding:2px;border:1px solid var(--u-line);border-radius:7px;background:var(--u-surface)}
   #tab-setup .modebar .ml{display:none}
   #tab-setup .modebar .modebtn{flex:none;white-space:nowrap;height:28px;padding:0 12px;border:0;border-radius:5px;background:transparent;color:var(--u-fg2);font-weight:500}

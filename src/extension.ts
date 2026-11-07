@@ -252,6 +252,7 @@ interface BridgeState {
   mapExcerpt: any | null; // 묶음 3(D3) — 발췌 범위 옵션 뷰(bridge/enrich-excerpt-cfg.js mapExcerptView 산출: raw·eff·source·presetKey + 프리셋·범위 상수). 3트랙에서만·null=2트랙/ws 없음/구 설치본
   mapReadiness: any | null; // P7 — readiness 뷰(contract-lib mapReadinessView 산출·precision 지문은 호스트 주입)
   enrich: any | null; // P8 — 자동 보강 상태(동의·장부 요약 — 표시 전용·정본은 실행기 장부)
+  mapPrep: { state: string; error: string; since: string; repo: string; ws: string; slot: string } | null; // [지도 준비 멈춤 2026-11-08] 자동 지도 준비가 사람 손 없이는 다시 돌지 않는 상태(map-bootstrap bootstrapRunStop) · null=살아 있음
   intent: any | null; // P9 — 정책 충돌 선택·조사 정보·손상 복구(3트랙에서만)
   provenance: any | null; // 경위 v2 2차 — 왜-이렇게-됐나 색인 자동 등재 목록·유효 거부 표식(트랙 무관·표시 전용)
   mapCurrent: CurrentMapState | null; // P10 증분 2 — 현재 지도 건강도와 재사용한 P9 판단 스냅샷
@@ -938,6 +939,34 @@ async function retryEnrichFromUi(ws: string | null, slotLang?: Lang): Promise<vo
     maybeSpawnEnrichExt(ws, "retry", lang);
   } catch { /* 무해 — 상태 행 유지 */ }
   vscode.commands.executeCommand("codexBridge.refresh");
+}
+// [지도 준비 멈춤 — 2026-11-08 실사고] 화면의 '지도 준비 다시 시도' — 명령줄 수동 복구(scope-map <저장소> bootstrap)와 같은 명령을 띄운다(실패·멈춤 기록도
+// 넘겨받아 다시 하는 유일한 길 · 외부 호출 없음). 끝나면 그 명령이 말한 결과(성공 또는 다음 할 일 안내)를 알림으로 그대로 보여 준다.
+// shownRepo=화면이 보여 주던 저장소 — 지금 계약이 가리키는 저장소와 다르면 아무것도 하지 않는다(다른 프로젝트 기록에 쓰지 않게 · ab-1).
+let mapPrepRetryBusy = false;
+function retryMapPrepFromUi(ws: string | null, slotLang: Lang, shownRepo: unknown): void {
+  if (!ws || mapPrepRetryBusy) return;
+  try {
+    const CLx: any = bridgeLib();
+    const repo9 = ((CLx && CLx.resolveScoutRepo ? CLx.resolveScoutRepo(ws, loadContract(ws, slotLang)) : null) || {}).repo || ws;
+    if (typeof shownRepo === "string" && shownRepo && normWs(shownRepo) !== normWs(repo9)) {
+      vscode.window.showWarningMessage(tE("정찰 대상 저장소가 화면을 그린 뒤 바뀌어 아무것도 하지 않았어요 — 화면을 새로 고친 뒤 다시 눌러 주세요.", "The scout target repository changed after the screen was drawn, so nothing was done — refresh and press again."));
+      return;
+    }
+    mapPrepRetryBusy = true;
+    const child = spawn(process.execPath, [path.join(BRIDGE_DIR, "scope-map.js"), repo9, "bootstrap"], { windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+    let out = "";
+    const take = (b: Buffer) => { if (out.length < 8000) out += b.toString("utf8"); };
+    child.stdout?.on("data", take); child.stderr?.on("data", take);
+    child.on("error", () => { mapPrepRetryBusy = false; vscode.window.showWarningMessage(tE("지도 준비를 다시 시작하지 못했어요(명령을 띄우지 못함).", "Could not restart map preparation (the command did not start).")); });
+    child.on("close", (code) => {
+      mapPrepRetryBusy = false;
+      const said = out.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(-3).join(" · ").slice(0, 400);
+      if (code === 0) vscode.window.showInformationMessage(tE("지도 준비를 다시 했어요 — 자동 보강이 다음 차례(5분 안)에 이어서 돌아요. ", "Map preparation redone — auto-enrichment resumes on its next turn (within 5 minutes). ") + said);
+      else vscode.window.showWarningMessage(tE("지도 준비가 아직 멈춰 있어요 — ", "Map preparation is still stopped — ") + said);
+      vscode.commands.executeCommand("codexBridge.refresh");
+    });
+  } catch { mapPrepRetryBusy = false; }
 }
 // probe용 codex 실행 해석 — 브릿지 resolveCodex와 '같은 우선순위'(구현검증 1차 blocker③: CODEX_BIN→
 // codex-bin.txt pin→(확장 탐지)→PATH — 실제 정찰이 고를 실행 파일과 probe가 같은 것을 봐야 준비 오판이 없다).
@@ -3433,6 +3462,23 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     mapMode: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const CLx: any = bridgeLib(); return CLx && CLx.mapModeView ? CLx.mapModeView(ws) : null; } catch { return null; } })(), // P7 — 3트랙에서만
     mapExcerpt: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const EX9: any = require(path.join(BRIDGE_DIR, "enrich-excerpt-cfg.js")); const v9 = EX9.mapExcerptView(ws, loadLangExt(), contractFileFor); return { ws, raw: v9.raw, eff: v9.eff, source: v9.source, slot: v9.slot, presetKey: v9.presetKey, presets: EX9.MAP_EXCERPT_PRESETS, bounds: { filesMin: EX9.EXCERPT_FILES_MIN, filesMax: EX9.EXCERPT_FILES_MAX, charsMin: EX9.EXCERPT_CHARS_MIN, charsMax: EX9.EXCERPT_CHARS_MAX }, text: EX9.excerptCfgText(v9.eff, loadLangExt()) }; } catch { return null; } })(), // 묶음 3 — 발췌 범위 옵션(3트랙에서만 · 설치본 모듈이 없으면 null=줄 숨김)
     mapReadiness: (rvSnap = up.rvSnap), // P7 — 정기 처리(runStateUpkeep)가 이 차례에 만든 준비 상태 보기(저장 레코드+현재 지문 재대조+자동 재점검+'실제로 열림' 표시). rvSnap=아래 enrich의 사람 조치 판정이 같은 스냅샷을 쓰도록 보관(재계산 금지)
+    // [지도 준비 멈춤 — 2026-11-08 실사고] 지도 준비(대기표를 새 지도에 맞추는 단계)가 사람 손 없이는 다시 돌지 않으면 자동 보강은 낡은 대기표로 매번 그냥 끝난다
+    // (9월 19일 잠금 겹침 '실패' 한 번에 7주 동안 보강 0회 — 화면 어디에도 안 보였다). 부모 게이트와 같은 판정(bootstrapRunStop · 작은 상태 파일과 잠금만 읽음)을 싣는다.
+    mapPrep: (() => {
+      if (!ws) return null;
+      try {
+        const c0 = loadContract(ws);
+        if (c0.scoutMode !== "on") return null; // 2트랙=지도 준비 없음
+        const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js"));
+        if (typeof MB9.bootstrapRunStop !== "function") return null; // 옛 브릿지 — 판정 없음(창을 다시 로드하면 생김)
+        const CLx: any = bridgeLib();
+        const repo9 = ((CLx && CLx.resolveScoutRepo ? CLx.resolveScoutRepo(ws, c0) : null) || {}).repo || ws;
+        const s9 = MB9.bootstrapRunStop(repo9);
+        if (!s9) return null;
+        const rs9 = s9.rs || {};
+        return { state: String(s9.state), error: String(rs9.error || rs9.reason || s9.lockState || "").slice(0, 200), since: String(rs9.doneAt || rs9.startedAt || ""), repo: String(repo9), ws, slot: loadLangExt() }; // ws·slot=버튼이 보이던 프로젝트·언어 칸으로만 처리(boundCardWs · boundCardSlot)
+      } catch { return null; }
+    })(),
     enrich: (() => { // P8 증분 4 — 자동 보강 상태(동의·장부 요약)+ⓒ tick 발동
       if (!ws) return null;
       try {
@@ -5020,6 +5066,7 @@ class Dashboard {
         if (m?.type === "setMapMode" && typeof m.mode === "string") { const wsM = boundCardWs(m.ws); const lgM = wsM ? boundCardSlot(m.lang) : null; if (wsM && lgM) setMapModeFromUi(wsM, m.mode, lgM).then(() => this.post()); else this.post(); } // P7 — 검증은 setMapModeFromUi의 MAP_MODES 화이트리스트
         if (m?.type === "runMapProbe") { const wsP = boundCardWs(m.ws); const lgP = wsP ? boundCardSlot(m.lang) : null; if (wsP && lgP) runMapProbeFromUi(wsP, pendingTargetsFor(wsP, lgP), lgP).then(() => this.post()); else this.post(); } // 버튼=선택 담당 중 미준비만 재점검(전부 준비면 전체=명시 재확인)·단일-flight는 함수 내부
         if (m?.type === "grantEnrichSelf") { const wsG = boundCardWs(m.ws); const lgG = wsG ? boundCardSlot(m.lang) : null; if (wsG && lgG) grantEnrichSelfFromUi(wsG, lgG).then(() => this.post()); else this.post(); } // P8 — self 자동 보강 동의(1클릭·모달 고지)
+        if (m?.type === "mapPrepRetry") { const wsP = boundCardWs(m.ws); const lgP = wsP ? boundCardSlot(m.lang) : null; if (wsP && lgP) retryMapPrepFromUi(wsP, lgP, m.repo); this.post(); } // [지도 준비 멈춤 2026-11-08] 수동 복구와 같은 명령
         if (m?.type === "retryEnrich") { const wsR = boundCardWs(m.ws); const lgR = wsR ? boundCardSlot(m.lang) : null; if (wsR && lgR) retryEnrichFromUi(wsR, lgR).then(() => this.post()); else this.post(); } // P8 — parked 재시도(open 복원+동일 진입점)
         // [경계 통일 2026-08-29] 승인 없이 바뀐 수칙 파일 — 창 하나에서 차이(추가/빠짐)를 보고 [이 변경을 승인] 또는 [승인 안 함 — 마지막 승인 목록으로 복구].
         // 확인 없이 지우는 버튼은 없다(사용자 지적). 복구=현재 파일 백업 후 승인본 사본 기록(브릿지 restoreEnvelopeApproved·fail-closed).
@@ -6869,6 +6916,7 @@ class Dashboard {
     <details id="vsMapFold">
       <summary><span class="vrt9">${t("지도 담당", "Map roles")}</span><span class="sub2" id="vsMapSum"></span><span class="chev">${UI_ICONS.chev}</span></summary>
       <div class="card">
+      <div id="mapPrepLine" class="mpline" style="display:none"></div><!-- [지도 준비 멈춤 2026-11-08] 자동 지도 준비가 멈추면 설명+다시 시도(src/ui-setup.ts sMapPrep) -->
       <div id="scoutApiLine" class="muted" style="display:none;font-size:12px;margin:4px 0 0 2px"></div>
     <div id="scoutArmRow" style="display:none;font-size:12px;margin:6px 0 0 2px"></div>
     <div id="mapModeRow" style="display:none;font-size:12px;margin:6px 0 0 2px"></div>
@@ -8015,6 +8063,9 @@ class Dashboard {
           ?T("자동 보강 멈춤 — 담당 준비 점검이 필요해요","auto-enrichment stalled — the provider needs a readiness check")
           :T("자동 보강 멈춤 — 사람 조치로만 재개돼요(다시 시도 등 · 재호출은 사용량 소모)","auto-enrichment stalled — only human action resumes it (e.g. retry · a re-call uses quota)"))});
     }
+    // [지도 준비 멈춤 — 2026-11-08 실사고] 지도 준비가 사람 손 없이는 다시 돌지 않으면 자동 보강은 작업 기록이 '끝남'인 채 매번 그냥 끝난다(위 보류 판정에 안 걸림) —
+    //   같은 합계에 한 건으로 올리고 지도 담당 줄의 '다시 시도'로 보낸다(접힌 줄은 gotoEl 이 펼침).
+    if(d.mapPrep) acts9.push({n:1, tab:"setup", el:"#mapPrepLine", elAlt:"#vsMapFold", attn:true, label:T("지도 준비 멈춤 — 자동 보강이 돌지 못하고 있어요(지도 담당에서 다시 시도)","map preparation stopped — auto-enrichment cannot run (retry under Map roles)")});
     if(d.envelope&&d.envelope.btn) acts9.push({n:1, tab:"setup", el:"#envCard", label:T("검증 경계(수칙서) 승인 대기","verify-envelope approval pending")}); // el=수칙서 카드 실위치(2026-08-22 실보고 — 탭 상단 오착지 봉합·보관함 두 줄과 동일 계보)
     // [초인종 2026-08-20 사용자 실보고] 수칙서 후보(판단 대기)가 검증 설정 탭 안에만 있어 존재를 알 길이
     // 없었음 — 개요 합산에 편입+해당 위치로 이동(el=교차 패널 스크롤은 gotoEl 경유 규칙).
@@ -8312,6 +8363,8 @@ class Dashboard {
         ? T("이 판정은 자동 보강이 도는 중에만 생겨요. ","This adjudication only happens while auto-enrichment runs. ")
         : "";
       if(!en) return lead+T("자동 보강 상태를 읽지 못했어요.","Auto-enrichment state could not be read.");
+      // [지도 준비 멈춤 — 2026-11-08 실사고] 작업 기록은 '끝남'이어도 지도 준비가 멈춰 있으면 실행기가 매번 '낡은 대기표'로 그냥 끝난다 — 0회의 진짜 이유를 먼저
+      if(d.mapPrep) return lead+T("지도 준비가 멈춰 자동 보강이 새 지도를 받지 못해요 — 검증 설정의 '지도 담당'에서 '지도 준비 다시 시도'를 눌러 주세요.","Map preparation is stopped, so auto-enrichment gets no new map — press 'Retry map preparation' under Map roles in Verify setup.");
       if(jp==="damaged"||en.consentSt==="damaged") return lead+((d.bridgeStale&&d.bridgeStale.stale)
         ? T("이 창의 판독기가 이전 판이라 자동 보강 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요.","This window's reader is the previous version and cannot read the auto-enrichment records — reload the window and check again.")
         : T("자동 보강 기록을 읽지 못했어요(손상 여부 확인이 필요해요).","The auto-enrichment records could not be read (check for damage)."));
