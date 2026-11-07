@@ -16,6 +16,7 @@ import { verifyScript, uiVerifyCss } from "./ui-verify";
 import { setupScript, uiSetupCss } from "./ui-setup";
 import { advScript, uiAdvCss } from "./ui-adv";
 import { uiPagesCss, themedGuideHtml } from "./ui-pages";
+import { onboardScript, uiOnboardCss } from "./ui-onboard";
 import { recentVerifs, RecentVerifs } from "./ui-recent";
 import { liveRounds, LiveRounds, JobHead, readJobHeads, readAnswer } from "./ui-live";
 import { maskKey, isPlausibleKey, mergeDeepseekConfig } from "./deepseek-config";
@@ -252,6 +253,7 @@ interface BridgeState {
   mapExcerpt: any | null; // 묶음 3(D3) — 발췌 범위 옵션 뷰(bridge/enrich-excerpt-cfg.js mapExcerptView 산출: raw·eff·source·presetKey + 프리셋·범위 상수). 3트랙에서만·null=2트랙/ws 없음/구 설치본
   mapReadiness: any | null; // P7 — readiness 뷰(contract-lib mapReadinessView 산출·precision 지문은 호스트 주입)
   enrich: any | null; // P8 — 자동 보강 상태(동의·장부 요약 — 표시 전용·정본은 실행기 장부)
+  mapSetup: { consented: boolean; building: boolean; repo: string; ws: string; slot: string } | null; // [처음 설정 2026-11-08] 3트랙 지도 만들기 동의·만드는 중(시작 안내 '프로젝트 지도' 단계) · null=2트랙
   mapPrep: { state: string; error: string; since: string; repo: string; ws: string; slot: string } | null; // [지도 준비 멈춤 2026-11-08] 자동 지도 준비가 사람 손 없이는 다시 돌지 않는 상태(map-bootstrap bootstrapRunStop) · null=살아 있음
   intent: any | null; // P9 — 정책 충돌 선택·조사 정보·손상 복구(3트랙에서만)
   provenance: any | null; // 경위 v2 2차 — 왜-이렇게-됐나 색인 자동 등재 목록·유효 거부 표식(트랙 무관·표시 전용)
@@ -967,6 +969,24 @@ function retryMapPrepFromUi(ws: string | null, slotLang: Lang, shownRepo: unknow
       vscode.commands.executeCommand("codexBridge.refresh");
     });
   } catch { mapPrepRetryBusy = false; }
+}
+// [처음 설정 — 2026-11-08] 시작 안내 '프로젝트 지도' 단계의 '동의하고 만들기 / 지금 만들기' — 3트랙을 켤 때와 같은 동의 창(아직 동의가 없을 때만)과
+// 같은 지도 만들기 기동(trySpawnMapBootstrap · 동의 기록은 사용자가 창으로 동의한 저장소에만). 화면이 보이던 저장소와 지금 저장소가 다르면 아무것도 하지 않는다(ab-1).
+async function startMapFromUi(ws: string, slotLang: Lang, shownRepo: unknown): Promise<void> {
+  try {
+    const t9 = mapConsentTargetExt(ws, slotLang);
+    if (typeof shownRepo === "string" && shownRepo && t9.repo && normWs(shownRepo) !== normWs(t9.repo)) {
+      vscode.window.showWarningMessage(tE("정찰 대상 저장소가 화면을 그린 뒤 바뀌어 아무것도 하지 않았어요 — 화면을 새로 고친 뒤 다시 눌러 주세요.", "The scout target repository changed after the screen was drawn, so nothing was done — refresh and press again."));
+      return;
+    }
+    const grant: string[] = [];
+    if (!t9.consented) {
+      if (!(await askMapConsentExt(t9.repo, "onboard"))) return; // 취소=아무것도 안 함
+      grant.push(t9.repo || "");
+    }
+    trySpawnMapBootstrap(ws, grant);
+  } catch { /* 표시 갱신만 — 지도 담당 줄이 상태를 그대로 말함 */ }
+  vscode.commands.executeCommand("codexBridge.refresh");
 }
 // probe용 codex 실행 해석 — 브릿지 resolveCodex와 '같은 우선순위'(구현검증 1차 blocker③: CODEX_BIN→
 // codex-bin.txt pin→(확장 탐지)→PATH — 실제 정찰이 고를 실행 파일과 probe가 같은 것을 봐야 준비 오판이 없다).
@@ -2096,7 +2116,7 @@ function mapConsentTargetExt(ws: string | null, lang?: Lang): { repo: string | n
 // 동의 창(MAP-V2 1-23 — 레포에 지도를 만든다는 사전 고지·동의). 지도 폴더가 만들어질 저장소 경로를 보여 준다(무엇에 동의하는지 명확히).
 // stage "before-save"=3트랙을 켜는 저장 직전 — 취소=설정 미저장(호출자가 처리) · "after-target"=정찰 대상 확인 단계에서 새로 고른 저장소 —
 // '나중에'=3트랙은 켜진 채 그 저장소의 지도 자동 생성만 보류(자동 생성 관문이 동의 없음으로 막고, 다음에 켤 때 다시 묻는다).
-async function askMapConsentExt(repo: string | null, stage: "before-save" | "after-target"): Promise<boolean> {
+async function askMapConsentExt(repo: string | null, stage: "before-save" | "after-target" | "onboard"): Promise<boolean> {
   const where = repo ? tE("(" + repo + ")", "(" + repo + ")") : "";
   if (stage === "before-save") {
     const goBtn = tE("켜고 계속", "Turn on & continue");
@@ -2107,9 +2127,10 @@ async function askMapConsentExt(repo: string | null, stage: "before-save" | "aft
     return pick === goBtn;
   }
   const mkBtn = tE("지도 만들기", "Create the map");
+  const lead = stage === "onboard" ? tE("정찰 대상 저장소", "The scout target repository") : tE("새로 고른 정찰 대상 저장소", "The newly chosen scout target repository"); // [처음 설정 2026-11-08] 시작 안내에서 부를 땐 '새로 고른'이 아님
   const pick = await vscode.window.showWarningMessage(tE(
-    "새로 고른 정찰 대상 저장소" + where + "에는 아직 지도 폴더 동의가 없어요.\n\n동의하면 이 저장소 안에 구조 지도 폴더(project-map/)가 만들어집니다(결정론 파일 스캔 — AI 호출·외부 전송 없음). 한 번 동의하면 이 저장소에서는 다시 묻지 않아요.\n\n'나중에'를 고르면 3트랙은 켜진 채 이 저장소의 지도 자동 생성만 보류돼요.",
-    "The newly chosen scout target repository" + where + " has no map-folder consent yet.\n\nIf you agree, a structure-map folder (project-map/) is created inside this repository (deterministic file scan — no AI calls, no network). Once you agree, you are not asked again for this repository.\n\nChoose 'Later' to keep 3-track on and only hold automatic map creation for this repository."),
+    lead + where + "에는 아직 지도 폴더 동의가 없어요.\n\n동의하면 이 저장소 안에 구조 지도 폴더(project-map/)가 만들어집니다(결정론 파일 스캔 — AI 호출·외부 전송 없음). 한 번 동의하면 이 저장소에서는 다시 묻지 않아요.\n\n'나중에'를 고르면 3트랙은 켜진 채 이 저장소의 지도 자동 생성만 보류돼요.",
+    lead + where + " has no map-folder consent yet.\n\nIf you agree, a structure-map folder (project-map/) is created inside this repository (deterministic file scan — no AI calls, no network). Once you agree, you are not asked again for this repository.\n\nChoose 'Later' to keep 3-track on and only hold automatic map creation for this repository."),
     { modal: true }, mkBtn, tE("나중에", "Later"));
   return pick === mkBtn;
 }
@@ -3464,6 +3485,19 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     mapReadiness: (rvSnap = up.rvSnap), // P7 — 정기 처리(runStateUpkeep)가 이 차례에 만든 준비 상태 보기(저장 레코드+현재 지문 재대조+자동 재점검+'실제로 열림' 표시). rvSnap=아래 enrich의 사람 조치 판정이 같은 스냅샷을 쓰도록 보관(재계산 금지)
     // [지도 준비 멈춤 — 2026-11-08 실사고] 지도 준비(대기표를 새 지도에 맞추는 단계)가 사람 손 없이는 다시 돌지 않으면 자동 보강은 낡은 대기표로 매번 그냥 끝난다
     // (9월 19일 잠금 겹침 '실패' 한 번에 7주 동안 보강 0회 — 화면 어디에도 안 보였다). 부모 게이트와 같은 판정(bootstrapRunStop · 작은 상태 파일과 잠금만 읽음)을 싣는다.
+    // [처음 설정 2026-11-08] 시작 안내 '프로젝트 지도' 단계 재료 — 이 저장소의 지도 폴더 동의 표식(mapConsentTargetExt · 3트랙 켤 때와 같은 판독)과 지도 준비가 지금 도는 중인지
+    mapSetup: (() => {
+      if (!ws) return null;
+      try {
+        if (loadContract(ws).scoutMode !== "on") return null;
+        const t9 = mapConsentTargetExt(ws);
+        const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js"));
+        const sig9 = typeof MB9.parentSignals === "function" ? MB9.parentSignals(ws) : null;
+        const rsd9 = sig9 && sig9.rs && sig9.rs.st === "ok" ? sig9.rs.data : null;
+        const building = !!(rsd9 && rsd9.phase === "running" && typeof MB9.pidState === "function" && MB9.pidState(rsd9.pid) !== "dead");
+        return { consented: !!t9.consented, building, repo: String(t9.repo || (sig9 && sig9.repo) || ""), ws, slot: loadLangExt() };
+      } catch { return null; }
+    })(),
     mapPrep: (() => {
       if (!ws) return null;
       try {
@@ -5066,6 +5100,7 @@ class Dashboard {
         if (m?.type === "setMapMode" && typeof m.mode === "string") { const wsM = boundCardWs(m.ws); const lgM = wsM ? boundCardSlot(m.lang) : null; if (wsM && lgM) setMapModeFromUi(wsM, m.mode, lgM).then(() => this.post()); else this.post(); } // P7 — 검증은 setMapModeFromUi의 MAP_MODES 화이트리스트
         if (m?.type === "runMapProbe") { const wsP = boundCardWs(m.ws); const lgP = wsP ? boundCardSlot(m.lang) : null; if (wsP && lgP) runMapProbeFromUi(wsP, pendingTargetsFor(wsP, lgP), lgP).then(() => this.post()); else this.post(); } // 버튼=선택 담당 중 미준비만 재점검(전부 준비면 전체=명시 재확인)·단일-flight는 함수 내부
         if (m?.type === "grantEnrichSelf") { const wsG = boundCardWs(m.ws); const lgG = wsG ? boundCardSlot(m.lang) : null; if (wsG && lgG) grantEnrichSelfFromUi(wsG, lgG).then(() => this.post()); else this.post(); } // P8 — self 자동 보강 동의(1클릭·모달 고지)
+        if (m?.type === "mapConsentAsk") { const wsC = boundCardWs(m.ws); const lgC = wsC ? boundCardSlot(m.lang) : null; if (wsC && lgC) startMapFromUi(wsC, lgC, m.repo).then(() => this.post()); else this.post(); } // [처음 설정 2026-11-08] 지도 동의·만들기
         if (m?.type === "mapPrepRetry") { const wsP = boundCardWs(m.ws); const lgP = wsP ? boundCardSlot(m.lang) : null; if (wsP && lgP) retryMapPrepFromUi(wsP, lgP, m.repo); this.post(); } // [지도 준비 멈춤 2026-11-08] 수동 복구와 같은 명령
         if (m?.type === "retryEnrich") { const wsR = boundCardWs(m.ws); const lgR = wsR ? boundCardSlot(m.lang) : null; if (wsR && lgR) retryEnrichFromUi(wsR, lgR).then(() => this.post()); else this.post(); } // P8 — parked 재시도(open 복원+동일 진입점)
         // [경계 통일 2026-08-29] 승인 없이 바뀐 수칙 파일 — 창 하나에서 차이(추가/빠짐)를 보고 [이 변경을 승인] 또는 [승인 안 함 — 마지막 승인 목록으로 복구].
@@ -6514,20 +6549,7 @@ class Dashboard {
   #segReason{margin-left:0}
   .nowbadge{font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;border:1px solid var(--vscode-charts-purple);color:var(--vscode-charts-purple)}
   /* 온보딩 배너 */
-  .onboard{border:1px solid var(--vscode-charts-orange);border-radius:9px;padding:12px 15px;margin:0 0 18px;background:var(--vscode-editor-background)}
-  .onboard.complete{border-color:var(--vscode-charts-green)}
-  .onboard.incomplete{animation:obpulse 2.4s ease-in-out infinite}
-  @keyframes obpulse{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px color-mix(in srgb,var(--vscode-charts-orange) 35%,transparent)}}
-  @media (prefers-reduced-motion: reduce){ .onboard.incomplete{animation:none} }
-  .obhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
-  #obTitle{font-size:13px;font-weight:700}
-  .obclose{font-size:12px;padding:3px 9px}
-  .obstep{font-size:12px;margin:7px 0;line-height:1.5;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  .obstep .k{font-weight:700}
-  .obstep.done{color:var(--vscode-charts-green)}
-  .obstep .where{color:var(--vscode-descriptionForeground);font-size:12px}
-  .obgo{font-size:12px;padding:2px 9px;margin-left:2px}
-  .obdone{font-size:12px;font-weight:600;color:var(--vscode-charts-green)}
+  /* [처음 설정 2026-11-08] 옛 주황 깜빡임 상자 규칙은 src/ui-onboard.ts uiOnboardCss 로 옮김(개요 상자 틀) · 다시 보기 링크만 여기 */
   .obreopen{font-size:12px;background:none;color:var(--vscode-textLink-foreground);border:0;padding:0;cursor:pointer}
   /* 이동 시 대상 강조 */
   .glow{animation:glowpulse 1.8s ease-out}
@@ -6617,6 +6639,7 @@ class Dashboard {
   ${uiSetupCss()}
   ${uiAdvCss()}
   ${uiPagesCss()}
+  ${uiOnboardCss()}
 </style></head>
 <body><div class="app ${uiAppClass(loadUiPrefs())}" id="appShell">
 <aside class="sidebar">
@@ -6642,19 +6665,6 @@ class Dashboard {
 </header>
 <main class="shell">
   <div id="modeSwitchNote" class="muted" style="display:none;font-size:12px;margin:2px 2px 10px"></div>
-  <section class="onboard" id="onboard" style="display:none">
-    <button type="button" id="obReopen" class="obreopen" style="display:none">${t("시작하기 다시 보기", "Show Getting Started again")}</button>
-    <div id="obMain">
-      <div class="obhead"><span id="obTitle">${t("시작하기", "Getting started")}</span><button type="button" id="obClose" class="obclose secondary" style="display:none">${t("끄기 ✕", "Dismiss ✕")}</button></div>
-      <div id="obSteps">
-        <div class="obstep" id="ob1"></div>
-        <div class="obstep" id="ob2"></div>
-        <div class="obstep" id="ob3"></div>
-        <div class="obstep" id="ob4" style="display:none"></div>
-      </div>
-      <div id="obDone" class="obdone" style="display:none">${t("준비 끝 ✓ — 이제 매 턴 자동으로 검증됩니다.", "All set ✓ — every turn is now verified automatically.")}</div>
-    </div>
-  </section>
 
   <div id="integrityBanner" class="integrity" style="display:none"></div>
   <div id="bridgeStaleBanner" class="integrity" style="display:none"></div>
@@ -6665,6 +6675,26 @@ class Dashboard {
     <h1 id="ovHeadline">–</h1>
     <p id="ovSubline" class="ovsub"></p>
     <span class="sr-only"><span id="ovVerify">–</span> · <span id="ovDecide">–</span></span>
+  </section>
+  <!-- [처음 설정 — 사용자 승인 2026-11-08] 개요 맨 위에만 · 기본(2·3트랙 공통)+3트랙 두 묶음 · 판정·그리기=src/ui-onboard.ts(obModel·renderOnboardV2) · 옛 칸 이름 유지 -->
+  <section class="onboard" id="onboard" style="display:none" aria-label="${t("처음 설정", "Getting started")}">
+    <button type="button" id="obReopen" class="obreopen" style="display:none">${t("시작하기 다시 보기", "Show Getting Started again")}</button>
+    <div id="obMain">
+      <div class="obhead"><div><h2 id="obTitle">${t("처음 설정", "Getting started")}</h2><p id="obLead"></p></div><div class="obprog" id="obProg"><span class="pbar"><i id="obBar"></i></span><span id="obCount"></span></div><button type="button" id="obClose" class="obclose secondary" style="display:none">${t("닫기", "Close")}</button></div>
+      <div id="obSteps">
+        <div class="obgroup" id="obG1">${t("기본 — 매 턴 자동 검증", "Basics — verify every turn")} <span class="tag">${t("2·3트랙 공통", "2- and 3-track")}</span></div>
+        <div class="obstep" id="ob1"></div>
+        <div class="obstep" id="ob2"></div>
+        <div class="obstep" id="ob3"></div>
+        <div class="obstep" id="ob4" style="display:none"></div>
+        <div class="obgroup" id="obG2">${t("3트랙 — 정찰과 프로젝트 지도", "3-track — scouting and the project map")} <span class="tag" id="obG2Tag"></span></div>
+        <div class="obstep" id="ob5" style="display:none"></div>
+        <div class="obstep" id="ob6" style="display:none"></div>
+        <div class="obstep" id="ob7" style="display:none"></div>
+        <div class="obopt" id="obOpt" style="display:none">${t("코드가 어디까지 번질지 미리 보는 정찰과, 코드를 따라 자동으로 보강되는 프로젝트 지도를 함께 쓰려면 검증 설정의 '정찰도 함께 돌릴까요'에서 켜요. 켜면 여기에 필요한 설정이 이어서 나와요.", "To add scouting (a preview of how far a change spreads) and a project map that is enriched automatically as the code changes, turn it on under 'Run scouting too?' in Verify setup. The steps it needs then appear here.")}</div>
+      </div>
+      <div id="obDone" class="obdone" style="display:none">${t("준비 끝 ✓ — 이제 매 턴 자동으로 검증됩니다.", "All set ✓ — every turn is now verified automatically.")}</div>
+    </div>
   </section>
   <section id="ovCardsSec" aria-label="${t("정할 것", "To decide")}">
     <div id="ovActionEmpty"></div>
@@ -7681,6 +7711,9 @@ class Dashboard {
     if (g) { const t=$(g.getAttribute("data-go")); if(t){ clearTimeout(pendingScroll); gotoEl(t); t.classList.remove("glow"); void t.offsetWidth; t.classList.add("glow"); } return; }
     const c = ev.target.closest("[data-cmd]");
     if (c) { vscode.postMessage({type:c.getAttribute("data-cmd")}); return; }
+    // [처음 설정 2026-11-08] 확장 쪽 처리가 필요한 단계 버튼(지도 동의·만들기) — 보이던 프로젝트·언어 칸·저장소를 함께 보낸다(boundCardWs·boundCardSlot) · 두 번 못 누름
+    const mg = ev.target.closest("[data-msg]");
+    if (mg) { mg.disabled = true; vscode.postMessage({type:mg.getAttribute("data-msg"), ws:mg.getAttribute("data-ws")||undefined, lang:mg.getAttribute("data-lang")||undefined, repo:mg.getAttribute("data-repo")||undefined}); return; }
     if (ev.target.closest("#obClose")) { vscode.postMessage({type:"dismissOnboard"}); return; }
     if (ev.target.closest("#obReopen")) { vscode.postMessage({type:"showOnboard"}); return; }
   });
@@ -8082,6 +8115,7 @@ class Dashboard {
   ${verifyScript()}
   ${setupScript()}
   ${advScript()}
+  ${onboardScript()}
   bindShellOnce();
   bindVerifyOnce();
   bindSetupOnce();
@@ -10041,44 +10075,7 @@ class Dashboard {
     });
     // 온보딩: 미완료=설명 단계(이동 버튼·은은한 펄스) / 완료=축하+끄기 / 끄고 완료=다시보기 링크만.
     // 미완료(연결 끊김·검증 꺼짐)면 끄기 여부와 무관하게 단계가 다시 보여 '고장'을 숨기지 않음.
-    safe(function(){
-      const ob=$("onboard"); if(!ob) return;
-      const ccMode = !!(d.contract&&d.contract.harnessMode==="codex-codex");
-      const lsi9 = d.linkedSessionInfo||null; // 연결 세션의 실제 상태(대화 파일·마지막 사용) — 기록만 보고 '연결됨'이라 하지 않는다(사용자 실보고 2026-11-03)
-      const lsiMissing = !!(d.linkedId && lsi9 && lsi9.found===false);
-      const lsiLast = (lsi9&&lsi9.found&&lsi9.lastUsedTs)?new Date(lsi9.lastUsedTs).toLocaleDateString():"";
-      const codexReady = !!d.codexReady, linked = !!d.linkedId && !lsiMissing && (!ccMode || (!!d.implementerId && d.implementerId!==d.linkedId));
-      const hookReady = !ccMode || !!d.codexHookReady;
-      const vmEffOb = d.contract ? (d.contract.harnessMode==="codex-codex" ? d.contract.codexVerifyMode : d.contract.verifyMode) : null; // 현재 운용 모드의 슬롯 스위치(분리 2026-07-15)
-      // 온보딩은 '런타임 준비 상태' 단일 권위(구현검증 1차 지적 4) — 연결·훅과 같은 기준(현재 모드의 실효 스위치).
-      // hold 중 옛 슬롯 appVM과 현재 모드 연결 상태를 섞던 혼합 제거(카드 화면 기준은 카드·흐름도가 담당).
-      const vOn = !!(vmEffOb && vmEffOb!=="off");
-      const allDone = linked && vOn && hookReady; // C-C는 현재 구현 세션의 실제 hook heartbeat까지 있어야 준비 완료
-      const dismissed = !!d.onboardDismissed;
-      ob.style.display = "";
-      if (allDone && dismissed){                // 완료 + 사용자가 끔 → 작은 '다시 보기' 링크만
-        ob.className = "onboard"; $("obReopen").style.display = ""; $("obMain").style.display = "none";
-        return;
-      }
-      $("obReopen").style.display = "none"; $("obMain").style.display = "";
-      ob.className = "onboard " + (allDone ? "complete" : "incomplete");
-      $("obTitle").textContent = allDone ? T("준비 끝 ✓","All set ✓") : (ccMode?T("시작하기 — 4가지면 매 턴 자동 검증","Getting started — 4 steps to auto-verify every turn"):T("시작하기 — 3가지면 매 턴 자동 검증","Getting started — 3 steps to auto-verify every turn"));
-      $("obClose").style.display = allDone ? "" : "none";
-      $("obSteps").style.display = allDone ? "none" : "";
-      $("obDone").style.display = allDone ? "" : "none";
-      $("obDone").textContent = T("준비 끝 ✓ — 이제 매 턴 자동으로 검증됩니다.","All set ✓ — every turn is now verified automatically.")+((allDone&&d.linkedId)?T(" · 연결된 세션 "," · linked session ")+String(d.linkedId).slice(0,8)+(lsiLast?T(" · 마지막 사용 "," · last used ")+lsiLast:""):"");
-      if (!allDone){
-        const step=(id,done,text,btn,where)=>{ const e=$(id); if(!e) return;
-          e.className="obstep "+(done?"done":"todo");
-          let b="";
-          if(!done && btn){ if(btn.go) b=' <button type="button" class="obgo secondary" data-go="'+btn.go+'">'+T("이동 ›","Go ›")+'</button>'; else if(btn.cmd) b=' <button type="button" class="obgo secondary" data-cmd="'+btn.cmd+'">'+T("설정 ›","Settings ›")+'</button>'; }
-          e.innerHTML='<span class="k">'+(done?"✓":"○")+'</span>'+text+(where?' <span class="where">'+where+'</span>':'')+b; };
-        step("ob1", codexReady, codexReady?T("Codex 준비됨","Codex ready"):T("Codex 경로 미고정 — PATH의 codex로 시도","Codex path not pinned — trying codex on PATH"), {cmd:"openSettings"}, codexReady?"":T("openai.chatgpt 확장이 있으면 보통 자동 · standalone CLI면 PATH로 동작(안 뜨면 codexBridge.codexPath 지정)","usually automatic with the openai.chatgpt extension · standalone CLI works via PATH (set codexBridge.codexPath if not detected)"));
-        step("ob2", linked, linked?(T("Codex 세션 연결됨","Codex session linked")+(lsiLast?T(" · 마지막 사용 "," · last used ")+lsiLast:"")):(lsiMissing?T("연결된 Codex 세션의 대화 파일을 찾을 수 없음","The linked Codex session's conversation file was not found"):T("Codex 세션 미연결","No Codex session linked")), {go:"cands"}, linked?"":(lsiMissing?T("다른 세션 다시 연결","link another session"):T("연결할 세션 고르기","pick a session to link")));
-        step("ob3", vOn, vOn?(T("검증 켜짐 (","verify on (")+(vmEffOb||"off")+")"):T("검증 꺼짐","verify off"), {go:"segVerify"}, vOn?"":T("검증 모드 켜고 저장","turn on a verify mode and save"));
-        const ob4=$("ob4"); if(ob4){ ob4.style.display=ccMode?"":"none"; if(ccMode)step("ob4",hookReady,hookReady?T("현재 구현 세션에서 Codex 강제 훅 확인됨","Codex enforcement hook confirmed in the current implementer session"):(d.codexHookChecking?T("Codex 강제 훅 확인 중(최대 90초) — 끝나기 전엔 모든 턴 검증이 보장되지 않음 · 기다린 뒤 질문을 시작하세요","Checking the Codex enforcement hook (up to 90 s) — verify-every-turn is not guaranteed until it finishes · wait before starting a prompt"):(d.codexHookReason==="hook-pending"?T("Codex 강제 훅 설치됨 — 확인 전 · ","Codex enforcement hook installed — not checked yet · ")+String(d.codexHookNote?T(d.codexHookNote.ko,d.codexHookNote.en):T("설치 뒤 아직 Codex 구현 차례 없음 · 첫 대화 시작·재개나 질문 때 자동 확인","no implementer turn since install · checked automatically on the first conversation start, resume or prompt")).replace(/[<>&]/g,""):T("Codex 강제 훅 미확인 — 이 상태에선 모든 턴 검증이 강제되지 않음","Codex enforcement hook not confirmed — verify-every-turn is not enforced"))),d.codexHookReason==="hook-pending"?null:{cmd:"installCodexHooks"},(hookReady||d.codexHookReason==="hook-pending")?"":T("Codex 훅 설치·훅 전부 신뢰·창 리로드 → 사용할 대화 시작·재개 시 자동 고정","install the Codex hooks, trust all of them, reload the window → starting or resuming a conversation auto-pins it")); }
-      }
-    });
+    safe(function(){ renderOnboardV2(d); }); // [처음 설정 — 사용자 승인 2026-11-08] 판정·그리기=src/ui-onboard.ts(obModel·renderOnboardV2) — 기본 묶음 문구는 옛 코드 그대로 옮김 · 3트랙 묶음 추가
     // 기본지침도 언어 전환 hold(계약 카드와 동일 원리) — 편집 중 언어가 바뀌면 보던 언어 화면 유지, 저장은 보던 슬롯으로.
     safe(function(){
     const langChangedB = renderedLangB !== null && d.lang && d.lang !== renderedLangB;

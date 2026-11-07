@@ -233,7 +233,10 @@ ok((ext.match(/reportCardDirty\(/g) || []).length >= 10, "2차2 — 웹뷰가 �
 ok(/id="revertB"/.test(ext) && /\$\("revertB"\)\.addEventListener/.test(ext) && /baseDirty = \{\};/.test(ext), "2차3 — 기본 원칙 되돌리기 신설('저장 또는 되돌리기' 안내가 거짓이 되지 않게)");
 ok(/cardNoticeKind === "warn"\) \{ try \{ gotoEl\(n\); \}/.test(ext), "2차3 — 차단 안내로 이동(gotoEl 경유 — 패널 재편 후 다른 패널에서도 안내 가시)");
 ok(/\$\("flowImplRules"\)\.innerHTML=ccCard\?/.test(ext) && /\$\("flowImplMono"\)\.textContent=ccCard\?/.test(ext) && /\$\("baseTransmitTo"\)\.textContent=ccCard\?/.test(ext), "지적4 — 흐름도·단계원칙 라벨도 카드 슬롯(ccCard) 권위로 통일");
-ok(/const vOn = !!\(vmEffOb && vmEffOb!=="off"\);/.test(ext) && !/holdC \? !!\(appVM && appVM!=="off"\)/.test(ext), "지적4 — 온보딩은 런타임 단일 권위(옛 appVM 혼합 제거)");
+{ // [처음 설정 2026-11-08] 시작 안내 판정은 src/ui-onboard.ts obModel 로 옮김 — 같은 성질(현재 운용 모드의 실효 스위치만 · 화면 초안 appVM 혼합 없음)을 그 파일에서 본다
+  const obSrc = fs.readFileSync(path.join(__dirname, "..", "src", "ui-onboard.ts"), "utf8");
+  ok(/const vmEff = d && d\.contract \? \(cc \? d\.contract\.codexVerifyMode : d\.contract\.verifyMode\) : null;/.test(obSrc) && /const vOn = !!\(vmEff && vmEff !== "off"\);/.test(obSrc) && !/appVM/.test(obSrc) && !/holdC \? !!\(appVM && appVM!=="off"\)/.test(ext), "지적4 — 온보딩은 런타임 단일 권위(옛 appVM 혼합 제거)");
+}
 
 console.log("[7] cardMachine 순수 상태기 실행 반례(ⓕ·ⓖ)");
 const mBeg = ext.indexOf("function cardMachine()"), mEnd = ext.indexOf("// [P9V-CARD-END]");

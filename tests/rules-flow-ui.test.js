@@ -193,7 +193,9 @@ t("안내 새탭 — 브릿지 판독 실패면 회사를 지어내지 않고 '�
 // ── 구조 — 화면 요소·배선·문구 ──
 t("한눈에 보기: 줄 머리표(구현·검증/수칙=2·3트랙 공통 · 정찰=3트랙만) · 수칙 줄 요소 · 새탭 버튼 배선 · 고급설정 제목·쓰는 곳 줄", () => {
   assert.ok(SRC.includes('<div class="rfmap" id="rulesMap">') && MAP_IDS.filter((id) => !["scUse", "dsUse"].includes(id)).every((id) => SRC.includes('id="' + id + '"')), "수칙 줄 요소");
-  assert.ok((SRC.match(/t\("2·3트랙 공통", "2- and 3-track"\)/g) || []).length === 2 && SRC.includes('t("3트랙만", "3-track only")'), "머리표");
+  // 세는 범위=검증 설정 '한눈에 보기' 줄(vsGlanceFold) — 같은 머리표를 쓰는 다른 자리(2026-11-08 처음 설정 묶음 머리)는 이 줄의 머리표가 아니다
+  const glance = SRC.slice(SRC.indexOf('<details id="vsGlanceFold">'), SRC.indexOf("</details>", SRC.indexOf('<details id="vsGlanceFold">')));
+  assert.ok(glance.length > 100 && (glance.match(/t\("2·3트랙 공통", "2- and 3-track"\)/g) || []).length === 2 && glance.includes('t("3트랙만", "3-track only")'), "머리표");
   assert.ok(SRC.includes('vscode.postMessage({type:"openRulesFlowGuide"})') && SRC.includes('if (m?.type === "openRulesFlowGuide") openRulesFlowGuide();'), "새탭 배선");
   assert.ok(!SRC.includes("정찰(3트랙) 고급 단계용") && SRC.includes('id="scUse"') && SRC.includes('id="dsUse"'), "고급설정 제목·쓰는 곳 줄");
   assert.ok(SRC.includes("safe(function(){ renderRulesMap(d); });"), "렌더 배선");

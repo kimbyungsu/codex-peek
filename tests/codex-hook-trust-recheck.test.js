@@ -150,14 +150,16 @@ t("대시보드 경보 줄 — 노랑 '훅 확인 중'은 근거 의심으로 �
 });
 
 t("대시보드 단계표 — 확인 중이면 '강제 훅 확인 중(최대 90초) — 끝나기 전엔 보장 안 됨 · 기다린 뒤 질문', 확인 안 됨이면 종전 '미확인' — 컴파일 산출물 실행", () => {
-  const i = src.indexOf('    safe(function(){\n      const ob=$("onboard");');
-  const j = src.indexOf("\n    // 기본지침도 언어 전환 hold", i);
-  assert.ok(i > 0 && j > i, "단계표 조각");
+  // [처음 설정 2026-11-08] 단계표는 src/ui-onboard.ts(renderOnboardV2)로 옮김 — 빌드된 그 함수를 같은 대역 위에서 실행(확인 내용은 종전 그대로)
+  const OB = require(path.join(ROOT, "out", "ui-onboard.js"));
+  assert.ok(typeof OB.renderOnboardV2 === "function" && src.includes("safe(function(){ renderOnboardV2(d); });"), "단계표 함수 · 화면 코드가 그 함수를 부름");
   const run = (checking) => {
     const els = {};
-    const $ = (id) => (els[id] = els[id] || mkEl("div"));
+    global.$ = (id) => (els[id] = els[id] || mkEl("div"));
+    global.T = (ko) => ko;
+    global.document = { createElement: mkEl };
     const d = { contract: { harnessMode: "codex-codex", codexVerifyMode: "always" }, codexReady: true, linkedId: "v", implementerId: "i", codexHookReady: false, codexHookChecking: checking, onboardDismissed: true };
-    new Function("document", "$", "T", "d", "safe", src.slice(i, j))({ createElement: mkEl }, $, (ko) => ko, d, (f) => f());
+    OB.renderOnboardV2(d);
     return els.ob4 ? els.ob4.innerHTML : "";
   };
   const a = run(true), b = run(false);

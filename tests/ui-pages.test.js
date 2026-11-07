@@ -94,8 +94,10 @@ console.log("[5] 세션·지도·통계 머리");
   ok(src.includes('<p class="pgsub" id="cwsLabel">'), "세션 화면 설명 줄은 옛 칸(cwsLabel) 그대로 — 스크립트가 연결 위치를 채움");
   const c = P.uiPagesCss();
   ok(/\.pghead h1\{margin:0;font-size:24px;line-height:32px;font-weight:600/.test(c) && /\.pghead \.pgsub\{[^}]*color:var\(--u-fg2\)/.test(c), "머리 글자: 제목 24/32 · 설명은 보조 글자색");
-  const inj = src.indexOf("${uiAdvCss()}\n  ${uiPagesCss()}\n</style></head>");
-  ok(inj > 0 && count(src, "${uiPagesCss()}") === 1, "머리 CSS 는 설정 탭 CSS 다음, </style> 바로 앞에 한 번");
+  // 순서만 본다(묶음 6과 같은 방식 — 화면 CSS 가 하나 더해질 때마다 시험을 고치지 않게 · 2026-11-08 처음 설정 CSS 가 뒤에 붙음)
+  const inj = src.indexOf("${uiAdvCss()}\n  ${uiPagesCss()}\n"), endCss = src.indexOf("</style></head>", inj);
+  const between = inj > 0 && endCss > inj ? src.slice(inj + "${uiAdvCss()}\n  ${uiPagesCss()}\n".length, endCss) : "x";
+  ok(inj > 0 && count(src, "${uiPagesCss()}") === 1 && /^(\s*\$\{ui[A-Za-z]+Css\(\)\}\n)*$/.test(between), "머리 CSS 는 설정 탭 CSS 바로 다음에 한 번 · </style> 까지는 화면 CSS 주입 줄만");
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

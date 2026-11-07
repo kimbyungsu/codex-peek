@@ -31,11 +31,14 @@ ok(!/data-tab="main"/.test(src) && !src.includes('id="tab-main"'), "구 main 탭
   ok(aside.includes('id="ovNavBadge"') && aside.includes('id="vNavBadge"'), "개요 결정 수·검증 회차 배지 자리");
 }
 {
-  // 전역부 계약 — 경보 배너·온보딩은 어느 패널이 활성이어도 보인다(패널 뒤로 숨는 사고 방지)
+  // 전역부 계약 — 경보 배너는 어느 패널이 활성이어도 보인다(패널 뒤로 숨는 사고 방지)
+  // [처음 설정 — 사용자 승인 2026-11-08 '개요 맨 위만'] 시작 안내는 개요 안(제목 바로 아래)으로 — 다른 화면에서는 메뉴 '개요' 숫자가 남은 설정 수를 알린다
   const firstPanel = src.indexOf('id="tab-overview"');
   const shellStart = src.indexOf('<main class="shell">');
   const globalPart = src.slice(shellStart, firstPanel);
-  ok(globalPart.includes('id="integrityBanner"') && globalPart.includes('id="onboard"'), "경보 배너·온보딩은 패널 밖 전역부");
+  ok(globalPart.includes('id="integrityBanner"') && !globalPart.includes('id="onboard"'), "경보 배너는 패널 밖 전역부 · 시작 안내는 전역부에 없음");
+  const ovPart = src.slice(firstPanel, src.indexOf('id="tab-verify"'));
+  ok(ovPart.indexOf('id="onboard"') > ovPart.indexOf('id="ovHeadline"') && ovPart.indexOf('id="onboard"') < ovPart.indexOf('id="ovCardsSec"'), "시작 안내는 개요 제목 바로 아래 · 정할 것 카드 위");
 }
 ok(src.includes(".app{display:grid;grid-template-columns:200px minmax(0,1fr)"), "그리드 골격");
 ok(src.includes(".app.rail{grid-template-columns:58px"), "접힘 레일 폭");

@@ -320,7 +320,10 @@ console.log("[6] 뜻 있는 색 — 판정 칩 고정·상태 색·그래프 색
   ok(/body\{[^}]*--chPass:var\(--vscode-charts-green,#89d185\);--chNotes:var\(--vscode-charts-yellow,#d7ba7d\);--chHold:var\(--vscode-charts-orange,#d18616\);--chFail:var\(--vscode-charts-red,#f14c4c\)/.test(src), "VS Code 따라가기는 body 에서 뜬 편집기 그래프 색(판정 색 고정 결정 2026-08-17)");
   const rs = src.slice(src.indexOf("function renderStats("), src.indexOf("function renderTokens("));
   ok(rs.length > 100 && ["--chPass", "--chNotes", "--chHold", "--chFail"].every((v) => rs.includes("var(" + v + ")")) && !/var\(--vscode-charts-(green|yellow|orange|red)[,)]/.test(rs), "판정 그래프는 --ch* 만 사용");
-  ok(src.includes("@media (prefers-reduced-motion: reduce){.attnpulse{animation:none}}") && src.includes(".onboard.incomplete{animation:none}"), "움직임 줄이기 설정 유지");
+  ok(src.includes("@media (prefers-reduced-motion: reduce){.attnpulse{animation:none}}"), "움직임 줄이기 설정 유지");
+  // [처음 설정 2026-11-08] 옛 주황 깜빡임(obpulse)을 없앴다 — 시작 안내는 개요 상자 틀로 깜빡이지 않는다(움직임 줄이기 규칙도 필요 없음)
+  const obCss = fs.readFileSync(path.join(__dirname, "..", "src", "ui-onboard.ts"), "utf8");
+  ok(!src.includes("obpulse") && !/animation/.test(obCss.slice(obCss.indexOf("export function uiOnboardCss"))), "시작 안내 깜빡임 없음");
 }
 
 console.log("[7] 옛 테마 잔재·글자 크기 다섯 단계");

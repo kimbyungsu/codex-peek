@@ -8,6 +8,7 @@ declare function T(ko: string, en: string): string;
 declare function el(tag: string, cls?: string | null, text?: string | null): any;
 declare function $(id: string): any;
 declare function decideActs(d: any): any[];
+declare function obModel(d: any): any;
 declare function vGoRound(camp: string | null, no: number | null): void;
 declare function lblVM(vm: string): string;
 declare function gotoEl(t: any): void;
@@ -77,6 +78,8 @@ export function uiVerdictChip(v: string | null): any {
 export function renderOverviewV2(d: any): void {
   const acts = decideActs(d);
   let tot = 0; acts.forEach((a: any) => { tot += a.n; });
+  // [처음 설정 2026-11-08] 남은 처음 설정 수 — 시작 안내와 같은 판정(obModel) · 다 끝났으면 0
+  let obLeft = 0; try { if (typeof obModel === "function") { const om = obModel(d); obLeft = om && !om.allDone ? om.remaining : 0; } } catch (e) { obLeft = 0; }
   const cc = !!(d.contract && d.contract.harnessMode === "codex-codex");
   const vm = d.contract ? ((cc ? d.contract.codexVerifyMode : d.contract.verifyMode) || "off") : null;
   const cap = d.contract ? Number(cc ? d.contract.codexVerifyBudget : d.contract.verifyBudget) : NaN;
@@ -85,10 +88,10 @@ export function renderOverviewV2(d: any): void {
   // 읽기 전용 요약(화면 읽기 도구용 · 옛 칸 이름 유지)
   const sv = $("ovVerify"); if (sv) sv.textContent = run ? (live.round > 0 ? T("진행 중 · 회차 ", "running · round ") + live.round : T("진행 중", "running")) : (live ? String(live.label || live.key) : (vm === null ? "–" : (vm === "off" ? T("꺼짐", "off") : T("대기 · ", "idle · ") + lblVM(vm))));
   const sd = $("ovDecide"); if (sd) sd.textContent = String(tot);
-  const nb = $("ovNavBadge"); if (nb) { nb.textContent = String(tot); nb.style.display = tot ? "" : "none"; }
+  const nb = $("ovNavBadge"); if (nb) { nb.textContent = String(tot + obLeft); nb.style.display = tot + obLeft ? "" : "none"; } // 메뉴 숫자=정할 것+남은 처음 설정(다른 화면에서도 보임)
   // 검증 배지: '회차 N/상한' — 상한은 계약의 실효 숫자(0=무제한이면 분모 생략) · 끝난 검증에는 붙이지 않는다
   const vb = $("vNavBadge"); if (vb) { if (live) { vb.textContent = live.round > 0 ? T("회차 ", "rd ") + String(live.round) + (Number.isFinite(cap) && cap >= 1 ? "/" + cap : "") : (live.key === "selecting" ? T("선별", "sel") : T("준비", "prep")); vb.style.display = ""; } else vb.style.display = "none"; }
-  ovHeadline(d, vm, cap, live, tot);
+  ovHeadline(d, vm, cap, live, tot, obLeft);
   ovCards(d, acts);
   ovRecentRows(d);
   ovProjectRows(d);
@@ -101,12 +104,14 @@ export function liveRunning(live: any): boolean {
   return !!live && ["claude", "selecting", "codex-req", "codex-gen", "rejudge"].indexOf(live.key) >= 0;
 }
 
-export function ovHeadline(d: any, vm: string | null, cap: number, live: any, tot: number): void {
+export function ovHeadline(d: any, vm: string | null, cap: number, live: any, tot: number, obLeft?: number): void {
   const h = $("ovHeadline"), s = $("ovSubline"); if (!h || !s) return;
   const run = liveRunning(live);
   const rnd = live && live.round > 0 ? T(" · 회차 ", " · round ") + live.round + (Number.isFinite(cap) && cap >= 1 ? "/" + cap : "") : "";
   let head: string;
-  if (tot > 0) head = T("정할 것이 " + tot + "건 있어요", tot === 1 ? "1 thing needs your call" : tot + " things need your call");
+  const ob = Number(obLeft) || 0; // 남은 처음 설정 — 있으면 제목이 먼저 말한다(정할 것은 아래 카드·부제에서)
+  if (ob > 0) head = T("처음 설정이 " + ob + "개 남았어요", ob === 1 ? "1 setup step left" : ob + " setup steps left");
+  else if (tot > 0) head = T("정할 것이 " + tot + "건 있어요", tot === 1 ? "1 thing needs your call" : tot + " things need your call");
   else if (vm === "off" && !run) head = T("검증이 꺼져 있어요", "Verification is off");
   else head = T("지금 조치할 것이 없어요", "Nothing needs you right now");
   let sub: string, tone = "";
@@ -122,7 +127,9 @@ export function ovHeadline(d: any, vm: string | null, cap: number, live: any, to
       : live.key === "cap-settled" ? T("검증 상한에 닿아 자동 정리로 마쳤어요(통과 아님)", "Reached the verification cap — wrapped up automatically (not a pass)")
       : live.key === "incomplete" ? T("검증이 끝나지 않았어요(검증 미완)", "Verification did not complete (unverified)")
       : String(live.label || live.key)) + rnd;
-  } else if (tot > 0) sub = T("아래에서 정하시면 이어서 진행돼요.", "Decide below and work continues.");
+  } else if (ob > 0) sub = (d && d.contract && d.contract.scoutMode === "on" ? T("끝내면 매 턴 자동 검증과 프로젝트 지도 자동 보강이 돌아요.", "Once done, every turn is verified and the project map is enriched automatically.") : T("끝내면 매 턴 자동 검증이 돌아요.", "Once done, every turn is verified automatically."))
+    + (tot > 0 ? T(" 정할 것도 " + tot + "건 있어요.", " " + tot + " more to decide.") : "");
+  else if (tot > 0) sub = T("아래에서 정하시면 이어서 진행돼요.", "Decide below and work continues.");
   else if (vm === "off") sub = T("이 프로젝트는 지금 검증 없이 돌아가요. 조치할 것도 없어요.", "This project runs without verification right now. Nothing to do.");
   else {
     const rows = d.recentVerifs && Array.isArray(d.recentVerifs.rows) ? d.recentVerifs.rows : [];

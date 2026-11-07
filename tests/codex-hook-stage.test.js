@@ -232,14 +232,16 @@ t("경보 — 확인 전=경보 줄 없음(있던 빨강도 지움 · 한 줄은
 
 const mkEl = (tag) => ({ tag, children: [], style: {}, attrs: {}, textContent: "", className: "", innerHTML: "", appendChild(c) { this.children.push(c); return c; }, setAttribute(k, v) { this.attrs[k] = v; } });
 t("대시보드 단계표 4단계 — 확인 전이면 '설치됨 — 확인 전 · <설치 시각·연결된 대화 날짜 한 줄>'(판정→상태→화면 연결) · 완료로 승인하지 않음 · 설치 버튼·설치 안내 없음 · 미확인은 종전 그대로", () => {
-  const i = src.indexOf('    safe(function(){\n      const ob=$("onboard");');
-  const j = src.indexOf("\n    // 기본지침도 언어 전환 hold", i);
-  assert.ok(i > 0 && j > i, "단계표 조각");
+  // [처음 설정 2026-11-08] 단계표는 src/ui-onboard.ts(renderOnboardV2)로 옮김 — 빌드된 그 함수를 같은 대역 위에서 실행(확인 내용은 종전 그대로)
+  const OB = require(path.join(ROOT, "out", "ui-onboard.js"));
+  assert.ok(typeof OB.renderOnboardV2 === "function" && src.includes("safe(function(){ renderOnboardV2(d); });"), "단계표 함수 · 화면 코드가 그 함수를 부름");
   const run = (reason, note) => {
     const els = {};
-    const $ = (id) => (els[id] = els[id] || mkEl("div"));
+    global.$ = (id) => (els[id] = els[id] || mkEl("div"));
+    global.T = (ko) => ko;
+    global.document = { createElement: mkEl };
     const d = { contract: { harnessMode: "codex-codex", codexVerifyMode: "always" }, codexReady: true, linkedId: "v", implementerId: "i", codexHookReady: false, codexHookReason: reason, codexHookChecking: false, onboardDismissed: true, codexHookNote: note || null };
-    new Function("document", "$", "T", "d", "safe", src.slice(i, j))({ createElement: mkEl }, $, (ko) => ko, d, (f) => f());
+    OB.renderOnboardV2(d);
     return { ob4: els.ob4, title: els.obTitle ? els.obTitle.textContent : "" };
   };
   // 판정(확장 산출물)이 만든 상태 → 상태 푸시의 한 줄 함수 → 단계표: 설치 시각·연결된 대화 날짜가 실제로 보임

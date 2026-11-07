@@ -95,7 +95,10 @@ ok(/codexHookMigrationStatus\(\)/.test(ext) && /offerCodexHookMigration\(extensi
 ok(/소유 표식이 없어 자동으로 바꾸지 않습니다/.test(ext) && /no ownership marker/.test(ext), "소유 표식 없으면 자동 교체 금지(타 설치 경로 보호·한/영)");
 ok(/다시 신뢰한 뒤 창을 리로드하세요/.test(ext) && /re-trust the hooks/.test(ext), "마이그레이션 후 재신뢰+리로드 안내(한/영)");
 ok(/사용자 훅\(hooks\.json\)이 등록돼 있지만/.test(ext) && /user hooks \(hooks\.json\) are registered/.test(ext), "경고 주어를 실제 실행 권위(사용자 hooks.json)로 정정(P-5 머리 항목·한/영)");
-ok(/Codex 훅 설치·훅 전부 신뢰·창 리로드/.test(ext) && /trust all of them, reload the window/.test(ext), "온보딩 힌트에 창 리로드 단계 명시(문구 정정 ⑤·한/영 · 2026-10-10 플러그인 설치 문구 제거)");
+{ // [처음 설정 2026-11-08] 시작 안내 문구는 src/ui-onboard.ts 로 그대로 옮김 — 그 파일에서 본다
+  const obSrc = fs.readFileSync(path.join(ROOT, "src", "ui-onboard.ts"), "utf8");
+  ok(/Codex 훅 설치·훅 전부 신뢰·창 리로드/.test(obSrc) && /trust all of them, reload the window/.test(obSrc), "온보딩 힌트에 창 리로드 단계 명시(문구 정정 ⑤·한/영 · 2026-10-10 플러그인 설치 문구 제거)");
+}
 // [2026-08-26 부팅 오경고 봉합 — 사용자 실보고: 창 로드·리로드마다 안내 2종 반복]
 ok(/if\(auto\)\{const ws0=dashboardWorkspace\(\);if\(!\(ws0&&loadContract\(ws0\)\.harnessMode==="codex-codex"\)\)\{codexHookOfferGate\.silentAutoFail\(\);return;\}\}/.test(ext), "①부팅 자동 제안은 C-C 프로젝트 한정 — Claude↔Codex 사용자에게 매 창 설치 권유 금지(게이트 auto는 되돌림·명시 진입 무영향)");
 ok(!/codexPeekPluginState|runCodexPluginCommand|queryFailed|"plugin","list"|"plugin","add"|"marketplace","add"/.test(ext) && /if\(uh\.unreadable\)\{\s*\n\s*if\(auto\)\{codexHookOfferGate\.silentAutoFail\(\);return;\}/.test(ext) && /설치 여부를 판정할 수 없어 파일을 바꾸지 않습니다/.test(ext) && /cannot tell whether hooks are installed, so the file was not changed/.test(ext), "②[2026-10-10] 플러그인 조회·설치 의존 없음(옛 확장 폴더를 가리키는 등록 때문에 흐름이 멈추던 결함) — 사용자 훅 파일 판독 불가=자동은 조용 후퇴·명시는 정직 안내(한/영)");

@@ -10,6 +10,9 @@
 //   [4]에서 목록의 모든 항목을 하나씩 지워 이 시험이 잡는지 직접 확인한다.
 // 호스트가 계산해 보내는 값(숫자·상태·장부에서 읽은 글)은 화면 코드에 적힌 글자가 아니라 여기서 보지 않는다 — 그 칸(id)은
 // ui-inventory 가, 값은 각 화면 기능 시험이 본다.
+// 목록 고친 이력:
+// - 2026-11-08 처음 설정 개편(사용자 승인 시안 A·B): 옛 시작 안내 제목 '시작하기 — 3가지면/4가지면 매 턴 자동 검증' 두 글자를 '처음 설정'으로 바꿈
+//   (단계 문구는 그대로 src/ui-onboard.ts 로 옮김 — 사라진 것은 이 두 제목뿐임을 이 시험이 확인). 같이 지도 준비 멈춤 안내·처음 설정의 새 글자를 목록에 넣음(1,579→1,651).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -70,7 +73,7 @@ console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
   ok(markupAll.length === 326, `마크업 목록은 326개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1579, `화면 코드 목록은 1579개(지금 ${fixed.code.texts.length})`);
+  ok(fixed.code.texts.length === 1651, `화면 코드 목록은 1651개(지금 ${fixed.code.texts.length})`);
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "다섯 화면 모두 목록에 있음");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;

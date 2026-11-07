@@ -58,14 +58,15 @@ console.log("[2] 배선 — 화면 상태 계산");
 
 console.log("[3] 시작하기 — 산출물 화면 코드 실제 실행");
 {
-  const i = outSrc.indexOf('    safe(function(){\n      const ob=$("onboard");');
-  const j = outSrc.indexOf("\n    // 기본지침도 언어 전환 hold", i);
-  ok(i > 0 && j > i, "(전제) 시작하기 조각 추출");
-  const seg = outSrc.slice(i, j);
+  // [처음 설정 2026-11-08] 시작 안내는 src/ui-onboard.ts(renderOnboardV2)로 옮김 — 빌드된 그 함수를 같은 대역 위에서 실행(확인 내용은 종전 그대로)
+  const OB = require(path.join(ROOT, "out", "ui-onboard.js"));
+  ok(typeof OB.renderOnboardV2 === "function" && outSrc.includes("safe(function(){ renderOnboardV2(d); });"), "(전제) 시작 안내 함수 · 화면 코드가 그 함수를 부름");
   const run = (d, en) => {
     const els = {};
-    const $ = (id) => (els[id] = els[id] || mkEl("div"));
-    new Function("document", "$", "T", "d", "safe", seg)({ createElement: mkEl }, $, (ko, e) => (en ? e : ko), d, (f) => f());
+    global.$ = (id) => (els[id] = els[id] || mkEl("div"));
+    global.T = (ko, e) => (en ? e : ko);
+    global.document = { createElement: mkEl };
+    OB.renderOnboardV2(d);
     return els;
   };
   const base = { contract: { harnessMode: "claude-codex", verifyMode: "always" }, codexReady: true, linkedId: "019ef940-60b7-7f51-a8a7-ed4b041e3ab7", onboardDismissed: false };
@@ -83,7 +84,7 @@ console.log("[3] 시작하기 — 산출물 화면 코드 실제 실행");
   const c = run({ ...base, onboardDismissed: true, linkedSessionInfo: { id: base.linkedId, found: false, lastUsedTs: null } });
   ok(c.obMain.style.display === "" && c.obReopen.style.display === "none", "★시작하기를 꺼 뒀어도 대화 파일이 없으면 다시 펼쳐짐");
   const c2 = run({ ...base, onboardDismissed: true, linkedSessionInfo: { id: base.linkedId, found: true, lastUsedTs: TS } });
-  ok(c2.obMain.style.display === "none" && c2.obReopen.style.display === "", "다 됐고 꺼 뒀으면 '다시 보기' 링크만(종전)");
+  ok(c2.onboard.style.display === "none" && c2.obMain.style.display === "none" && c2.obReopen.style.display === "none", "다 됐고 꺼 뒀으면 상자 전체가 숨음(다시 보기는 설정 → 화면 — 사용자 승인 2026-11-08 '끝나면 사라짐 · 개요에만')");
   // 아직 다 안 됨(검증 꺼짐) + 파일 있음
   const e = run({ ...base, contract: { harnessMode: "claude-codex", verifyMode: "off" }, linkedSessionInfo: { id: base.linkedId, found: true, lastUsedTs: TS } });
   ok(/obstep done/.test(e.ob2.className) && e.ob2.innerHTML.includes("Codex 세션 연결됨 · 마지막 사용 " + dt), "단계표에도 마지막 사용 날짜 (" + e.ob2.innerHTML.slice(0, 90) + ")");
