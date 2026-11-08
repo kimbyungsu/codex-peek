@@ -242,6 +242,7 @@ interface BridgeState {
   scope: ScopeState | null; // 범위 장부(L0) 후보 — scoutMode=on(3트랙)일 때만 계산(advisory·로컬 git만·외부전송 0). null=2트랙
   scoutMaps: ScoutMapsView | null; // 영향지도 게시판 — 러너가 브릿지 홈 scouts/에 보관한 지도 목록+최신 본문(3트랙에서만). null=2트랙
   scoutMapStale: number | null;    // 낡은 지도 배지 — 지도 이후 변경 신호 수(seed 변경+새 커밋+작업트리 — 브릿지 scoutMapStatus 정합·판단 불가면 null·경고 아님)
+  scoutMapStaleParts: ScoutMapStaleParts | null; // 위 합계의 종류별 건수(정찰 카드 '그 뒤 바뀐 것')
   scoutLive: { arm: string; startedAt: string } | null; // 지도 생성중(러너 실행 동안만 — TTL로 잔존 걸러냄)
   scoutAuto: ScoutAutoView | null; // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록(결과 없음 연속 횟수·마지막 전달·최근 정찰 턴) — 3트랙에서만. null=2트랙·판독 실패
   deepseek: { hasKey: boolean; masked: string; model: string }; // 고급설정 탭 표시용 — 키 원문은 절대 웹뷰로 안 보냄(마스킹만)
@@ -3264,6 +3265,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
   const pref: any = prefState.pref;
   const scope = readScopeState(ws);       // 3트랙 변경 감지(내부에서 scoutMode 확인·캐시)
   const scoutMaps = readScoutMaps(ws);    // 3트랙 지도 게시판(읽기 전용)
+  const staleParts = computeScoutMapStaleParts(ws, scope, scoutMaps); // 낡음 합계와 종류별 건수를 한 번에(git 호출 한 번)
   const dsView = readDeepseekView();      // 고급설정 표시 + 사용량 카드 '지금 설정' 둘 다 쓰므로 한 번만 읽는다
   const scoutCodexPrefs = readScoutCodexPrefsExt(); // 위와 같은 이유(중복 파일 판독 방지)
 
@@ -3509,7 +3511,8 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     projectStats: readProjectStats(),   // 프로젝트별 비교(전체 폴더 28일)
     scope,                              // 범위 장부 후보(3트랙에서만 — 내부에서 scoutMode 확인·캐시)
     scoutMaps,                          // 영향지도 게시판(3트랙에서만 — 러너가 보관한 지도 읽기 전용)
-    scoutMapStale: computeScoutMapStale(ws, scope, scoutMaps), // 낡은 지도 배지 — 최신 지도 생성 후 더 바뀐 seed 파일 수(경고 아님·게시판 표기)
+    scoutMapStale: staleParts ? staleParts.total : null, // 낡은 지도 배지 — 최신 지도 생성 후 더 바뀐 seed 파일 수(경고 아님·게시판 표기)
+    scoutMapStaleParts: staleParts, // [AUTO-LIVENESS §5-6 목업 대조] 정찰 카드 '그 뒤 바뀐 것'의 종류별 건수(지도가 본 파일 · 새 커밋 · 작업 중인 파일)
     scoutLive: readScoutLive(ws),       // 지도 생성중 신호(러너 실행 동안만 — 카드 '지금:'과 상태바 라벨)
     scoutAuto: readScoutAutoExt(ws),    // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록(3트랙에서만)
     scoutTarget: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const r = scoutTargetFor(ws); const dr = detectScoutTargetDriftExt(r.repo, ws); return { repo: r.repo, differs: normWs(r.repo) !== normWs(ws), invalid: r.source === "ws-fallback-invalid", configured: r.source === "contract" || r.source === "contract-other-lang", inherited: r.source === "contract-other-lang", drift: dr.drift ? { repo: dr.repo as string, sample: dr.sample || 0, agree: dr.agree || 0 } : null }; } catch { return null; } })(),
@@ -3604,7 +3607,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
           unattributedDeferred: counts9.unattributed || 0,
           deferredSt: ds9.st,
           // [PERF-UI-RULES-FIXES §5 (다)] 실행기가 남긴 '지금 멈춤 상태'(작업 기록을 바꾸지 않는 시작 단계 멈춤 포함) — 경보와 같은 사실을 카드가 보인다
-          stop: (() => { try { const st9 = typeof ME9.readEnrichStop === "function" ? ME9.readEnrichStop(repo9, ws) : null; return st9 && st9.reason ? { reason: String(st9.reason).slice(0, 120), since: String(st9.since || ""), ...(st9.waiting === true ? { waiting: true, runs: Number(st9.runs) || 1, issued: st9.issued === true, openWaitMs: Number(st9.openWaitMs) || 0 } : {}) } : null; } catch { return null; } })(), // [AUTO-LIVENESS §3-5] 기다림이면 실행 수·1시간 경고 여부·쌓인 시간
+          stop: (() => { try { const st9 = typeof ME9.readEnrichStop === "function" ? ME9.readEnrichStop(repo9, ws) : null; return st9 && st9.reason ? { reason: String(st9.reason).slice(0, 120), since: String(st9.since || ""), ...(st9.waiting === true ? { waiting: true, runs: Number(st9.runs) || 1, issued: st9.issued === true, openWaitMs: Number(st9.openWaitMs) || 0, prep: enrichWaitPrepView(repo9, String(st9.since || "")) } : {}) } : null; } catch { return null; } })(), // [AUTO-LIVENESS §3-5] 기다림이면 실행 수·1시간 경고 여부·쌓인 시간 · 기다림 뒤 지도 준비가 다시 돌았는지(목업 대조)
           queuePending: (() => { try { const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js")); return fs.existsSync(MB9.queueFileFor(repo9)); } catch { return false; } })(),
           // 묶음 2(설계 §3-6): 칸이 모자라 아직 못 보낸 파일(미처리) — 수·예시 2개(화면 표시 안전 규칙)·'자격 없어 기다리는 중' 여부
           carry: (() => { try { const v9 = typeof ME9.carryViewFor === "function" ? ME9.carryViewFor(repo9, job9 && job9.mapId ? job9.mapId : null) : null; return v9 ? { pending: v9.pending, sample: (v9.sample || []).map((p9: string) => safeShowFile(p9)).filter(Boolean), waiting: v9.waiting === true } : null; } catch { return null; } })(),
@@ -3678,7 +3681,14 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
 // bridge/contract-lib.js scoutMapStatus의 신호 3종과 정합(2026-07-10 — 게이트·자동지시는 새 커밋 때문에 stale이라는데
 // 대시보드만 침묵하던 불일치를 Codex가 잡음): ①seed 변경(삭제=변경) ②메타 head 이후 새 커밋 ③seed 밖 dirty(mtime>지도).
 function computeScoutMapStale(ws: string | null, scope: ScopeState | null, maps: ScoutMapsView | null): number | null {
+  const p = computeScoutMapStaleParts(ws, scope, maps);
+  return p ? p.total : null;
+}
+// 낡음 합계 + 종류별 건수(seed=지도가 본 파일 · commits=새 커밋(기준 커밋 소실 포함) · files=작업 중인 파일(비-git 은 바뀐 파일)) — 합계는 종전 계산 그대로
+export type ScoutMapStaleParts = { total: number; seed: number; commits: number; files: number };
+function computeScoutMapStaleParts(ws: string | null, scope: ScopeState | null, maps: ScoutMapsView | null): ScoutMapStaleParts | null {
   try {
+    let pSeed = 0, pCommits = 0, pFiles = 0;
     if (!ws || !maps?.latest?.ts) return null;
     const t = scoutTargetFor(ws).repo; // P1: seed 경로는 정찰 대상 기준(지도가 대상 레포에서 생성됨)
     // seed 기준은 항상 '지도 메타의 seedFiles'(정본 scoutMapStatus 동형) — 현재 작업트리 seeds로 대체하면
@@ -3707,9 +3717,9 @@ function computeScoutMapStale(ws: string | null, scope: ScopeState | null, maps:
             if (st1.size === st0.size && st1.mtimeMs === st0.mtimeMs && hh === seedHashes[s]) continue;
           } catch { /* 지문 비교 실패 → 변경으로 취급(보수) */ }
         }
-        n++;
+        n++; pSeed++;
       }
-      catch { if (hasBaseline && !missingAtMap.has(s)) n++; /* 신형 메타만 '당시 존재 seed 소실'=변경(브릿지 정합 — 구형은 무회귀) */ }
+      catch { if (hasBaseline && !missingAtMap.has(s)) { n++; pSeed++; } /* 신형 메타만 '당시 존재 seed 소실'=변경(브릿지 정합 — 구형은 무회귀) */ }
     }
     const sp = (args: string[]) => require("child_process").spawnSync("git", ["-c", "safe.directory=" + String(t).replace(/\\/g, "/"), "-C", t, ...args], { encoding: "utf8", timeout: 3000, windowsHide: true });
     const isGit = (() => { try { const r = sp(["rev-parse", "--is-inside-work-tree"]); return !r.error && r.status === 0; } catch { return false; } })();
@@ -3719,8 +3729,8 @@ function computeScoutMapStale(ws: string | null, scope: ScopeState | null, maps:
       try {
         const ex = sp(["cat-file", "-e", head + "^{commit}"]);
         if (ex.error) { /* 신호 0 */ }
-        else if (ex.status !== 0) n++; // historyLost
-        else { const r = sp(["rev-list", "--count", head + "..HEAD"]); if (r.status === 0) n += Math.min(parseInt(String(r.stdout).trim(), 10) || 0, 999); }
+        else if (ex.status !== 0) { n++; pCommits++; } // historyLost
+        else { const r = sp(["rev-list", "--count", head + "..HEAD"]); if (r.status === 0) { const c = Math.min(parseInt(String(r.stdout).trim(), 10) || 0, 999); n += c; pCommits += c; } }
       } catch { /* 신호 0 */ }
     }
     if (isGit) {
@@ -3737,8 +3747,8 @@ function computeScoutMapStale(ws: string | null, scope: ScopeState | null, maps:
             if (/[RC]/.test(code)) i++; // 양쪽 열 다 검사(정본 동형 — worktree rename " R" 반례)
             const abs = path.join(t, rel);
             if (seedSet.has(normWs(abs))) continue;
-            if (/D/.test(code)) { n++; continue; }
-            try { if (fs.statSync(abs).mtimeMs > mapAt) n++; } catch { n++; }
+            if (/D/.test(code)) { n++; pFiles++; continue; }
+            try { if (fs.statSync(abs).mtimeMs > mapAt) { n++; pFiles++; } } catch { n++; pFiles++; }
           }
         }
       } catch { /* 신호 0 */ }
@@ -3770,9 +3780,28 @@ function computeScoutMapStale(ws: string | null, scope: ScopeState | null, maps:
       const inv = (maps.latest as { nonGitFiles?: { n: number; complete: boolean } }).nonGitFiles;
       if (inv && inv.complete === true && complete && Number.isFinite(inv.n) && files < inv.n) changed += (inv.n - files);
       if (!complete && changed === 0 && n === 0) return null; // 전수 확인 못 했고 신호도 없음 — 무주장
-      n += changed;
+      n += changed; pFiles += changed;
     }
-    return n;
+    return { total: n, seed: pSeed, commits: pCommits, files: pFiles };
+  } catch { return null; }
+}
+
+// [AUTO-LIVENESS §3-5 목업 대조] 자동 보강이 기다리기 시작한 뒤 지도 준비가 다시 돌았는지 — 지도 준비 상태 파일의 시작 시각만 본다.
+// 누가 시작했는지(창의 자동 깨우기·대화 훅·직접 실행)는 기록에 없으므로 화면은 '다시 돌았다'는 사실만 말한다. 기다림 시작 전 실행·판독 실패=null.
+function enrichWaitPrepView(repo: string, since: string): { at: string; running: boolean } | null {
+  try {
+    const sinceMs = Date.parse(since);
+    if (!Number.isFinite(sinceMs)) return null;
+    const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js"));
+    if (typeof MB9.rsFileFor !== "function") return null; // 옛 브릿지
+    let rsd9: any = null;
+    try { rsd9 = JSON.parse(fs.readFileSync(MB9.rsFileFor(repo), "utf8")); } catch { return null; } // 상태 파일만(대기표 신선도 계산 없이)
+    if (!rsd9 || typeof rsd9 !== "object") return null;
+    const at = typeof rsd9.startedAt === "string" ? rsd9.startedAt : "";
+    const atMs = Date.parse(at);
+    if (!Number.isFinite(atMs) || atMs < sinceMs) return null;
+    const running = rsd9.phase === "running" && typeof MB9.pidState === "function" && MB9.pidState(rsd9.pid) !== "dead";
+    return { at, running };
   } catch { return null; }
 }
 
@@ -8158,9 +8187,9 @@ class Dashboard {
     //   같은 합계에 한 건으로 올리고 지도 담당 줄의 '다시 시도'로 보낸다(접힌 줄은 gotoEl 이 펼침).
     if(d.mapPrep) acts9.push({n:1, tab:"setup", el:"#mapPrepLine", elAlt:"#vsMapFold", attn:true, label:T("지도 준비 멈춤 — 자동 보강이 돌지 못하고 있어요(지도 담당에서 다시 시도)","map preparation stopped — auto-enrichment cannot run (retry under Map roles)")});
     // [AUTO-LIVENESS §3-5] 1시간 넘은 기다림 — 지도 준비 멈춤 항목이 이미 같은 원인을 말하면 겹쳐 올리지 않는다
-    else if(d.enrich&&d.enrich.stop&&d.enrich.stop.waiting&&d.enrich.stop.issued) acts9.push({n:1, tab:"setup", el:"#vsMapFold", attn:true, label:T("자동 보강 결과 없음 1시간+ — 실행이 '대기표 기다림'에서 끝나는 중(지도 담당에서 확인)","auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Map roles)")});
+    else if(d.enrich&&d.enrich.stop&&d.enrich.stop.waiting&&d.enrich.stop.issued) acts9.push({n:1, tab:"setup", el:"#enrichWaitWarn", elAlt:"#vsMapFold", attn:true, label:T("자동 보강 결과 없음 1시간+ — 실행이 '대기표 기다림'에서 끝나는 중(지도 담당에서 확인)","auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Map roles)")});
     // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음(실행 실패·준비 안 됨·결과 못 받음 — 사유를 남긴 건너뛰기는 세지 않음) — 정찰 카드의 경고 상자로 보낸다
-    if(d.scoutAuto&&d.scoutAuto.consecutiveMiss>=2) acts9.push({n:1, tab:"setup", el:"#scoutAutoBox", elAlt:"#vsMapFold", attn:true, label:T("정찰 결과 "+d.scoutAuto.consecutiveMiss+"번 연속 없음 — 정찰 담당 상태 확인","no scout result "+d.scoutAuto.consecutiveMiss+" times in a row — check the scout")});
+    if(d.scoutAuto&&d.scoutAuto.consecutiveMiss>=2) acts9.push({n:1, tab:"setup", el:"#scoutMissWarn", elAlt:"#vsMapFold", attn:true, label:T("정찰 결과 "+d.scoutAuto.consecutiveMiss+"번 연속 없음 — 정찰 담당 상태 확인","no scout result "+d.scoutAuto.consecutiveMiss+" times in a row — check the scout")});
     if(d.envelope&&d.envelope.btn) acts9.push({n:1, tab:"setup", el:"#envCard", label:T("검증 경계(수칙서) 승인 대기","verify-envelope approval pending")}); // el=수칙서 카드 실위치(2026-08-22 실보고 — 탭 상단 오착지 봉합·보관함 두 줄과 동일 계보)
     // [초인종 2026-08-20 사용자 실보고] 수칙서 후보(판단 대기)가 검증 설정 탭 안에만 있어 존재를 알 길이
     // 없었음 — 개요 합산에 편입+해당 위치로 이동(el=교차 패널 스크롤은 gotoEl 경유 규칙).
@@ -9502,6 +9531,7 @@ class Dashboard {
             const jp=en9.job&&en9.job.phase;
             let msg;
             let pl9=null; // 묶음 4(설계 §5-1): 보류 세 줄 — 자료에 새 칸이 있을 때만(없으면 종전 한 줄)
+            let wl9=null; // [AUTO-LIVENESS §3-5 목업 대조] 기다림 — 제목 아래 흐린 설명 줄들 · warn=1시간 넘음(노란 경고 상자)
             const staleR9=!!(d.bridgeStale&&d.bridgeStale.stale); // 옛 판독기(창 미로드)면 어떤 장부든 '손상' 단정 금지 — 재로드 뒤 확정
             const staleMsg9=T("자동 보강: 이 창의 판독기가 이전 판이라 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요","Auto-enrich: this window's reader is the previous version and cannot read the records — reload the window and check again");
             if(en9.consentSt==="damaged") msg=staleR9?staleMsg9:T("자동 보강: 동의 기록을 읽지 못해요 — 손상 여부 확인이 필요해요","Auto-enrich: the consent record could not be read — check for damage");
@@ -9512,7 +9542,10 @@ class Dashboard {
               : T("자동 보강: 작업 기록을 읽지 못해요 — 손상 여부 확인이 필요해요(실행기는 자기 판독으로 계속 시도해요)","Auto-enrich: the job ledger could not be read — check for damage (the runner keeps trying with its own reader)"); // 실행기 spawn 은 damaged 로 막히지 않는다 — 옛 '정지' 문구는 사실이 아니었다(2026-09-19 실사고)
             else if(en9.deferredSt==="damaged") msg=staleR9?staleMsg9:T("자동 보강: 확인 대기 기록을 읽지 못해요 — 손상 여부 확인이 필요해요","Auto-enrich: the verification queue could not be read — check for damage");
             else if(jp==="parked"){ msg=T("자동 보강: 보류됨","Auto-enrich: parked"); pl9=enrichParkLines(en9.job, d.mapReadiness, modeNow, consented);
-              if(en9.stop && en9.stop.waiting) msg+=(en9.stop.issued?T(" · ⚠ 실행이 1시간 넘게 '대기표 기다림'에서 끝나고 있어요"," · ⚠ runs have ended while waiting for a fresh queue for over an hour"):T(" · 대기표 기다림 중"," · waiting for a fresh queue")); // [AUTO-LIVENESS §4-2]
+              if(en9.stop && en9.stop.waiting){ // [AUTO-LIVENESS §4-2] · 목업 대조(묶음 A 3번): 기다림 시작 시각도
+                var pwd9=new Date(en9.stop.since||""), pwT9=isNaN(pwd9.getTime())?"":(pwd9.getMonth()+1)+"/"+pwd9.getDate()+" "+("0"+pwd9.getHours()).slice(-2)+":"+("0"+pwd9.getMinutes()).slice(-2);
+                msg+=(en9.stop.issued?T(" · ⚠ 실행이 1시간 넘게 '대기표 기다림'에서 끝나고 있어요"+(pwT9?"("+pwT9+"부터 결과 없음)":"")," · ⚠ runs have ended while waiting for a fresh queue for over an hour"+(pwT9?" (no results since "+pwT9+")":"")):T(" · 대기표 기다림 중"+(pwT9?"("+pwT9+"부터)":"")," · waiting for a fresh queue"+(pwT9?" (since "+pwT9+")":"")));
+              }
               if(!pl9){ // 자료에 새 칸이 없을 때(방어) — 종전 한 줄 문구 그대로
               msg=T("자동 보강: 보류됨 — ","Auto-enrich: parked — ")+parkReasonText(en9.job.parkedReason, d.mapReadiness)
               +(en9.job.lastFailure?T(" · 마지막 시도: "," · last attempt: ")+failureText(en9.job.lastFailure)+failureAdvice(en9.job.lastFailure):"");
@@ -9523,16 +9556,23 @@ class Dashboard {
               }
             }
             else if(en9.stop && en9.stop.waiting && jp!=="open"){ // [AUTO-LIVENESS §3-5] 기다림 — 결과 아님(작업 단계에 못 닿음 · 1시간 유예). 1시간 + 실행 3번이 넘으면 경고 모양
+              // 목업 대조(묶음 A 1·2번): 제목 한 줄 + 흐린 설명 줄들(기다리는 대상 · 지도 준비가 다시 돌았는지 · 원인 · 마지막 반영) — 1시간 넘으면 노란 경고 상자
               var wsd9=new Date(en9.stop.since||""), wT9=isNaN(wsd9.getTime())?"":(wsd9.getMonth()+1)+"/"+wsd9.getDate()+" "+("0"+wsd9.getHours()).slice(-2)+":"+("0"+wsd9.getMinutes()).slice(-2);
+              var hm9=function(iso){ var t=new Date(iso||""); return isNaN(t.getTime())?"":("0"+t.getHours()).slice(-2)+":"+("0"+t.getMinutes()).slice(-2); };
               msg=(en9.stop.issued
                 ? T("⚠ 자동 보강: 1시간 넘게 결과가 없어요 — 실행이 '대기표 기다림'에서 끝나는 중","⚠ Auto-enrich: no results for over an hour — runs keep ending while waiting for a fresh queue")
                 : T("자동 보강: 대기표 기다림","Auto-enrich: waiting for a fresh queue"))
-                +(wT9?T(" — "+wT9+"부터"," — since "+wT9):"")+T(" · 실행 "," · runs ")+String(en9.stop.runs||1)+T("번","")
-                +T(" (지도 준비가 새 대기표를 써 주기를 기다려요)"," (waiting for map preparation to write a fresh queue)");
+                +(wT9?T(" — "+wT9+"부터"," — since "+wT9):"")+T(" · 실행 "," · runs ")+String(en9.stop.runs||1)+T("번","");
+              wl9={ warn: en9.stop.issued===true, lines: [] };
+              var why9=T("지도 준비가 새 대기표를 써 주기를 기다려요","Waiting for map preparation to write a fresh queue");
+              var pr9=en9.stop.prep, prT9=pr9&&pr9.at?hm9(pr9.at):"";
+              if(prT9) why9+=pr9.running?T(" · 지도 준비가 돌고 있어요("+prT9+" 시작)"," · map preparation is running (started "+prT9+")"):T(" · 기다림 뒤 지도 준비가 다시 돌았어요("+prT9+")"," · map preparation ran again after the wait began ("+prT9+")");
+              wl9.lines.push(why9);
+              if(d.mapPrep) wl9.lines.push(T("원인: 지도 준비가 멈춰 새 대기표를 못 써요 — 위 상자에서 멈춘 이유와 '지도 준비 다시 시도' 결과를 확인해 주세요","Cause: map preparation is stopped and cannot write a fresh queue — check why it stopped and the result of 'Retry map preparation' in the box above")); // 다시 시도로 다 풀리지는 않는다(옛 형식 지도 등 — 검증 1회차 f-6f36b2b9)
               // 반영이 있었던 작업이면 '마지막 반영', 반영 0건으로 끝난 작업이면 '마지막 작업 끝(반영 0건)' — 반영 없는 완료 시각을 반영 시각으로 말하지 않는다(구현 검증 1회차 f-168625ad)
               var lf9=en9.job&&en9.job.finishedAt?new Date(en9.job.finishedAt):null;
               if(lf9&&!isNaN(lf9.getTime())){ var lfT9=(lf9.getMonth()+1)+"/"+lf9.getDate()+" "+("0"+lf9.getHours()).slice(-2)+":"+("0"+lf9.getMinutes()).slice(-2);
-                msg+=((en9.job.applied||0)>0?T(" · 마지막 반영: "," · last applied: ")+lfT9:T(" · 마지막 작업 끝: "," · last job finished: ")+lfT9+T("(반영 0건)"," (0 applied)")); }
+                wl9.lines.push((en9.job.applied||0)>0?T("마지막 반영: "+lfT9+" · 적용 "+String(en9.job.applied)+"건","Last applied: "+lfT9+" · "+String(en9.job.applied)+" applied"):T("마지막 작업 끝: "+lfT9+"(반영 0건)","Last job finished: "+lfT9+" (0 applied)")); }
             }
             else if(en9.stop && en9.stop.reason && jp!=="open"){ // [PERF-UI-RULES-FIXES §5 (다)] 시작 단계 멈춤 — 경보와 같은 사실(종전엔 작업 기록만 봐서 '완료'로 보였다)
               var sinceT9=""; if(en9.stop.since){ var sd9=new Date(en9.stop.since); if(!isNaN(sd9.getTime())) sinceT9=(sd9.getMonth()+1)+"/"+sd9.getDate()+" "+("0"+sd9.getHours()).slice(-2)+":"+("0"+sd9.getMinutes()).slice(-2); }
@@ -9573,6 +9613,12 @@ class Dashboard {
               });
               if(rec9){ const rl=document.createElement("div"); rl.style.cssText="padding-left:10px;color:var(--vscode-descriptionForeground);font-size:12px"; rl.textContent=T("기록: ","Records: ")+rec9.replace(/^ · /,""); det9.appendChild(rl); }
               st9.appendChild(det9);
+            } else if(wl9){ // 기다림 — 제목 한 줄 + 설명 줄(목업 대조) · 1시간 넘으면 지도 준비 멈춤과 같은 노란 경고 상자
+              const wb9=document.createElement("div"); if(wl9.warn){ wb9.className="mpline"; wb9.id="enrichWaitWarn"; }
+              const wh9=document.createElement("div"); if(wl9.warn) wh9.className="mphead"; else wh9.style.cssText="font-weight:600;color:var(--vscode-foreground)";
+              wh9.textContent=msg; wb9.appendChild(wh9);
+              wl9.lines.concat(rec9?[rec9.replace(/^ · /,"")]:[]).forEach(function(t9){ const l9=document.createElement("div"); if(wl9.warn) l9.className="mpwhy"; l9.textContent=t9; wb9.appendChild(l9); });
+              st9.appendChild(wb9);
             } else st9.textContent=msg+rec9;
             const reTitle9=(jp==="parked"&&en9.job&&en9.job.lastFailure&&["response","validation","conversion"].includes(String(en9.job.lastFailure.stage||"")))
               ? T("지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 파일 내용이나 답의 문장은 다시 보내지 않아요.","Re-asks with the machine classification of what was dropped from the previous answer — no file contents or answer sentences are re-sent.") : ""; // 묶음 4(사용자 결정 D4-2 ㄱ)
@@ -9852,7 +9898,7 @@ class Dashboard {
       const box=$("scoutBox"); if(!box || box.style.display==="none") return; // 3트랙 카드가 보일 때만 이어붙임
       const sec=document.createElement("div"); sec.className="rsec"; box.appendChild(sec); // 섹션 카드(디자인 분리 — 2026-07-09 지적 4)
       const add=(txt,cls)=>{const el=document.createElement("div"); el.className=cls||"sbrow"; el.textContent=txt; sec.appendChild(el); return el;};
-      (function(){ const h=add(T("영향지도(정찰 보고) ⚡ AI 호출 — 정찰 AI가 보낸 최근 지도","Impact maps (recon reports) ⚡ AI call — recent maps from the scout AI"),"sbhead"); })();
+      const scoutHead9=add(T("영향지도(정찰 보고) ⚡ AI 호출 — 정찰 AI가 보낸 최근 지도","Impact maps (recon reports) ⚡ AI call — recent maps from the scout AI"),"sbhead"); // 결과 없음 경고 상자가 이 제목 바로 아래로 들어간다(목업 대조)
       safe(function(){
         const det=keyedDetails("mapInfo", T("ⓘ 영향지도가 뭐예요?","ⓘ What is an impact map?"));
         const p=document.createElement("div"); p.className="muted";
@@ -9877,21 +9923,27 @@ class Dashboard {
         const sa=d.scoutAuto; if(!sa) return;
         const wrap=document.createElement("div"); wrap.id="scoutAutoBox"; sec.appendChild(wrap);
         const fmt=(iso)=>{ const t=new Date(iso||""); return isNaN(t.getTime())?"?":(t.getMonth()+1)+"/"+t.getDate()+" "+String(t.getHours()).padStart(2,"0")+":"+String(t.getMinutes()).padStart(2,"0"); };
+        // 실행 실패 사유는 실행기의 내부 열쇠값(timeout 등)으로 기록된다 — 화면에는 말로 옮겨 보이고, 모르는 값은 열쇠값을 드러내지 않는다(목업: '실행 실패(정찰 시간 초과)')
+        const FAIL_WHY={"timeout":["정찰 시간 초과","the scout timed out"],"runner-gone":["정찰 실행이 도중에 끊김","the scout run stopped midway"],"runner-not-started":["정찰 실행이 시작되지 않음","the scout run never started"],
+          "spawn-failed":["정찰 실행을 띄우지 못함","the scout run could not be launched"],"call-failed":["정찰 담당 호출 실패","the call to the scout failed"],"job-record-missing":["정찰 작업 기록이 사라짐","the scout job record went missing"],
+          "cli-missing":["정찰 담당 명령줄을 찾지 못함","the scout CLI was not found"],"not-git":["변경 기록(git)이 없는 폴더","the folder has no change history (git)"],"probe-failed":["정찰 담당 연결 점검 실패","the scout connection check failed"],
+          "provider-unavailable":["정찰 담당을 쓸 수 없음","the scout is unavailable"]};
+        const failWhy=(k)=>{ const v=Object.prototype.hasOwnProperty.call(FAIL_WHY,String(k||""))?FAIL_WHY[k]:null; return v?T(v[0],v[1]):""; };
         const kindTxt=(r)=> r.kind==="delivered" ? T("실행 · 결과 전달","ran · result delivered")+(r.highCount!=null?T(" · 영향 높음 "+r.highCount+"건"," · "+r.highCount+" high-impact"):"")
           : r.kind==="skip" ? T("건너뜀 — 사유 \\""+(r.reason||"")+"\\"","skipped — reason \\""+(r.reason||"")+"\\"")
           : r.kind==="not-ready" ? T("결과 없음(정찰 담당 준비 안 됨"+(r.reason?" · "+r.reason:"")+")","no result (scout not ready"+(r.reason?" · "+r.reason:"")+")")
-          : r.kind==="failed" ? T("결과 없음(실행 실패"+(r.reason?" · "+r.reason:"")+")","no result (run failed"+(r.reason?" · "+r.reason:"")+")")
+          : r.kind==="failed" ? (function(){ const w9=failWhy(r.reason); return T("결과 없음(실행 실패"+(w9?" · "+w9:"")+")","no result (run failed"+(w9?" · "+w9:"")+")"); })()
           : T("결과 없음(결과를 받지 않고 턴이 끝남)","no result (the turn ended without receiving it)");
         const row=(k,v)=>{ const r=document.createElement("div"); r.className="sbrow"; const b=document.createElement("b"); b.textContent=k; r.appendChild(b); r.appendChild(document.createTextNode(" "+v)); wrap.appendChild(r); return r; };
         if(sa.consecutiveMiss>=2){
-          const w=document.createElement("div"); w.className="mpline";
+          const w=document.createElement("div"); w.className="mpline"; w.id="scoutMissWarn";
           const h=document.createElement("div"); h.className="mphead"; h.textContent=T("⚠ 정찰 결과가 "+sa.consecutiveMiss+"번 연속 나오지 않았어요 — 정찰 담당 준비를 확인하세요","⚠ No scout result "+sa.consecutiveMiss+" times in a row — check that the scout is ready"); w.appendChild(h);
           const miss=[]; for(const r of (sa.recent||[])){ if(r.kind==="delivered") break; if(r.kind!=="skip") miss.push(fmt(r.ts)+" "+kindTxt(r)); }
           if(miss.length){ const y=document.createElement("div"); y.className="mpwhy"; y.textContent=miss.slice(0,3).reverse().join(" · "); w.appendChild(y); }
           const b=document.createElement("button"); b.type="button"; b.textContent=T("정찰 담당 설정 열기","Open scout settings");
           b.addEventListener("click",()=>{ const t9=$("scoutArmRow"); if(t9){ gotoEl(t9); flashNode(t9); } }); w.appendChild(b);
           if(sa.lastDelivered){ const l=document.createElement("div"); l.className="mperr"; l.textContent=T("마지막으로 결과를 받은 정찰: "+fmt(sa.lastDelivered.ts),"Last scout whose result was received: "+fmt(sa.lastDelivered.ts)); w.appendChild(l); }
-          wrap.appendChild(w);
+          sec.insertBefore(w, scoutHead9.nextSibling); // 목업 대조: 경고는 카드 제목 바로 아래(설명 접기·플랜 게이트 줄보다 먼저 보이게)
         }
         const eff9=(d.scoutArm&&d.scoutArm.eff)||"self";
         row(T("자동 정찰","Auto scout"), T("코드·설정 파일이 바뀌었는데 정찰 결과가 최신이 아니면 하네스가 돌려요(검증 요청 직전 또는 턴 끝) · 담당: ","When code/config files change and the scout result is not current, the harness runs it (right before verification or at turn end) · scout: ")+armName(eff9));
@@ -9901,8 +9953,13 @@ class Dashboard {
           const dlv=Number.isFinite(gap)&&gap>=-1000&&gap<3600000;
           row(T("마지막 정찰","Last scout"), fmt(lt.ts)+" · "+armName(lt.arm)+(dlv?T(" · 결과 전달됨 · 영향 높음 "+ld.highCount+"건"," · result delivered · "+ld.highCount+" high-impact"):""));
         } else row(T("마지막 정찰","Last scout"), T("아직 없음","none yet"));
+        // 목업 대조: 종류별 건수('새 커밋 1 · 작업 중인 파일 1') — 0인 종류는 뺀다 · 종류별 자료가 없으면(옛 자료) 합계만
+        const sp9=d.scoutMapStaleParts;
+        const spTxt=(sp9&&typeof sp9.total==="number"&&sp9.total===d.scoutMapStale)
+          ? [[sp9.seed,"지도가 본 파일 ","map basis files "],[sp9.commits,"새 커밋 ","new commits "],[sp9.files,"작업 중인 파일 ","files in progress "]].filter(x=>x[0]>0).map(x=>T(x[1]+x[0],x[2]+x[0])).join(" · ")
+          : "";
         if(typeof d.scoutMapStale==="number") row(T("그 뒤 바뀐 것","Changed since"), d.scoutMapStale>0
-          ? T("변경 신호 "+d.scoutMapStale+"건(파일 변경·새 커밋·작업트리) — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요",d.scoutMapStale+" change signal(s) (file edits · new commits · working tree) — runs again on the next turn that changes code/config files")
+          ? (spTxt||T("바뀐 것 "+d.scoutMapStale+"건",d.scoutMapStale+" change(s)"))+T(" — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요"," — runs again on the next turn that changes code/config files")
           : T("없음 — 지금 상태에 맞아요","nothing — it matches the current state"));
         row(T("최근 정찰 턴","Recent scout turns"), (sa.recent||[]).length ? sa.recent.slice(0,3).map(r=>fmt(r.ts)+" "+kindTxt(r)).join(" / ") : T("아직 없음 — 코드·설정 파일이 바뀐 다음 턴부터 여기에 쌓여요","none yet — they appear from the next turn that changes code/config files"));
         row(T("결과 없음","No result"), T("연속 "+sa.consecutiveMiss+"번",sa.consecutiveMiss+" in a row"));

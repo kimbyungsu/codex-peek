@@ -244,10 +244,46 @@ console.log("[9] 화면 — 예정 판정·카드·0회인 이유·할 일 (빌�
   ok(act({ ...base, stop: { reason: "queue-stale", waiting: true, issued: false } }) === "scheduled", "1시간 전 기다림=예정 안내 유지");
   ok(act({ ...base, stop: { reason: "queue-stale", waiting: true, issued: true } }) === true, "1시간 넘은 기다림=경고");
   ok(ext.includes("자동 보강: 대기표 기다림") && ext.includes("1시간 넘게 결과가 없어요") && ext.includes("마지막 반영: "), "지도 카드 기다림 줄(1시간 전 · 1시간 넘음 · 마지막 반영)");
-  ok(ext.includes("(en9.job.applied||0)>0?T(\" · 마지막 반영: \"") && ext.includes("마지막 작업 끝: ") && ext.includes("(반영 0건)"), "반영 0건으로 끝난 작업 시각은 '마지막 반영'이 아니라 '마지막 작업 끝(반영 0건)'(구현 검증 1회차 f-168625ad)");
+  ok(ext.includes("(en9.job.applied||0)>0?T(\"마지막 반영: \"+lfT9+\" · 적용 \"") && ext.includes("마지막 작업 끝: ") && ext.includes("(반영 0건)"), "반영 0건으로 끝난 작업 시각은 '마지막 반영'이 아니라 '마지막 작업 끝(반영 0건)'(구현 검증 1회차 f-168625ad) · 반영이 있으면 적용 건수도(목업)");
   ok(ext.includes("자동 보강이 지금 '대기표 기다림' 중이에요") && ext.includes("자동 보강 결과 없음 1시간+"), "0회인 이유 · 개요 할 일 항목");
   ok(ext.includes("결과 없이 끝난 실행") && ext.includes("입력을 확인하고 할 일이 없었던 실행") && !ext.includes("대기표가 교체됨"), "통계 줄 나눔 · '대기표가 교체됨' 표기 없어짐");
   ok(ext.includes("enrichAliveTickExt(ws);") && ext.includes("sw9.waiting === true") && ext.includes("MB9.maybeSpawnBootstrap(ws, lang)"), "정기 처리의 기다림 시계·자동 깨우기 배선");
+}
+
+console.log("[9b] 목업 대조 고침(2026-11-09) — 기다림 줄을 제목+설명 줄로 · 기다림 뒤 지도 준비가 다시 돌았는지 · 원인 줄");
+{
+  const ext = fs.readFileSync(path.join(ROOT, "out", "extension.js"), "utf8");
+  ok(ext.includes("wl9={ warn: en9.stop.issued===true, lines: [] };") && ext.includes("wb9.className=\"mpline\"; wb9.id=\"enrichWaitWarn\";") && ext.includes("wh9.textContent=msg; wb9.appendChild(wh9);"), "기다림=제목 한 줄 + 설명 줄 · 1시간 넘으면 노란 경고 상자");
+  ok(!ext.includes("+T(\" (지도 준비가 새 대기표를 써 주기를 기다려요)\"") && ext.includes("var why9=T(\"지도 준비가 새 대기표를 써 주기를 기다려요\""), "기다리는 대상은 제목 괄호가 아니라 설명 줄로");
+  ok(ext.includes("기다림 뒤 지도 준비가 다시 돌았어요(") && ext.includes("지도 준비가 돌고 있어요(") && ext.includes("prep: enrichWaitPrepView(repo9, String(st9.since || \"\"))"), "기다림 뒤 지도 준비가 다시 돌았는지(돌고 있는지) — 화면 자료 배선");
+  ok(ext.includes("if(d.mapPrep) wl9.lines.push(T(\"원인: 지도 준비가 멈춰 새 대기표를 못 써요"), "지도 준비가 멈췄으면 원인 줄(버튼은 위 '지도 준비 멈춤' 상자)");
+  ok(ext.includes("el:\"#enrichWaitWarn\", elAlt:\"#vsMapFold\""), "개요 '이동'=기다림 경고 상자로");
+  ok(ext.includes("T(\" · 대기표 기다림 중\"+(pwT9?\"(\"+pwT9+\"부터)\":\"\")") && ext.includes("끝나고 있어요\"+(pwT9?\"(\"+pwT9+\"부터 결과 없음)\":\"\")"), "보류 줄의 기다림 표기에 시작 시각(목업 3번)");
+  // 판독 함수를 실제로 실행 — 가짜 브릿지 폴더의 지도 준비 상태 파일로
+  const s0 = ext.indexOf("function enrichWaitPrepView(");
+  let i0 = ext.indexOf("{", s0), dep = 0, e0 = -1;
+  for (; i0 < ext.length; i0++) { if (ext[i0] === "{") dep++; else if (ext[i0] === "}") { dep--; if (dep === 0) { e0 = i0 + 1; break; } } }
+  const br = fs.mkdtempSync(path.join(os.tmpdir(), "enrwait_br_"));
+  const rsF = path.join(br, "rs.json");
+  fs.writeFileSync(path.join(br, "map-bootstrap.js"), "module.exports={rsFileFor:()=>" + JSON.stringify(rsF) + ",pidState:(p)=>p===4242?\"alive\":\"dead\"};");
+  const prepOf = new Function("require", "path", "fs", "BRIDGE_DIR", ext.slice(s0, e0) + "\nreturn enrichWaitPrepView;")(require, path, fs, br);
+  const since = "2026-11-08T05:20:00.000Z";
+  ok(prepOf("R", since) === null, "상태 파일 없음=없음");
+  fs.writeFileSync(rsF, JSON.stringify({ phase: "done", startedAt: "2026-11-08T05:25:00.000Z", doneAt: "2026-11-08T05:26:00.000Z" }));
+  const a = prepOf("R", since);
+  ok(a && a.at === "2026-11-08T05:25:00.000Z" && a.running === false, "기다림 뒤에 시작해 끝난 지도 준비=다시 돌았음");
+  fs.writeFileSync(rsF, JSON.stringify({ phase: "done", startedAt: "2026-11-08T05:10:00.000Z", doneAt: "2026-11-08T05:11:00.000Z" }));
+  ok(prepOf("R", since) === null, "기다림 전에 돈 지도 준비는 말하지 않음");
+  fs.writeFileSync(rsF, JSON.stringify({ phase: "running", pid: 4242, startedAt: "2026-11-08T05:30:00.000Z" }));
+  const b = prepOf("R", since);
+  ok(b && b.running === true, "살아 있는 실행=돌고 있음");
+  fs.writeFileSync(rsF, JSON.stringify({ phase: "running", pid: 9999, startedAt: "2026-11-08T05:30:00.000Z" }));
+  const c = prepOf("R", since);
+  ok(c && c.running === false, "죽은 실행은 '돌고 있음'이 아님(시작은 했음)");
+  ok(prepOf("R", "") === null && prepOf("R", "x") === null, "기다림 시작 시각을 못 읽으면 없음");
+  fs.writeFileSync(rsF, "{깨짐");
+  ok(prepOf("R", since) === null, "손상된 상태 파일=없음(화면 줄 생략)");
+  try { fs.rmSync(br, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }
 }
 
 console.log("[10] 배포 목록 세 곳");

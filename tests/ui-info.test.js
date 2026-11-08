@@ -21,6 +21,11 @@
 //   열람 전용 안내의 '3트랙 자동 지시를 받은 (구현 Codex|Claude)가'·DeepSeek 키 카드의 '확장·훅 자체는 전송하지 않음' 문장을 '하네스 자동 실행' 문장으로 바꿈 —
 //   화면 코드 10짝(그중 '구현 Codex/the implementer Codex' 는 열람 전용 안내에서만 쓰던 조각)·마크업 2짝(검증 설정 '직접/자동 지시 실행 시' · 설정 DeepSeek 키 카드 본문)이 사라짐.
 //   같이 정찰 카드의 자동 정찰 다섯 줄·2번 연속 결과 없음 경고·바뀐 문장의 새 글자를 목록에 넣음(1,673→1,702 · 마크업 326 그대로).
+// - 2026-11-09 목업 대조(실제 화면 사진 vs 승인 목업 · docs/AUTO-LIVENESS-SCOUT-2026-11-08.md §5 끝 '목업 대조'): 자동 보강 기다림 줄을 제목+설명 줄로
+//   나누며 보류 줄의 ' · ⚠ 실행이 1시간 넘게…'·' · 대기표 기다림 중'(시작 시각을 붙이려고 영문 짝이 식으로 바뀜)·' (지도 준비가 새 대기표를 써 주기를 기다려요)'
+//   (괄호 없이 설명 줄로)·' · 마지막 반영: '·' · 마지막 작업 끝: '·'(반영 0건)'(설명 줄 머리로 · 적용 건수 추가)과 정찰 카드 '그 뒤 바뀐 것'의 '변경 신호 '·
+//   '건(파일 변경·새 커밋·작업트리) — 다음에…'(종류별 건수로)이 바뀜 — 사라진 것은 이 여덟 짝뿐임을 이 시험이 확인. 같이 정찰 실패 사유 설명 10종 ·
+//   종류별 건수 · 기다림 설명 줄·지도 준비 다시 돎·원인 줄의 새 글자를 목록에 넣음(1,702→1,724 · 마크업 326 그대로).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -81,7 +86,7 @@ console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
   ok(markupAll.length === 326, `마크업 목록은 326개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1702, `화면 코드 목록은 1702개(지금 ${fixed.code.texts.length})`);
+  ok(fixed.code.texts.length === 1724, `화면 코드 목록은 1724개(지금 ${fixed.code.texts.length})`);
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "다섯 화면 모두 목록에 있음");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;

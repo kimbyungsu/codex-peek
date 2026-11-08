@@ -4811,14 +4811,6 @@
     "Auto-enrich: parked"
    ],
    [
-    " · ⚠ 실행이 1시간 넘게 '대기표 기다림'에서 끝나고 있어요",
-    " · ⚠ runs have ended while waiting for a fresh queue for over an hour"
-   ],
-   [
-    " · 대기표 기다림 중",
-    " · waiting for a fresh queue"
-   ],
-   [
     "자동 보강: 보류됨 — ",
     "Auto-enrich: parked — "
    ],
@@ -4849,22 +4841,6 @@
    [
     "번",
     ""
-   ],
-   [
-    " (지도 준비가 새 대기표를 써 주기를 기다려요)",
-    " (waiting for map preparation to write a fresh queue)"
-   ],
-   [
-    " · 마지막 반영: ",
-    " · last applied: "
-   ],
-   [
-    " · 마지막 작업 끝: ",
-    " · last job finished: "
-   ],
-   [
-    "(반영 0건)",
-    " (0 applied)"
    ],
    [
     "자동 보강: 시작하지 못함 — ",
@@ -5649,14 +5625,6 @@
    [
     "그 뒤 바뀐 것",
     "Changed since"
-   ],
-   [
-    "변경 신호 ",
-    null
-   ],
-   [
-    "건(파일 변경·새 커밋·작업트리) — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요",
-    null
    ],
    [
     "없음 — 지금 상태에 맞아요",
@@ -8149,6 +8117,126 @@
    [
     "이 회차의 판정 아래 안내 줄이 없어요(답 원문 파일 없음 또는 아직 결과 없음).",
     "No notes below the verdict for this round (no answer file, or no result yet)."
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    " · ⚠ 실행이 1시간 넘게 '대기표 기다림'에서 끝나고 있어요",
+    null
+   ],
+   [
+    "부터 결과 없음)",
+    null
+   ],
+   [
+    " · 대기표 기다림 중",
+    null
+   ],
+   [
+    "부터)",
+    null
+   ],
+   [
+    "지도 준비가 새 대기표를 써 주기를 기다려요",
+    "Waiting for map preparation to write a fresh queue"
+   ],
+   [
+    " · 지도 준비가 돌고 있어요(",
+    null
+   ],
+   [
+    " 시작)",
+    " · map preparation is running (started "
+   ],
+   [
+    " · 기다림 뒤 지도 준비가 다시 돌았어요(",
+    null
+   ],
+   [
+    "마지막 반영: ",
+    null
+   ],
+   [
+    " · 적용 ",
+    null
+   ],
+   [
+    "건",
+    "Last applied: "
+   ],
+   [
+    "마지막 작업 끝: ",
+    null
+   ],
+   [
+    "(반영 0건)",
+    "Last job finished: "
+   ],
+   [
+    "정찰 시간 초과",
+    "the scout timed out"
+   ],
+   [
+    "정찰 실행이 도중에 끊김",
+    "the scout run stopped midway"
+   ],
+   [
+    "정찰 실행이 시작되지 않음",
+    "the scout run never started"
+   ],
+   [
+    "정찰 실행을 띄우지 못함",
+    "the scout run could not be launched"
+   ],
+   [
+    "정찰 담당 호출 실패",
+    "the call to the scout failed"
+   ],
+   [
+    "정찰 작업 기록이 사라짐",
+    "the scout job record went missing"
+   ],
+   [
+    "정찰 담당 명령줄을 찾지 못함",
+    "the scout CLI was not found"
+   ],
+   [
+    "변경 기록(git)이 없는 폴더",
+    "the folder has no change history (git)"
+   ],
+   [
+    "정찰 담당 연결 점검 실패",
+    "the scout connection check failed"
+   ],
+   [
+    "정찰 담당을 쓸 수 없음",
+    "the scout is unavailable"
+   ],
+   [
+    "지도가 본 파일 ",
+    "map basis files "
+   ],
+   [
+    "새 커밋 ",
+    "new commits "
+   ],
+   [
+    "작업 중인 파일 ",
+    "files in progress "
+   ],
+   [
+    "바뀐 것 ",
+    null
+   ],
+   [
+    " — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요",
+    " — runs again on the next turn that changes code/config files"
+   ],
+   [
+    "원인: 지도 준비가 멈춰 새 대기표를 못 써요 — 위 상자에서 멈춘 이유와 '지도 준비 다시 시도' 결과를 확인해 주세요",
+    "Cause: map preparation is stopped and cannot write a fresh queue — check why it stopped and the result of 'Retry map preparation' in the box above"
    ]
   ]
  }

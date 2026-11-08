@@ -537,11 +537,51 @@ console.log("[12] 배선(소스 계약)");
   ok(/function readScoutAutoExt\(ws: string \| null\): ScoutAutoView \| null/.test(ext) && /scoutAuto: readScoutAutoExt\(ws\),/.test(ext), "확장: 정찰 자동 실행 기록 판독 → 화면 자료");
   ok(/wrap\.id="scoutAutoBox"/.test(ext) && /T\("자동 정찰","Auto scout"\)/.test(ext) && /T\("마지막 정찰","Last scout"\)/.test(ext) && /T\("그 뒤 바뀐 것","Changed since"\)/.test(ext) && /T\("최근 정찰 턴","Recent scout turns"\)/.test(ext) && /T\("결과 없음","No result"\)/.test(ext), "정찰 카드: 목업의 다섯 줄(자동 정찰·마지막 정찰·그 뒤 바뀐 것·최근 정찰 턴·결과 없음)");
   ok(/sa\.consecutiveMiss>=2/.test(ext) && /정찰 결과가 "\+sa\.consecutiveMiss\+"번 연속 나오지 않았어요/.test(ext) && /T\("정찰 담당 설정 열기","Open scout settings"\)/.test(ext), "2번 연속 결과 없음: 노란 경고 상자 + 정찰 담당 설정 열기");
-  ok(/d\.scoutAuto&&d\.scoutAuto\.consecutiveMiss>=2\) acts9\.push\(\{n:1, tab:"setup", el:"#scoutAutoBox"/.test(ext), "개요 '지금 할 일'에 같은 사실(정찰 카드로 이동)");
+  ok(/d\.scoutAuto&&d\.scoutAuto\.consecutiveMiss>=2\) acts9\.push\(\{n:1, tab:"setup", el:"#scoutMissWarn", elAlt:"#vsMapFold"/.test(ext), "개요 '지금 할 일'에 같은 사실(정찰 카드의 경고 상자로 이동)");
   ok(/const missSb = scoutMiss \?/.test(ext) && /pendSb \+ missSb;/.test(ext) && /\(file && !scoutMiss\) \? undefined/.test(ext), "상태바에도 '정찰 결과 없음 N번'(노랑)");
   ok(!/3트랙 자동 지시를 받은 "\+impl9\+"가/.test(ext) && /정찰 결과가 최신이 아닌 턴에 하네스가\(검증 요청 직전이나 턴 끝/.test(ext), "열람 전용 안내의 '누가 실행' 문장=하네스(§5-9)");
   const priv = rd("PRIVACY.md");
   ok(/자동 정찰\(현재 동작/.test(priv) && /`scout-auto\/`/.test(priv) && /작업 기록은 7일, 턴 기록은 30일/.test(priv) && /JOB_KEEP_MS = 7 \* 24 \* 3600 \* 1000, TURN_KEEP_MS = 30 \* 24 \* 3600 \* 1000/.test(rd("bridge/scout-auto.js")), "PRIVACY: 하네스 실행 · 로컬 기록 표 · 보존 기간이 코드와 같음");
+}
+
+console.log("[13] 목업 대조 고침(2026-11-09) — 실패 사유를 말로 · '그 뒤 바뀐 것' 종류별 · 경고 상자를 카드 맨 위로");
+{
+  const rd = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+  const ext = rd("src/extension.ts"), out = rd("out/extension.js");
+  // ① 실행기·공급자가 남기는 실패 열쇠값이 전부 화면 번역표에 있다 — 새 열쇠값이 생기면 여기서 잡힌다(화면에 내부 값이 새지 않게)
+  const keys = new Set();
+  for (const f of ["bridge/scout-auto.js", "bridge/scout-providers.js"]) for (const m of rd(f).matchAll(/key: *"([a-z0-9-]+)"/g)) keys.add(m[1]);
+  const m9 = /const FAIL_WHY=(\{[\s\S]*?\]\});/.exec(out);
+  let table = null; try { table = m9 ? new Function("return " + m9[1])() : null; } catch { table = null; }
+  ok(!!table, "화면 번역표(FAIL_WHY)를 빌드 산출물에서 찾음");
+  const missing = table ? [...keys].filter((k) => !Object.prototype.hasOwnProperty.call(table, k)) : [...keys];
+  ok(keys.size >= 10 && missing.length === 0, "실패 열쇠값 " + keys.size + "종 모두 설명 있음" + (missing.length ? " — 빠짐: " + missing.join(",") : ""));
+  ok(!!table && Object.values(table).every((v) => Array.isArray(v) && v.length === 2 && /[가-힣]/.test(v[0]) && !/[가-힣]/.test(v[1])), "설명은 [한글, 영문] 쌍");
+  ok(!/결과 없음\(실행 실패"\+\(r\.reason/.test(ext) && /const w9=failWhy\(r\.reason\)/.test(ext) && /return v\?T\(v\[0\],v\[1\]\):"";/.test(ext), "실패 줄은 열쇠값을 그대로 붙이지 않음(모르는 값은 설명 없이 '실행 실패'만)");
+  // ② 경고 상자 위치 — 카드 제목 바로 아래(목업의 맨 위 띠) · 개요 이동도 그 상자로
+  ok(/const scoutHead9=add\(T\("영향지도\(정찰 보고\)/.test(ext) && /w\.id="scoutMissWarn";/.test(ext) && /sec\.insertBefore\(w, scoutHead9\.nextSibling\);/.test(ext) && !/^\s*wrap\.appendChild\(w\);/m.test(ext), "2번 연속 결과 없음 경고가 카드 제목 바로 아래");
+  // ③ '그 뒤 바뀐 것' 종류별 표기 — 자료 칸 · 0인 종류 빼기 · '작업트리' 용어 없음
+  ok(/scoutMapStaleParts: staleParts,/.test(ext) && /const staleParts = computeScoutMapStaleParts\(ws, scope, scoutMaps\);/.test(ext) && /scoutMapStale: staleParts \? staleParts\.total : null,/.test(ext), "상태 자료: 합계와 종류별 건수를 한 번 계산으로");
+  ok(/"지도가 본 파일 "/.test(ext) && /"새 커밋 "/.test(ext) && /"작업 중인 파일 "/.test(ext) && /\.filter\(x=>x\[0\]>0\)/.test(ext) && !/변경 신호 "\+d\.scoutMapStale\+"건\(파일 변경·새 커밋·작업트리\) — 다음에/.test(ext), "카드 줄: 종류별 건수(0인 종류 뺌) · '작업트리' 묶음 표기 없어짐");
+  // ④ 종류별 건수 함수를 실제로 실행 — 임시 저장소에서 지도 이후 '지도가 본 파일 1 · 새 커밋 1 · 작업 중인 파일 1'
+  const s0 = out.indexOf("function computeScoutMapStaleParts(");
+  let i0 = out.indexOf("{", s0), dep = 0, e0 = -1;
+  for (; i0 < out.length; i0++) { if (out[i0] === "{") dep++; else if (out[i0] === "}") { dep--; if (dep === 0) { e0 = i0 + 1; break; } } }
+  const r9 = mkRepo();
+  const head9 = git(r9, ["rev-parse", "HEAD"]).stdout.trim();
+  const parts = new Function("require", "path", "fs", "scoutTargetFor", "normWs", out.slice(s0, e0) + "\nreturn computeScoutMapStaleParts;")(require, path, fs, () => ({ repo: r9 }), (p) => path.resolve(p).toLowerCase());
+  const mapsAt = (t) => ({ latest: { ts: new Date(t).toISOString(), head: head9, seedFiles: ["a.js"], seedMissing: [], seedHashes: {} } });
+  const t0 = Date.now() - 5000;
+  const past = new Date(t0 - 60000); for (const f of ["a.js", "README.md"]) fs.utimesSync(path.join(r9, f), past, past); // 저장소를 방금 만들었으므로 기존 파일을 '지도 이전'으로
+  const p0 = parts("ws", null, mapsAt(t0));
+  ok(p0 && p0.total === 0 && p0.seed === 0 && p0.commits === 0 && p0.files === 0, "지도 이후 바뀐 것 없음=모두 0 — 실제: " + JSON.stringify(p0));
+  fs.writeFileSync(path.join(r9, "README.md"), "# 설명 바뀜\n"); git(r9, ["commit", "-qam", "doc"]);
+  fs.writeFileSync(path.join(r9, "a.js"), "module.exports = 2;\n");
+  fs.writeFileSync(path.join(r9, "c.js"), "module.exports = 3;\n");
+  const p1 = parts("ws", null, mapsAt(t0));
+  ok(p1 && p1.seed === 1 && p1.commits === 1 && p1.files === 1 && p1.total === 3, "지도가 본 파일 1 · 새 커밋 1 · 작업 중인 파일 1 = 합계 3(지도가 본 파일은 작업 중 목록에서 두 번 세지 않음) — 실제: " + JSON.stringify(p1));
+  ok(p1 && p1.total === p1.seed + p1.commits + p1.files, "합계=세 종류의 합");
+  try { fs.rmSync(r9, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }
 }
 
 try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }
