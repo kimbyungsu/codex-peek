@@ -124,8 +124,10 @@ function preDispatchStopBlock(buf, e) {
 }
 function block(reason) {
   if (stopGuardCtx) { let ok = true; try { ok = stopGuardAllows(stopGuardCtx, reason); } catch { ok = true; } if (!ok) return; }
+  stopBlocked = true; // [AUTO-LIVENESS §3-3] 실제로 막은 종료는 턴 끝이 아니다(턴 끝 기록 판단 재료)
   jsonOut({ decision: "block", reason });
 }
+let stopBlocked = false, implStop = false; // [AUTO-LIVENESS §3-3] 이 Stop 이 구현 담당의 것인지(역할 확인 통과) · 실제로 막았는지 — 둘 다 거짓/참일 때만 턴 끝 기록
 
 function readFirstJsonLine(file, maxBytes = 1024 * 1024) {
   let fd = null;
@@ -519,6 +521,8 @@ function onPrompt(j, ws, sid, c, roleRevision, preface, prePinned) {
   // 한 번 더 전진시키고(실측), 두 등록 사이 경합이 raced 과도 상태를 만든다(구현검증 2차 지적 2).
   const pinned = prePinned || pinImplementer(j, ws, sid, expectedSession);
   if (!pinned.ok) { context("UserPromptSubmit", preface + "[Codex Bridge] " + pinned.why); return; }
+  // [AUTO-LIVENESS §3-3 · 묶음 A 남은 일] Codex 구현 담당의 턴 시작 — 자동 보강 기다림 시계가 이 턴 동안 멈춘다(Claude 경로 contract-inject 와 같은 함수)
+  try { require("./enrich-wait.js").markTurnStart(ws, undefined, "codex:" + String(sid)); } catch { /* 기록 실패=시계가 이 턴을 못 빼는 쪽(최대 한 턴) */ }
   const turnId = pinned.turnId;
   // [약속 발화 포착 §1] Codex 경로 turnAnchor=훅이 이미 가진 turnId. 스냅샷 성공 시에만 anchor 필드 기록(fail-closed).
   let capFields = null;
@@ -651,6 +655,7 @@ function onStop(j, ws, sid, c) {
   if (roleErr || !roleRes || roleRes.ok === false) { block(t(`역할 상태를 판정할 수 없습니다(${roleErr ? "잠금 실패" : (roleRes && roleRes.reason) || "판독 실패"}). links.json 상태를 확인·복구한 뒤 종료를 다시 시도하세요.`, `Cannot judge the role state (${roleErr ? "lock failure" : (roleRes && roleRes.reason) || "read failure"}). Check/repair links.json, then retry stopping.`)); return; }
   const role = roleRes.record;
   if (!role || role.session !== sid) return;
+  implStop = true; // [AUTO-LIVENESS §3-3] 구현 담당의 종료 — 막지 않고 끝나면 턴 끝으로 기록(다른 세션의 종료는 구현 턴을 끝내지 않음)
   heartbeat(j, ws, sid, "Stop");
   // 턴 상태도 정확 판독 — 부재·손상 시 startedAt=now 기본값을 만들면 edited=false → needed=false로 durable
   // 게이트를 건너뛰는 fail-open 통로가 된다(구현 검증 1차 지적). 구현 세션의 Stop인데 턴 상태가 없다면
@@ -807,7 +812,8 @@ function main(raw){
   if(ev==="Stop"){
     // 검증 게이트만은 미지 예외도 성공으로 새면 안 된다(sReal 잔재 ReferenceError 무음 통과 실사고 —
     // 구현 검증 2차 지적 1). 상세는 stderr, 사용자에겐 사유 코드만.
-    try{return onStop(j,ws,sid,c);}
+    // [AUTO-LIVENESS §3-3 · 묶음 A 남은 일] Codex 구현 담당도 턴 끝을 기록 — 구현 담당의 종료를 막지 않고 통과시켰을 때만(Claude 경로 verify-guard 와 같은 규칙).
+    try{ const r9=onStop(j,ws,sid,c); if(implStop&&!stopBlocked){ try{require("./enrich-wait.js").markTurnEnd(ws,undefined,"codex:"+String(sid));}catch{/* 기록 실패=다음 턴 시작이 정리 */} } return r9; }
     catch(e){try{process.stderr.write("codex-hook Stop internal error: "+String(e&&e.stack||e)+"\n");}catch{/* 진단 실패 무해 */}
       block(t("Stop 판정 내부 오류(internal-error) — 잠시 후 종료를 다시 시도하세요.","Internal error while judging Stop (internal-error) — retry stopping shortly."));return;}
   }

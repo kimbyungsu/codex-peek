@@ -268,7 +268,21 @@ const mapText = "diff 요약\n\n① 직접 영향 후보\n\n- **[high] `a.js`** 
   ok(SA.readStats(r).consecutiveMiss === 2, "다른 턴에서 또 실패 → 결과 없음 2번 연속(L-4 노란 경고 기준)");
   ctx = newCtx("sess-w");
   o = run(ctx, { ok: true, provider: "self", map: mapText, savedNote: "x.md", pkgChars: 10, mapChars: mapText.length });
-  ok(o.w.code === 0 && /^\[정찰 결과 · 참고용\]/.test(o.w.out) && /영향 높음 2건/.test(o.w.out) && /- \[high\] a\.js — /.test(o.w.out) && /- \[high\] src\/b\.ts/.test(o.w.out) && !/c\.js/.test(o.w.out), "결과 받기 → 영향 높음 항목만 전달(보통 항목 제외)");
+  ok(o.w.code === 0 && /^\[정찰 결과 · 참고용\]/.test(o.w.out) && /영향 높음 2건/.test(o.w.out) && /^- a\.js — 내보내는 값 변경$/m.test(o.w.out) && /^- src\/b\.ts — a\.js 를 읽음$/m.test(o.w.out) && !/c\.js/.test(o.w.out) && !/\*\*|\[high\]/.test(o.w.out.split("\n").slice(1).join("\n")), "결과 받기 → 영향 높음 항목만 전달(보통 항목 제외 · 지도 원문의 굵게·표식 없이)");
+  // 실제 정찰 결과 모양(2026-11-09 첫 실측 — 같은 줄에서 나온 두 항목 · 같은 설명의 여러 시험 파일)
+  const realItems = [
+    { path: "bridge/codex-bridge.js", note: "1. **[high] bridge/codex-bridge.js → bridge/scout-auto.js**" },
+    { path: "bridge/scout-auto.js", note: "1. **[high] bridge/codex-bridge.js → bridge/scout-auto.js**" },
+    { path: "tests/ask-job.test.js", note: "5. **[high] 자동 정찰과 검증 시작의 경계**" },
+    { path: "tests/ask-active.test.js", note: "5. **[high] 자동 정찰과 검증 시작의 경계**" },
+    { path: "SHA256SUMS.txt", note: "[high] SHA256SUMS.txt** — 기록된 파일명·해시와 seed ZIP의 실제 지문 대응." },
+    { path: "lone.js", note: "" },
+  ];
+  // 부분 문자열 반례(2026-11-09 Codex 검증 1회차): 'data.js' 를 말하는 줄 아래의 별도 파일 a.js 가 사라지면 안 됨
+  ok(JSON.stringify(SA.formatHighItems([{ path: "data.js", note: "1. **[high] data.js 연결 확인**" }, { path: "a.js", note: "1. **[high] data.js 연결 확인**" }])) === JSON.stringify(["- data.js 연결 확인", "- a.js — data.js 연결 확인"]), "설명 속 경로는 경로 전체로만 판정 — data.js 안의 a.js 를 같은 경로로 보지 않음(두 파일 모두 남음)");
+  ok(SA.pathIn("src/a.js 확인", "a.js") === false && SA.pathIn("a.js.map 확인", "a.js") === false && SA.pathIn("(a.js) 확인", "a.js") === true && SA.pathIn("a.js. 끝", "a.js") === true && SA.pathIn("x → bridge/scout-auto.js", "bridge/scout-auto.js") === true, "경로 경계: 앞 폴더·뒤 확장자가 붙으면 다른 경로 · 괄호·문장 끝 마침표는 경계");
+  const fl = SA.formatHighItems(realItems);
+  ok(JSON.stringify(fl) === JSON.stringify(["- bridge/codex-bridge.js → bridge/scout-auto.js", "- tests/ask-job.test.js · tests/ask-active.test.js — 자동 정찰과 검증 시작의 경계", "- SHA256SUMS.txt — 기록된 파일명·해시와 seed ZIP의 실제 지문 대응.", "- lone.js"]), "실제 결과 모양: 같은 줄 두 항목=한 줄 · 같은 설명=한 줄에 모음 · 경로가 두 번 보이지 않음" + " ← " + JSON.stringify(fl));
   ok(/아무것도 막지 않습니다/.test(o.w.out) && /정찰 단계가 끝났습니다/.test(o.w.out), "결과 내용으로 안 막음 + 단계 마감 알림");
   const s = SA.readStats(r);
   ok(SA.readTurn(ctx).stage.by === "delivered" && s.consecutiveMiss === 0 && s.lastDelivered && s.lastDelivered.highCount === 2, "전달=단계 마감 · 연속 횟수 0으로 · 마지막 전달 기록");

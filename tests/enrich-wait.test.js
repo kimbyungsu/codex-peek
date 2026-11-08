@@ -165,7 +165,53 @@ console.log("[7] 턴 끝 훅(verify-guard) — 막지 않고 끝나면 실제로
   ok(r.status === 0 && t && t.start && t.end, "기록 경로 없이 통과하는 출구에서도 턴 끝 기록");
   const vg = fs.readFileSync(path.join(ROOT, "bridge", "verify-guard.js"), "utf8");
   ok(vg.includes('"decision"\\s*:\\s*"block"') && vg.includes("if (!blocked9)"), "막는 출력이면 끝을 쓰지 않는 판정이 들어 있음");
-  ok(fs.readFileSync(path.join(ROOT, "bridge", "contract-inject.js"), "utf8").includes('require("./enrich-wait.js").markTurnStart(ws)'), "대화 훅이 턴 시작을 기록");
+  ok(fs.readFileSync(path.join(ROOT, "bridge", "contract-inject.js"), "utf8").includes('require("./enrich-wait.js").markTurnStart(ws, undefined, "claude:" + String(hook.session_id || process.env.CLAUDE_CODE_SESSION_ID || ""))') && vg.includes('markTurnEnd(ws, undefined, "claude:" + String(j.session_id || process.env.CLAUDE_CODE_SESSION_ID || ""))'), "대화 훅이 턴 시작을, 턴 끝 훅이 끝을 기록 — 둘 다 같은 세션 표시(owner)");
+}
+
+console.log("[7a] 턴 기록의 시작한 세션 결속 — 다른 세션의 종료는 지금 턴을 끝내지 않음(2026-11-09 Codex 검증 1회차 · 잠금 안에서 판정)");
+{
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "enrwait_owner_"));
+  const t0 = Date.now() - 10000;
+  ok(EW.markTurnStart(ws, t0, "codex:A") === true && EW.readTurn(ws).owner === "codex:A", "세션 A 턴 시작(시작한 세션 기록)");
+  ok(EW.markTurnStart(ws, t0 + 2000, "codex:B") === true, "그 사이 세션 B 턴 시작(A 의 끝나지 않은 턴은 구간으로 남음)");
+  ok(EW.markTurnEnd(ws, t0 + 3000, "codex:A") === false && !EW.readTurn(ws).end, "세션 A 의 늦은 종료 → B 의 턴을 끝내지 않음");
+  const r9 = EW.readTurn(ws);
+  ok(r9.recent.some((x) => x[0] === t0 && x[1] === t0 + 2000), "A 의 턴 구간은 B 시작 시각까지로 남아 시계에서 빠짐");
+  ok(EW.markTurnEnd(ws, t0 + 4000, "codex:B") === true && EW.readTurn(ws).end && EW.readTurn(ws).owner === "codex:B", "B 자신의 종료 → 끝 기록(시작한 세션 유지)");
+  ok(EW.markTurnStart(ws, t0 + 5000, "claude:C") === true && EW.markTurnEnd(ws, t0 + 6000, "codex:C") === false, "다른 구현 담당 종류(Claude↔Codex)의 종료도 남의 턴을 끝내지 않음");
+  ok(EW.markTurnEnd(ws, t0 + 7000) === true, "세션 표시 없는 옛 호출은 종전처럼 끝 기록(호환)");
+}
+
+console.log("[7b] Codex 구현 담당 훅(codex-hook) — 질문=턴 시작 · 막지 않은 종료=턴 끝 · 막은 종료·다른 세션 종료=끝 아님(2026-11-09 묶음 A 남은 일)");
+{
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "enrwait_cx_"));
+  const SID = "019f0000-3333-7333-8444-955566677788";
+  const rollout = path.join(home, "rollout-enrwait-cx.jsonl");
+  fs.writeFileSync(rollout, JSON.stringify({ type: "session_meta", timestamp: new Date(Date.now() - 60000).toISOString(), payload: { id: SID, source: "vscode", thread_source: "user" } }) + "\n", "utf8");
+  const CLx = require(path.join(ROOT, "bridge", "contract-lib.js"));
+  const setMode = (vm) => CLx.patchContractFields(ws, "ko", { harnessMode: "codex-codex", codexVerifyMode: vm, scoutMode: "off" });
+  const env = { ...process.env, CODEX_BRIDGE_HOME: home }; delete env.CLAUDE_PROJECT_DIR;
+  const run = (ev, extra, sid) => spawnSync(process.execPath, [path.join(ROOT, "bridge", "codex-hook.js")], { input: JSON.stringify(Object.assign({ hook_event_name: ev, session_id: sid || SID, cwd: ws, transcript_path: rollout }, extra || {})), encoding: "utf8", timeout: 60000, env, windowsHide: true });
+  ok(setMode("off"), "(준비) 코덱스-코덱스 · 검증 끔");
+  run("UserPromptSubmit", { turn_id: "t-1", prompt: "구현 시작" });
+  let t = EW.readTurn(ws);
+  ok(t && t.start && !t.end, "구현 담당 질문 → 턴 시작 기록(끝 없음)");
+  const s1 = run("Stop", { turn_id: "t-1", permission_mode: "default" });
+  t = EW.readTurn(ws);
+  ok(!/"decision":"block"/.test(s1.stdout) && t && t.end, "막지 않은 구현 담당 종료 → 턴 끝 기록");
+  // 막은 종료 — 검증 켜짐 + 통과 증명 없음
+  ok(setMode("always"), "(준비) 검증 켬");
+  run("UserPromptSubmit", { turn_id: "t-2", prompt: "계속" });
+  const s2 = run("Stop", { turn_id: "t-2", permission_mode: "default" });
+  t = EW.readTurn(ws);
+  ok(/"decision":"block"/.test(s2.stdout) && t && t.start && !t.end, "막은 종료(검증 필요) → 턴 끝 아님(턴 진행 중 그대로)");
+  // 다른 세션의 종료(검증 실행 등) — 구현 턴을 끝내지 않음
+  setMode("off");
+  const s3 = run("Stop", { turn_id: "x-1", permission_mode: "default" }, "019f0000-4444-7444-8555-966677788899");
+  t = EW.readTurn(ws);
+  ok(!/"decision":"block"/.test(s3.stdout) && t && !t.end, "구현 담당이 아닌 세션의 종료 → 턴 끝 아님");
+  const ch = fs.readFileSync(path.join(ROOT, "bridge", "codex-hook.js"), "utf8");
+  ok(ch.includes('if(implStop&&!stopBlocked){ try{require("./enrich-wait.js").markTurnEnd(ws,undefined,"codex:"+String(sid));}') && ch.includes('stopBlocked = true; // [AUTO-LIVENESS') && ch.includes('markTurnStart(ws, undefined, "codex:" + String(sid))'), "배선: 막기 출구 한 곳이 '막음'을 표시하고, 구현 담당 종료만 자기 세션의 턴 끝을 씀");
 }
 
 console.log("[8] 통계 — 실행 단위 사유 · 문서만 바뀜 사유 코드");

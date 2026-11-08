@@ -153,7 +153,7 @@ process.stdin.on("end", () => {
     let blocked9 = false;
     const w9 = process.stdout.write.bind(process.stdout);
     process.stdout.write = (chunk, ...rest) => { try { if (/"decision"\s*:\s*"block"/.test(String(chunk))) blocked9 = true; } catch { /* 판정 실패=차단 아님으로 */ } return w9(chunk, ...rest); };
-    process.on("exit", () => { if (!blocked9) { try { require("./enrich-wait.js").markTurnEnd(ws); } catch { /* 기록 실패=다음 턴 시작이 정리 */ } } });
+    process.on("exit", () => { if (!blocked9) { try { require("./enrich-wait.js").markTurnEnd(ws, undefined, "claude:" + String(j.session_id || process.env.CLAUDE_CODE_SESSION_ID || "")); } catch { /* 기록 실패=다음 턴 시작이 정리 */ } } });
   }
   let c;
   try {

@@ -301,7 +301,8 @@ process.stdout.write("체인-검증-응답");`);
   assert.match(String(fakeEnvAsk.stderr || fakeEnvAsk.stdout), /ask-start/);
   // Stop dispatch 예외 방벽(소스 계약): 미지 예외도 block으로 — sReal 무음 통과 실사고 재발 방지
   const hookSrc2 = fs.readFileSync(hook, "utf8");
-  assert.match(hookSrc2, /if\(ev==="Stop"\)\{\s*[\s\S]{0,220}try\{return onStop\(j,ws,sid,c\);\}\s*catch/, "Stop dispatch 전체가 try/catch로 감싸여 미지 예외=block");
+  // 2026-11-09: onStop 결과를 받은 뒤 턴 끝 기록(AUTO-LIVENESS §3-3 — 막지 않은 구현 담당 종료만)을 같은 try 안에서 하도록 모양이 바뀜 — 'Stop 처리 전체가 try 안·미지 예외=block' 계약은 그대로
+  assert.match(hookSrc2, /if\(ev==="Stop"\)\{\s*[\s\S]{0,600}try\{ const r9=onStop\(j,ws,sid,c\); if\(implStop&&!stopBlocked\)\{ try\{require\("\.\/enrich-wait\.js"\)\.markTurnEnd\(ws,undefined,"codex:"\+String\(sid\)\);\}catch\{[^}]*\} \} return r9; \}\s*catch/, "Stop dispatch 전체가 try/catch로 감싸여 미지 예외=block(턴 끝 기록도 같은 try 안 · 기록 실패는 따로 삼킴)");
   assert.match(hookSrc2, /internal-error/, "미지 예외 사유 코드 노출");
   // 전처리 방벽(최외곽): 소스 계약으로 고정 — Stop이면 전처리 미지 예외도 block으로 변환.
   // (2026-10-09 재실측: cwd 비문자열 페이로드는 전처리에서 예외(path 인자 형식)를 내 이 방벽에 도달한다 —

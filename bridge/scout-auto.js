@@ -378,10 +378,32 @@ function proofPredatesStage(ctx, proofFile) {
 }
 
 // ── 명령(codex-bridge.js scout …) ──
+// 영향 높음 항목을 읽기 좋게 — 지도 줄 원문의 번호·굵게·백틱·[high] 표식을 걷어 내고, 설명에 경로가 이미 들어 있으면 경로를 따로 붙이지 않는다.
+// 같은 지도 줄에서 나온 항목(같은 문장)은 한 줄로, 설명만 같은 여러 파일은 한 줄에 모은다(2026-11-09 실측: 경로가 한 줄에 두 번 보임).
+function cleanNote(note) {
+  return String(note || "").replace(/\*\*|`/g, "").replace(/^\s*(?:\d+[.)]|[-*•])\s*/, "").replace(/\[(?:high|medium|low)\]\s*/gi, "").replace(/\s+/g, " ").replace(/^[\s—–:·-]+|[\s—–:·-]+$/g, "").trim();
+}
+// 설명에 그 경로가 '경로 전체'로 들어 있는가 — 부분 문자열 비교는 'data.js' 안의 'a.js'·'src/a.js' 안의 'a.js'를 같은 경로로 봐 다른 파일을 지웠다(2026-11-09 Codex 검증 1회차)
+function pathIn(note, p) {
+  const esc = String(p).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(?:^|[^A-Za-z0-9_./\\\\-])" + esc + "(?=$|[^A-Za-z0-9_./\\\\-]|\\.(?=$|[^A-Za-z0-9_]))").test(String(note || ""));
+}
+function formatHighItems(items) {
+  const out = [], seen = new Set(), groups = new Map();
+  for (const x of Array.isArray(items) ? items : []) {
+    const p = String((x && x.path) || ""); if (!p) continue;
+    const n = cleanNote(x.note);
+    if (n && pathIn(n, p)) { if (!seen.has(n)) { seen.add(n); out.push({ k: n, line: "- " + n }); } continue; }
+    if (!n) { if (!seen.has(p)) { seen.add(p); out.push({ k: p, line: "- " + p }); } continue; }
+    if (!groups.has(n)) { const g = { k: n, paths: [] }; groups.set(n, g); out.push(g); }
+    const g = groups.get(n); if (!g.paths.includes(p)) g.paths.push(p);
+  }
+  return out.map((o) => o.line || ("- " + o.paths.join(" · ") + " — " + o.k));
+}
 function resultText(job, closedNow) {
   const r = job.result || {};
   const items = Array.isArray(r.items) ? r.items : [];
-  const lines = items.map((x) => "- [high] " + x.path + (x.note ? " — " + String(x.note).replace(/^\[high\]\s*/i, "") : ""));
+  const lines = formatHighItems(items);
   const label = (() => { try { const c = CL.loadContract(job.ws); return armLabel(job.ws, c, job.arm); } catch { return String(job.arm); } })();
   const more = (Number(r.highCount) || 0) > items.length ? T("(그 밖 " + (r.highCount - items.length) + "건은 전체 보고서에)", "(" + (r.highCount - items.length) + " more in the full report)") : "";
   return T("[정찰 결과 · 참고용] " + label + " · 영향 높음 " + (Number(r.highCount) || 0) + "건\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + "함께 확인할 시험·문서·지도 연결 제안은 대시보드 영향지도의 최신 지도에 있습니다" + (r.savedNote ? "(파일: " + r.savedNote + ")" : "") + ". 이 결과의 내용으로는 아무것도 막지 않습니다." + (closedNow ? "\n이번 턴의 정찰 단계가 끝났습니다 — 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝낼 수 있습니다." : ""),
@@ -454,7 +476,7 @@ function cli(rest) {
   process.exitCode = r.code;
 }
 
-module.exports = { DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
+module.exports = { DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, cleanNote, pathIn, formatHighItems, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
 
 if (require.main === module && process.argv[2] === "--run-job") {
   try { runJobFile(process.argv[3] || ""); } catch { /* 실행기 실패=작업 기록이 시간 상한으로 실패 판정 */ }

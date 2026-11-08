@@ -74,23 +74,36 @@ function writeTurn(ws, o) { try { fs.mkdirSync(TURN_DIR, { recursive: true }); r
 const TURN_KEEP = 20;
 const validSpan = (x) => Array.isArray(x) && x.length === 2 && Number.isFinite(x[0]) && Number.isFinite(x[1]) && x[1] > x[0];
 const keepRecent = (xs) => (xs || []).filter(validSpan).slice(-TURN_KEEP);
-// 턴 시작 — 끝 기록 없이 남은 앞 턴(강제 종료 등)은 새 시작 시각까지 진행 중이었던 구간으로 남긴다(그 사이 시계는 멈춰 있었던 쪽 — 설계 §7 '늦는 쪽')
-function markTurnStart(ws, nowMs) {
-  const t = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const cur = readTurn(ws) || {};
-  const recent = keepRecent(cur.recent);
-  const s0 = Date.parse(cur.start || "");
-  if (Number.isFinite(s0) && !cur.end && t > s0) recent.push([s0, t]);
-  return writeTurn(ws, { start: new Date(t).toISOString(), end: null, recent: keepRecent(recent) });
+// 턴 기록은 '누가 시작했나'(owner — "claude:<세션>" · "codex:<세션>")를 함께 남기고, 판독·판정·쓰기를 한 잠금 안에서 한다 —
+// 앞 세션의 종료가 그 사이 시작된 다른 세션의 턴을 끝내지 못하게(2026-11-09 Codex 검증 1회차: 역할 확인과 끝 기록 사이에 새 세션이 턴을 시작하면 그 턴이 닫혔음).
+// owner 를 주지 않는 호출·owner 없는 옛 기록은 종전처럼 동작한다(호환).
+function withTurnLock(ws, fn) {
+  try { fs.mkdirSync(TURN_DIR, { recursive: true }); } catch { /* 아래 잠금이 실패 판정 */ }
+  const r = CL.withFileLockStrict(turnFileFor(ws) + ".lock", fn);
+  return !!(r && r.ok && r.result);
 }
-function markTurnEnd(ws, nowMs) {
+// 턴 시작 — 끝 기록 없이 남은 앞 턴(강제 종료·다른 세션 등)은 새 시작 시각까지 진행 중이었던 구간으로 남긴다(그 사이 시계는 멈춰 있었던 쪽 — 설계 §7 '늦는 쪽')
+function markTurnStart(ws, nowMs, owner) {
   const t = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const cur = readTurn(ws);
-  if (!cur || !cur.start || cur.end) return false; // 시작 기록이 없거나 이미 끝남=손대지 않음
-  const s = Date.parse(cur.start);
-  const recent = keepRecent(cur.recent);
-  if (Number.isFinite(s) && t > s) recent.push([s, t]);
-  return writeTurn(ws, { start: cur.start, end: new Date(t).toISOString(), recent: keepRecent(recent) });
+  return withTurnLock(ws, () => {
+    const cur = readTurn(ws) || {};
+    const recent = keepRecent(cur.recent);
+    const s0 = Date.parse(cur.start || "");
+    if (Number.isFinite(s0) && !cur.end && t > s0) recent.push([s0, t]);
+    return writeTurn(ws, { start: new Date(t).toISOString(), end: null, recent: keepRecent(recent), ...(owner ? { owner: String(owner) } : {}) });
+  });
+}
+function markTurnEnd(ws, nowMs, owner) {
+  const t = Number.isFinite(nowMs) ? nowMs : Date.now();
+  return withTurnLock(ws, () => {
+    const cur = readTurn(ws);
+    if (!cur || !cur.start || cur.end) return false; // 시작 기록이 없거나 이미 끝남=손대지 않음
+    if (owner && cur.owner && cur.owner !== String(owner)) return false; // 다른 세션이 시작한 턴은 끝내지 않음
+    const s = Date.parse(cur.start);
+    const recent = keepRecent(cur.recent);
+    if (Number.isFinite(s) && t > s) recent.push([s, t]);
+    return writeTurn(ws, { start: cur.start, end: new Date(t).toISOString(), recent: keepRecent(recent), ...(cur.owner ? { owner: cur.owner } : {}) });
+  });
 }
 // 빼야 할 턴 구간들 — 남겨 둔 끝난 턴 전부 + 진행 중인 턴이면 [시작, now]
 function turnCutsFor(ws, nowMs) {
