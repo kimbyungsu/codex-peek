@@ -860,9 +860,26 @@ function settleEnrichStopWhenOff(ws: string, contract: any): void {
     ME9.settleEnrichStopOff(repo9, ws); // 이 작업 폴더 이름표만(같은 저장소를 쓰는 다른 작업 폴더 불간섭 — 검증 2판 f-ffc869db)
   } catch { /* 표시 정리 실패가 확장을 막지 않는다 */ }
 }
+// [AUTO-LIVENESS §3-3] 기다림 시계 — 창이 열려 있는 동안 정기 처리마다, 이 창의 직전 처리부터 지금까지 중 턴 진행 구간을 뺀 조각을 기다림 기록에 보탠다(구간 합치기 · 실행기 쪽 tickEnrichAlive).
+// 직전 처리 시각은 창 메모리에만 둔다 — 창을 다시 열면 비어 첫 처리는 기준점만 잡는다(닫혀 있던 시간을 세지 않음). 대상 저장소는 실행기를 띄울 때 정한 값을 쓴다.
+const enrichAlivePrev = new Map<string, number>();
+const enrichAliveRepo = new Map<string, string>();
+function enrichAliveTickExt(ws: string): void {
+  try {
+    const repo9 = enrichAliveRepo.get(ws); if (!repo9) return;
+    const ME9: any = require(path.join(BRIDGE_DIR, "map-enrich.js"));
+    if (typeof ME9.tickEnrichAlive !== "function") return;
+    const EW9: any = require(path.join(BRIDGE_DIR, "enrich-wait.js"));
+    const key9 = repo9 + "|" + ws, now9 = Date.now();
+    ME9.tickEnrichAlive(repo9, ws, enrichAlivePrev.get(key9), now9, EW9.turnCutsFor(ws, now9));
+    enrichAlivePrev.set(key9, now9);
+  } catch { /* 시계 실패가 확장을 막지 않는다 */ }
+}
 function maybeSpawnEnrichExt(ws: string | null, trigger: string, slotLang?: Lang): void {
   try {
-    if (!ws || enrichSpawnBusy) return;
+    if (!ws) return;
+    try { enrichAliveTickExt(ws); } catch { /* 시계는 덧붙인 기능 — 실패가 실행기 띄우기를 막지 않는다 */ } // 실행 중·5분 간격 제한과 무관하게 정기 처리마다(창이 열린 시간을 재는 것이라)
+    if (enrichSpawnBusy) return;
     if (Date.now() - enrichSpawnLastAt < 5 * 60 * 1000 && trigger === "tick") return; // tick 스로틀 5분(probe 직후는 즉시)
     // [§4 · 확인 검증 1회차 f-f70821b9 · ab-1] 카드 버튼에서 온 실행은 버튼이 확인한 언어 칸으로 계약·저장소·담당·동의·실행기 칸을 모두 정한다(중간에 다른 창이 언어를 바꿔도) · 없으면 지금 칸
     const lang: Lang = slotLang || loadLangExt();
@@ -870,6 +887,7 @@ function maybeSpawnEnrichExt(ws: string | null, trigger: string, slotLang?: Lang
     const ME9: any = require(path.join(BRIDGE_DIR, "map-enrich.js"));
     const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js"));
     const repo9 = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(ws, loadContract(ws, lang)) || {}).repo : null) || ws;
+    try { enrichAliveRepo.set(ws, repo9); } catch { /* 시계 재료 기억 실패=시계만 못 셈(실행기 띄우기는 그대로) */ }
     if (!fs.existsSync(MB9.queueFileFor(repo9))) return; // 큐 없음=발동 대상 아님
     const mode9 = (bridgeLib() as any).mapModeView(ws, undefined, lang).mode;
     // 동의 게이트(spawn 절약)는 '이 창의 판독이 믿을 만할 때'만 — 동의 기록을 못 읽거나(damaged) 이 창이 옛 브릿지 판을 캐시로
@@ -881,6 +899,8 @@ function maybeSpawnEnrichExt(ws: string | null, trigger: string, slotLang?: Lang
       const eligible = mode9 === "self" ? !!(g9 && g9.selfAuto) : !!(g9 && g9.paidMode === mode9);
       if (!eligible) { settleEnrichStopWhenOff(ws, loadContract(ws, lang)); return; } // 동의 없음=발동 안 함(실행기도 park하지만 spawn 자체를 아낌) · 남은 멈춤 경보는 닫음(§5 [주의] f-40b1e8c3)
     }
+    // [AUTO-LIVENESS §3-4] 기다림 자동 깨우기 — 실행이 '대기표 기다림'으로 끝나 있으면 대화를 기다리지 않고 지도 준비를 부른다(갱신 함수가 대기표 신선·실행 중·실패 정지·2트랙이면 스스로 아무것도 안 함 · 실패 정지는 '지도 준비 멈춤' 표시가 말함)
+    try { const sw9 = typeof ME9.readEnrichStop === "function" ? ME9.readEnrichStop(repo9, ws) : null; if (sw9 && sw9.waiting === true && typeof MB9.maybeSpawnBootstrap === "function") MB9.maybeSpawnBootstrap(ws, lang); } catch { /* 깨우기 실패=다음 정기 처리에서 다시 */ }
     const jr9 = ME9.readEnrichJob(repo9);
     if (jr9.st === "ok" && (jr9.job.phase === "parked" || jr9.job.phase === "done")) { /* done=수렴은 실행기 판정·parked=재시도 버튼만 — 단 done은 소스 변경 재보강 판정이 실행기 소관이라 spawn 허용 */ }
     // parked 차단은 '같은 입력'에만 걸려야 한다(사용자 실보고 2026-08-04 — 자동화 철학 위배):
@@ -2343,7 +2363,12 @@ export function enrichAlertActFromView(ev: any): EnrichAlertAct {
   if (!ev || ev.consentSt !== "ok" || !ev.job) return null; // 3트랙 꺼짐·동의 못 읽음·작업 보기 없음=판단 못함
   if (ev.job.phase === "open") return "running"; // 다시 시도가 도는 중(누른 다시 시도 · 스스로 다시 시도한 차례) — 결과 전이라 '진행 중' 안내
   if (ev.job.phase !== "parked" || ev.humanAction === undefined) return null; // 작업 끝남·작업 기록 못 읽음 등
-  return ev.humanAction !== null ? true : "scheduled";
+  if (ev.humanAction !== null) return true;
+  // [AUTO-LIVENESS §4-2] 스스로 다시 시도할 예정이어도 실행이 앞 단계에서 즉시 장애(잠금 등)로 막혔거나 '대기표 기다림'이 1시간을 넘었으면 그 재시도는 오지 않는다 — 경고.
+  // 1시간 전 기다림은 예정 안내 그대로(사용자 결정 §6-1·§6-5 와 1시간 유예를 함께 지킴 · 카드가 '대기표 기다림 중'을 덧붙임).
+  const st9 = ev.stop;
+  if (st9 && st9.reason && (st9.waiting !== true || st9.issued === true)) return true;
+  return "scheduled";
 }
 // 카드가 없는 표시 경로(상태바·'확인함')용: 그 순간의 작업·동의·준비 상태를 읽어 카드와 같은 재료·같은 판정 함수로 보기를 만든다.
 function enrichJobAlertActionable(ws: string): EnrichAlertAct {
@@ -2365,7 +2390,8 @@ function enrichJobAlertActionable(ws: string): EnrichAlertAct {
     const gJob0 = ME9.findGrant(c9, job9.configWs || ws, job9.slot || lang9);
     let rv: any = null;
     try { rv = CLx.mapReadinessView ? CLx.mapReadinessView({ precisionFpNow: precisionFpNowExt(), selfFpNow: selfFpNowExt() }) : null; annotateAutoReprobe(ws, rv); } catch { rv = null; } // 대시보드 준비 보기와 같은 재료(자동 재점검 '실제로 열림' 표시 포함 · 읽기만)
-    return enrichAlertActFromView({ consentSt: c9.st, job: { phase: job9.phase }, humanAction: enrichHumanActionState(job9, rv, c9.st, g9, gJob0) });
+    const stop9 = (() => { try { const s9 = typeof ME9.readEnrichStop === "function" ? ME9.readEnrichStop(repo9, ws) : null; return s9 && s9.reason ? { reason: s9.reason, waiting: s9.waiting === true, issued: s9.issued === true } : null; } catch { return null; } })(); // [AUTO-LIVENESS §4-2] 카드와 같은 재료
+    return enrichAlertActFromView({ consentSt: c9.st, job: { phase: job9.phase }, humanAction: enrichHumanActionState(job9, rv, c9.st, g9, gJob0), stop: stop9 });
   } catch { return null; }
 }
 // 순수 함수(시험 대상): 작업 단계 멈춤 경보(미확인 경고)를 판정에 따라 '진행 중/다시 시도 예정' 안내 복사본으로(severity info · pending 칸) — 장부 원본은 그대로.
@@ -3554,6 +3580,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
           // 2026-07-29 설계 상의: 화면에 내부 표현이 새면 안 되고, 호출 실패와 결과 거부는 갈라 보여야 한다).
           job: job9 ? {
             phase: job9.phase, parkedReason: job9.parkedReason || null, provider: last9 ? last9.provider : null,
+            finishedAt: job9.phase === "done" && typeof job9.finishedAt === "string" ? job9.finishedAt : null, // [AUTO-LIVENESS §3-5] '마지막 반영' 줄 재료(끝난 작업만)
             // 묶음 4(설계 §5): 보류 화면 3줄 재료 — 다음 자동 계기·지금 하실 일·같은 결과 연속 수·마지막 실패 뒤 입력 변화(실행기 규칙과 동형 판정 · 표시 전용)
             ...(job9.phase === "parked" ? (() => { const cons9 = { st: c9.st, grant: gJob0 }; const na9 = enrichNextAuto(job9, rvSnap, cons9); const in9 = enrichInputSince(job9); return { nextAuto: na9, todo: enrichTodoKind(job9, na9, enrichHumanActionNeeded(job9, rvSnap, cons9), in9), streak: enrichSameFailureStreak(job9), inputSince: in9, inputSeenAt: (in9 !== "unknown" && job9.parkSeen && typeof job9.parkSeen.at === "string") ? job9.parkSeen.at : null }; })() : {}),
             applied: applied9, rejected: rejected9, investigation: investigation9, dropped: (counts9 && counts9.dropped) || 0,
@@ -3575,7 +3602,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
           unattributedDeferred: counts9.unattributed || 0,
           deferredSt: ds9.st,
           // [PERF-UI-RULES-FIXES §5 (다)] 실행기가 남긴 '지금 멈춤 상태'(작업 기록을 바꾸지 않는 시작 단계 멈춤 포함) — 경보와 같은 사실을 카드가 보인다
-          stop: (() => { try { const st9 = typeof ME9.readEnrichStop === "function" ? ME9.readEnrichStop(repo9, ws) : null; return st9 && st9.reason ? { reason: String(st9.reason).slice(0, 120), since: String(st9.since || "") } : null; } catch { return null; } })(),
+          stop: (() => { try { const st9 = typeof ME9.readEnrichStop === "function" ? ME9.readEnrichStop(repo9, ws) : null; return st9 && st9.reason ? { reason: String(st9.reason).slice(0, 120), since: String(st9.since || ""), ...(st9.waiting === true ? { waiting: true, runs: Number(st9.runs) || 1, issued: st9.issued === true, openWaitMs: Number(st9.openWaitMs) || 0 } : {}) } : null; } catch { return null; } })(), // [AUTO-LIVENESS §3-5] 기다림이면 실행 수·1시간 경고 여부·쌓인 시간
           queuePending: (() => { try { const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js")); return fs.existsSync(MB9.queueFileFor(repo9)); } catch { return false; } })(),
           // 묶음 2(설계 §3-6): 칸이 모자라 아직 못 보낸 파일(미처리) — 수·예시 2개(화면 표시 안전 규칙)·'자격 없어 기다리는 중' 여부
           carry: (() => { try { const v9 = typeof ME9.carryViewFor === "function" ? ME9.carryViewFor(repo9, job9 && job9.mapId ? job9.mapId : null) : null; return v9 ? { pending: v9.pending, sample: (v9.sample || []).map((p9: string) => safeShowFile(p9)).filter(Boolean), waiting: v9.waiting === true } : null; } catch { return null; } })(),
@@ -8078,7 +8105,8 @@ class Dashboard {
     // [이중 집계 금지 — R11 blocker③] 사람 조치 보류 항목이 표시될 때, 같은 상태를 알리는 미확인
     // enrich-parked 경보는 일반 경보 합산에서 제외(한 사건=한 결정 — evidence-unseen 분리와 같은 규칙).
     // 경보 배너 자체에는 그대로 남는다(확인 채널 유지). d.integrity는 호스트에서 이미 이 작업 폴더로 필터됨.
-    var ep9=ha9?integAll9.filter(function(e){ return e.kind==="enrich-parked"; }).length:0;
+    var stall9=!!(d.enrich&&d.enrich.stop&&d.enrich.stop.waiting&&d.enrich.stop.issued); // [AUTO-LIVENESS §3-5] 1시간 넘은 기다림은 아래 전용 항목이 같은 사건을 말한다(같은 규칙으로 일반 합산에서 뺌)
+    var ep9=(ha9||stall9)?integAll9.filter(function(e){ return e.kind==="enrich-parked"; }).length:0;
     var integ9=integAll9.length-ev9-ep9;
     if(integ9) acts9.push({n:integ9, tab:null, label:T("미확인 경보 — 위 경보 배너에서 내용 확인 후 '확인'","unacknowledged alerts — review & ack in the banner above")});
     if(ev9) acts9.push({n:ev9, tab:"verify", el:"#chSec", label:T("근거 재확인 경고 열림 — 배너 '확인' 또는 자동 해소 대기","evidence-recheck warnings open — ack in the banner or await auto-clear")}); // el=근거 재확인 카드 실위치(접힘 상자 — 이동 전면 점검 2026-08-26)
@@ -8108,6 +8136,8 @@ class Dashboard {
     // [지도 준비 멈춤 — 2026-11-08 실사고] 지도 준비가 사람 손 없이는 다시 돌지 않으면 자동 보강은 작업 기록이 '끝남'인 채 매번 그냥 끝난다(위 보류 판정에 안 걸림) —
     //   같은 합계에 한 건으로 올리고 지도 담당 줄의 '다시 시도'로 보낸다(접힌 줄은 gotoEl 이 펼침).
     if(d.mapPrep) acts9.push({n:1, tab:"setup", el:"#mapPrepLine", elAlt:"#vsMapFold", attn:true, label:T("지도 준비 멈춤 — 자동 보강이 돌지 못하고 있어요(지도 담당에서 다시 시도)","map preparation stopped — auto-enrichment cannot run (retry under Map roles)")});
+    // [AUTO-LIVENESS §3-5] 1시간 넘은 기다림 — 지도 준비 멈춤 항목이 이미 같은 원인을 말하면 겹쳐 올리지 않는다
+    else if(d.enrich&&d.enrich.stop&&d.enrich.stop.waiting&&d.enrich.stop.issued) acts9.push({n:1, tab:"setup", el:"#vsMapFold", attn:true, label:T("자동 보강 결과 없음 1시간+ — 실행이 '대기표 기다림'에서 끝나는 중(지도 담당에서 확인)","auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Map roles)")});
     if(d.envelope&&d.envelope.btn) acts9.push({n:1, tab:"setup", el:"#envCard", label:T("검증 경계(수칙서) 승인 대기","verify-envelope approval pending")}); // el=수칙서 카드 실위치(2026-08-22 실보고 — 탭 상단 오착지 봉합·보관함 두 줄과 동일 계보)
     // [초인종 2026-08-20 사용자 실보고] 수칙서 후보(판단 대기)가 검증 설정 탭 안에만 있어 존재를 알 길이
     // 없었음 — 개요 합산에 편입+해당 위치로 이동(el=교차 패널 스크롤은 gotoEl 경유 규칙).
@@ -8301,11 +8331,17 @@ class Dashboard {
       addLine(autoBox,T("고유 작업의 최신 상태","Latest state of unique jobs"),jobParts.length?jobParts.join(" · "):T("기록 없음","no records"));
       addLine(autoBox,T("실행 상태","Run states"),runParts.length?runParts.join(" · "):T("기록 없음","no records"));
       var reasonLabels={
-        "already-enriched":T("이미 최신","already current"), "queue-stale":T("대기표가 교체됨","queue replaced"),
-        "parked-existing":T("이미 나중 처리로 보관됨","already parked"), "none":T("추가 사유 없음","no additional reason")
+        "already-enriched":T("이미 최신","already current"), "input-doc-only":T("문서만 바뀜","docs only"), "queue-stale":T("대기표 기다림","waiting for a fresh queue"),
+        "parked-existing":T("이미 나중 처리로 보관됨","already parked"), "none":T("추가 사유 없음","no additional reason"),
+        "map-unavailable":T("지도 잠금·판독 막힘","map locked or unreadable"), "pipeline-blocked":T("지도 정리 중 막힘","map pipeline blocked"), "state-write-failed":T("기록 쓰기 실패","record write failed"), "unknown":T("사유 모름","unknown reason")
       };
-      var reasonParts=[]; Object.keys(au.noopByReason||{}).forEach(function(k){ reasonParts.push((reasonLabels[k]||T("그 밖의 정상 사유","other normal reason"))+" "+nf(au.noopByReason[k])); });
-      if(reasonParts.length) addLine(autoBox,T("실행할 일 없음의 사유","Reasons nothing ran"),reasonParts.join(" · "));
+      var reasonParts=[]; Object.keys(au.noopByReason||{}).forEach(function(k){ reasonParts.push((reasonLabels[k]||T("그 밖의 사유","other reason"))+" "+nf(au.noopByReason[k])); });
+      if(reasonParts.length) addLine(autoBox,T("실행할 일 없음의 사유(작업 단위)","Reasons nothing ran (per job)"),reasonParts.join(" · "));
+      // [AUTO-LIVENESS §4-3] 실행 단위 사유 — 입력을 확인하고 할 일이 없었던 실행과, 결과 없이(작업 단계에 못 닿거나 보류로) 끝난 실행을 따로 센다(기다림을 정상 사유로 세지 않음)
+      var IDLE9={"already-enriched":1,"input-doc-only":1}, idleParts9=[], noResParts9=[];
+      Object.keys(au.runReasons||{}).forEach(function(k){ var p9=(reasonLabels[k]||T("그 밖의 사유","other reason"))+" "+nf(au.runReasons[k]); if(IDLE9[k]) idleParts9.push(p9); else noResParts9.push(p9); });
+      if(noResParts9.length) addLine(autoBox,T("결과 없이 끝난 실행","Runs that ended without results"),noResParts9.join(" · "));
+      if(idleParts9.length) addLine(autoBox,T("입력을 확인하고 할 일이 없었던 실행","Runs that checked input and had nothing to do"),idleParts9.join(" · "));
     }
 
     // [경위 v2 2차] 자동 등재 목록·숨김 표식 — 표시 전용, 버튼은 기록만(candMark 계보의 비모달 규약)
@@ -8408,6 +8444,10 @@ class Dashboard {
       if(!en) return lead+T("자동 보강 상태를 읽지 못했어요.","Auto-enrichment state could not be read.");
       // [지도 준비 멈춤 — 2026-11-08 실사고] 작업 기록은 '끝남'이어도 지도 준비가 멈춰 있으면 실행기가 매번 '낡은 대기표'로 그냥 끝난다 — 0회의 진짜 이유를 먼저
       if(d.mapPrep) return lead+T("지도 준비가 멈춰 자동 보강이 새 지도를 받지 못해요 — 검증 설정의 '지도 담당'에서 '지도 준비 다시 시도'를 눌러 주세요.","Map preparation is stopped, so auto-enrichment gets no new map — press 'Retry map preparation' under Map roles in Verify setup.");
+      // [AUTO-LIVENESS §3-5] 기다림(작업 단계에 못 닿고 끝나는 중) — 작업 기록이 '끝남'이어도 0회의 진짜 이유는 이것이다(9/20~11/8 '새로 실행할 일이 없었어요'로 보였던 실사고)
+      if(en.stop&&en.stop.waiting) return lead+(en.stop.issued
+        ? T("자동 보강이 1시간 넘게 결과 없이 '대기표 기다림'에서 끝나고 있어요(실행 "+String(en.stop.runs||1)+"번) — 지도 담당 줄에서 지도 준비 상태를 확인해 주세요.","Auto-enrichment has ended without results for over an hour while waiting for a fresh queue ("+String(en.stop.runs||1)+" runs) — check map preparation on the map line.")
+        : T("자동 보강이 지금 '대기표 기다림' 중이에요(실행 "+String(en.stop.runs||1)+"번) — 지도 준비가 새 대기표를 써 주면 이어서 돌아요.","Auto-enrichment is waiting for a fresh queue ("+String(en.stop.runs||1)+" runs) — it continues once map preparation writes one."));
       if(jp==="damaged"||en.consentSt==="damaged") return lead+((d.bridgeStale&&d.bridgeStale.stale)
         ? T("이 창의 판독기가 이전 판이라 자동 보강 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요.","This window's reader is the previous version and cannot read the auto-enrichment records — reload the window and check again.")
         : T("자동 보강 기록을 읽지 못했어요(손상 여부 확인이 필요해요).","The auto-enrichment records could not be read (check for damage)."));
@@ -9449,6 +9489,7 @@ class Dashboard {
               : T("자동 보강: 작업 기록을 읽지 못해요 — 손상 여부 확인이 필요해요(실행기는 자기 판독으로 계속 시도해요)","Auto-enrich: the job ledger could not be read — check for damage (the runner keeps trying with its own reader)"); // 실행기 spawn 은 damaged 로 막히지 않는다 — 옛 '정지' 문구는 사실이 아니었다(2026-09-19 실사고)
             else if(en9.deferredSt==="damaged") msg=staleR9?staleMsg9:T("자동 보강: 확인 대기 기록을 읽지 못해요 — 손상 여부 확인이 필요해요","Auto-enrich: the verification queue could not be read — check for damage");
             else if(jp==="parked"){ msg=T("자동 보강: 보류됨","Auto-enrich: parked"); pl9=enrichParkLines(en9.job, d.mapReadiness, modeNow, consented);
+              if(en9.stop && en9.stop.waiting) msg+=(en9.stop.issued?T(" · ⚠ 실행이 1시간 넘게 '대기표 기다림'에서 끝나고 있어요"," · ⚠ runs have ended while waiting for a fresh queue for over an hour"):T(" · 대기표 기다림 중"," · waiting for a fresh queue")); // [AUTO-LIVENESS §4-2]
               if(!pl9){ // 자료에 새 칸이 없을 때(방어) — 종전 한 줄 문구 그대로
               msg=T("자동 보강: 보류됨 — ","Auto-enrich: parked — ")+parkReasonText(en9.job.parkedReason, d.mapReadiness)
               +(en9.job.lastFailure?T(" · 마지막 시도: "," · last attempt: ")+failureText(en9.job.lastFailure)+failureAdvice(en9.job.lastFailure):"");
@@ -9457,6 +9498,18 @@ class Dashboard {
               var curRd0 = (d.mapReadiness||{})[modeNow];
               if(modeNow!=="self" && curRd0 && curRd0.ok!==true) msg+=T(" · 지금은 선택한 담당이 미준비 상태예요 — 먼저 '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다(점검만으로는 열리지 않아요)."," · the selected provider is currently not ready — first pass the readiness check with '🔎 Re-check', then press Retry (the check alone does not resume it).");
               }
+            }
+            else if(en9.stop && en9.stop.waiting && jp!=="open"){ // [AUTO-LIVENESS §3-5] 기다림 — 결과 아님(작업 단계에 못 닿음 · 1시간 유예). 1시간 + 실행 3번이 넘으면 경고 모양
+              var wsd9=new Date(en9.stop.since||""), wT9=isNaN(wsd9.getTime())?"":(wsd9.getMonth()+1)+"/"+wsd9.getDate()+" "+("0"+wsd9.getHours()).slice(-2)+":"+("0"+wsd9.getMinutes()).slice(-2);
+              msg=(en9.stop.issued
+                ? T("⚠ 자동 보강: 1시간 넘게 결과가 없어요 — 실행이 '대기표 기다림'에서 끝나는 중","⚠ Auto-enrich: no results for over an hour — runs keep ending while waiting for a fresh queue")
+                : T("자동 보강: 대기표 기다림","Auto-enrich: waiting for a fresh queue"))
+                +(wT9?T(" — "+wT9+"부터"," — since "+wT9):"")+T(" · 실행 "," · runs ")+String(en9.stop.runs||1)+T("번","")
+                +T(" (지도 준비가 새 대기표를 써 주기를 기다려요)"," (waiting for map preparation to write a fresh queue)");
+              // 반영이 있었던 작업이면 '마지막 반영', 반영 0건으로 끝난 작업이면 '마지막 작업 끝(반영 0건)' — 반영 없는 완료 시각을 반영 시각으로 말하지 않는다(구현 검증 1회차 f-168625ad)
+              var lf9=en9.job&&en9.job.finishedAt?new Date(en9.job.finishedAt):null;
+              if(lf9&&!isNaN(lf9.getTime())){ var lfT9=(lf9.getMonth()+1)+"/"+lf9.getDate()+" "+("0"+lf9.getHours()).slice(-2)+":"+("0"+lf9.getMinutes()).slice(-2);
+                msg+=((en9.job.applied||0)>0?T(" · 마지막 반영: "," · last applied: ")+lfT9:T(" · 마지막 작업 끝: "," · last job finished: ")+lfT9+T("(반영 0건)"," (0 applied)")); }
             }
             else if(en9.stop && en9.stop.reason && jp!=="open"){ // [PERF-UI-RULES-FIXES §5 (다)] 시작 단계 멈춤 — 경보와 같은 사실(종전엔 작업 기록만 봐서 '완료'로 보였다)
               var sinceT9=""; if(en9.stop.since){ var sd9=new Date(en9.stop.since); if(!isNaN(sd9.getTime())) sinceT9=(sd9.getMonth()+1)+"/"+sd9.getDate()+" "+("0"+sd9.getHours()).slice(-2)+":"+("0"+sd9.getMinutes()).slice(-2); }

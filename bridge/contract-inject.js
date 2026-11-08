@@ -26,6 +26,8 @@ process.stdin.on("end", () => {
   try { require("./claude-helper.js").recordExecPath(process.env); } catch { /* 기록 실패=도우미가 다음 후보로 */ }
   // 이 턴의 작업 폴더 — active.json 기록과 계약 로드에 '동일하게' 적용해 둘의 키가 어긋나지 않게 한다.
   const ws = process.env.CLAUDE_PROJECT_DIR || hook.cwd || process.cwd();
+  // [AUTO-LIVENESS §3-3] 구현 턴 시작 시각 — 자동 보강 기다림 시계는 턴 진행 중엔 멈춘다(턴 끝은 Stop 훅이 막지 않고 통과시킬 때 verify-guard 가 쓴다).
+  try { require("./enrich-wait.js").markTurnStart(ws); } catch { /* 기록 실패=시계가 이 턴을 못 빼는 쪽(최대 한 턴) */ }
 
   // 활성 작업 폴더 기록 → 대시보드/configWs가 VS Code 첫 폴더가 아니라 이 폴더(연 폴더)를 따라가게.
   const sid = hook.session_id || process.env.CLAUDE_CODE_SESSION_ID || "";

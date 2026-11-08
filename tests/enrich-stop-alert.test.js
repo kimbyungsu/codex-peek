@@ -7,6 +7,9 @@
  *  [5] 구현 검증 1·2판 지적 — 회수 권리 사슬(끼어들기 순서 재현 3가지) · 빈 권리 파일·빈 본 잠금 · 다른 저장소/같은 저장소 다른 작업 폴더 경보 보존 · 실패 대체 경로 ·
  *      경보를 쓰기 전에 꺼져도 다음에 띄움 · 띄운 기록 상한(장부 50건·열쇠 300개)과 무관 · 꺼짐/동의 없음이면 그 작업 폴더의 남은 멈춤 경보 닫기
  *      · 3판: 옮기기 실패 뒤 남의 권리 파일 보존 · 죽은 권리 여러 단계 · 멈춤 기록 잠금(끼어든 알림·정리가 넘김 · 끝난 프로그램의 잠금 회수) · 경보 쓴 직후 꺼짐 뒤 무중복
+ * 2026-11-08 계약 변경(docs/AUTO-LIVENESS-SCOUT-2026-11-08.md §4-1 · 구현 검증 1회차 f-7fae2850): '할 일 없음'은 작업 단계 도달이 확인된 사유(이미 최신·문서만 바뀜·보류 확인 등)일 때만
+ *   멈춤을 정리한다 — 대기표 낡음(기다림)과 이월 기록 쓰기 실패는 정리하지 않는다. 그래서 이 시험의 '할 일 없이 끝남'은 실제 실행기 모양인 { outcome:"noop", reason:"already-enriched" } 로 쓴다
+ *   (사유 없는 noop 은 실행기가 만들지 않는 모양 — 종전엔 사유와 무관하게 정리했다). 기다림 쪽 반례는 tests/enrich-wait.test.js 가 잠근다.
  */
 process.env.CODEX_BRIDGE_HOME = require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "esa_home_"));
 const fs = require("fs");
@@ -102,19 +105,19 @@ console.log("[2] (나) 멈춤 한 건=경보 한 건 · 풀리면 함께 닫힘"
   const J = (phase, configWs) => ({ st: "ok", job: { phase, configWs } });
   ok(ME.settleEnrichStop(repo, { ws }, { outcome: "parked", reason: "map-lock" }, J("done")) === false && open().length === 1, "멈춤으로 끝난 실행=그대로 둠");
   ok(ME.settleEnrichStop(repo, { ws }, { outcome: "busy" }, J("done")) === false && open().length === 1, "다른 실행과 겹쳐 물러난 실행(busy)=그대로 둠");
-  ok(ME.settleEnrichStop(repo, { ws }, { outcome: "noop" }, { st: "damaged" }) === false && open().length === 1, "작업 기록을 못 읽으면 풀렸다고 단정하지 않음");
+  ok(ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "already-enriched" }, { st: "damaged" }) === false && open().length === 1, "작업 기록을 못 읽으면 풀렸다고 단정하지 않음");
   // 작업이 보류여도 이 실행은 시작 단계를 지나왔다 — 시작 단계 칸(지금 queue-damaged)은 정리하고, 작업 단계 칸(보류)은 그대로(카드도 보류를 보임)
   ME.notifyEnrichParked(ws, "precision-failed", repo, "job");
   const openJ2 = () => open().filter((e) => e.stopScope === "job"), openS2 = () => open().filter((e) => e.stopScope === "start");
   ok(openJ2().length === 1 && openS2().length === 1, "(전제) 같은 작업 폴더에 시작 단계 경보·작업 단계(보류) 경보가 칸별로 하나씩 — 서로 갈아끼우지 않음");
   ok(ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "parked" }, J("parked")) === true && openS2().length === 0 && ME.readEnrichStop(repo, ws) === null && openJ2().length === 1 && !!ME.readEnrichStop(repo, ws, "job"), "★작업이 보류여도 시작 단계 멈춤은 정리(경보 닫힘) · 보류(작업 단계) 기록·경보는 그대로");
-  ok(ME.settleEnrichStop(repo, { ws }, { outcome: "noop" }, J("done")) === true && open().length === 0 && ME.readEnrichStop(repo, ws, "job") === null, "★멈춤 아닌 결과로 끝나고 작업도 보류가 아니면 작업 단계 칸까지 지우고 경보를 닫음");
+  ok(ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "already-enriched" }, J("done")) === true && open().length === 0 && ME.readEnrichStop(repo, ws, "job") === null, "★멈춤 아닌 결과로 끝나고 작업도 보류가 아니면 작업 단계 칸까지 지우고 경보를 닫음");
   // 작업에 적힌 작업 폴더(configWs)가 이 실행의 작업 폴더와 다를 때 — 그 이름표의 '작업 단계' 멈춤만 함께 닫고, '시작 단계' 멈춤은 그 작업 폴더 몫으로 남긴다
   const wsJ = fs.mkdtempSync(path.join(os.tmpdir(), "esa_swsJ_")), wsS = fs.mkdtempSync(path.join(os.tmpdir(), "esa_swsS_"));
   ME.notifyEnrichParked(wsJ, "precision-failed", repo, "job");
   ME.notifyEnrichParked(wsS, "map-lock", repo, "start");
-  ok(ME.settleEnrichStop(repo, { ws: "d:/다른/폴더" }, { outcome: "noop" }, J("done", wsJ)) === true && openL(wsJ).length === 0 && ME.readEnrichStop(repo, wsJ, "job") === null, "★작업에 적힌 작업 폴더의 '작업 단계' 멈춤은 작업이 정상으로 끝나면 함께 닫힘");
-  ok(ME.settleEnrichStop(repo, { ws: "d:/다른/폴더" }, { outcome: "noop" }, J("done", wsS)) === false && openL(wsS).length === 1 && !!ME.readEnrichStop(repo, wsS), "★다른 작업 폴더의 '시작 단계' 멈춤(지도 잠금 등)은 그 작업 폴더 몫 — 건드리지 않음(검증 2판 f-ffc869db)");
+  ok(ME.settleEnrichStop(repo, { ws: "d:/다른/폴더" }, { outcome: "noop", reason: "already-enriched" }, J("done", wsJ)) === true && openL(wsJ).length === 0 && ME.readEnrichStop(repo, wsJ, "job") === null, "★작업에 적힌 작업 폴더의 '작업 단계' 멈춤은 작업이 정상으로 끝나면 함께 닫힘");
+  ok(ME.settleEnrichStop(repo, { ws: "d:/다른/폴더" }, { outcome: "noop", reason: "already-enriched" }, J("done", wsS)) === false && openL(wsS).length === 1 && !!ME.readEnrichStop(repo, wsS), "★다른 작업 폴더의 '시작 단계' 멈춤(지도 잠금 등)은 그 작업 폴더 몫 — 건드리지 않음(검증 2판 f-ffc869db)");
   ME.notifyEnrichParked(ws, "map-lock", repo);
   ok(open().length === 1, "풀린 뒤의 멈춤은 새 사건=경보 1건");
   ok(ME.settleEnrichStop(repo, { ws }, { outcome: "applied" }, { st: "absent" }) === true && open().length === 0, "적용으로 끝난 실행도 닫음");
@@ -444,11 +447,11 @@ console.log("[5] 구현 검증 1·2판 지적 — 회수 권리 사슬 · 빈 �
   ok(openK(rA).length === 1 && openK(rB).length === 1, "같은 작업 폴더 이름표라도 저장소마다 경보 1건씩(서로 갈아끼우지 않음)");
   ME.notifyEnrichParked(ws5, "queue-damaged", rA);
   ok(openK(rA).length === 1 && openK(rB).length === 1 && openK(rA)[0].detailKo.includes("queue-damaged"), "A 의 사유가 바뀌어 갈아끼워도 B 경보는 그대로");
-  ok(ME.settleEnrichStop(rA, { ws: ws5 }, { outcome: "noop" }, { st: "absent" }) === true && openK(rA).length === 0 && openK(rB).length === 1 && !!ME.readEnrichStop(rB, ws5), "★A 가 할 일 없이 끝나 닫아도 B 의 경보·멈춤 상태는 그대로");
+  ok(ME.settleEnrichStop(rA, { ws: ws5 }, { outcome: "noop", reason: "already-enriched" }, { st: "absent" }) === true && openK(rA).length === 0 && openK(rB).length === 1 && !!ME.readEnrichStop(rB, ws5), "★A 가 할 일 없이 끝나 닫아도 B 의 경보·멈춤 상태는 그대로");
   ME.notifyEnrichParked(ws5, "map-lock", rB);
   ok(openK(rB).length === 1 && evs("enrich-parked").filter((e) => e.repoKey === ME.repoKeyFor(rB)).length === 1, "B 가 다시 알려도 중복 없이 1건(같은 사건)");
   CL.appendIntegrityEvent({ ts: new Date().toISOString(), workspace: ws5, kind: "enrich-parked", severity: "warning", detailKo: "지도 자동 보강이 멈췄습니다(사유: map-lock)", detail: "x" });
-  ME.settleEnrichStop(rA, { ws: ws5 }, { outcome: "noop" }, { st: "absent" });
+  ME.settleEnrichStop(rA, { ws: ws5 }, { outcome: "noop", reason: "already-enriched" }, { st: "absent" });
   ok(!(CL.readIntegrityEvents() || []).some((e) => e && !e.ack && e.kind === "enrich-parked" && !e.repoKey && CL.normWs(e.workspace) === CL.normWs(ws5)) && openK(rB).length === 1, "저장소 표식 없는 옛 경보(설치 전 것)는 종전처럼 작업 폴더 기준으로 닫히고, 표식 있는 B 경보는 남음");
   // (나-2) 같은 저장소 · 다른 작업 폴더 두 곳 — 한쪽의 정상 종료가 다른 쪽의 시작 단계 멈춤을 지우지 않는다(검증 2판 f-ffc869db)
   const r9 = fs.mkdtempSync(path.join(os.tmpdir(), "esa_r9_"));
@@ -456,7 +459,7 @@ console.log("[5] 구현 검증 1·2판 지적 — 회수 권리 사슬 · 빈 �
   ME.notifyEnrichParked(w9a, "map-lock", r9);
   ME.notifyEnrichParked(w9b, "map-lock", r9);
   ok(openKL(r9, w9a).length === 1 && openKL(r9, w9b).length === 1 && !!ME.readEnrichStop(r9, w9a) && !!ME.readEnrichStop(r9, w9b), "같은 저장소라도 작업 폴더마다 멈춤 기록·경보가 따로");
-  ME.settleEnrichStop(r9, { ws: w9a }, { outcome: "noop" }, { st: "absent" });
+  ME.settleEnrichStop(r9, { ws: w9a }, { outcome: "noop", reason: "already-enriched" }, { st: "absent" });
   ok(openKL(r9, w9a).length === 0 && ME.readEnrichStop(r9, w9a) === null && openKL(r9, w9b).length === 1 && !!ME.readEnrichStop(r9, w9b), "★한 작업 폴더의 정상 종료는 자기 것만 닫음(다른 작업 폴더의 경보·멈춤 상태 그대로)");
   // (나-3) 멈춤 기록을 못 쓰면 경보도 미룬다(기록·경보·카드가 같은 말 · 다음 알림이 다시 판단) — 같은 이름표의 다른 저장소 경보도 그대로(검증 2판 f-ffc869db · 6판 f-37d4a6c8 · 실제 쓰기 실패 흉내)
   const wF = fs.mkdtempSync(path.join(os.tmpdir(), "esa_wF_"));
@@ -545,11 +548,11 @@ console.log("[5] 구현 검증 1·2판 지적 — 회수 권리 사슬 · 빈 �
     const origAWq = CL.atomicWrite;
     CL.atomicWrite = function (f, data) { if (/[\\/]stop-[^\\/]*\.json$/.test(String(f)) && /"reason":""/.test(String(data))) return false; return origAWq.apply(this, arguments); };
     let rQ1;
-    try { rQ1 = ME.settleEnrichStop(rQ, { ws: wsQ }, { outcome: "noop" }, { st: "absent" }); } finally { CL.atomicWrite = origAWq; }
+    try { rQ1 = ME.settleEnrichStop(rQ, { ws: wsQ }, { outcome: "noop", reason: "already-enriched" }, { st: "absent" }); } finally { CL.atomicWrite = origAWq; }
     ok(rQ1 === false && openQ().length === 1 && !!ME.readEnrichStop(rQ, wsQ) && ME.readEnrichStop(rQ, wsQ).issued === true, "★기록을 못 지우면 경보도 닫지 않음(기록=멈춤·띄움 · 경보=열림 — 같은 말)");
     ME.notifyEnrichParked(wsQ, "map-lock", rQ);
     ok(openQ().length === 1, "그 사이 같은 사건 알림=조용하지만 경보는 열린 채(누락 없음)");
-    ok(ME.settleEnrichStop(rQ, { ws: wsQ }, { outcome: "noop" }, { st: "absent" }) === true && openQ().length === 0 && ME.readEnrichStop(rQ, wsQ) === null, "다음 정리에서 기록·경보 함께 닫힘");
+    ok(ME.settleEnrichStop(rQ, { ws: wsQ }, { outcome: "noop", reason: "already-enriched" }, { st: "absent" }) === true && openQ().length === 0 && ME.readEnrichStop(rQ, wsQ) === null, "다음 정리에서 기록·경보 함께 닫힘");
   }
   // (나-10) 멈춤 기록을 읽지 못하면(읽기가 잠시 막힘) 정리하지 않음 — '못 읽음'을 '없음'으로 보지 않는다(검증 5판 f-e0cceb4f)
   {
@@ -730,7 +733,7 @@ console.log("[5] 구현 검증 1·2판 지적 — 회수 권리 사슬 · 빈 �
     const lockB = ME.stopFileFor(rP, wsPB) + ".lock";
     const origLinkP = fs.linkSync; let armed = true;
     fs.linkSync = function (a, b) { if (armed && String(b) === lockB) { armed = false; ME.notifyEnrichParked(wsPB, "queue-damaged", rP, "start"); } return origLinkP.apply(this, arguments); };
-    try { ME.settleEnrichStop(rP, { ws: wsPA }, { outcome: "noop" }, { st: "ok", job: { phase: "done", configWs: wsPB } }); } finally { fs.linkSync = origLinkP; }
+    try { ME.settleEnrichStop(rP, { ws: wsPA }, { outcome: "noop", reason: "already-enriched" }, { st: "ok", job: { phase: "done", configWs: wsPB } }); } finally { fs.linkSync = origLinkP; }
     const stB = ME.readEnrichStop(rP, wsPB), oB = openKL(rP, wsPB);
     ok(!armed && !!stB && stB.reason === "queue-damaged" && stB.scope === "start" && oB.length === 1 && oB[0].stopId === stB.sid, "★A 의 정상 종료가 잠금을 잡기 직전 B 의 새 시작 단계 사건이 생기면 — 잠금 안 재판단으로 건드리지 않음(기록·경보 남음)");
   }

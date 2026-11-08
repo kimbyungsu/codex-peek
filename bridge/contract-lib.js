@@ -385,7 +385,7 @@ const PROVIDERS_P10 = new Set(["claude", "deepseek", "codex"]);
 const MAP_MODES_P10 = new Set(["self", "economy", "precision", "auto"]);
 const MAP_TRIGGERS_P10 = new Set(["consent", "retry", "probe", "tick", "cli", "link", "unknown"]);
 const MAP_OUTCOMES_P10 = new Set(["applied", "settled", "parked", "noop", "provider-failed", "busy", "error"]);
-const MAP_REASONS_P10 = new Set(["none", "queue-damaged", "pipeline-blocked", "map-unavailable", "queue-stale", "deferred-damaged", "deferred-retry", "job-damaged", "policy-unavailable", "parked-existing", "consent-missing", "consent-stale", "mode-invalid", "already-enriched", "state-write-failed", "route-parked", "adapter-missing", "provider-call-failed", "provider-result-invalid", "lock-lost", "retry-exhausted", "resolution-pending", "apply-failed", "unknown"]);
+const MAP_REASONS_P10 = new Set(["none", "queue-damaged", "pipeline-blocked", "map-unavailable", "queue-stale", "deferred-damaged", "deferred-retry", "job-damaged", "policy-unavailable", "parked-existing", "consent-missing", "consent-stale", "mode-invalid", "already-enriched", "state-write-failed", "route-parked", "adapter-missing", "provider-call-failed", "provider-result-invalid", "lock-lost", "retry-exhausted", "resolution-pending", "apply-failed", "input-doc-only", "unknown"]);
 const BASELINES_P10 = new Set(["current-job", "prior-terminal", "unavailable"]);
 const DEFERRED_STATES_P10 = new Set(["clear", "pending", "damaged", "unknown"]);
 const safeIntP10 = (v) => Number.isSafeInteger(v) && v >= 0;

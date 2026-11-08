@@ -148,6 +148,13 @@ process.stdin.on("end", () => {
   }
   // 계약(verifyMode)을 이 턴의 작업 폴더 기준으로 로드 — contract-inject와 동일 해석(프로젝트별).
   const ws = process.env.CLAUDE_PROJECT_DIR || j.cwd || process.cwd();
+  // [AUTO-LIVENESS §3-3] 구현 턴 끝 시각 — 이 훅이 턴 종료를 막지 않고 끝날 때만(막으면 턴이 이어짐). 출구가 여러 곳이라 차단 출력 여부를 한 곳에서 보고 종료 때 기록한다.
+  {
+    let blocked9 = false;
+    const w9 = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (chunk, ...rest) => { try { if (/"decision"\s*:\s*"block"/.test(String(chunk))) blocked9 = true; } catch { /* 판정 실패=차단 아님으로 */ } return w9(chunk, ...rest); };
+    process.on("exit", () => { if (!blocked9) { try { require("./enrich-wait.js").markTurnEnd(ws); } catch { /* 기록 실패=다음 턴 시작이 정리 */ } } });
+  }
   let c;
   try {
     c = loadContract(ws);

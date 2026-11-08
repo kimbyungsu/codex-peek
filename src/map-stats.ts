@@ -17,7 +17,7 @@ const PROVIDERS = new Set(["claude", "deepseek", "codex"]);
 const MODES = new Set(["self", "economy", "precision", "auto"]);
 const TRIGGERS = new Set(["consent", "retry", "probe", "tick", "cli", "link", "unknown"]);
 const OUTCOMES = new Set(["applied", "settled", "parked", "noop", "provider-failed", "busy", "error"]);
-const REASONS = new Set(["none", "queue-damaged", "pipeline-blocked", "map-unavailable", "queue-stale", "deferred-damaged", "deferred-retry", "job-damaged", "policy-unavailable", "parked-existing", "consent-missing", "consent-stale", "mode-invalid", "already-enriched", "state-write-failed", "route-parked", "adapter-missing", "provider-call-failed", "provider-result-invalid", "lock-lost", "retry-exhausted", "resolution-pending", "apply-failed", "unknown"]);
+const REASONS = new Set(["none", "queue-damaged", "pipeline-blocked", "map-unavailable", "queue-stale", "deferred-damaged", "deferred-retry", "job-damaged", "policy-unavailable", "parked-existing", "consent-missing", "consent-stale", "mode-invalid", "already-enriched", "state-write-failed", "route-parked", "adapter-missing", "provider-call-failed", "provider-result-invalid", "lock-lost", "retry-exhausted", "resolution-pending", "apply-failed", "input-doc-only", "unknown"]);
 const BASELINES = new Set(["current-job", "prior-terminal", "unavailable"]);
 const DEFERRED = new Set(["clear", "pending", "damaged", "unknown"]);
 const LEGACY_FLOW: Record<string, string> = {
@@ -133,6 +133,8 @@ export interface MapAutomationStats {
   jobs: number;
   jobsByState: Record<string, number>;
   noopByReason: Record<string, number>;
+  // [AUTO-LIVENESS §4-3] 실행 단위 사유(작업 기록이 안 생기는 '기다림'·사전 단계 멈춤도 셈) — 실행 종료의 결과(noop·parked 등) 중 사유 코드별
+  runReasons: Record<string, number>;
   completion: { numerator: number; denominator: number; ratio: number | null };
   coverage: { validRows: number; validJobTerminals: number; startMissing: number; baselineMissing: number; jobGenerationUnknown: number; jobIdentityCollision: number; stateUnknown: number; terminalMissing: number; legacyRows: number; excluded: number; future: number };
 }
@@ -180,12 +182,13 @@ export function computeMapAutomationStats(raw: string, now: number, repoKey: str
     else if (x.row.event === "enrich-job-terminal") r.jobs.push(x);
     byRun.set(x.row.runId, r);
   }
-  const runsByState: Record<string, number> = {}, runState = new Map<string, MapActivityState>(); let pairedRuns = 0;
+  const runsByState: Record<string, number> = {}, runReasons: Record<string, number> = {}, runState = new Map<string, MapActivityState>(); let pairedRuns = 0;
   for (const [id, r] of byRun) {
     if (!r.start) coverage.startMissing++;
     else if (!r.start.row.jobRunId || !r.start.row.jobKey) coverage.jobGenerationUnknown++;
     if (r.terminal) {
       const st = r.terminal.row.outcome as MapActivityState; runState.set(id, st); bump(runsByState, st);
+      if ((st === "noop" || st === "parked") && typeof r.terminal.row.reasonCode === "string") bump(runReasons, r.terminal.row.reasonCode);
       if (r.start) pairedRuns++;
     } else {
       const st = missingRunState(id, lock); runState.set(id, st); bump(runsByState, st);
@@ -223,7 +226,7 @@ export function computeMapAutomationStats(raw: string, now: number, repoKey: str
   const numerator = (jobsByState.applied || 0) + (jobsByState.settled || 0);
   const denominator = numerator + (jobsByState.awaiting || 0) + (jobsByState.parked || 0) + (jobsByState["provider-failed"] || 0) + (jobsByState.error || 0) + (jobsByState.interrupted || 0);
   return {
-    observedRuns: byRun.size, pairedRuns, runsByState, jobs: activities.size, jobsByState, noopByReason,
+    observedRuns: byRun.size, pairedRuns, runsByState, jobs: activities.size, jobsByState, noopByReason, runReasons,
     completion: { numerator, denominator, ratio: denominator >= 5 ? numerator / denominator : null }, coverage,
   };
 }

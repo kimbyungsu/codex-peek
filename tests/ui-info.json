@@ -2251,6 +2251,10 @@
     "map preparation stopped — auto-enrichment cannot run (retry under Map roles)"
    ],
    [
+    "자동 보강 결과 없음 1시간+ — 실행이 '대기표 기다림'에서 끝나는 중(지도 담당에서 확인)",
+    "auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Map roles)"
+   ],
+   [
     "검증 경계(수칙서) 승인 대기",
     "verify-envelope approval pending"
    ],
@@ -2459,8 +2463,12 @@
     "already current"
    ],
    [
-    "대기표가 교체됨",
-    "queue replaced"
+    "문서만 바뀜",
+    "docs only"
+   ],
+   [
+    "대기표 기다림",
+    "waiting for a fresh queue"
    ],
    [
     "이미 나중 처리로 보관됨",
@@ -2471,12 +2479,40 @@
     "no additional reason"
    ],
    [
-    "그 밖의 정상 사유",
-    "other normal reason"
+    "지도 잠금·판독 막힘",
+    "map locked or unreadable"
    ],
    [
-    "실행할 일 없음의 사유",
-    "Reasons nothing ran"
+    "지도 정리 중 막힘",
+    "map pipeline blocked"
+   ],
+   [
+    "기록 쓰기 실패",
+    "record write failed"
+   ],
+   [
+    "사유 모름",
+    "unknown reason"
+   ],
+   [
+    "그 밖의 사유",
+    "other reason"
+   ],
+   [
+    "실행할 일 없음의 사유(작업 단위)",
+    "Reasons nothing ran (per job)"
+   ],
+   [
+    "그 밖의 사유",
+    "other reason"
+   ],
+   [
+    "결과 없이 끝난 실행",
+    "Runs that ended without results"
+   ],
+   [
+    "입력을 확인하고 할 일이 없었던 실행",
+    "Runs that checked input and had nothing to do"
    ],
    [
     "이 기록만 숨기기",
@@ -2629,6 +2665,22 @@
    [
     "지도 준비가 멈춰 자동 보강이 새 지도를 받지 못해요 — 검증 설정의 '지도 담당'에서 '지도 준비 다시 시도'를 눌러 주세요.",
     "Map preparation is stopped, so auto-enrichment gets no new map — press 'Retry map preparation' under Map roles in Verify setup."
+   ],
+   [
+    "자동 보강이 1시간 넘게 결과 없이 '대기표 기다림'에서 끝나고 있어요(실행 ",
+    null
+   ],
+   [
+    "번) — 지도 담당 줄에서 지도 준비 상태를 확인해 주세요.",
+    "Auto-enrichment has ended without results for over an hour while waiting for a fresh queue ("
+   ],
+   [
+    "자동 보강이 지금 '대기표 기다림' 중이에요(실행 ",
+    null
+   ],
+   [
+    "번) — 지도 준비가 새 대기표를 써 주면 이어서 돌아요.",
+    "Auto-enrichment is waiting for a fresh queue ("
    ],
    [
     "이 창의 판독기가 이전 판이라 자동 보강 기록을 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인해 주세요.",
@@ -4751,6 +4803,14 @@
     "Auto-enrich: parked"
    ],
    [
+    " · ⚠ 실행이 1시간 넘게 '대기표 기다림'에서 끝나고 있어요",
+    " · ⚠ runs have ended while waiting for a fresh queue for over an hour"
+   ],
+   [
+    " · 대기표 기다림 중",
+    " · waiting for a fresh queue"
+   ],
+   [
     "자동 보강: 보류됨 — ",
     "Auto-enrich: parked — "
    ],
@@ -4761,6 +4821,34 @@
    [
     " · 지금은 선택한 담당이 미준비 상태예요 — 먼저 '🔎 다시 점검'으로 준비 점검을 통과시킨 뒤 '다시 시도'를 눌러야 열립니다(점검만으로는 열리지 않아요).",
     " · the selected provider is currently not ready — first pass the readiness check with '🔎 Re-check', then press Retry (the check alone does not resume it)."
+   ],
+   [
+    "⚠ 자동 보강: 1시간 넘게 결과가 없어요 — 실행이 '대기표 기다림'에서 끝나는 중",
+    "⚠ Auto-enrich: no results for over an hour — runs keep ending while waiting for a fresh queue"
+   ],
+   [
+    "자동 보강: 대기표 기다림",
+    "Auto-enrich: waiting for a fresh queue"
+   ],
+   [
+    "부터",
+    " — since "
+   ],
+   [
+    " · 실행 ",
+    " · runs "
+   ],
+   [
+    "번",
+    ""
+   ],
+   [
+    " (지도 준비가 새 대기표를 써 주기를 기다려요)",
+    " (waiting for map preparation to write a fresh queue)"
+   ],
+   [
+    " · 마지막 반영: ",
+    " · last applied: "
    ],
    [
     "자동 보강: 시작하지 못함 — ",

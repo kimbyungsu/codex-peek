@@ -1,0 +1,215 @@
+"use strict";
+/*
+ * 자동 보강 '기다림' 감시 — 2026-11-08 실사고 반례 잠금(설계 docs/AUTO-LIVENESS-SCOUT-2026-11-08.md §3·§4).
+ * 실사고: 지도 준비가 멈춰 대기표가 낡은 채 남자 실행기는 5분마다 '대기표 기다림(queue-stale)'으로 끝났고(3,853번), 이 '할 일 없음'이
+ * 멈춤 기록·경보를 닫는 신호로 쓰여 9/20~11/8 반영 0이 화면에 '정상'으로 보였다.
+ * 고친 것: 기다림은 정리하지 않고 시작 단계 칸에 기다림으로 남김 · 창이 열려 있고 구현 턴이 없던 시간만 구간 합치기로 쌓음 ·
+ * 1시간 + 실행 3번이면 경보 한 번 · 작업 단계에 닿은 실행만 정리 · 예정 판정은 즉시 장애·1시간 넘은 기다림이면 경고 · 실행 단위 사유 집계.
+ */
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { spawnSync } = require("child_process");
+let pass = 0, fail = 0;
+function ok(c, m) { if (c) { pass++; console.log("  ✅ " + m); } else { fail++; console.log("  ❌ " + m); } }
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), "enrwait_home_"));
+process.env.CODEX_BRIDGE_HOME = home; // require 전에 — 모듈 상수가 require 시점에 고정됨
+const ROOT = path.join(__dirname, "..");
+const CL = require(path.join(ROOT, "bridge", "contract-lib.js"));
+const EW = require(path.join(ROOT, "bridge", "enrich-wait.js"));
+const ME = require(path.join(ROOT, "bridge", "map-enrich.js"));
+const MIN = 60 * 1000, HOUR = 60 * MIN;
+
+function mkRepo(name) { const r = fs.mkdtempSync(path.join(os.tmpdir(), "enrwait_" + name + "_")); fs.writeFileSync(path.join(r, "a.js"), "1\n"); return r; }
+const startRec = (repo, ws) => ME.readEnrichStopEx(repo, ws, "start");
+const events = () => CL.readIntegrityEvents() || [];
+const openParked = (ws) => events().filter((e) => e && e.kind === "enrich-parked" && !e.ack && CL.normWs(String(e.workspace || "")) === CL.normWs(ws));
+function writeStart(repo, ws, rec) {
+  const f = path.join(ME.ENRICH_DIR, "stop-" + ME.repoKeyFor(repo) + "-" + ME.labelKeyOf(ws) + ".json");
+  fs.mkdirSync(ME.ENRICH_DIR, { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ schema: "enrich-stop-v2", ...rec }));
+}
+
+console.log("[1] 계산 — 구간 합치기·조각·접기·승격 조건(설계 검증 예시)");
+{
+  ok(JSON.stringify(EW.mergeSpans([[0, 15], [7, 22]])) === "[[0,22]]", "겹침 합치기 [0,15]∪[7,22]=[0,22]");
+  ok(JSON.stringify(EW.mergeSpans([[7, 22], [0, 30]])) === "[[0,30]]", "순서 무관 [7,22]∪[0,30]=[0,30]");
+  ok(JSON.stringify(EW.mergeSpans([[0, 5], [5, 9]])) === "[[0,9]]", "맞닿은 구간도 하나로");
+  ok(JSON.stringify(EW.subtractSpans([0, 30], [[5, 10], [20, 25]])) === "[[0,5],[10,20],[25,30]]", "턴 두 번을 빼면 세 칸(설계 §3-3 보완 예)");
+  const rec = { since: new Date(1000).toISOString() };
+  ok(EW.piecesForTick(rec, undefined, 20000, []).add.length === 0, "창의 첫 처리(직전 처리 없음)는 보태지 않음");
+  ok(EW.piecesForTick(rec, 1000, 1000 + EW.GAP_CAP_MS + 1, []).add.length === 0, "직전 처리와 1분 넘게 떨어지면(꺼져 있던 틈) 보태지 않음");
+  ok(JSON.stringify(EW.piecesForTick(rec, 0, 15000, []).add) === "[[1000,15000]]", "기다림 기록이 생긴 시각보다 앞은 자름");
+  ok(JSON.stringify(EW.piecesForTick(rec, 1000, 16000, [[0, 15000]]).add) === "[[15000,16000]]", "처리 사이에 턴이 끝나면 끝난 뒤 몫만(14·15초 반례 → 1초)");
+  // 두 창 시뮬레이션 — 실제 함수(piecesForTick+addPieces)로
+  const sim = (ticks) => { let r = { since: new Date(0).toISOString(), aliveSpans: [], foldedMs: 0, openWaitMs: 0 }; const prev = {}; for (const [w, t] of ticks) { r = EW.addPieces(r, EW.piecesForTick(r, prev[w], t * 1000, []).add); prev[w] = t * 1000; } return r.openWaitMs / 1000; };
+  ok(sim([["A", 0], ["B", 7], ["B", 22], ["A", 30]]) === 30, "두 창 A00·B07·B22·A30 → 30초(3회차 반례 — 앞쪽을 지우지 않음)");
+  ok(sim([["A", 0], ["B", 7], ["A", 15], ["B", 22]]) === 22, "두 창 A00·B07·A15·B22 → 22초(같은 시간 두 번 안 셈)");
+  // 9:20 턴 끝 → 9:40 닫음 → 17:00 열기 → 17:40 (15초 처리 · 턴 9:00~9:20)
+  { let r = { since: new Date(9 * HOUR).toISOString(), aliveSpans: [], foldedMs: 0, openWaitMs: 0 }; let prev; const turn = [[9 * HOUR, 9 * HOUR + 20 * MIN]];
+    for (let t = 9 * HOUR; t <= 9 * HOUR + 40 * MIN; t += 15000) { r = EW.addPieces(r, EW.piecesForTick(r, prev, t, turn).add); prev = t; }
+    prev = undefined; // 창을 다시 엶 — 창 메모리 비어 있음
+    for (let t = 17 * HOUR; t <= 17 * HOUR + 40 * MIN; t += 15000) { r = EW.addPieces(r, EW.piecesForTick(r, prev, t, turn).add); prev = t; }
+    ok(r.openWaitMs === HOUR, "목업 예시 9:20 턴 끝 → 9:40 닫음 → 17:00 열기 → 17:40 = 정확히 1시간(닫힌 7시간 20분 제외 · 열 때 첫 처리는 기준점만)"); }
+  const many = []; for (let i = 0; i < EW.SPAN_CAP + 5; i++) many.push([i * 10, i * 10 + 5]);
+  const folded = EW.addPieces({ aliveSpans: [], foldedMs: 0 }, many);
+  ok(folded.aliveSpans.length === EW.SPAN_CAP && folded.openWaitMs === (EW.SPAN_CAP + 5) * 5, "목록 상한을 넘으면 오래된 칸은 길이만 접어 합계 보존");
+  ok(EW.shouldPromote({ waiting: true, openWaitMs: HOUR, runs: 3 }) && !EW.shouldPromote({ waiting: true, openWaitMs: HOUR, runs: 2 }) && !EW.shouldPromote({ waiting: true, openWaitMs: HOUR - 1, runs: 9 }) && !EW.shouldPromote({ waiting: true, openWaitMs: HOUR, runs: 3, issued: true }), "승격=1시간 이상 ∧ 실행 3번 이상 ∧ 아직 안 띄움");
+  ok(EW.isWaitResult({ outcome: "noop", reason: "queue-stale" }) && !EW.isWaitResult({ outcome: "noop", reason: "already-enriched" }) && !EW.isWaitResult({ outcome: "applied", reason: "" }), "기다림 판정은 대기표 낡음 noop 만");
+}
+
+console.log("[2] 실행기 — 기다림은 정리하지 않고 기록 · 작업 단계에 닿으면 정리");
+{
+  const repo = mkRepo("a"), ws = path.join(os.tmpdir(), "enrwait_ws_a");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
+  let s = startRec(repo, ws);
+  ok(s.st === "ok" && s.rec.waiting === true && s.rec.runs === 1 && s.rec.reason === "queue-stale" && s.rec.issued === false, "첫 기다림=시작 단계 칸에 기다림 기록(실행 1번 · 경보 없음)");
+  ok(openParked(ws).length === 0, "기다림 시작만으로는 경보가 없음(1시간 유예)");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
+  s = startRec(repo, ws);
+  ok(s.st === "ok" && s.rec.runs === 2, "이어지는 기다림=실행 수만 올림");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "already-enriched" });
+  ok(startRec(repo, ws).st === "absent", "작업 단계에 닿은 실행(이미 최신)=기다림 정리");
+}
+
+console.log("[3] 즉시 장애(지도 잠금) → 기다림으로 바뀌면 잠금 경보는 닫힘");
+{
+  const repo = mkRepo("b"), ws = path.join(os.tmpdir(), "enrwait_ws_b");
+  ME.notifyEnrichParked(ws, "map-lock", repo, "start");
+  ok(openParked(ws).length === 1, "지도 잠금 멈춤=바로 경보(종전 그대로)");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
+  const s = startRec(repo, ws);
+  ok(s.st === "ok" && s.rec.waiting === true && s.rec.runs === 1, "잠금이 풀리고 기다림이 되면 새 기다림 기록");
+  ok(openParked(ws).length === 0, "풀린 잠금 경보는 닫힘(기다림은 1시간 전이라 경보 없음)");
+}
+
+console.log("[4] 1시간 + 실행 3번 → 경보 한 번(중복 없음) · 작업 단계에 닿으면 닫힘");
+{
+  const repo = mkRepo("c"), ws = path.join(os.tmpdir(), "enrwait_ws_c");
+  writeStart(repo, ws, { reason: "queue-stale", since: new Date(Date.now() - 2 * HOUR).toISOString(), ws, mark: "none", sid: "s1", scope: "start", issued: false, alertId: "enrich-parked-x-" + ME.labelKeyOf(ws) + "-start-s1", waiting: true, runs: 2, lastAt: new Date().toISOString(), aliveSpans: [[0, HOUR]], foldedMs: 0, openWaitMs: HOUR });
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
+  let s = startRec(repo, ws);
+  ok(s.st === "ok" && s.rec.runs === 3 && s.rec.issued === true, "세 번째 기다림에서 1시간이 차 있으면 경보를 띄우고 '띄움' 기록");
+  const op = openParked(ws);
+  ok(op.length === 1 && /1시간 넘게 결과 없이/.test(String(op[0].detailKo || "")) && op[0].stopScope === "start", "경보 문구=1시간 넘게 결과 없음 · 시작 단계 칸");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
+  ok(openParked(ws).length === 1 && startRec(repo, ws).rec.runs === 4, "이어지는 기다림=같은 경보를 다시 띄우지 않음");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "applied", reason: "" });
+  ok(startRec(repo, ws).st === "absent" && openParked(ws).length === 0, "적용으로 끝나면 기다림 기록과 경보가 함께 닫힘");
+  // 1시간 미만이면 3번이 넘어도 경보 없음
+  const repo2 = mkRepo("c2"), ws2 = path.join(os.tmpdir(), "enrwait_ws_c2");
+  writeStart(repo2, ws2, { reason: "queue-stale", since: new Date().toISOString(), ws: ws2, mark: "none", sid: "s2", scope: "start", issued: false, alertId: "a2", waiting: true, runs: 9, lastAt: new Date().toISOString(), aliveSpans: [], foldedMs: 0, openWaitMs: HOUR - 1000 });
+  ME.settleEnrichStop(repo2, { ws: ws2 }, { outcome: "noop", reason: "queue-stale" });
+  ok(startRec(repo2, ws2).rec.issued === false && openParked(ws2).length === 0, "창이 열린 시간이 1시간 미만이면 실행이 많아도 경보 없음");
+}
+
+console.log("[5] 창 시계(tickEnrichAlive) — 실제 기록에 보탬");
+{
+  const repo = mkRepo("d"), ws = path.join(os.tmpdir(), "enrwait_ws_d");
+  ok(ME.tickEnrichAlive(repo, ws, Date.now() - 15000, Date.now(), []).waiting === false, "기다림 기록이 없으면 아무것도 안 함");
+  const now = Date.now();
+  writeStart(repo, ws, { reason: "queue-stale", since: new Date(now - 10 * MIN).toISOString(), ws, mark: "none", sid: "s3", scope: "start", issued: false, alertId: "a3", waiting: true, runs: 1, lastAt: new Date(now).toISOString(), aliveSpans: [], foldedMs: 0, openWaitMs: 0 });
+  ok(ME.tickEnrichAlive(repo, ws, undefined, now, []).added === 0, "창의 첫 처리=기준점만(보탬 0)");
+  ok(ME.tickEnrichAlive(repo, ws, now - 15000, now, []).added === 15000, "15초 처리=15초 보탬");
+  ok(ME.tickEnrichAlive(repo, ws, now - 15000, now, [[now - 10000, now]]).added === 5000 && startRec(repo, ws).rec.openWaitMs === 15000, "턴 진행 10초를 빼고 5초만 보탬 · 겹친 구간은 한 번만(합계 15초)");
+  ok(ME.tickEnrichAlive(repo, ws, now - 2 * MIN, now, []).added === 0, "1분 넘는 틈=보탬 0");
+}
+
+console.log("[6] 턴 기록(대화 훅 시작 · 턴 끝 훅 끝)");
+{
+  const ws = path.join(os.tmpdir(), "enrwait_ws_turn");
+  const t0 = Date.now() - 30000;
+  ok(EW.markTurnEnd(ws, t0) === false, "시작 기록이 없으면 끝을 쓰지 않음");
+  EW.markTurnStart(ws, t0);
+  const c1 = EW.turnCutsFor(ws, t0 + 30000);
+  ok(c1.length === 1 && c1[0][0] === t0 && c1[0][1] === t0 + 30000, "진행 중인 턴=[시작, 지금]");
+  EW.markTurnEnd(ws, t0 + 20000);
+  const c2 = EW.turnCutsFor(ws, t0 + 30000);
+  ok(c2.length === 1 && c2[0][1] === t0 + 20000, "끝난 턴=[시작, 끝]");
+  ok(EW.markTurnEnd(ws, t0 + 25000) === false, "이미 끝난 턴은 다시 쓰지 않음");
+  // 구현 검증 1회차 f-63406cb5: 정기 처리 사이(15초)에 턴이 두 번 — 앞 턴도 빼야 함(기대 6초, 종전 11초)
+  const ws2 = path.join(os.tmpdir(), "enrwait_ws_turn2"), b = 1000000;
+  EW.markTurnStart(ws2, b + 1000); EW.markTurnEnd(ws2, b + 6000); EW.markTurnStart(ws2, b + 10000); EW.markTurnEnd(ws2, b + 14000);
+  const cuts2 = EW.turnCutsFor(ws2, b + 15000);
+  const add2 = EW.piecesForTick({ since: new Date(b).toISOString() }, b, b + 15000, cuts2).add;
+  ok(cuts2.length === 2 && EW.spansTotal(add2) === 6000, "15초 안 턴 두 번([1,6]·[10,14])을 모두 빼서 6초만 보탬");
+  // 끝 기록 없이 새 턴이 시작되면 앞 턴은 새 시작까지 진행 중이었던 구간으로 남음
+  const ws3 = path.join(os.tmpdir(), "enrwait_ws_turn3");
+  EW.markTurnStart(ws3, b); EW.markTurnStart(ws3, b + 8000);
+  const cuts3 = EW.turnCutsFor(ws3, b + 9000);
+  ok(cuts3.some((x) => x[0] === b && x[1] === b + 8000) && cuts3.some((x) => x[0] === b + 8000 && x[1] === b + 9000), "끝 기록 없는 앞 턴=[앞 시작, 새 시작] · 지금 턴=[새 시작, 지금]");
+  for (let i = 0; i < EW.TURN_KEEP + 5; i++) { EW.markTurnStart(ws3, b + 20000 + i * 10); EW.markTurnEnd(ws3, b + 20005 + i * 10); }
+  ok(EW.turnCutsFor(ws3, b + 30000).length === EW.TURN_KEEP, "남겨 두는 끝난 턴은 최근 " + EW.TURN_KEEP + "개까지");
+}
+
+console.log("[6b] 정리 조건 — 작업 단계 도달이 확인된 결과만(구현 검증 1회차 f-7fae2850)");
+{
+  const repo = mkRepo("e"), ws = path.join(os.tmpdir(), "enrwait_ws_e");
+  writeStart(repo, ws, { reason: "queue-stale", since: new Date(Date.now() - 2 * HOUR).toISOString(), ws, mark: "none", sid: "s5", scope: "start", issued: false, alertId: "enrich-parked-y-" + ME.labelKeyOf(ws) + "-start-s5", waiting: true, runs: 2, lastAt: new Date().toISOString(), aliveSpans: [[0, HOUR]], foldedMs: 0, openWaitMs: HOUR });
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
+  ok(openParked(ws).length === 1, "승격된 기다림 경보 1건");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "carry-write" });
+  ok(startRec(repo, ws).st === "ok" && openParked(ws).length === 1, "이월 기록 쓰기 실패 noop 은 기다림 기록·경보를 닫지 않음");
+  ok(EW.reachedJobStage({ outcome: "noop", reason: "input-doc-only" }) && EW.reachedJobStage({ outcome: "noop", reason: "parked" }) && EW.reachedJobStage({ outcome: "settled" }) && !EW.reachedJobStage({ outcome: "noop", reason: "carry-write" }) && !EW.reachedJobStage({ outcome: "noop", reason: "unknown-new" }), "작업 단계 도달 판정: 문서만 바뀜·보류 확인·정리=예 · 이월 쓰기 실패·모르는 사유=아니오");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "input-doc-only" });
+  ok(startRec(repo, ws).st === "absent" && openParked(ws).length === 0, "문서만 바뀜(입력 확인)으로 끝나면 정리");
+}
+
+console.log("[7] 턴 끝 훅(verify-guard) — 막지 않고 끝나면 실제로 끝 시각을 남김");
+{
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), "enrwait_vg_"));
+  EW.markTurnStart(ws, Date.now() - 5000);
+  const r = spawnSync(process.execPath, [path.join(ROOT, "bridge", "verify-guard.js")], { input: JSON.stringify({ cwd: ws, session_id: "t" }), env: { ...process.env, CODEX_BRIDGE_HOME: home, CLAUDE_PROJECT_DIR: ws }, encoding: "utf8", timeout: 60000 });
+  const t = EW.readTurn(ws);
+  ok(r.status === 0 && t && t.start && t.end, "기록 경로 없이 통과하는 출구에서도 턴 끝 기록");
+  const vg = fs.readFileSync(path.join(ROOT, "bridge", "verify-guard.js"), "utf8");
+  ok(vg.includes('"decision"\\s*:\\s*"block"') && vg.includes("if (!blocked9)"), "막는 출력이면 끝을 쓰지 않는 판정이 들어 있음");
+  ok(fs.readFileSync(path.join(ROOT, "bridge", "contract-inject.js"), "utf8").includes('require("./enrich-wait.js").markTurnStart(ws)'), "대화 훅이 턴 시작을 기록");
+}
+
+console.log("[8] 통계 — 실행 단위 사유 · 문서만 바뀜 사유 코드");
+{
+  const MS = require(path.join(ROOT, "out", "map-stats.js"));
+  const rk = "a1b2c3d4e5f60718", now = Date.now();
+  const rows = [];
+  const add = (i, outcome, reasonCode) => { const id = "00000000-0000-4000-8000-" + String(i).padStart(12, "0"); const ts = new Date(now - 1000 * (100 - i)).toISOString();
+    const mapId = "c4130966-4c75-41a1-8cd7-c19d5b5e9acd";
+    rows.push({ schema: "map-automation-v1", event: "enrich-start", ts, repoKey: rk, runId: id, jobKey: null, jobRunId: null, mapId, mode: "precision", trigger: "tick" });
+    rows.push({ schema: "map-automation-v1", event: "enrich-run-terminal", ts, repoKey: rk, runId: id, mapId, mode: "precision", trigger: "tick", outcome, reasonCode, provider: null }); };
+  add(1, "noop", "queue-stale"); add(2, "noop", "queue-stale"); add(3, "parked", "map-unavailable"); add(4, "noop", "input-doc-only"); add(5, "noop", "already-enriched");
+  const st = MS.computeMapAutomationStats(rows.map((r) => JSON.stringify(r)).join("\n"), now, rk, { state: "absent" });
+  ok(st.runReasons["queue-stale"] === 2 && st.runReasons["map-unavailable"] === 1 && st.runReasons["input-doc-only"] === 1 && st.runReasons["already-enriched"] === 1, "실행 단위 사유를 셈(대기표 기다림 2 · 지도 잠금 1 · 문서만 바뀜 1 · 이미 최신 1)");
+  ok(Object.keys(st.noopByReason).length === 0, "작업 단위 사유 줄은 종전대로(작업 기록 없는 실행은 안 셈)");
+  const me = fs.readFileSync(path.join(ROOT, "bridge", "map-enrich.js"), "utf8");
+  ok(me.includes('if (r === "input-doc-only") return "input-doc-only";') && me.includes('if (r === "carry-write") return "state-write-failed";'), "실행기 사유 대응: 문서만 바뀜·이월 쓰기 실패가 '사유 모름'으로 떨어지지 않음");
+}
+
+console.log("[9] 화면 — 예정 판정·카드·0회인 이유·할 일 (빌드된 확장)");
+{
+  const ext = fs.readFileSync(path.join(ROOT, "out", "extension.js"), "utf8");
+  const start = ext.indexOf("function enrichAlertActFromView(");
+  let i = ext.indexOf("{", start), depth = 0, end = -1;
+  for (; i < ext.length; i++) { if (ext[i] === "{") depth++; else if (ext[i] === "}") { depth--; if (depth === 0) { end = i + 1; break; } } }
+  const act = new Function(ext.slice(start, end) + "\nreturn enrichAlertActFromView;")();
+  const base = { consentSt: "ok", job: { phase: "parked" }, humanAction: null };
+  ok(act({ ...base }) === "scheduled", "보류 · 사람 몫 아님 · 앞 단계 멈춤 없음=예정 안내(종전)");
+  ok(act({ ...base, stop: { reason: "map-lock" } }) === true, "앞 단계 즉시 장애(잠금)면 예정이 아니라 경고");
+  ok(act({ ...base, stop: { reason: "queue-stale", waiting: true, issued: false } }) === "scheduled", "1시간 전 기다림=예정 안내 유지");
+  ok(act({ ...base, stop: { reason: "queue-stale", waiting: true, issued: true } }) === true, "1시간 넘은 기다림=경고");
+  ok(ext.includes("자동 보강: 대기표 기다림") && ext.includes("1시간 넘게 결과가 없어요") && ext.includes("마지막 반영: "), "지도 카드 기다림 줄(1시간 전 · 1시간 넘음 · 마지막 반영)");
+  ok(ext.includes("(en9.job.applied||0)>0?T(\" · 마지막 반영: \"") && ext.includes("마지막 작업 끝: ") && ext.includes("(반영 0건)"), "반영 0건으로 끝난 작업 시각은 '마지막 반영'이 아니라 '마지막 작업 끝(반영 0건)'(구현 검증 1회차 f-168625ad)");
+  ok(ext.includes("자동 보강이 지금 '대기표 기다림' 중이에요") && ext.includes("자동 보강 결과 없음 1시간+"), "0회인 이유 · 개요 할 일 항목");
+  ok(ext.includes("결과 없이 끝난 실행") && ext.includes("입력을 확인하고 할 일이 없었던 실행") && !ext.includes("대기표가 교체됨"), "통계 줄 나눔 · '대기표가 교체됨' 표기 없어짐");
+  ok(ext.includes("enrichAliveTickExt(ws);") && ext.includes("sw9.waiting === true") && ext.includes("MB9.maybeSpawnBootstrap(ws, lang)"), "정기 처리의 기다림 시계·자동 깨우기 배선");
+}
+
+console.log("[10] 배포 목록 세 곳");
+{
+  const inst = fs.readFileSync(path.join(ROOT, "install.js"), "utf8"), hs = fs.readFileSync(path.join(ROOT, "src", "hook-setup.ts"), "utf8"), mc = fs.readFileSync(path.join(ROOT, "bridge", "map-cutover.js"), "utf8");
+  ok(inst.includes('"enrich-wait.js"') && hs.includes('"enrich-wait.js"') && mc.includes('"enrich-wait.js"') && fs.existsSync(path.join(ROOT, "bridge", "enrich-wait.js")), "새 파일이 설치기·훅 설치·자동 전환 점검 목록에 모두 있음");
+}
+
+console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
+try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* 무해 */ }
+process.exit(fail ? 1 : 0);
