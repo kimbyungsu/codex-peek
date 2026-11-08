@@ -4,6 +4,8 @@
  * 실제 기본 담당은 모드별(contract-lib defaultScoutArmFor: Codex↔Codex=codex)이고 자동 지시는 Codex 훅도 넣는다(codex-hook.js buildScoutDirective).
  * 계약: (1) 이름은 bridge/contract-lib.js scoutArmLabel/scoutArmNames 한 곳에서만 짓는다 (2) 확장·웹뷰·자동 지시는 그 이름을 받아 쓴다
  *       (3) 동작 단정 문구(F-1)·실행 주체 단정 문구(F-3)는 소스·문서에 남지 않는다 (4) 의미 보강 담당의 '기본(Claude)'은 별개 축이라 유지된다.
+ * [계약 변경 2026-11-09 · AUTO-LIVENESS §5-5·5-9] 정찰 실행 주체가 '자동 지시를 받은 구현 담당'에서 '하네스'(bridge/scout-auto.js — 검증 요청 직전·턴 끝)로 바뀌었다.
+ *   그래서 [2]는 실행 명령 대신 실효 담당 이름(scoutArmLabel(armV.eff …))·강등 사유를, [3]·[4]는 '하네스가 실행'·'구현 담당은 결과를 읽기만' 문장을 본다.
  */
 const fs = require("fs");
 const path = require("path");
@@ -32,9 +34,9 @@ console.log("[1] 정본 헬퍼 — 모드 기본에 따라 Claude 담당 이름�
 console.log("[2] 자동 지시 러너 문구 — 이름은 정본에서 · codex 분기는 '설정된 담당'/'모드 기본'/'강등'을 구분");
 {
   const fn = CL.buildScoutDirective.toString();
-  ok(fn.includes('scoutArmLabel("self", armV.defaultArm, "en")') && fn.includes('scoutArmLabel("self", armV.defaultArm, "ko")'), "self 담당 이름을 scoutArmLabel(모드 기본 반영)에서 받음");
+  ok(fn.includes('scoutArmLabel(armV.eff, armV.defaultArm, "en")') && fn.includes('scoutArmLabel(armV.eff, armV.defaultArm, "ko")'), "실효 담당 이름을 scoutArmLabel(모드 기본 반영)에서 받음(자동 안내 — 하네스가 그 담당으로 실행)");
   ok(!fn.includes("(default scout (Claude)") && !fn.includes("실행(기본 정찰(Claude)") && !fn.includes("the default scout scope-scout-self.js") && !fn.includes("기본 정찰 scope-scout-self.js"), "러너 문구에 'default scout (Claude)'/'기본 정찰' 리터럴 0 — Codex↔Codex 에서 'Claude 정찰'로 자연 표기");
-  ok(fn.includes("이 모드의 기본 담당인 Codex 정찰로 진행") && fn.includes("이 모드의 기본 담당: Codex 정찰") && fn.includes("대시보드에 설정된 탐색 담당: Codex 정찰") && fn.includes("this mode's default scout: Codex"), "codex 분기: 명시 선택 / 미지정(모드 기본) / DeepSeek 강등 을 구분해 적음(대시보드 설정 단정 제거)");
+  ok(fn.includes("대시보드 선호는 DeepSeek이나 키 미등록 — 이 모드의 기본 담당으로 진행") && fn.includes("dashboard preference is DeepSeek but no key is registered — proceeding with this mode's default") && !fn.includes("대시보드에 설정된 탐색 담당: Codex 정찰"), "DeepSeek 강등은 사유를 적고, 담당 이름은 정본 한 곳 — 설정 출처 단정 문구 없음");
   const at = CL.buildScoutAttach.toString();
   ok(at.includes('scoutArmLabel(meta.arm === "deepseek" ? "deepseek" : meta.arm === "codex" ? "codex" : "self", defaultScoutArmFor(normHarnessMode(c)), en ? "en" : "ko")') && !at.includes("기본 Claude 정찰") && !at.includes("default Claude scout"), "검증 프롬프트 동봉 머리(buildScoutAttach)도 이름 정본 — '기본 Claude 정찰'/'default Claude scout' 리터럴 0(4판 지적)");
 }
@@ -60,8 +62,8 @@ console.log("[3] 확장 배선 — 상태에 이름 묶음이 실리고 화면·
   ok(/type ScoutNames = \{ defaultArm: "self" \| "codex"; noKeyArm: "self" \| "codex"; noKeyReady: boolean; ko: ScoutNameSet; en: ScoutNameSet \} \| null;/.test(src) && /try \{ const v = scoutArmViewExt\(ws\); noKeyArm = v\.noKeyArm; noKeyReady = v\.noKeyReady; \}/.test(src) && (src.match(/return \{ defaultArm, noKeyArm, noKeyReady, ko: /g) || []).length === 2, "상시 상태 scoutNames 에 noKeyArm/noKeyReady(정찰 on/off 무관 · 같은 계산 scoutArmViewExt)");
   ok(/if\(scoutNames9 && \(scoutNames9\.noKeyArm==="self"\|\|scoutNames9\.noKeyArm==="codex"\)\) return scoutNames9\.noKeyArm;/.test(src) && /\(\(d\.contract&&d\.contract\.scoutMode==="on"\)\?"":"3트랙을 켜면 "\)/.test(src) && /\(\(d\.contract&&d\.contract\.scoutMode==="on"\)\?"":"With 3-track on, "\)/.test(src) && /"명령줄 설치 필요"/.test(src), "dsState: 정찰 off 면 '3트랙을 켜면 …' 조건부 + 준비 안 됨(명령줄 설치 필요) 표기 — 미점검 단정 0");
   ok(typeof CL.scoutArmReadinessOf === "function" && CL.scoutArmReadinessOf("deepseek", false).reason === "no-key" && CL.scoutArmReadinessOf("deepseek", true).ready === true && typeof CL.scoutArmReadinessOf("self", false).ready === "boolean" && CL.scoutArmReadinessOf("codex", true).cli !== null, "브릿지 scoutArmReadinessOf(arm, hasKey): 담당 하나의 준비 점검(scoutArmReadiness 가 실효 담당에 대해 같은 함수를 씀)");
-  ok(/const impl9 = \(d\.contract&&d\.contract\.harnessMode==="codex-codex"\) \? T\("구현 Codex","the implementer Codex"\) : "Claude";/.test(src) && /3트랙 자동 지시를 받은 "\+impl9\+"가/.test(src), "지도 게시판 안내: 자동 지시 수신자=현재 모드의 구현 담당(Claude 또는 구현 Codex)");
-  ok(/구현 담당\(운용 모드에 따라 Claude 또는 구현 Codex\)이 실행\(조건:/.test(src) && /the implementer of the current mode \(Claude, or an implementer Codex\) runs it on the 3-track auto-directive/.test(src), "고급설정 키 카드 본문: 실행 주체=구현 담당(모드별)");
+  ok(/코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴에 하네스가\(검증 요청 직전이나 턴 끝 · 고르신 정찰 담당으로\)/.test(src) && !/3트랙 자동 지시를 받은 "\+impl9\+"가/.test(src), "지도 게시판 안내: 실행 주체=하네스(코드·설정이 바뀐 턴 · 고른 담당) — 구현 담당 실행 문구 없음");
+  ok(/탐색 담당을 DeepSeek 으로 고른 3트랙에서 하네스가 자동 실행\(조건:/.test(src) && /the harness runs it automatically in 3-track when DeepSeek is the chosen scout/.test(src) && !/확장·훅 자체는 전송하지 않음/.test(src), "고급설정 키 카드 본문: 실행 주체=하네스(DeepSeek 을 고른 3트랙) · '훅 자체는 전송 안 함' 문장 없음");
   ok(/모드 기본 담당\(클로드-코덱스=Claude 정찰·별도 과금 없음 \/ 코덱스-코덱스=Codex 정찰\)의 영향지도는 동작해요/.test(src), "고급설정 키 카드 머리(정적 HTML): 모드별 기본 규칙을 적음(특정 담당 단정 없음)");
   // F-1/F-3 잔재 0 — 동작·실행 주체 단정 문구
   const stale = [/기본 정찰\(Claude 겸임\)/, /쓰시던 Claude가 겸임/, /Claude doubles as scout/, /자동 지시를 받은 Claude가/, /by Claude on the 3-track auto-directive/, /Claude runs it on the 3-track/, /기본=Claude/, /default=Claude/, /"기본 정찰 Claude"/, /"default scout \(Claude\)"/, /"기본 정찰\(Claude\)"/, /기본 정찰\(Claude\)로 동작/, /the default scout \(Claude\) runs/, /구현 Claude가 코드를 바꾸면/, /전부 동작 — 비교 정찰만 잠김/, /fully works — only the comparison scout/, /\(별도 과금 없음 — 쓰시던 Claude로 실행\)/, /no separate billing — runs on the Claude you already use/];
@@ -76,7 +78,7 @@ console.log("[4] 문서 — PRIVACY·README(ko/en): 실행 주체=모드별 구�
 {
   const priv = read("PRIVACY.md"), rd = read("README.md"), en = read("docs/README.en.md");
   ok(!/자동 지시를 받은 Claude가/.test(priv) && !/자동 지시를 받은 Claude가/.test(rd) && !/Claude runs it under the 3-track/.test(en), "'자동 지시를 받은 Claude 가 실행' 단정 0(ko/en)");
-  ok((priv.match(/3트랙 자동 지시를 받은 구현 담당\(운용 모드에 따라 Claude 또는 구현 Codex\)이/g) || []).length === 3 && /구현 담당\(운용 모드에 따라 Claude 또는 구현 Codex — 각자의 훅이 같은 지시를 넣음\)에게/.test(priv), "PRIVACY: 전송 경로 ⑵·deepseek.json 행·DeepSeek 실행 경로·자동 지시 절이 구현 담당(모드별)으로");
+  ok(!/자동 지시를 받은 구현 담당/.test(priv) && (priv.match(/하네스가 자동/g) || []).length >= 3 && /구현 담당\(운용 모드에 따라 Claude 또는 구현 Codex\)은 결과를 받아 읽기만/.test(priv), "PRIVACY: 전송 경로 ⑵·deepseek.json 행·DeepSeek 실행 경로·자동 정찰 절이 '하네스가 실행 · 구현 담당은 읽기만'으로");
   ok(/기본 정찰 담당은 운용 모드를 따릅니다 — 클로드-코덱스 모드=Claude 정찰\(별도 과금 없음·쓰시던 사용량 범위\) · 코덱스-코덱스 모드=Codex 정찰/.test(priv) && !/기본은 기본 정찰\(Claude 겸임/.test(priv), "PRIVACY 자동 지시 절: 기본 담당=모드별(+담당 미준비면 실행 요구 없음)");
   ok(!/기본 정찰\(Claude/.test(priv) && !/기본 정찰\(Claude/.test(rd) && !/default scout \(Claude\)/.test(en) && /Claude 정찰\(키 불필요 · 클로드-코덱스 모드의 기본 담당\)/.test(priv) && /Claude 정찰=별도 과금 없음\(쓰던 사용량 범위 · 클로드-코덱스 모드의 기본\)/.test(rd) && /Claude scout = no separate billing, within the usage you already have \(the default in Claude↔Codex mode\)/.test(en), "담당 이름: 'Claude 정찰'(+어느 모드의 기본인지) — '기본 정찰(Claude)' 단정 0");
   ok(/외부로 나가는 경로는 네 갈래/.test(rd) && /외부로 나가는 경로는 정확히 네 갈래/.test(priv), "네 갈래 모델 문구 유지(무회귀)");

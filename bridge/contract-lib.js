@@ -3028,7 +3028,6 @@ function buildScoutDirective(ws, c) {
     return atomicWrite(f, JSON.stringify({ schema: "scout-advice-v3", callers }));
   });
   if (!claimed.ok || claimed.result !== true) return null; // 잠금/기억 실패나 이미 안내됨 — 중복 발화보다 침묵
-  const hasKey = armV.hasKey;
   const en = langSnap === "en"; // 훅 주입문도 이 판정의 언어 스냅샷을 끝까지 준수
   const rdV = (() => { try { return scoutArmReadiness(ws, c); } catch { return { ready: true, reason: null, cli: null, eff: armV.eff }; } })(); // 묶음 (다): 미준비면 실행 지시를 내지 않는다
   const staleWhyKo = "최신 지도 이후 변경 신호 " + st.staleCount + "건(근거 파일 " + st.seedChanged + " · 새 커밋 " + st.commitsAfter + " · 작업트리 " + st.dirtyChanged + (st.historyLost ? " · 기록 기준 커밋 소실(이력 재작성?) " + st.historyLost : "") + ") — 지도가 낡았다";
@@ -3042,34 +3041,22 @@ function buildScoutDirective(ws, c) {
     : st.state === "unknown"
     ? (en ? "freshness cannot be fully judged (non-git target too large to scan completely) — if you changed files here, refreshing the map is recommended" : "신선도를 전수 판정할 수 없다(비-git 대상이 커서 스캔 상한 도달) — 이 폴더의 파일을 바꿨다면 지도 갱신을 권고")
     : (en ? staleWhyEn : staleWhyKo);
-  // 러너 지시(탐색 담당 반영): 명시 deepseek(키 있음)=DeepSeek 1순위 / 명시 self=기본만(재량 문구 없음) /
-  // 미지정=현행 유지(기본 우선·키 있으면 비교 재량). 강등(deepseek 선택·키 없음)=기본으로 진행+사유 고지.
-  if (!rdV.ready) { // 미준비 — 따라 할 수 없는 실행 지시 대신 사유·해결책(지도는 참고용·아무것도 막지 않음)
+  // [AUTO-LIVENESS §5-5 · 2026-11-09] '갱신하라' 지시를 '하네스가 돌린다' 안내로 바꿨다 — 코드·설정 파일이 바뀐 턴에서 정찰 결과가 최신이 아니면
+  // 검증 요청 직전(ask-start)이나 턴 끝(Stop)에 하네스가 지금 고른 담당으로 직접 실행한다(bridge/scout-auto.js). 그래서 실행 명령 대신
+  // 담당 이름·건너뛰기 명령만 알린다(지시 불이행이라는 개념이 사라짐). 담당 반영 규칙(명시 deepseek·강등 사유)은 이름 표기로 남긴다.
+  const armLabelKo = scoutArmLabel(armV.eff, armV.defaultArm, "ko"), armLabelEn = scoutArmLabel(armV.eff, armV.defaultArm, "en");
+  const skipCmd = bridgeCmd("codex-bridge.js", "scout skip --reason \"<" + (en ? "one-line reason" : "한 줄 사유") + ">\"");
+  if (!rdV.ready) { // 미준비 — 하네스도 돌릴 수 없음을 알리고 해결책(결과 없음으로 셈)
     const fixEn = rdV.reason === "no-key" ? "register a DeepSeek key on the dashboard or pick another scout" : "install the " + (rdV.cli || "claude") + " CLI or pick another scout on the dashboard";
     const fixKo = rdV.reason === "no-key" ? "대시보드에서 DeepSeek 키를 등록하거나 다른 정찰 담당을 고르세요" : (rdV.cli || "claude") + " 명령줄을 설치하거나 대시보드에서 다른 정찰 담당을 고르세요";
     return en
-      ? "[Recon (3-track) auto-directive · once per state] " + why + ". The scout (" + rdV.eff + ") is not ready (" + rdV.reason + ") — no run is requested this turn; " + fixEn + ". The map is advisory and blocks nothing."
-      : "[탐색(3트랙) 자동 지시 · 이 상태에 1회만] " + why + ". 정찰 담당(" + rdV.eff + ")이 준비되지 않아(" + (rdV.reason === "no-key" ? "키 없음" : "명령줄 없음") + ") 이번 턴엔 실행을 요구하지 않습니다 — " + fixKo + ". 지도는 참고용이며 아무것도 막지 않습니다.";
+      ? "[Recon auto-run notice · once per state] " + why + ". The scout (" + armLabelEn + ") is not ready (" + rdV.reason + "), so even if code/config files change this turn the harness cannot run it and counts a 'no result' — " + fixEn + ". The scout result is advisory and blocks nothing."
+      : "[정찰 자동 실행 안내 · 이 상태에 1회만] " + why + ". 정찰 담당(" + armLabelKo + ")이 준비되지 않아(" + (rdV.reason === "no-key" ? "키 없음" : "명령줄 없음") + ") 이번 턴에 코드·설정 파일이 바뀌어도 하네스가 정찰을 돌리지 못하고 '결과 없음'으로 셉니다 — " + fixKo + ". 정찰 결과는 참고용이며 아무것도 막지 않습니다.";
   }
-  const selfLabelEn = scoutArmLabel("self", armV.defaultArm, "en"), selfLabelKo = scoutArmLabel("self", armV.defaultArm, "ko"); // 담당 이름 정본(모드 기본 반영)
-  if (en) {
-    const runner = armV.eff === "deepseek"
-      ? "run `" + bridgeCmd("scope-scout-deepseek.js", "\"" + target + "\"") + "` (scout preference set on the dashboard: DeepSeek — key registration = consent to auto calls · the " + selfLabelEn + " scope-scout-self.js also remains available)"
-      : armV.eff === "codex"
-      ? "run `" + bridgeCmd("scope-scout-codex.js", "\"" + target + "\"") + "` (" + (armV.raw === "codex" ? "scout preference set on the dashboard: Codex" : armV.degraded === "no-key" ? "dashboard preference is DeepSeek but no key is registered — proceeding with this mode's default, the Codex scout" : "this mode's default scout: Codex") + " — an independent one-shot codex exec, separate from the verification session · the " + selfLabelEn + " scope-scout-self.js also remains available)"
-      : "run `" + bridgeCmd("scope-scout-self.js", "\"" + target + "\"") + "` (" + selfLabelEn + " — a separate claude CLI call, no separate billing"
-        + (armV.raw === "self" ? "" : armV.degraded === "no-key" ? " · dashboard preference is DeepSeek but no key is registered — proceeding with the default scout" : hasKey ? " · scope-scout-deepseek.js (DeepSeek scout) available if comparison seems useful — key registration = consent to auto calls" : "")
-        + ")";
-    return "[Recon (3-track) auto-directive · once per state] " + why + ". If this turn involves file changes, refresh the impact map before concluding — " + runner + ". Trivial turns (a question, a one-line doc edit) may skip — the map is advisory and blocks nothing.";
-  }
-  const runnerKo = armV.eff === "deepseek"
-    ? "`" + bridgeCmd("scope-scout-deepseek.js", "\"" + target + "\"") + "` 실행(대시보드에 설정된 탐색 담당: DeepSeek 정찰 — 키 등록=자동 호출 동의됨 · " + selfLabelKo + " scope-scout-self.js도 병행 가능)"
-    : armV.eff === "codex"
-    ? "`" + bridgeCmd("scope-scout-codex.js", "\"" + target + "\"") + "` 실행(" + (armV.raw === "codex" ? "대시보드에 설정된 탐색 담당: Codex 정찰" : armV.degraded === "no-key" ? "대시보드 선호는 DeepSeek이나 키 미등록 — 이 모드의 기본 담당인 Codex 정찰로 진행" : "이 모드의 기본 담당: Codex 정찰") + " — 검증 세션과 분리된 독립 codex exec 1회 · " + selfLabelKo + " scope-scout-self.js도 병행 가능)"
-    : "`" + bridgeCmd("scope-scout-self.js", "\"" + target + "\"") + "` 실행(" + selfLabelKo + " — 구현 대화와 분리된 별도 claude 호출·별도 과금 없음"
-      + (armV.raw === "self" ? "" : armV.degraded === "no-key" ? " · 대시보드 선호는 DeepSeek이나 키 미등록 — 기본 정찰로 진행" : hasKey ? " · 비교가 필요하다고 판단되면 scope-scout-deepseek.js(DeepSeek 정찰) 사용 가능 — 키 등록=자동 호출 동의됨" : "")
-      + ")";
-  return "[탐색(3트랙) 자동 지시 · 이 상태에 1회만] " + why + ". 이번 턴이 파일 변경을 동반하면 결론 전에 영향지도를 갱신하라 — " + runnerKo + ". 사소한 턴(질문·문서 한 줄)이면 스킵해도 된다 — 지도는 참고용이며 아무것도 막지 않는다.";
+  const armNoteEn = armV.degraded === "no-key" ? " (dashboard preference is DeepSeek but no key is registered — proceeding with this mode's default)" : armV.eff === "deepseek" ? " (key registration = consent to auto calls)" : "";
+  const armNoteKo = armV.degraded === "no-key" ? "(대시보드 선호는 DeepSeek이나 키 미등록 — 이 모드의 기본 담당으로 진행)" : armV.eff === "deepseek" ? "(키 등록=자동 호출 동의됨)" : "";
+  if (en) return "[Recon auto-run notice · once per state] " + why + ". If this turn changes code/config files (and the scout result is still not current then), the harness itself runs the " + armLabelEn + armNoteEn + " right before your verification request or at turn end and tells you the command to get the result — no need to run it yourself. For a trivial change you may skip with `" + skipCmd + "` (the reason is shown on the dashboard and to the verifier). The scout result is advisory and its content blocks nothing.";
+  return "[정찰 자동 실행 안내 · 이 상태에 1회만] " + why + ". 이번 턴에 코드·설정 파일을 바꾸면(그때도 정찰 결과가 최신이 아니면) 검증 요청 직전이나 턴 끝에 하네스가 " + armLabelKo + armNoteKo + "을 직접 돌리고 결과 받는 명령을 알려 준다 — 직접 실행할 필요 없음. 사소한 변경이면 `" + skipCmd + "` 로 건너뛸 수 있다(사유는 대시보드와 검증 담당에게 보임). 정찰 결과는 참고용이며 내용으로 아무것도 막지 않는다.";
 }
 
 // ── Phase 3: 지도 high 항목 구조화 + 검증 요청 동봉 ──────────────

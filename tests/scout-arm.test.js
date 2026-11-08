@@ -58,7 +58,7 @@ console.log("[2] scoutArmView — raw·상속·강등");
   CL.saveLang("ko");
 }
 
-console.log("[3] 자동 지시 러너 분기 — 선택 반영·ko/en 쌍");
+console.log("[3] 자동 안내 담당 분기 — 선택 반영·ko/en 쌍(계약 변경 2026-11-09 §5-5: 실행 명령 지시 → 하네스가 고른 담당으로 직접 실행한다는 안내)");
 {
   const dirFor = (armField, key, lang) => {
     setKey(key);
@@ -70,27 +70,27 @@ console.log("[3] 자동 지시 러너 분기 — 선택 반영·ko/en 쌍");
   };
   // 명시 deepseek(키 있음)=DeepSeek 러너 1순위
   let d = dirFor({ scoutArm: "deepseek" }, true, "ko");
-  ok(d.includes("scope-scout-deepseek.js") && d.indexOf("scope-scout-deepseek.js") < (d.indexOf("scope-scout-self.js") + 1 || Infinity) && d.includes("탐색 담당"), "ko — 명시 deepseek=DeepSeek 1순위+선호 표기");
+  ok(d.includes("하네스가 DeepSeek 정찰(키 등록=자동 호출 동의됨)을 직접 돌리고") && !d.includes("scope-scout-"), "ko — 명시 deepseek=하네스가 DeepSeek 정찰로 실행+동의 근거(실행 명령 지시 없음)");
   d = dirFor({ scoutArm: "deepseek" }, true, "en");
-  ok(d.includes("scope-scout-deepseek.js") && d.includes("preference"), "en — 명시 deepseek 쌍(preference 표기)");
+  ok(d.includes("the harness itself runs the DeepSeek scout (key registration = consent to auto calls)") && !d.includes("scope-scout-"), "en — 명시 deepseek 쌍");
   // 명시 self=재량 문구 없음(키 있어도)
   d = dirFor({ scoutArm: "self" }, true, "ko");
-  ok(d.includes("scope-scout-self.js") && !d.includes("scope-scout-deepseek.js"), "ko — 명시 self=DeepSeek 재량 문구 제거(선택 존중)");
+  ok(d.includes("하네스가 기본 정찰(Claude)을 직접 돌리고") && !d.includes("DeepSeek"), "ko — 명시 self=기본 담당만(키 있어도 DeepSeek 언급 없음 — 선택 존중)");
   d = dirFor({ scoutArm: "self" }, true, "en");
-  ok(d.includes("scope-scout-self.js") && !d.includes("scope-scout-deepseek.js"), "en — 명시 self 쌍");
+  ok(d.includes("runs the default scout (Claude)") && !d.includes("DeepSeek"), "en — 명시 self 쌍");
   // 미지정+키=현행 재량 문구 유지(무회귀)
   d = dirFor({}, true, "ko");
-  ok(d.includes("scope-scout-self.js") && d.includes("scope-scout-deepseek.js") && d.includes("비교"), "ko — 미지정+키=기본 우선·비교 재량(현행 무회귀)");
+  ok(d.includes("하네스가 기본 정찰(Claude)을 직접 돌리고") && !d.includes("DeepSeek") && !d.includes("비교"), "ko — 미지정+키=기본 담당만(비교 실행 재량 없음 — 실행 주체가 하네스로 바뀜)");
   d = dirFor({}, true, "en");
-  ok(d.includes("scope-scout-self.js") && d.includes("scope-scout-deepseek.js") && d.includes("comparison"), "en — 미지정+키 쌍");
+  ok(d.includes("runs the default scout (Claude)") && !d.includes("DeepSeek") && !d.includes("comparison"), "en — 미지정+키 쌍");
   // 미지정+키 없음=재량 문구도 없음
   d = dirFor({}, false, "ko");
-  ok(d.includes("scope-scout-self.js") && !d.includes("scope-scout-deepseek.js"), "ko — 미지정+키 없음=기본만");
+  ok(d.includes("하네스가 기본 정찰(Claude)을 직접 돌리고") && !d.includes("DeepSeek"), "ko — 미지정+키 없음=기본만");
   // 강등: deepseek 선택+키 없음=기본으로 진행+사유
   d = dirFor({ scoutArm: "deepseek" }, false, "ko");
-  ok(d.includes("scope-scout-self.js") && d.includes("키 미등록"), "ko — 강등 시 기본 진행+사유 고지");
+  ok(d.includes("기본 정찰(Claude)(대시보드 선호는 DeepSeek이나 키 미등록 — 이 모드의 기본 담당으로 진행)"), "ko — 강등 시 기본 담당으로 진행+사유 고지");
   d = dirFor({ scoutArm: "deepseek" }, false, "en");
-  ok(d.includes("scope-scout-self.js") && d.includes("no key is registered"), "en — 강등 쌍");
+  ok(d.includes("default scout (Claude) (dashboard preference is DeepSeek but no key is registered"), "en — 강등 쌍");
   // 2차 blocker①: 대상 어긋남 조기 반환 분기도 선택 반영(실행 반례 — evidence 주입으로 drift 유도)
   {
     setKey(true); CL.saveLang("ko");
@@ -252,8 +252,8 @@ console.log("[5b] P6 — 자동 지시·어긋남 분기의 codex 러너 반영"
   CL.saveLang("ko");
   const clSrc = fs.readFileSync(path.join(ROOT, "bridge", "contract-lib.js"), "utf8");
   ok(clSrc.includes('e9 === "codex" ? "scope-scout-codex.js"'), "어긋남 지시(drRunner)도 codex 분기");
-  ok(clSrc.includes('bridgeCmd("scope-scout-codex.js", "\\"" + target') && clSrc.includes(' — 검증 세션과 분리된 독립 codex exec 1회 · " + selfLabelKo + " scope-scout-self.js도 병행 가능)"') && clSrc.includes("이 모드의 기본 담당: Codex 정찰"), "자동 지시 ko — codex 1순위 러너 문구(브릿지 홈 절대 경로 bridgeCmd — 2026-09-16 · 병행 가능한 Claude 담당 이름은 정본 2026-09-21)");
-  ok(clSrc.includes("an independent one-shot codex exec, separate from the verification session"), "자동 지시 en 쌍");
+  ok(clSrc.includes('const armLabelKo = scoutArmLabel(armV.eff, armV.defaultArm, "ko")') && clSrc.includes("하네스가 \" + armLabelKo + armNoteKo + \"을 직접 돌리고"), "자동 안내 ko — 실효 담당(codex 포함) 이름 정본(scoutArmLabel)으로 표기(계약 변경 2026-11-09 §5-5 — 실행 명령은 하네스 scout-auto.js 가 씀)");
+  ok(clSrc.includes("the harness itself runs the \" + armLabelEn + armNoteEn"), "자동 안내 en 쌍");
   ok(clSrc.includes('SCOUT_ARMS = ["self", "deepseek", "codex"]'), "SCOUT_ARMS에 codex(계약 값 목록)");
   ok(clSrc.includes("빈 작업 폴더·읽기 전용 샌드박스에서 실행된다") && clSrc.includes("This call runs in an empty working folder with a read-only sandbox"), "codex preface 각주 ko/en(사실+탐색 금지 지시)");
   // 1·2차 검증 blocker 잠금 — arm을 소비하는 각 지점을 '개별' 단언(2차 [보완]: 전역 개수 단언은 특정 지점의

@@ -540,6 +540,8 @@ function onPrompt(j, ws, sid, c, roleRevision, preface, prePinned) {
       if (snap.ok && !nonUtter9) { try { require("./user-words.js").enqueuePrompt(ws, { anchor: String(turnId), sourceHash: snap.sourceHash, sessionId: sid, repoKey: rk9, provider: "codex" }); } catch { /* best-effort */ } } // [묶음 2-나 §3-2] 미분류 대기열(선택지 직접 입력 수집은 Claude 경로만 — Codex 대응물 미확인 §8 Q1)
     }
   } catch { /* best-effort — 훅 동작 막지 않음 */ }
+  // [AUTO-LIVENESS §5-1·5-8] 정찰 자동 실행 — 이번 턴의 시작 지문(Claude 경로 contract-inject 와 같은 함수). 알림으로 이어진 턴(같은 앵커)은 그대로. 3트랙만.
+  if (capFields && capFields.constraintAnchor && sid) { try { require("./scout-auto.js").markTurnStart(ws, { provider: "codex", sessionId: sid, turnAnchor: String(capFields.constraintAnchor) }, c); } catch { /* best-effort */ } }
   // [RULE-COMPLIANCE §3 A] 규칙 점검 결정을 첫 앵커 쓰기(heartbeat)에 — 출력 없는 의도적 미주입 턴에도 disabled가 남는다
   const prevTurnId9 = String(((readCodexActive(sid) || {}).turnId) || ""); // 직전 턴 id(미기재 안내 결속 — 최신 장부 행이 아니라 '직전 턴'만)
   const rcRec9 = ruleCheckRecord(effectiveRuleCheck(c, "codex", j.permission_mode === "plan" ? "plan" : "normal"), turnId);
@@ -670,6 +672,9 @@ function onStop(j, ws, sid, c) {
       if (nP9 !== null && nP9 <= MAX_PRETOOL_HALT_BLOCKS) { block(pretoolHaltText(pretoolRegistration(), true)); return; }
     }
   }
+  // [AUTO-LIVENESS §5-2·5-8] 정찰 자동 실행 — Claude 경로(verify-guard)와 같은 판정 함수. 결과 내용으로는 막지 않음 · 같은 턴 상한 뒤 통과.
+  const sctx9={provider:"codex",sessionId:sid,turnAnchor:String(((readCodexActive(sid)||{}).constraintAnchor)||"")};
+  if(sctx9.turnAnchor){ try{ const sg9=require("./scout-auto.js").gate(ws,sctx9,"stop",{contract:c}); if(sg9&&sg9.action==="hold"){block(sg9.text);return;} }catch{ /* 정찰 판정 실패=기존 판정 그대로 */ } }
   if(scoutGate(j,ws,sid,c,s)) return;
   const gitTs=gitChangedMaxMtime(ws); const edited=!!s.modified || gitTs>Number(s.startedAt||0);
   const planned=j.permission_mode==="plan";
@@ -696,7 +701,8 @@ function onStop(j, ws, sid, c) {
   // 만들지 않는다. 실제 파일 변경(dirty mtime)과 턴 시작만 본다. 커밋 은닉·회수 정당성은 durableProofGate의
   // HEAD OID·영수증 결속이 담당한다.
   const since=Math.max(Number(s.startedAt||0),gitTs||0);
-  const gate=durableProofGate({ws,sid,eventTurnId:String(j.turn_id||""),stateTurnId:String(s.turnId||""),roleRevision:role.revision,since});
+  let gate=durableProofGate({ws,sid,eventTurnId:String(j.turn_id||""),stateTurnId:String(s.turnId||""),roleRevision:role.revision,since});
+  if(gate.ok&&sctx9.turnAnchor){ try{ const pf9=path.join(BRIDGE_DIR,"proofs",String(sid||"_nosession").replace(/[^0-9a-zA-Z._-]/g,"_")+".json"); if(require("./scout-auto.js").proofPredatesStage(sctx9,pf9)) gate={ok:false,reason:"scout-stage-after-proof"}; }catch{ /* 판정 실패=기존 판정 */ } } // [AUTO-LIVENESS §5-2] 정찰 단계 마감 전에 시작한 검증은 인정하지 않음
   // [P-9 후보③ 2026-07-16] 성공 Stop은 done으로 '종결'한다 — 종전 rejudging 기록은 ①다음 프롬프트가 없으면
   // '반영중' 고아 잔존(모드 불일치 없이도) ②자동 전환 가드(phaseBusy)가 정상 완료 직후를 활성 턴으로 오인해
   // 다음 Claude 질문을 최대 25분 오차단(구현검증 1차 지적 2)의 원인. 검증 답 회수~Stop 사이의 '반영중'은

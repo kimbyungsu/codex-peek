@@ -1,0 +1,535 @@
+/*
+ * 정찰 자동 실행(묶음 B — docs/AUTO-LIVENESS-SCOUT-2026-11-08.md §5 · bridge/scout-auto.js) 시험.
+ * 실제 AI 호출 없음 — 임시 git 저장소·임시 브릿지 홈에서 실행기 띄우기(spawnJob)·실행 함수(runScout)를 주입하거나,
+ * 실제로 띄우는 경우는 알 수 없는 담당(즉시 실패)만 쓴다.
+ * [1] 지문·변경 판정(코드·설정만 · 문서만=제외 · project-map/=제외 · 내용 그대로 커밋만=제외 · 커밋된 코드 변경=포함 · 새 파일 포함)
+ * [2] 정찰이 필요한 턴(3트랙 · 최신 아님 · 비-git=판정 불가 · 2트랙=없음 · 최신이면 없음)
+ * [3] 관문: 정찰 먼저 → 진행 중 → 결과 대기 → 상한(결과 못 받음=결과 없음 1번)
+ * [4] 결과 받기(전달=연속 0) · 실패(결과 없음) · 2번 연속 · 죽은 실행기·시작 못 한 작업=실패 판정
+ * [5] 건너뛰기(사유 4~200자 · 결과 없음에 안 셈 · 검증 요청 한 줄) · 시작된 정찰은 건너뛸 수 없음
+ * [6] 준비 안 됨=막지 않고 결과 없음 1번 · [7] 검증 증명 결속(정찰 단계 마감 전에 시작한 검증=불인정)
+ * [8] Stop 훅 실제 실행(검증 꺼짐이어도 정찰 단계가 열려 있으면 막음 · 닫히면 통과) · [9] ask-start 실제 실행(정찰 먼저=검증 시작 안 함)
+ * [10] 실제 실행기 띄우기(분리 프로세스가 작업 기록을 끝까지 씀) · [11] 안내 문구 · [12] 배선(훅·명령·배포 목록·확장 화면)
+ */
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const cp = require("child_process");
+require("./_fake-cli.js").installFakeClis(["claude", "codex"]); // 담당 준비됨 환경 명시(CI 엔 claude/codex 없음)
+let pass = 0, fail = 0;
+function ok(c, m) { if (c) { pass++; console.log("  ✅ " + m); } else { fail++; console.log("  ❌ " + m); } }
+
+const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "scout-auto-home-"));
+process.env.CODEX_BRIDGE_HOME = tmpHome;
+const ROOT = path.join(__dirname, "..");
+const CL = require(path.join(ROOT, "bridge", "contract-lib.js"));
+const SA = require(path.join(ROOT, "bridge", "scout-auto.js"));
+const store = require(path.join(ROOT, "scripts", "scout-store.js"));
+CL.saveLang("ko");
+
+const git = (repo, args) => cp.spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", windowsHide: true });
+function mkRepo() {
+  const r = fs.mkdtempSync(path.join(os.tmpdir(), "scout-auto-repo-"));
+  git(r, ["init", "-q"]); git(r, ["config", "user.email", "t@t"]); git(r, ["config", "user.name", "t"]); git(r, ["config", "core.autocrlf", "false"]);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 1;\n");
+  fs.writeFileSync(path.join(r, "README.md"), "# 설명\n");
+  git(r, ["add", "-A"]); git(r, ["commit", "-q", "-m", "init"]);
+  return r;
+}
+function writeContract(ws, obj) { const f = CL.contractFileFor(ws, "ko"); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(obj)); }
+let seq = 0;
+const newCtx = (sid) => ({ provider: "claude", sessionId: sid || "sess-a", turnAnchor: "anc" + (++seq) });
+const noSpawn = { spawnJob: () => {} };
+
+console.log("[1] 지문·변경 판정");
+const repo = mkRepo();
+writeContract(repo, { scoutMode: "on" });
+{
+  let ctx = newCtx();
+  ok(SA.markTurnStart(repo, ctx) === true && !!SA.readTurn(ctx) && !!SA.readTurn(ctx).fp, "턴 시작 → 지문 기록(3트랙)");
+  { const tf0 = SA.turnFileFor(ctx.provider, ctx.sessionId); const t0 = JSON.parse(fs.readFileSync(tf0, "utf8")); fs.writeFileSync(tf0, JSON.stringify({ ...t0, startAt: "2000-01-01T00:00:00.000Z", holds: 2 }));
+    ok(SA.markTurnStart(repo, ctx) === true && SA.readTurn(ctx).startAt === "2000-01-01T00:00:00.000Z" && SA.readTurn(ctx).holds === 2, "같은 앵커(알림으로 이어진 턴) → 기존 기록 유지(덮어쓰지 않음)");
+    fs.writeFileSync(tf0, JSON.stringify(t0)); }
+  let n = SA.needScout(repo, ctx);
+  ok(n.need === false && n.why === "no-code-change", "변경 없음 → 정찰 불필요");
+  fs.writeFileSync(path.join(repo, "README.md"), "# 설명 바뀜\n");
+  n = SA.needScout(repo, ctx);
+  ok(n.need === false && n.why === "no-code-change", "문서만 바뀜 → 정찰 불필요(L-3)");
+  fs.mkdirSync(path.join(repo, "project-map"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "project-map", "topology.json"), "{}");
+  n = SA.needScout(repo, ctx);
+  ok(n.need === false, "하네스가 만드는 project-map/ 파일만 바뀜 → 정찰 불필요");
+  fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "src", "new.ts"), "export const x = 1;\n");
+  n = SA.needScout(repo, ctx);
+  ok(n.need === true && n.changed.includes("src/new.ts") && !n.changed.includes("README.md"), "새 코드 파일(추적 전) → 정찰 필요 · 바뀐 목록엔 코드만");
+  fs.writeFileSync(path.join(repo, "cfg.json"), "{\"a\":1}\n");
+  ok(SA.needScout(repo, ctx).changed.includes("cfg.json"), "설정 파일도 코드·설정 범위");
+  // 정리: 모두 커밋
+  git(repo, ["add", "-A"]); git(repo, ["commit", "-q", "-m", "c2"]);
+  // 턴 전부터 바뀌어 있던 파일을 이번 턴에 내용 그대로 커밋만 한 경우
+  fs.writeFileSync(path.join(repo, "a.js"), "module.exports = 2;\n");
+  ctx = newCtx();
+  SA.markTurnStart(repo, ctx);
+  git(repo, ["commit", "-q", "-am", "commit only"]);
+  n = SA.needScout(repo, ctx);
+  ok(n.need === false, "턴 전부터 바뀐 파일을 내용 그대로 커밋만 → 이번 턴의 변경 아님");
+  // 이번 턴에 코드를 고치고 커밋
+  ctx = newCtx();
+  SA.markTurnStart(repo, ctx);
+  fs.writeFileSync(path.join(repo, "a.js"), "module.exports = 3;\n");
+  git(repo, ["commit", "-q", "-am", "code change"]);
+  n = SA.needScout(repo, ctx);
+  ok(n.need === true && n.changed.includes("a.js"), "이번 턴에 코드를 고치고 커밋 → 정찰 필요(커밋 사이 변경 포함)");
+  // 턴 전에 지운 코드 파일의 삭제만 이번 턴에 커밋(구현 검증 1회차 blocker ⑤)
+  fs.unlinkSync(path.join(repo, "cfg.json"));
+  ctx = newCtx();
+  SA.markTurnStart(repo, ctx);
+  git(repo, ["commit", "-q", "-am", "delete only"]);
+  n = SA.needScout(repo, ctx);
+  ok(n.need === false, "턴 전에 지운 파일의 삭제만 커밋 → 이번 턴의 변경 아님");
+  // 첫 커밋(턴 시작 때 HEAD 없음) — 턴 전에 만든 파일을 그대로 첫 커밋
+  const fresh0 = fs.mkdtempSync(path.join(os.tmpdir(), "scout-auto-first-"));
+  git(fresh0, ["init", "-q"]); git(fresh0, ["config", "user.email", "t@t"]); git(fresh0, ["config", "user.name", "t"]); git(fresh0, ["config", "core.autocrlf", "false"]);
+  fs.writeFileSync(path.join(fresh0, "main.js"), "console.log(1);\n");
+  writeContract(fresh0, { scoutMode: "on" });
+  const cF = newCtx("sess-first");
+  SA.markTurnStart(fresh0, cF);
+  ok(SA.readTurn(cF).fp && SA.readTurn(cF).fp.head === "", "(준비) 턴 시작 때 HEAD 없음");
+  git(fresh0, ["add", "-A"]); git(fresh0, ["commit", "-q", "-m", "first"]);
+  ok(SA.needScout(fresh0, cF).need === false, "턴 전에 만든 파일을 그대로 첫 커밋 → 이번 턴의 변경 아님");
+  const cF2 = newCtx("sess-first");
+  SA.markTurnStart(fresh0, cF2);
+  fs.writeFileSync(path.join(fresh0, "main.js"), "console.log(2);\n");
+  ok(SA.needScout(fresh0, cF2).need === true, "(대조) 그다음 턴에 고치면 변경");
+}
+
+console.log("[2] 정찰이 필요한 턴의 나머지 조건");
+{
+  const nonGit = fs.mkdtempSync(path.join(os.tmpdir(), "scout-auto-nongit-"));
+  writeContract(nonGit, { scoutMode: "on" });
+  const ctx = newCtx("sess-ng");
+  SA.markTurnStart(nonGit, ctx);
+  ok(SA.readTurn(ctx) && SA.readTurn(ctx).fp === null && SA.needScout(nonGit, ctx).why === "no-fingerprint", "비-git 대상 → 지문 없음 → 자동 정찰 안 함(정직 한계)");
+  const two = mkRepo(); writeContract(two, { scoutMode: "off" });
+  const c2 = newCtx("sess-two");
+  ok(SA.markTurnStart(two, c2) === false && SA.readTurn(c2) === null, "2트랙 → 턴 기록조차 안 함(비용 0)");
+  ok(SA.needScout(two, c2).why === "two-track", "2트랙 → 정찰 불필요");
+  // 최신 정찰 결과가 있으면 불필요
+  const fr = mkRepo(); writeContract(fr, { scoutMode: "on" });
+  const c3 = newCtx("sess-fr");
+  SA.markTurnStart(fr, c3);
+  fs.writeFileSync(path.join(fr, "a.js"), "module.exports = 9;\n");
+  ok(SA.needScout(fr, c3).need === true, "(대조) 지도 없음 + 코드 변경 → 필요");
+  const head = String(git(fr, ["rev-parse", "HEAD"]).stdout).trim();
+  store.saveMap(fr, "self", "# 지도\n① 직접 영향 후보\n- **[high] `a.js`** — 메모", { seedFiles: [], head, basisTs: new Date(Date.now() + 60000).toISOString() });
+  const st = CL.scoutMapStatus(fr);
+  ok(st.state === "fresh" && SA.needScout(fr, c3).why === "fresh", "직접 돌려 둔 최신 정찰 결과 → 정찰 불필요(§5-1 · 목업 '이미 지금 상태에 맞는 턴')");
+  ok(SA.needScout(repo, { provider: "claude", sessionId: "sess-a", turnAnchor: "other" }).why === "no-turn", "다른 턴의 앵커 → 기록 없음 취급(막지 않음)");
+}
+
+console.log("[3] 관문: 정찰 먼저 → 진행 중 → 결과 대기 → 상한");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  const ctx = newCtx("sess-g");
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 5;\n");
+  let spawned = 0;
+  const deps = { spawnJob: () => { spawned++; } };
+  let g = SA.gate(r, ctx, "ask-start", deps);
+  ok(g.action === "hold" && /^\[정찰 먼저\]/.test(g.text) && /검증을 보내기 전에/.test(g.text) && /scout wait scout-[a-z0-9]+-[0-9a-f]{8}/.test(g.text) && /a\.js/.test(g.text) && spawned === 1, "검증 요청 순간: 검증 대신 정찰 시작 + 대기 명령 + 바뀐 파일 이름");
+  ok(/scout skip --reason/.test(g.text) && /아무것도 막지 않습니다/.test(g.text) && /1\/3/.test(g.text), "건너뛰기 안내·결과 내용으로 안 막음·안내 횟수 1/3");
+  const jobId = g.jobId;
+  ok(SA.readTurn(ctx).jobId === jobId && SA.readTurn(ctx).holds === 1 && !SA.readTurn(ctx).stage, "턴 기록: 작업 번호·막은 횟수 1·단계 열림");
+  g = SA.gate(r, ctx, "stop", deps);
+  ok(g.action === "hold" && /^\[정찰 진행 중\]/.test(g.text) && /검증이 켜져 있으면 검증을 요청하고, 아니면 답을 끝내세요/.test(g.text) && spawned === 1, "턴 끝: 같은 작업 진행 중 → 다시 띄우지 않고 기다리라는 안내(검증 꺼짐·켜짐 분기)");
+  const jf = SA.jobFileFor(jobId);
+  const j0 = JSON.parse(fs.readFileSync(jf, "utf8"));
+  fs.writeFileSync(jf, JSON.stringify({ ...j0, state: "succeeded", finishedAt: new Date().toISOString(), result: { highCount: 1, items: [{ path: "a.js", note: "메모" }], savedNote: "" } }));
+  g = SA.gate(r, ctx, "ask-start", deps);
+  ok(g.action === "hold" && /^\[정찰 결과 대기\]/.test(g.text) && /3\/3/.test(g.text), "결과는 나왔는데 안 받음 → 받으라는 안내(3/3)");
+  g = SA.gate(r, ctx, "ask-start", deps);
+  ok(g.action === "pass" && /결과 못 받음/.test(g.notice) && /\[정찰 결과 없음\]/.test(g.note) && /결과를 받지 않음/.test(g.note), "상한 넘음 → 통과 + '결과 못 받음' 안내 + 검증 요청 한 줄");
+  ok(SA.readTurn(ctx).stage.by === "cap" && SA.readStats(r).consecutiveMiss === 1 && SA.readStats(r).recent[0].kind === "cap", "단계 마감=상한 · 결과 없음 1번");
+  g = SA.gate(r, ctx, "stop", deps);
+  ok(g.action === "pass" && SA.readStats(r).consecutiveMiss === 1, "마감된 턴 → 다시 막지 않고 두 번 세지 않음");
+  // 상한으로 닫힌 뒤 늦게 결과를 받음 — 구현 담당이 결과를 받았으므로 연속 횟수 0(구현 검증 1회차 blocker ③)
+  const w = SA.cmdWait(jobId);
+  ok(w.code === 0 && /^\[정찰 결과 · 참고용\]/.test(w.out) && !/정찰 단계가 끝났습니다/.test(w.out), "상한 뒤 늦게 받은 결과도 보여 줌(단계는 이미 닫힘 — 마감 알림 없음)");
+  const s9 = SA.readStats(r);
+  ok(s9.consecutiveMiss === 0 && s9.lastDelivered && s9.lastDelivered.highCount === 1 && s9.recent[0].kind === "delivered" && s9.recent[0].late === true && SA.readTurn(ctx).stage.by === "cap", "늦게 받음 → 연속 결과 없음 0 · 마지막 전달 기록(턴의 마감 사유는 상한 그대로)");
+  SA.cmdWait(jobId);
+  ok(SA.readStats(r).recent.filter((x) => x.kind === "delivered").length === 1, "같은 결과를 다시 받아도 한 번만 셈");
+  ok(SA.gate(r, ctx, "ask-start", deps).note === "", "상한 뒤 늦게 받은 턴 → 검증 요청에 '결과를 받지 않음' 안내 없음(구현 검증 2회차 보완)");
+}
+
+console.log("[3c] 받음 집계 — 중간에 끊겼다가 다시 받음 · 다음 턴에 받음(구현 검증 2회차 f-c23f1aec)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  const fail2 = () => { SA.recordOutcome(r, { ts: new Date().toISOString(), kind: "failed", reason: "x" }); SA.recordOutcome(r, { ts: new Date().toISOString(), kind: "failed", reason: "y" }); };
+  const okJob = (ctx) => { SA.markTurnStart(r, ctx); fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n"); const g = SA.gate(r, ctx, "stop", noSpawn); const jf = SA.jobFileFor(g.jobId); const j0 = JSON.parse(fs.readFileSync(jf, "utf8")); fs.writeFileSync(jf, JSON.stringify({ ...j0, state: "succeeded", finishedAt: new Date().toISOString(), result: { highCount: 2, items: [], savedNote: "" } })); return g.jobId; };
+  // 끊김: 턴을 '전달'로 닫은 직후(받음 집계 전) 멈춘 상황 재현
+  fail2();
+  const c1 = newCtx("sess-3c");
+  const j1 = okJob(c1);
+  SA.closeStage(c1, "delivered", { jobId: j1, highCount: 2 }, { noRecord: true });
+  ok(SA.readStats(r).consecutiveMiss === 2, "(준비) 턴은 닫혔지만 받음 집계 전 — 결과 없음 2번 그대로");
+  SA.cmdWait(j1);
+  const s1 = SA.readStats(r);
+  ok(s1.consecutiveMiss === 0 && s1.lastDelivered && s1.lastDelivered.highCount === 2 && s1.recent[0].kind === "delivered" && !s1.recent[0].late, "다시 받으면 같은 자리에서 한 번 집계(연속 0 · 늦음 표시 없음)");
+  SA.cmdWait(j1);
+  ok(SA.readStats(r).recent.filter((x) => x.kind === "delivered" && x.jobId === j1).length === 1, "또 받아도 한 번만");
+  // 다음 턴: 앞 턴 작업 결과를 새 턴에서 받음
+  fail2();
+  const c2 = newCtx("sess-3c");
+  const j2 = okJob(c2);
+  const c3 = newCtx("sess-3c"); SA.markTurnStart(r, c3); // 새 질문 — 턴 기록이 바뀜
+  SA.cmdWait(j2);
+  const s2 = SA.readStats(r);
+  ok(s2.consecutiveMiss === 0 && s2.recent[0].jobId === j2 && s2.recent[0].late === true && SA.readTurn(c3).stage === null, "다음 턴에 받은 앞 턴 결과도 받음으로 셈(연속 0 · 늦음 표시) · 지금 턴 상태는 건드리지 않음");
+}
+
+console.log("[3d] 받음 표식 — 개수로 잘리지 않음 · 상한 마감과 엇갈려도 수렴(구현 검증 3회차 f-c23f1aec)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  const mkDone = (k) => { const id = "scout-many" + k + "-" + String(10000000 + k).slice(-8); fs.writeFileSync(SA.jobFileFor(id), JSON.stringify({ schema: "scout-auto-job-v1", id, ws: r, target: r, arm: "self", turn: { provider: "claude", sessionId: "sess-many", turnAnchor: "gone" }, state: "succeeded", createdAt: new Date().toISOString(), finishedAt: new Date().toISOString(), result: { highCount: 1, items: [], savedNote: "" } })); return id; };
+  const ids = []; for (let k = 0; k < 55; k++) ids.push(mkDone(k));
+  for (const id of ids) SA.cmdWait(id);
+  SA.recordOutcome(r, { ts: new Date().toISOString(), kind: "failed", reason: "a" }); SA.recordOutcome(r, { ts: new Date().toISOString(), kind: "failed", reason: "b" });
+  ok(SA.readStats(r).consecutiveMiss === 2, "(준비) 55개 받은 뒤 실패 2번");
+  SA.cmdWait(ids[0]);
+  ok(SA.readStats(r).consecutiveMiss === 2 && SA.readStats(r).deliveredJobs.includes(ids[0]), "작업 기록이 남아 있는 첫 작업을 다시 받아도 다시 세지 않음(표식이 개수로 잘리지 않음)");
+  fs.unlinkSync(SA.jobFileFor(ids[1]));
+  const idNew = mkDone(99);
+  SA.cmdWait(idNew);
+  ok(!SA.readStats(r).deliveredJobs.includes(ids[1]) && SA.readStats(r).deliveredJobs.includes(ids[2]) && SA.readStats(r).deliveredJobs.includes(idNew), "새 결과를 받을 때 작업 기록이 지워진(7일 지난) 작업의 표식만 정리");
+  // 엇갈림: 상한으로 턴을 닫음 → (상한 집계 전) 결과 받기 → 상한 집계
+  const c = newCtx("sess-race"); SA.markTurnStart(r, c);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 91;\n");
+  const g = SA.gate(r, c, "stop", noSpawn);
+  const jf = SA.jobFileFor(g.jobId); const j0 = JSON.parse(fs.readFileSync(jf, "utf8"));
+  fs.writeFileSync(jf, JSON.stringify({ ...j0, state: "succeeded", finishedAt: new Date().toISOString(), result: { highCount: 1, items: [], savedNote: "" } }));
+  SA.closeStage(c, "cap", { reason: "not-received", jobId: g.jobId }, { noRecord: true });
+  SA.cmdWait(g.jobId);
+  ok(SA.readStats(r).consecutiveMiss === 0, "(준비) 결과를 받아 연속 0");
+  SA.recordOutcome(r, { ts: new Date().toISOString(), kind: "cap", reason: "not-received", jobId: g.jobId });
+  ok(SA.readStats(r).consecutiveMiss === 0, "늦게 도착한 상한 집계는 이미 받은 작업이면 결과 없음에 넣지 않음(어느 순서든 같은 결과)");
+  SA.recordOutcome(r, { ts: new Date().toISOString(), kind: "cap", reason: "not-received", jobId: "scout-other-12345678" });
+  ok(SA.readStats(r).consecutiveMiss === 1, "(대조) 받지 않은 작업의 상한은 결과 없음 1번");
+}
+
+console.log("[3b] 시작한 정찰은 지도가 최신이 돼도 마감까지 따라감(구현 검증 1회차 blocker ①)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  const ctx = newCtx("sess-fr2");
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 55;\n");
+  let g = SA.gate(r, ctx, "ask-start", noSpawn);
+  ok(g.action === "hold" && /^\[정찰 먼저\]/.test(g.text), "(준비) 정찰 시작");
+  // 정찰이 성공해 지도를 저장한 상황 재현 — 지도가 최신(fresh)이 된다
+  const head = String(git(r, ["rev-parse", "HEAD"]).stdout).trim();
+  store.saveMap(r, "self", mapText0(), { seedFiles: ["a.js"], head, basisTs: new Date(Date.now() + 60000).toISOString() });
+  ok(CL.scoutMapStatus(r).state === "fresh", "(준비) 저장된 지도로 정찰 결과가 최신");
+  g = SA.gate(r, ctx, "ask-start", noSpawn);
+  ok(g.action === "hold" && /^\[정찰 진행 중\]/.test(g.text) && !SA.readTurn(ctx).stage, "지도가 최신이 돼도 결과를 받기 전엔 관문이 안 풀림");
+  const jf = SA.jobFileFor(g.jobId); const j0 = JSON.parse(fs.readFileSync(jf, "utf8"));
+  fs.writeFileSync(jf, JSON.stringify({ ...j0, state: "succeeded", finishedAt: new Date().toISOString(), result: { highCount: 1, items: [{ path: "a.js", note: "" }], savedNote: "" } }));
+  g = SA.gate(r, ctx, "stop", noSpawn);
+  ok(g.action === "hold" && /^\[정찰 결과 대기\]/.test(g.text), "결과가 나왔어도 받기 전엔 턴 끝도 막음");
+  ok(SA.cmdWait(j0.id).code === 0 && SA.gate(r, ctx, "ask-start", noSpawn).action === "pass", "받은 뒤에야 통과");
+  // 작업 기록이 사라진 경우 — 새로 띄우지 않고 실패로 마감
+  const ctx2 = newCtx("sess-fr2");
+  SA.markTurnStart(r, ctx2);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 56;\n");
+  const tf = SA.turnFileFor("claude", "sess-fr2"); const t0 = JSON.parse(fs.readFileSync(tf, "utf8")); fs.writeFileSync(tf, JSON.stringify({ ...t0, jobId: "scout-gone-00000000" }));
+  let spawned = 0;
+  g = SA.gate(r, ctx2, "stop", { spawnJob: () => { spawned++; } });
+  ok(g.action === "pass" && spawned === 0 && SA.readTurn(ctx2).stage.by === "failed", "시작한 작업 기록이 사라짐 → 다시 띄우지 않고 실패로 마감");
+}
+function mapText0() { return "① 직접 영향 후보\n\n- **[high] `a.js`** — 메모\n"; }
+
+console.log("[4] 결과 받기 · 실패 · 2번 연속 · 실행기 상태 판정");
+const mapText = "diff 요약\n\n① 직접 영향 후보\n\n- **[high] `a.js`** — 내보내는 값 변경\n- **[high] `src/b.ts`** — a.js 를 읽음\n\n② 간접 영향 후보\n\n- **[medium] `c.js`** — 참고\n";
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  const run = (ctx, scoutRes) => {
+    SA.markTurnStart(r, ctx);
+    fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n");
+    const g = SA.gate(r, ctx, "stop", noSpawn);
+    SA.runJobFile(SA.jobFileFor(g.jobId), { runScout: () => scoutRes });
+    return { g, w: SA.cmdWait(g.jobId) };
+  };
+  let ctx = newCtx("sess-w");
+  let o = run(ctx, { ok: false, provider: "self", error: { key: "call-failed", detail: "boom" } });
+  ok(o.w.code === 1 && /^\[정찰 결과 없음\]/.test(o.w.out) && /call-failed/.test(o.w.out), "실행 실패 → 결과 없음 안내(실패 사유)");
+  ok(SA.readTurn(ctx).stage.by === "failed" && SA.readStats(r).consecutiveMiss === 1, "실패=단계 마감 + 결과 없음 1번");
+  ctx = newCtx("sess-w");
+  o = run(ctx, { ok: false, provider: "self", error: { key: "provider-unavailable", detail: "" } });
+  ok(SA.readStats(r).consecutiveMiss === 2, "다른 턴에서 또 실패 → 결과 없음 2번 연속(L-4 노란 경고 기준)");
+  ctx = newCtx("sess-w");
+  o = run(ctx, { ok: true, provider: "self", map: mapText, savedNote: "x.md", pkgChars: 10, mapChars: mapText.length });
+  ok(o.w.code === 0 && /^\[정찰 결과 · 참고용\]/.test(o.w.out) && /영향 높음 2건/.test(o.w.out) && /- \[high\] a\.js — /.test(o.w.out) && /- \[high\] src\/b\.ts/.test(o.w.out) && !/c\.js/.test(o.w.out), "결과 받기 → 영향 높음 항목만 전달(보통 항목 제외)");
+  ok(/아무것도 막지 않습니다/.test(o.w.out) && /정찰 단계가 끝났습니다/.test(o.w.out), "결과 내용으로 안 막음 + 단계 마감 알림");
+  const s = SA.readStats(r);
+  ok(SA.readTurn(ctx).stage.by === "delivered" && s.consecutiveMiss === 0 && s.lastDelivered && s.lastDelivered.highCount === 2, "전달=단계 마감 · 연속 횟수 0으로 · 마지막 전달 기록");
+  ok(SA.cmdWait(o.g.jobId).code === 0 && SA.readStats(r).recent.filter((x) => x.kind === "delivered").length === 1, "같은 결과를 다시 받아도 두 번 세지 않음");
+  ok(SA.gate(r, ctx, "ask-start", noSpawn).action === "pass" && SA.gate(r, ctx, "ask-start", noSpawn).note === "", "전달된 턴 → 검증 시작 통과(검증 요청에 한 줄 없음 — 기존 지도 동봉이 맡음)");
+  // 실행기 상태 판정
+  const base = { schema: "scout-auto-job-v1", id: "scout-zz-00000000" };
+  ok(SA.jobView({ ...base, state: "running", pid: 2147483000, createdAt: new Date().toISOString() }).state === "failed", "실행 중인데 실행기 프로세스가 없음 → 실패로 판정");
+  ok(SA.jobView({ ...base, state: "queued", createdAt: new Date(Date.now() - 5 * 60000).toISOString() }).state === "failed", "시작 기록만 있고 실행기가 안 떠 2분 넘음 → 실패로 판정");
+  ok(SA.jobView({ ...base, state: "running", pid: process.pid, createdAt: new Date().toISOString() }).state === "running", "살아 있는 실행기 → 진행 중");
+  ok(SA.cmdWait("scout-zz-11111111").code === 2 && SA.cmdWait("../evil").code === 2, "없는 작업·이상한 번호 → 찾지 못함");
+}
+
+console.log("[5] 건너뛰기");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  const sid = "sess-skip";
+  const anc = "ancskip" + (++seq);
+  process.env.CLAUDE_CODE_SESSION_ID = sid;
+  fs.mkdirSync(path.join(tmpHome, "active"), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, "active", sid + ".json"), JSON.stringify({ claudeSession: sid, ts: new Date().toISOString(), constraintAnchor: anc, constraintSourceHash: "h1", workspace: r }));
+  const ctx = { provider: "claude", sessionId: sid, turnAnchor: anc };
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "// 주석 한 줄\nmodule.exports = 1;\n");
+  const before = SA.readStats(r).consecutiveMiss;
+  const shortR = SA.cmdSkip("짧음");
+  ok(shortR.code === 2 && SA.readTurn(ctx).stage === null, "4자 미만 사유 → 거부·기록 안 함");
+  const sk = SA.cmdSkip("주석 한 줄 수정");
+  ok(sk.code === 0 && /^\[정찰 건너뜀\]/.test(sk.out) && SA.readTurn(ctx).stage.by === "skip" && SA.readTurn(ctx).stage.reason === "주석 한 줄 수정", "사유를 남긴 건너뛰기 → 단계 마감");
+  ok(SA.readStats(r).consecutiveMiss === before && SA.readStats(r).recent[0].kind === "skip", "건너뛰기는 결과 없음에 안 셈(따로 보임)");
+  const g = SA.gate(r, ctx, "ask-start", noSpawn);
+  ok(g.action === "pass" && /^\[정찰 건너뜀\]/.test(g.note) && /주석 한 줄 수정/.test(g.note) && /사유가 실제 변경과 맞는지/.test(g.note), "다음 검증 요청에 사유 한 줄(검증 담당이 사유를 봄)");
+  // 시작된 정찰은 건너뛸 수 없음
+  const anc2 = "ancskip" + (++seq);
+  fs.writeFileSync(path.join(tmpHome, "active", sid + ".json"), JSON.stringify({ claudeSession: sid, ts: new Date().toISOString(), constraintAnchor: anc2, constraintSourceHash: "h2", workspace: r }));
+  const ctx2 = { provider: "claude", sessionId: sid, turnAnchor: anc2 };
+  SA.markTurnStart(r, ctx2);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 77;\n");
+  SA.gate(r, ctx2, "ask-start", noSpawn);
+  const sk2 = SA.cmdSkip("이미 시작된 정찰 건너뛰기 시도");
+  ok(sk2.code === 3 && /이미 정찰/.test(sk2.out) && !SA.readTurn(ctx2).stage, "정찰이 이미 시작됐으면 건너뛰기 거부(결과를 받으라고 안내)");
+  // 실행했다가 실패한 정찰을 건너뛰기로 바꾸려 함 → 실패로 마감(구현 검증 1회차 blocker ④)
+  const jid2 = SA.readTurn(ctx2).jobId; const jf2 = SA.jobFileFor(jid2); const jj2 = JSON.parse(fs.readFileSync(jf2, "utf8"));
+  fs.writeFileSync(jf2, JSON.stringify({ ...jj2, state: "failed", finishedAt: new Date().toISOString(), error: { key: "call-failed", detail: "" } }));
+  const missBefore = SA.readStats(r).consecutiveMiss;
+  const sk3 = SA.cmdSkip("실패한 정찰을 건너뛰기로 바꾸기 시도");
+  ok(sk3.code === 3 && /실패로 마감/.test(sk3.out) && SA.readTurn(ctx2).stage.by === "failed" && SA.readStats(r).consecutiveMiss === missBefore + 1, "실패한 정찰은 건너뛰기 거부 → 실패로 마감(결과 없음 1번)");
+  delete process.env.CLAUDE_CODE_SESSION_ID;
+  ok(SA.cmdSkip("턴 기록 없는 곳에서 실행").code === 3, "턴 문맥이 없으면(구현 대화 밖) 기록하지 않음");
+}
+
+console.log("[6] 준비 안 됨");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on", scoutArm: "codex" });
+  const ctx = newCtx("sess-nr");
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 8;\n");
+  let spawned = 0;
+  const g = SA.gate(r, ctx, "stop", { spawnJob: () => { spawned++; }, readiness: { ready: false, reason: "cli-missing", cli: "codex", eff: "codex" } });
+  ok(g.action === "pass" && spawned === 0 && /준비되지 않아/.test(g.notice) && /\[정찰 결과 없음\]/.test(g.note), "담당 준비 안 됨 → 막지 않고 정찰 안 띄움 · 안내 + 검증 요청 한 줄");
+  ok(SA.readTurn(ctx).stage.by === "not-ready" && SA.readStats(r).consecutiveMiss === 1, "준비 안 됨=결과 없음 1번(L-4)");
+}
+
+console.log("[7] 검증 증명 결속");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  const ctx = newCtx("sess-pf");
+  SA.markTurnStart(r, ctx);
+  const pf = path.join(tmpHome, "proofs", "sess-pf.json");
+  fs.mkdirSync(path.dirname(pf), { recursive: true });
+  fs.mkdirSync(path.join(tmpHome, "ask-jobs"), { recursive: true });
+  const early = "ask-aaaa1-0123456789", late = "ask-aaaa2-9876543210";
+  fs.writeFileSync(path.join(tmpHome, "ask-jobs", early + ".json"), JSON.stringify({ id: early, createdAt: new Date(Date.now() - 60000).toISOString() }));
+  fs.writeFileSync(pf, JSON.stringify({ status: "success", jobId: early, ts: new Date().toISOString() }));
+  ok(SA.proofPredatesStage(ctx, pf) === false, "정찰 단계가 열린 적 없는 턴 → 결속 조건 없음");
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 4;\n");
+  SA.closeStage(ctx, "skip", { reason: "시험용 건너뛰기" });
+  ok(SA.proofPredatesStage(ctx, pf) === true, "정찰 단계 마감 전에 시작한 검증 → 이 턴의 증명으로 불인정(§5-2)");
+  fs.writeFileSync(path.join(tmpHome, "ask-jobs", late + ".json"), JSON.stringify({ id: late, createdAt: new Date(Date.now() + 60000).toISOString() }));
+  fs.writeFileSync(pf, JSON.stringify({ status: "success", jobId: late, ts: new Date(Date.now() + 120000).toISOString() }));
+  ok(SA.proofPredatesStage(ctx, pf) === false, "마감 뒤에 시작한 검증 → 인정");
+  // Claude 실제 증명 모양(v1 — askJobId · startedAt · 구현 검증 1회차 blocker ②)
+  fs.writeFileSync(pf, JSON.stringify({ v: 1, status: "success", askJobId: early, startedAt: new Date(Date.now() - 60000).toISOString(), ts: new Date(Date.now() + 120000).toISOString() }));
+  ok(SA.proofPredatesStage(ctx, pf) === true, "v1 증명(askJobId) — 마감 전에 시작했으면 마감 뒤에 끝났어도 불인정(완료 시각으로 대신하지 않음)");
+  fs.writeFileSync(pf, JSON.stringify({ v: 1, status: "success", startedAt: new Date(Date.now() + 60000).toISOString(), ts: new Date(Date.now() + 120000).toISOString() }));
+  ok(SA.proofPredatesStage(ctx, pf) === false, "직접 ask 증명(startedAt) — 마감 뒤 시작=인정");
+  fs.writeFileSync(pf, JSON.stringify({ v: 1, status: "success", ts: new Date(Date.now() + 120000).toISOString() }));
+  ok(SA.proofPredatesStage(ctx, pf) === true, "시작 정보 없는 옛 증명 → 정찰 단계가 있었던 턴에선 불인정(다시 검증)");
+  // 실제 증명 작성 함수(writeProof v1)를 Claude 내구 작업 환경으로 실행(구현 검증 2회차 f-57446eb8 — 필드를 손으로 만든 시험만으로는 못 잡음)
+  {
+    const BR = require(path.join(ROOT, "bridge", "codex-bridge.js"));
+    const wsP = mkRepo(); writeContract(wsP, { harnessMode: "claude-codex", scoutMode: "on" });
+    const jobId = "ask-wpclc-0123456789";
+    const createdAt = new Date(Date.now() - 90000).toISOString();
+    const jobFile = path.join(tmpHome, "ask-jobs", jobId + ".json");
+    fs.writeFileSync(jobFile, JSON.stringify({ schema: "ask-job-v1", id: jobId, state: "running", workspace: wsP, harnessMode: "claude-codex", createdAt }));
+    const keep = { f: process.env.CODEX_BRIDGE_JOB_PROMPT_FILE, i: process.env.CODEX_BRIDGE_ASK_JOB_ID, s: process.env.CLAUDE_CODE_SESSION_ID };
+    process.env.CLAUDE_CODE_SESSION_ID = "sess-wp";
+    process.env.CODEX_BRIDGE_JOB_PROMPT_FILE = jobFile; process.env.CODEX_BRIDGE_ASK_JOB_ID = jobId;
+    BR.writeProof("codex-sess", "답변", wsP);
+    const p1 = JSON.parse(fs.readFileSync(path.join(tmpHome, "proofs", "sess-wp.json"), "utf8"));
+    ok(p1.v === 1 && p1.askJobId === jobId && p1.startedAt === createdAt && !("jobId" in p1), "실제 writeProof(Claude 내구 작업): askJobId=작업 번호 · startedAt=작업 만든 시각(서고 캐시가 읽는 jobId 이름은 안 씀)");
+    process.env.CODEX_BRIDGE_ASK_JOB_ID = "ask-wpbad-9999999999"; // 정본 아닌 작업 환경
+    BR.writeProof("codex-sess", "답변", wsP);
+    const p2 = JSON.parse(fs.readFileSync(path.join(tmpHome, "proofs", "sess-wp.json"), "utf8"));
+    ok(!("askJobId" in p2) && !("startedAt" in p2), "작업 환경이 정본이 아니면 시작 정보를 쓰지 않음(정찰 단계 있는 턴에선 불인정 쪽)");
+    delete process.env.CODEX_BRIDGE_JOB_PROMPT_FILE; delete process.env.CODEX_BRIDGE_ASK_JOB_ID;
+    BR.writeProof("codex-sess", "답변", wsP);
+    const p3 = JSON.parse(fs.readFileSync(path.join(tmpHome, "proofs", "sess-wp.json"), "utf8"));
+    ok(!("askJobId" in p3) && typeof p3.startedAt === "string" && Number.isFinite(Date.parse(p3.startedAt)), "직접 ask(작업 환경 없음) → 시작 시각만");
+    if (keep.f !== undefined) process.env.CODEX_BRIDGE_JOB_PROMPT_FILE = keep.f; if (keep.i !== undefined) process.env.CODEX_BRIDGE_ASK_JOB_ID = keep.i;
+    if (keep.s !== undefined) process.env.CLAUDE_CODE_SESSION_ID = keep.s; else delete process.env.CLAUDE_CODE_SESSION_ID;
+    const brSrc = fs.readFileSync(path.join(ROOT, "bridge", "codex-bridge.js"), "utf8");
+    ok(/async function cmdAsk\(rest\) \{\n  askStartedAtIso = nowIso\(\);/.test(brSrc), "직접 ask 시작 시각은 cmdAsk 첫 줄에서 잡음");
+  }
+}
+
+console.log("[8] Stop 훅 실제 실행(verify-guard)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on", verifyMode: "off" });
+  const sid = "sess-vg";
+  const anc = "ancvg" + (++seq);
+  fs.mkdirSync(path.join(tmpHome, "active"), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, "active", sid + ".json"), JSON.stringify({ claudeSession: sid, ts: new Date().toISOString(), constraintAnchor: anc, constraintSourceHash: "h", workspace: r }));
+  const ctx = { provider: "claude", sessionId: sid, turnAnchor: anc };
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 6;\n");
+  // 실제 정찰을 띄우지 않도록 '살아 있는 실행 중 작업'을 미리 묶어 둔다
+  const jid = "scout-vg-0000aaaa";
+  fs.mkdirSync(SA.JOBS_DIR, { recursive: true });
+  fs.writeFileSync(SA.jobFileFor(jid), JSON.stringify({ schema: "scout-auto-job-v1", id: jid, ws: r, target: r, arm: "self", turn: ctx, state: "running", pid: process.pid, createdAt: new Date().toISOString() }));
+  const tf = SA.turnFileFor("claude", sid); const t0 = JSON.parse(fs.readFileSync(tf, "utf8")); fs.writeFileSync(tf, JSON.stringify({ ...t0, jobId: jid }));
+  const tx = path.join(tmpHome, "tx.jsonl");
+  fs.writeFileSync(tx, JSON.stringify({ type: "user", message: { role: "user", content: "고쳐 줘" }, timestamp: new Date(Date.now() - 1000).toISOString(), sessionId: sid }) + "\n");
+  const env = { ...process.env, CODEX_BRIDGE_HOME: tmpHome, CLAUDE_PROJECT_DIR: r, CLAUDE_CODE_SESSION_ID: sid };
+  const runVG = () => cp.spawnSync(process.execPath, [path.join(ROOT, "bridge", "verify-guard.js")], { input: JSON.stringify({ session_id: sid, transcript_path: tx, cwd: r }), encoding: "utf8", env, windowsHide: true, timeout: 60000 });
+  let v = runVG();
+  let out = null; try { out = JSON.parse(v.stdout); } catch { out = null; }
+  ok(out && out.decision === "block" && /^\[정찰 진행 중\]/.test(out.reason) && /scout wait scout-vg-0000aaaa/.test(out.reason), "검증 꺼짐이어도 정찰 단계가 열려 있으면 턴 끝을 막고 결과 받기 안내(§5-2 Stop 경로)");
+  ok(SA.readTurn(ctx).holds === 1, "막은 횟수 1 기록");
+  SA.closeStage(ctx, "delivered", { arm: "self", jobId: jid, highCount: 0 });
+  v = runVG();
+  ok(!/"decision"\s*:\s*"block"/.test(v.stdout || ""), "정찰 단계가 끝난 턴(검증 꺼짐) → 통과");
+}
+
+console.log("[8b] Stop 훅 실제 실행 — 정찰 단계 마감 전에 시작한 검증은 통과 증명으로 인정하지 않음(§5-2)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on", verifyMode: "always" });
+  const sid = "sess-vgp";
+  const anc = "ancvgp" + (++seq);
+  fs.writeFileSync(path.join(tmpHome, "active", sid + ".json"), JSON.stringify({ claudeSession: sid, ts: new Date().toISOString(), constraintAnchor: anc, constraintSourceHash: "h", workspace: r }));
+  const ctx = { provider: "claude", sessionId: sid, turnAnchor: anc };
+  const tx = path.join(tmpHome, "tx-vgp.jsonl");
+  fs.writeFileSync(tx, JSON.stringify({ type: "user", message: { role: "user", content: "고쳐 줘" }, timestamp: new Date(Date.now() - 5000).toISOString(), sessionId: sid }) + "\n");
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 21;\n");
+  SA.closeStage(ctx, "skip", { reason: "시험용 건너뛰기" }); // 정찰 단계 마감 시각 = 지금
+  const askEarly = "ask-vgp01-0123456789", askLate = "ask-vgp02-9876543210";
+  fs.mkdirSync(path.join(tmpHome, "ask-jobs"), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, "ask-jobs", askEarly + ".json"), JSON.stringify({ id: askEarly, createdAt: new Date(Date.now() - 3000).toISOString() }));
+  fs.writeFileSync(path.join(tmpHome, "ask-jobs", askLate + ".json"), JSON.stringify({ id: askLate, createdAt: new Date(Date.now() + 30000).toISOString() }));
+  const proof = (jobId) => fs.writeFileSync(path.join(tmpHome, "proofs", sid + ".json"), JSON.stringify({ v: 1, status: "success", exit: 0, answerChars: 120, ts: new Date(Date.now() + 60000).toISOString(), askJobId: jobId, startedAt: JSON.parse(fs.readFileSync(path.join(tmpHome, "ask-jobs", jobId + ".json"), "utf8")).createdAt })); // 실제 v1 증명 모양
+  const env = { ...process.env, CODEX_BRIDGE_HOME: tmpHome, CLAUDE_PROJECT_DIR: r, CLAUDE_CODE_SESSION_ID: sid };
+  const runVG = () => cp.spawnSync(process.execPath, [path.join(ROOT, "bridge", "verify-guard.js")], { input: JSON.stringify({ session_id: sid, transcript_path: tx, cwd: r }), encoding: "utf8", env, windowsHide: true, timeout: 60000 });
+  proof(askLate);
+  let v = runVG();
+  ok(!/"decision"\s*:\s*"block"/.test(v.stdout || ""), "(대조) 정찰 단계 마감 뒤 시작한 검증의 통과 증명 → 통과" + (/"decision"/.test(v.stdout || "") ? " ← " + String(v.stdout).slice(0, 160) : ""));
+  try { fs.rmSync(path.join(tmpHome, "verify-attempts"), { recursive: true, force: true }); } catch { /* */ }
+  proof(askEarly);
+  v = runVG();
+  let out = null; try { out = JSON.parse(v.stdout); } catch { out = null; }
+  ok(out && out.decision === "block" && /검증 모드:always/.test(out.reason), "정찰 단계 마감 전에 시작한 검증의 증명 → 이 턴의 통과로 인정 안 함(다시 검증하라는 기존 안내)");
+}
+
+console.log("[8c] Codex 구현 담당 턴 끝 훅 실제 실행(§5-8 — 같은 관문)");
+{
+  const r = mkRepo();
+  fs.mkdirSync(path.dirname(CL.contractFileFor(r, "ko")), { recursive: true });
+  fs.writeFileSync(CL.contractFileFor(r, "ko"), JSON.stringify({ workspace: r, harnessMode: "codex-codex", codexVerifyMode: "off", scoutMode: "on" }));
+  const sid = "dddddddd-0000-1111-2222-" + String(Date.now()).slice(-12).padStart(12, "0");
+  const anc = "turn-cc-" + (++seq);
+  const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), "scout-auto-codexhome-")); fs.mkdirSync(path.join(codexHome, "sessions"), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, "links.json"), JSON.stringify({ roleRevision: 1, byWorkspace: { [CL.normWs(r)]: { workspace: r, implementerSession: sid, implementerRevision: 1, implementerEventAt: Date.now() - 2000 } } }));
+  fs.mkdirSync(path.join(tmpHome, "codex-turns"), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, "codex-turns", sid + ".json"), JSON.stringify({ schema: "codex-turn-v1", turnId: anc, workspace: r, startedAt: Date.now() - 1000, lastActionAt: 0, modified: false, permissionMode: "default" }));
+  fs.mkdirSync(path.join(tmpHome, "codex-active"), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, "codex-active", sid.replace(/[^a-zA-Z0-9_-]/g, "") + ".json"), JSON.stringify({ session: sid, workspace: r, turnId: anc, constraintAnchor: anc, constraintSourceHash: "h" }));
+  const ctx = { provider: "codex", sessionId: sid, turnAnchor: anc };
+  ok(SA.markTurnStart(r, ctx) === true, "Codex 턴 시작 지문(같은 함수)");
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 31;\n");
+  const jid = "scout-cc-0000cccc";
+  fs.writeFileSync(SA.jobFileFor(jid), JSON.stringify({ schema: "scout-auto-job-v1", id: jid, ws: r, target: r, arm: "codex", turn: ctx, state: "running", pid: process.pid, createdAt: new Date().toISOString() }));
+  const tf = SA.turnFileFor("codex", sid); const t0 = JSON.parse(fs.readFileSync(tf, "utf8")); fs.writeFileSync(tf, JSON.stringify({ ...t0, jobId: jid }));
+  const c = cp.spawnSync(process.execPath, [path.join(ROOT, "bridge", "codex-hook.js")], { input: JSON.stringify({ hook_event_name: "Stop", session_id: sid, turn_id: anc, cwd: r, permission_mode: "default" }), encoding: "utf8", env: { ...process.env, CODEX_BRIDGE_HOME: tmpHome, CODEX_HOME: codexHome }, windowsHide: true, timeout: 60000 });
+  ok(c.status === 0 && /"decision":"block"/.test(c.stdout) && /\[정찰 진행 중\]/.test(c.stdout) && /scout wait scout-cc-0000cccc/.test(c.stdout), "Codex 턴 끝: 정찰 단계가 열려 있으면 막고 결과 받기 안내(검증 꺼짐이어도)" + (/정찰 진행 중/.test(c.stdout) ? "" : " ← " + String(c.stdout).slice(0, 200) + String(c.stderr).slice(0, 200)));
+}
+
+console.log("[9] ask-start 실제 실행(정찰 먼저 = 검증 시작 안 함)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on", verifyMode: "always" });
+  const sid = "sess-as";
+  const anc = "ancas" + (++seq);
+  fs.writeFileSync(path.join(tmpHome, "active", sid + ".json"), JSON.stringify({ claudeSession: sid, ts: new Date().toISOString(), constraintAnchor: anc, constraintSourceHash: "h", workspace: r }));
+  const ctx = { provider: "claude", sessionId: sid, turnAnchor: anc };
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 11;\n");
+  const jid = "scout-as-0000bbbb";
+  fs.writeFileSync(SA.jobFileFor(jid), JSON.stringify({ schema: "scout-auto-job-v1", id: jid, ws: r, target: r, arm: "self", turn: ctx, state: "running", pid: process.pid, createdAt: new Date().toISOString() }));
+  const tf = SA.turnFileFor("claude", sid); const t0 = JSON.parse(fs.readFileSync(tf, "utf8")); fs.writeFileSync(tf, JSON.stringify({ ...t0, jobId: jid }));
+  const jobsBefore = (() => { try { return fs.readdirSync(path.join(tmpHome, "ask-jobs")).length; } catch { return 0; } })();
+  const a = cp.spawnSync(process.execPath, [path.join(ROOT, "bridge", "codex-bridge.js"), "ask-start", "--allow-new", "[목표] 시험"], { cwd: r, encoding: "utf8", env: { ...process.env, CODEX_BRIDGE_HOME: tmpHome, CLAUDE_CODE_SESSION_ID: sid, CLAUDE_PROJECT_DIR: r }, windowsHide: true, timeout: 60000 });
+  const jobsAfter = (() => { try { return fs.readdirSync(path.join(tmpHome, "ask-jobs")).length; } catch { return 0; } })();
+  ok(a.status === 3 && /\[정찰 진행 중\]/.test(a.stderr) && /검증은 아직 시작하지 않았습니다/.test(a.stderr), "ask-start: 정찰 단계가 열려 있으면 검증을 시작하지 않고 정찰 안내(exit 3)" + (a.status === 3 ? "" : " ← status " + a.status + " " + String(a.stderr).slice(0, 200)));
+  ok(jobsAfter === jobsBefore, "검증 작업 파일이 생기지 않음");
+}
+
+console.log("[10] 실제 실행기 띄우기(분리 프로세스)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  const turn = { ws: r, target: r, provider: "claude", sessionId: "sess-sp", turnAnchor: "ancsp" };
+  const job = SA.startJob(turn, "bogus-arm");
+  let j = null;
+  for (let i = 0; i < 100; i++) { j = SA.readJob(job.id); if (j && (j.state === "failed" || j.state === "succeeded")) break; try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); } catch { /* */ } }
+  ok(j && j.state === "failed" && j.error && j.error.key === "provider-unavailable" && Number.isSafeInteger(j.pid), "분리 프로세스 실행기가 작업 기록을 끝까지 씀(알 수 없는 담당=즉시 실패 · 실행기 번호 기록)");
+}
+
+console.log("[11] 턴 시작 안내 문구(§5-5)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  const d = CL.buildScoutDirective(r, CL.loadContract(r)) || "";
+  ok(/^\[정찰 자동 실행 안내 · 이 상태에 1회만\]/.test(d) && /검증 요청 직전이나 턴 끝에 하네스가/.test(d) && /직접 실행할 필요 없음/.test(d) && /scout skip --reason/.test(d) && !/갱신하라/.test(d) && !/scope-scout-/.test(d), "ko: '갱신하라' 지시 대신 하네스가 돌린다는 안내 + 건너뛰기 명령(실행 명령 없음)");
+  CL.saveLang("en");
+  const r2 = mkRepo(); fs.mkdirSync(path.dirname(CL.contractFileFor(r2, "en")), { recursive: true }); fs.writeFileSync(CL.contractFileFor(r2, "en"), JSON.stringify({ scoutMode: "on" }));
+  const e = CL.buildScoutDirective(r2, CL.loadContract(r2, "en")) || "";
+  ok(/^\[Recon auto-run notice · once per state\]/.test(e) && /the harness itself runs/.test(e) && /scout skip --reason/.test(e), "en 쌍");
+  CL.saveLang("ko");
+}
+
+console.log("[12] 배선(소스 계약)");
+{
+  const rd = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+  const vg = rd("bridge/verify-guard.js"), inj = rd("bridge/contract-inject.js"), ch = rd("bridge/codex-hook.js"), br = rd("bridge/codex-bridge.js"), ext = rd("src/extension.ts");
+  ok(/SA9\.gate\(ws, sctx9, "stop", \{ contract: c \}\)/.test(vg) && /SA9\.proofPredatesStage\(sctx9/.test(vg) && /let verified = checkProof/.test(vg), "Claude 턴 끝 훅: 정찰 관문 + 검증 증명 결속");
+  ok(vg.indexOf("SA9.gate(") < vg.indexOf("if ((!needVerify || verified) && residualOk && judgeOk && checkOk)"), "정찰 관문이 검증 통과 판정보다 먼저(정찰 결과 확인 → 검증 순서)");
+  ok(/scout-auto\.js"\)\.markTurnStart\(ws, \{ provider: "claude", sessionId: sid, turnAnchor: constraintAnchor \}\)/.test(inj), "Claude 질문 훅: 턴 시작 지문");
+  ok(/scout-auto\.js"\)\.markTurnStart\(ws, \{ provider: "codex"/.test(ch) && /require\("\.\/scout-auto\.js"\)\.gate\(ws,sctx9,"stop",\{contract:c\}\)/.test(ch) && /scout-stage-after-proof/.test(ch), "Codex 구현 담당 훅: 같은 함수(턴 시작·턴 끝·증명 결속 — §5-8)");
+  ok(ch.indexOf('require("./scout-auto.js").gate(ws,sctx9') < ch.indexOf("if(scoutGate(j,ws,sid,c,s)) return;"), "Codex 턴 끝: 자동 정찰 판정이 기존 계획 모드 관문 앞(계획 모드 관문은 그대로)");
+  ok(/require\("\.\/scout-auto\.js"\)\.gate\(ws, \{ provider: ctx9\.provider/.test(br) && /case "scout":/.test(br) && br.indexOf('scout-auto.js").gate(ws') < br.indexOf("try { withAskJobLock(ws,()=>{"), "ask-start: 검증 작업을 만들기 전에 정찰 관문 · scout 명령");
+  ok(/if \(sg9 && sg9\.note\) req\.prompt = req\.prompt \+ "\\n\\n" \+ sg9\.note;/.test(br), "결과 없이 끝난 정찰 단계의 사정을 검증 요청에 한 줄로");
+  const lists = [rd("install.js"), rd("src/hook-setup.ts"), rd("bridge/map-cutover.js")];
+  ok(lists.every((s) => s.includes('"scout-auto.js"')), "배포 목록 3곳에 scout-auto.js");
+  ok(/function readScoutAutoExt\(ws: string \| null\): ScoutAutoView \| null/.test(ext) && /scoutAuto: readScoutAutoExt\(ws\),/.test(ext), "확장: 정찰 자동 실행 기록 판독 → 화면 자료");
+  ok(/wrap\.id="scoutAutoBox"/.test(ext) && /T\("자동 정찰","Auto scout"\)/.test(ext) && /T\("마지막 정찰","Last scout"\)/.test(ext) && /T\("그 뒤 바뀐 것","Changed since"\)/.test(ext) && /T\("최근 정찰 턴","Recent scout turns"\)/.test(ext) && /T\("결과 없음","No result"\)/.test(ext), "정찰 카드: 목업의 다섯 줄(자동 정찰·마지막 정찰·그 뒤 바뀐 것·최근 정찰 턴·결과 없음)");
+  ok(/sa\.consecutiveMiss>=2/.test(ext) && /정찰 결과가 "\+sa\.consecutiveMiss\+"번 연속 나오지 않았어요/.test(ext) && /T\("정찰 담당 설정 열기","Open scout settings"\)/.test(ext), "2번 연속 결과 없음: 노란 경고 상자 + 정찰 담당 설정 열기");
+  ok(/d\.scoutAuto&&d\.scoutAuto\.consecutiveMiss>=2\) acts9\.push\(\{n:1, tab:"setup", el:"#scoutAutoBox"/.test(ext), "개요 '지금 할 일'에 같은 사실(정찰 카드로 이동)");
+  ok(/const missSb = scoutMiss \?/.test(ext) && /pendSb \+ missSb;/.test(ext) && /\(file && !scoutMiss\) \? undefined/.test(ext), "상태바에도 '정찰 결과 없음 N번'(노랑)");
+  ok(!/3트랙 자동 지시를 받은 "\+impl9\+"가/.test(ext) && /정찰 결과가 최신이 아닌 턴에 하네스가\(검증 요청 직전이나 턴 끝/.test(ext), "열람 전용 안내의 '누가 실행' 문장=하네스(§5-9)");
+  const priv = rd("PRIVACY.md");
+  ok(/자동 정찰\(현재 동작/.test(priv) && /`scout-auto\/`/.test(priv) && /작업 기록은 7일, 턴 기록은 30일/.test(priv) && /JOB_KEEP_MS = 7 \* 24 \* 3600 \* 1000, TURN_KEEP_MS = 30 \* 24 \* 3600 \* 1000/.test(rd("bridge/scout-auto.js")), "PRIVACY: 하네스 실행 · 로컬 기록 표 · 보존 기간이 코드와 같음");
+}
+
+try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }
+console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
+process.exit(fail ? 1 : 0);

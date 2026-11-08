@@ -773,7 +773,7 @@ console.log("[6f] 경보 기준(§6 · 사용자 결정 2026-11-01 '할 일 있�
   { const els = runOverview([{ ...evR, ack: true }]); const pl = els.ovActionList ? findAttr9(els.ovActionList, "data-enrich-pending") : []; ok(pl.length === 0, "개요: 확인한 것은 안내 줄 없음"); }
   // 상태바 — 경보가 빠진 자리에 안내(글자·설명 · 표시 요소 키에 포함)
   ok(/const pendKind: "running" \| "scheduled" \| null = /.test(ext) && /pend: \(mode === "linked" \|\| mode === "unlinked"\) \? pendKind : null,/.test(ext), "상태바: 안내 종류를 표시 요소 키에 담음(바뀌면 즉시 갱신)");
-  ok((ext.match(/: scoutSb \? " \$\(telescope\)" : ""\) \+ pendSb;/g) || []).length === 2 && /\(pendLine \? pendLine \+ "\\n\\n" : ""\)/.test(ext) && /\(pendLine \? " · " \+ pendLine : ""\)/.test(ext), "상태바: 연결·미연결 둘 다 글자 끝에 '보강 다시 시도 중/예정' · 설명에 안내 문장");
+  ok((ext.match(/: scoutSb \? " \$\(telescope\)" : ""\) \+ pendSb \+ missSb;/g) || []).length === 2 && /\(pendLine \? pendLine \+ "\\n\\n" : ""\)/.test(ext) && /\(pendLine \? " · " \+ pendLine : ""\)/.test(ext), "상태바: 연결·미연결 둘 다 글자 끝에 '보강 다시 시도 중/예정'(그 뒤 2026-11-09 정찰 결과 없음 표시 missSb) · 설명에 안내 문장");
   ok(/pendKind === "running" \? " \$\(sync~spin\) " \+ tE\("보강 다시 시도 중", "enrich retrying"\) : pendKind === "scheduled" \? " \$\(clock\) " \+ tE\("보강 다시 시도 예정", "enrich retry scheduled"\)/.test(ext), "상태바 글자: 도는 중=회전 표시 '보강 다시 시도 중' · 예정=시계 '보강 다시 시도 예정'");
 }
 

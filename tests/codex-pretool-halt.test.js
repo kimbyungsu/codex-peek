@@ -103,7 +103,7 @@ t("종료 훅 실제 실행 — 같은 차례 첫 종료만 막고(원인별 문
 t("배선 — 종료 분기가 차례당 상한 뒤 일반 관문으로 이어짐(되돌아가지 않음) · 턴 시작 고지도 원인별 문구", () => {
   const src = fs.readFileSync(path.join(ROOT, "bridge", "codex-hook.js"), "utf8");
   assert.strictEqual(CH.MAX_PRETOOL_HALT_BLOCKS, 1);
-  assert.ok(/if \(nP9 !== null && nP9 <= MAX_PRETOOL_HALT_BLOCKS\) \{ block\(pretoolHaltText\(pretoolRegistration\(\), true\)\); return; \}\s*\n\s*\}\s*\n\s*\}\s*\n\s*if\(scoutGate\(/.test(src), "상한 뒤에는 막지 않고 다음 관문(scoutGate 이하)으로");
+  assert.ok(/if \(nP9 !== null && nP9 <= MAX_PRETOOL_HALT_BLOCKS\) \{ block\(pretoolHaltText\(pretoolRegistration\(\), true\)\); return; \}\s*\n\s*\}\s*\n\s*\}\s*\n\s*\/\/ \[AUTO-LIVENESS §5-2·5-8\][^\n]*\n\s*const sctx9=[^\n]*\n\s*if\(sctx9\.turnAnchor\)[^\n]*\n\s*if\(scoutGate\(/.test(src), "상한 뒤에는 막지 않고 다음 관문으로(정찰 자동 실행 관문 → scoutGate 이하 — 2026-11-09 §5-2·5-8 순서)");
   assert.ok(src.includes("pretoolHaltText(pretoolRegistration(), false)"), "턴 시작 고지=원인별");
   assert.ok(!src.includes("Codex의 훅 신뢰 승인(/hooks)에서 codex-hook의 PreToolUse를 승인하세요"), "옛 문구(등록 빠짐을 신뢰 승인으로 안내) 없음");
 });

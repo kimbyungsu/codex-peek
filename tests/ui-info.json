@@ -674,8 +674,8 @@
      "recon (3-track)"
     ],
     [
-     "직접/자동 지시 실행 시",
-     "on direct/auto-directive runs"
+     "직접/하네스 자동 실행 시",
+     "on direct/harness auto runs"
     ],
     [
      "정찰자",
@@ -1166,8 +1166,8 @@
      "· only needed when you pick DeepSeek as the scout or the enrichment provider in 3-track (in 3-track the curator follows the scout too · never used in 2-track) — change sensing and impact maps by the mode's default scout (Claude↔Codex = Claude scout, no separate billing / Codex↔Codex = Codex scout) work without it"
     ],
     [
-     "키는 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/deepseek.json</code>)에만 저장되고 저장소(GitHub)에는 절대 들어가지 않아요. 자료 꾸러미 전송은 <b>지도 생성이 실행될 때만</b> 일어나요 — 당신이 직접 실행하거나, <b>키 등록=동의 모델</b>에 따라 3트랙 자동 지시를 받은 구현 담당(운용 모드에 따라 Claude 또는 구현 Codex)이 실행(조건: 지도가 없거나 낡았을 때 그 상태에 1회 지시 — 확장·훅 자체는 전송하지 않음). <b>연결 점검</b>(꾸러미 아님 — 접속 확인용 요청 1회)은 탐색 담당을 DeepSeek 으로 새로 고를 때만 보내요. 의미 보강·정리 담당을 DeepSeek 이 맡을 때 보내는 것은 PRIVACY 에 따로 적혀 있어요. 대시보드를 보는 것만으로는 전송 없음. 발동 조건과 전송·제외 내용은 PRIVACY에 명시돼 있어요.",
-     "The key is stored only in this machine's bridge home (<code>~/.codex-bridge/deepseek.json</code>) and never enters the repo (GitHub). The evidence package is sent <b>only when map generation runs</b> — you run it directly, or under the <b>key-registration=consent model</b> the implementer of the current mode (Claude, or an implementer Codex) runs it on the 3-track auto-directive (issued once per missing/stale-map state — the extension/hooks themselves never transmit). The <b>connection check</b> (not a package — a single reachability request) is sent only when you newly pick DeepSeek as the scout. What is sent when DeepSeek handles enrichment or curation is listed separately in PRIVACY. Viewing the dashboard sends nothing. Trigger conditions and what is sent/excluded are documented in PRIVACY."
+     "키는 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/deepseek.json</code>)에만 저장되고 저장소(GitHub)에는 절대 들어가지 않아요. 자료 꾸러미 전송은 <b>지도 생성이 실행될 때만</b> 일어나요 — 당신이 직접 실행하거나, <b>키 등록=동의 모델</b>에 따라 탐색 담당을 DeepSeek 으로 고른 3트랙에서 하네스가 자동 실행(조건: 코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴 — 검증 요청 직전이나 턴 끝에 백그라운드 실행기가 보냄 · 대시보드를 보는 것만으로는 전송 없음). <b>연결 점검</b>(꾸러미 아님 — 접속 확인용 요청 1회)은 탐색 담당을 DeepSeek 으로 새로 고를 때만 보내요. 의미 보강·정리 담당을 DeepSeek 이 맡을 때 보내는 것은 PRIVACY 에 따로 적혀 있어요. 대시보드를 보는 것만으로는 전송 없음. 발동 조건과 전송·제외 내용은 PRIVACY에 명시돼 있어요.",
+     "The key is stored only in this machine's bridge home (<code>~/.codex-bridge/deepseek.json</code>) and never enters the repo (GitHub). The evidence package is sent <b>only when map generation runs</b> — you run it directly, or under the <b>key-registration=consent model</b> the harness runs it automatically in 3-track when DeepSeek is the chosen scout (on a turn that changes code/config files while the scout result is not current — a background runner sends it right before verification or at turn end · viewing the dashboard sends nothing). The <b>connection check</b> (not a package — a single reachability request) is sent only when you newly pick DeepSeek as the scout. What is sent when DeepSeek handles enrichment or curation is listed separately in PRIVACY. Viewing the dashboard sends nothing. Trigger conditions and what is sent/excluded are documented in PRIVACY."
     ],
     [
      "저장",
@@ -1795,8 +1795,8 @@
     "every turn"
    ],
    [
-    "켜짐 · 지도는 직접/자동 지시 실행",
-    "on · maps run directly or via auto-directive"
+    "켜짐 · 지도는 직접/하네스 자동 실행",
+    "on · maps run directly or automatically by the harness"
    ],
    [
     "꺼짐",
@@ -2253,6 +2253,14 @@
    [
     "자동 보강 결과 없음 1시간+ — 실행이 '대기표 기다림'에서 끝나는 중(지도 담당에서 확인)",
     "auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Map roles)"
+   ],
+   [
+    "정찰 결과 ",
+    null
+   ],
+   [
+    "번 연속 없음 — 정찰 담당 상태 확인",
+    "no scout result "
    ],
    [
     "검증 경계(수칙서) 승인 대기",
@@ -4539,8 +4547,8 @@
     "own session"
    ],
    [
-    "Codex가 탐색을 맡아요 — 검증 세션과 분리된 독립 실행 1회(쓰시는 Codex 계정 사용량 범위). 선택은 자동 지시의 1순위 러너에 반영돼요.",
-    "Codex handles scouting — one independent run, separate from the verification session (uses your existing Codex account). Your choice becomes the auto-directive's first-choice runner."
+    "Codex가 탐색을 맡아요 — 검증 세션과 분리된 독립 실행 1회(쓰시는 Codex 계정 사용량 범위). 하네스의 자동 정찰도 이 담당으로 돌아요.",
+    "Codex handles scouting — one independent run, separate from the verification session (uses your existing Codex account). The harness's automatic scout also uses this scout."
    ],
    [
     "⚙️ 설정 열기",
@@ -4567,8 +4575,8 @@
     "Model & reasoning options live in ⚙️ Settings (global — all projects · 'Default' = your codex defaults)"
    ],
    [
-    "미지정(기본값) — 선택은 자동 지시의 1순위 러너에 반영돼요",
-    "Unset (default) — your choice becomes the auto-directive's first-choice runner"
+    "미지정(기본값) — 고른 담당으로 하네스가 자동 정찰을 돌려요",
+    "Unset (default) — the harness's automatic scout uses the scout you pick"
    ],
    [
     "정찰 담당 준비 안 됨 — DeepSeek 키가 없어요. 키를 등록하거나 다른 담당을 고르세요.",
@@ -4579,7 +4587,7 @@
     null
    ],
    [
-    " 명령줄을 찾을 수 없어요. 설치하거나 다른 담당을 고르세요(플랜 게이트·자동 지시는 실행을 요구하지 않아요).",
+    " 명령줄을 찾을 수 없어요. 설치하거나 다른 담당을 고르세요(플랜 게이트는 실행을 요구하지 않고, 자동 정찰은 '결과 없음'으로 세요).",
     "Scout not ready — the "
    ],
    [
@@ -4849,6 +4857,14 @@
    [
     " · 마지막 반영: ",
     " · last applied: "
+   ],
+   [
+    " · 마지막 작업 끝: ",
+    " · last job finished: "
+   ],
+   [
+    "(반영 0건)",
+    " (0 applied)"
    ],
    [
     "자동 보강: 시작하지 못함 — ",
@@ -5427,16 +5443,16 @@
     "Now: pending — starts right after saving 3-track."
    ],
    [
-    "지금: 이 폴더엔 변경 기록(버전 관리)이 없어요 — '같이 바뀌던 파일' 힌트는 계산 불가 · 지도는 최근 수정 파일 기준으로 직접/자동 지시 실행 시 생성돼요.",
-    "Now: this folder has no change history (version control) — 'changed-together' hints can't be computed · maps are generated from recent edits on direct/auto-directive runs."
+    "지금: 이 폴더엔 변경 기록(버전 관리)이 없어요 — '같이 바뀌던 파일' 힌트는 계산 불가 · 지도는 최근 수정 파일 기준으로 직접 실행할 때 생성돼요(변경 기록이 없어 자동 정찰은 돌지 않아요).",
+    "Now: this folder has no change history (version control) — 'changed-together' hints can't be computed · maps are generated from recent edits when you run one directly (no automatic scout without change history)."
    ],
    [
     "지금: 변경 기록을 읽지 못했어요 — 잠시 후 자동 재시도돼요.",
     "Now: couldn't read the change history — retries shortly."
    ],
    [
-    "지금: 대기 — 작업트리에 변경이 없어요. 파일이 바뀌면 변경 감지가 자동으로 후보를 찾고, 지도는 직접/자동 지시 실행으로 만들어져요.",
-    "Now: idle — no working-tree changes. Change sensing finds candidates automatically once files change; maps are made on direct/auto-directive runs."
+    "지금: 대기 — 작업트리에 변경이 없어요. 파일이 바뀌면 변경 감지가 자동으로 후보를 찾고, 지도는 직접 실행하거나, 코드·설정 파일이 바뀐 턴에 하네스가 자동으로 만들어요.",
+    "Now: idle — no working-tree changes. Change sensing finds candidates automatically once files change; maps are made when you run one directly, or automatically by the harness on a turn that changes code/config files."
    ],
    [
     "● 변경 감지 동작 중",
@@ -5455,8 +5471,8 @@
     "candidates"
    ],
    [
-    "지도는 직접/자동 지시 실행 대기",
-    "maps await a direct/auto-directive run"
+    "지도는 직접 실행 또는 하네스 자동 실행 대기",
+    "maps await a direct run or the harness's automatic run"
    ],
    [
     "자세히 — 후보 목록·키 안내·한계",
@@ -5559,6 +5575,114 @@
     "Plan gate: off (turned off by you) — turn on: "
    ],
    [
+    "실행 · 결과 전달",
+    "ran · result delivered"
+   ],
+   [
+    " · 영향 높음 ",
+    null
+   ],
+   [
+    "건",
+    " · "
+   ],
+   [
+    "건너뜀 — 사유 \\\\",
+    null
+   ],
+   [
+    "결과 없음(정찰 담당 준비 안 됨",
+    null
+   ],
+   [
+    "결과 없음(실행 실패",
+    null
+   ],
+   [
+    "결과 없음(결과를 받지 않고 턴이 끝남)",
+    "no result (the turn ended without receiving it)"
+   ],
+   [
+    "⚠ 정찰 결과가 ",
+    null
+   ],
+   [
+    "번 연속 나오지 않았어요 — 정찰 담당 준비를 확인하세요",
+    "⚠ No scout result "
+   ],
+   [
+    "정찰 담당 설정 열기",
+    "Open scout settings"
+   ],
+   [
+    "마지막으로 결과를 받은 정찰: ",
+    null
+   ],
+   [
+    "자동 정찰",
+    "Auto scout"
+   ],
+   [
+    "코드·설정 파일이 바뀌었는데 정찰 결과가 최신이 아니면 하네스가 돌려요(검증 요청 직전 또는 턴 끝) · 담당: ",
+    "When code/config files change and the scout result is not current, the harness runs it (right before verification or at turn end) · scout: "
+   ],
+   [
+    "마지막 정찰",
+    "Last scout"
+   ],
+   [
+    " · 결과 전달됨 · 영향 높음 ",
+    null
+   ],
+   [
+    "건",
+    " · result delivered · "
+   ],
+   [
+    "마지막 정찰",
+    "Last scout"
+   ],
+   [
+    "아직 없음",
+    "none yet"
+   ],
+   [
+    "그 뒤 바뀐 것",
+    "Changed since"
+   ],
+   [
+    "변경 신호 ",
+    null
+   ],
+   [
+    "건(파일 변경·새 커밋·작업트리) — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요",
+    null
+   ],
+   [
+    "없음 — 지금 상태에 맞아요",
+    "nothing — it matches the current state"
+   ],
+   [
+    "최근 정찰 턴",
+    "Recent scout turns"
+   ],
+   [
+    "아직 없음 — 코드·설정 파일이 바뀐 다음 턴부터 여기에 쌓여요",
+    "none yet — they appear from the next turn that changes code/config files"
+   ],
+   [
+    "결과 없음",
+    "No result"
+   ],
+   [
+    "연속 ",
+    null
+   ],
+   [
+    "번",
+    null
+   ],
+   [
     "AI 정찰 보고서(영향지도)가 아직 없어요 — 변경 기록이 없는 폴더는 '최근 수정 파일 기준'(전후 비교 없음)으로 지도를 만들어요. 생성은 터미널에서: ",
     null
    ],
@@ -5611,16 +5735,8 @@
     "\\\\n… (truncated — full text in the bridge home scouts folder)"
    ],
    [
-    "구현 Codex",
-    "the implementer Codex"
-   ],
-   [
-    "ⓘ 이 게시판은 열람 전용(보는 것만으로는 아무것도 전송 안 됨) — 지도 생성·전송은 명령이 실행될 때만: 당신이 직접, 또는 3트랙 자동 지시를 받은 ",
-    null
-   ],
-   [
-    "가(같은 상태엔 1회 지시). 대형·장기 프로젝트를 위해 프로젝트별 최근 30장을 보관.",
-    "ⓘ Read-only board (viewing sends nothing) — maps are generated/sent only when the command runs: by you directly, or by "
+    "ⓘ 이 게시판은 열람 전용(보는 것만으로는 아무것도 전송 안 됨) — 지도 생성·전송은 정찰이 실행될 때만: 당신이 직접, 또는 코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴에 하네스가(검증 요청 직전이나 턴 끝 · 고르신 정찰 담당으로). 대형·장기 프로젝트를 위해 프로젝트별 최근 30장을 보관.",
+    "ⓘ Read-only board (viewing sends nothing) — maps are generated/sent only when a scout runs: by you directly, or by the harness on a turn that changes code/config files while the scout result is not current (right before verification or at turn end · with the scout you picked). The latest 30 are kept per project for large, long-running work."
    ],
    [
     "관찰 일지(자동 기억) ⚙ 추가 LLM 없음 — 개입은 선택",

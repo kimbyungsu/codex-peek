@@ -75,6 +75,8 @@ process.stdin.on("end", () => {
       if (snap.ok) { constraintAnchor = anc; constraintSourceHash = snap.sourceHash; constraintRepoKey = rk0; }
     }
   } catch { /* best-effort */ }
+  // [AUTO-LIVENESS §5-1] 정찰 자동 실행 — 이번 턴의 시작 지문(정찰 대상 저장소의 HEAD+변경 파일 지문). 알림으로 이어진 턴(같은 앵커)은 그대로 둔다. 3트랙만 · 실패=그 턴은 자동 정찰 없음.
+  if (constraintAnchor && sid) { try { require("./scout-auto.js").markTurnStart(ws, { provider: "claude", sessionId: sid, turnAnchor: constraintAnchor }); } catch { /* best-effort */ } }
   // [§4-B ① Claude 쪽] 이 세션 앵커의 규약 전달 기록(directive)·세션 시작 훅 리셋(directiveReset)을 덮어쓰기 전에 읽어 보존한다
   let prevDirective = null, prevReset = null, prevAnchor0 = null;
   const safeSid = String(sid).replace(/[^a-zA-Z0-9_-]/g, "");

@@ -454,6 +454,15 @@ function writeProof(codexSession, answer, ws) {
     exit: 0,
     status: "success",
     answerChars: (answer || "").length,
+    // [AUTO-LIVENESS §5-2] 검증 '시작' 정보 — 정찰 단계가 끝나기 전에 시작한 검증을 가려내는 재료(scout-auto proofPredatesStage).
+    // 내구 작업=그 작업 번호(만든 시각은 작업 기록에) · 직접 ask=이 실행이 시작한 시각. 이름을 jobId 로 두지 않는다(그 이름은 서고 선별 캐시 자격 판정이 읽음).
+    // 판독=모드 공통 정본 작업 판독(readCanonicalEnvJob — readDurableEnvJob 은 C-C 전용이라 Claude 작업을 거부함 · 구현 검증 2회차 f-57446eb8).
+    // 작업 환경이 주어졌는데 정본이 아니면 시작 정보를 쓰지 않는다(정찰 단계가 있었던 턴에서는 인정 안 됨 — 안전한 쪽).
+    ...(() => {
+      if (!process.env.CODEX_BRIDGE_JOB_PROMPT_FILE) return { startedAt: askStartedAtIso || nowIso() }; // 직접 ask
+      let cj = null; try { const r9 = readCanonicalEnvJob(ws || configWs()); cj = r9 && r9.ok ? r9.job : null; } catch { cj = null; }
+      return cj && typeof cj.id === "string" && typeof cj.createdAt === "string" ? { askJobId: cj.id, startedAt: cj.createdAt } : {};
+    })(),
   };
   const key = (cs || "_nosession").replace(/[^0-9a-zA-Z._-]/g, "_"); // 파일명 안전(UUID는 본래 안전)
   const rawProof = JSON.stringify(proof);
@@ -3145,6 +3154,14 @@ function cmdAskStart(rest) {
     if (st9 === "recover-needed") die(tB("수칙서 승인 전이가 중단된 흔적(WAL)이 있습니다 — 대시보드를 열거나 envelope-transition recover를 실행해 복구한 뒤 시작하세요.", "An interrupted rulebook approval transition (WAL) exists — open the dashboard or run envelope-transition recover, then start."), 3);
   }
   if (!fs.existsSync(ASK_JOB_WORKER)) die(tB("ask job worker가 없습니다 — " + require("./contract-lib.js").runtimeRepairHint(false) + ".", "Ask job worker is missing — " + require("./contract-lib.js").runtimeRepairHint(true) + "."));
+  { // [AUTO-LIVENESS §5-2] 정찰 먼저 — 이번 턴에 코드·설정이 바뀌었고 정찰 결과가 최신이 아니면 검증을 시작하지 않고 하네스가 정찰을 시작한다(결과 내용으로는 막지 않음 · 같은 턴 상한).
+    // 결과 없이 끝난 정찰 단계(건너뜀·준비 안 됨·실패·상한)는 그 사정을 검증 요청에 한 줄로 싣는다. 판정 실패=막지 않음(fail-open — 검증 관문은 그대로).
+    let sg9 = null;
+    try { const ctx9 = constraintTurnContext(); if (ctx9 && ctx9.ok) sg9 = require("./scout-auto.js").gate(ws, { provider: ctx9.provider, sessionId: ctx9.sessionId, turnAnchor: ctx9.turnAnchor }, "ask-start"); } catch { sg9 = null; }
+    if (sg9 && sg9.action === "hold") die(sg9.text + "\n" + tB("(검증은 아직 시작하지 않았습니다 — 정찰 결과를 받은 뒤 같은 ask-start 를 다시 실행하세요.)", "(Verification was not started yet — rerun the same ask-start after receiving the scout result.)"), 3);
+    if (sg9 && sg9.notice) { try { process.stderr.write(sg9.notice + "\n"); } catch { /* 안내 실패 무해 */ } }
+    if (sg9 && sg9.note) req.prompt = req.prompt + "\n\n" + sg9.note;
+  }
   let id,timeoutMin,job,file;
   // read-active/read-job/create-queued를 한 임계구역으로 묶는다. 동시 ask-start 둘이 모두 '없음'을 보고
   // 서로 다른 worker를 만드는 검사-쓰기 경합을 원천 차단한다.
@@ -4890,7 +4907,9 @@ function machineFindingsLayer(answer, ws, langSnap, profileSnap, harnessModeSnap
   return { machine, notice: out.length ? "\n" + out.join("\n") + "\n" : "" };
 }
 
+let askStartedAtIso = null; // [AUTO-LIVENESS §5-2] 직접 ask 가 시작한 시각 — 증명의 startedAt(내구 작업은 작업 기록의 만든 시각)
 async function cmdAsk(rest) {
+  askStartedAtIso = nowIso();
   const forceNew = rest.includes("--force-new"); // 엉뚱 폴더 방어를 무릅쓰고 '이 폴더'에 새 세션 강제
   const allowNew = rest.includes("--allow-new") || forceNew;
   const net = rest.includes("--net"); // 이 1회만 네트워크 허용(파일 읽기전용 유지) — netArgs 주석 참조
@@ -5505,6 +5524,8 @@ function main() {
     }
     case "ask-start":
       return cmdAskStart(rest);
+    case "scout": // [AUTO-LIVENESS §5] 하네스가 시작한 정찰의 결과 받기·건너뛰기(scout wait <id> | scout skip --reason "…" | scout status)
+      return require("./scout-auto.js").cli(rest);
     case "selector-preview": // [4b 이중 배달] 구현 시작 전 '이번 작업 선별' 미리보기 — 영수증(purpose:preview)이 게이트·ask-start 선행 조건
       return void cmdSelectorPreview(rest);
     case "ask-wait":
@@ -5627,6 +5648,7 @@ function main() {
           '  ' + SELF_CMD + ' ask-start --allow-new "<프롬프트>"  (내구 작업 시작 — 즉시 job id 반환)\n' +
           "  " + SELF_CMD + " ask-wait <job-id>                 (45초씩 결과 대기 — pending이면 반복)\n" +
           "  " + SELF_CMD + " ask-job status [job-id] | ask-job clear <job-id> --confirm\n" +
+          '  ' + SELF_CMD + ' scout wait <작업 id> | scout skip --reason "<한 줄 사유>" | scout status  (하네스가 시작한 정찰의 결과 받기·건너뛰기)\n' +
           '  ' + SELF_CMD + ' ask "<프롬프트>"              (Codex-Codex 모드에선 미지원 — ask-start를 사용)\n' +
           '  ' + SELF_CMD + ' ask --allow-new "<프롬프트>"\n' +
           '  ' + SELF_CMD + ' ask --force-new "<프롬프트>"  (엉뚱 폴더 방어 무시, 이 폴더에 새 세션 강제)\n' +

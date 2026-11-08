@@ -1,0 +1,461 @@
+/*
+ * 정찰 자동 실행(묶음 B — docs/AUTO-LIVENESS-SCOUT-2026-11-08.md §5 · 사용자 결정 L-2·L-3·L-4).
+ *
+ * 무엇을 하나: 코드·설정 파일이 바뀐 턴에서 정찰 결과(영향지도)가 최신이 아니면, 하네스가 지금 고른 정찰 담당으로
+ * 정찰을 직접 시작하고(백그라운드 작업), 구현 담당이 그 결과를 받기 전에는 검증 시작(ask-start)·턴 종료(Stop)를 잠시 막는다.
+ *  - 정찰 담당이 받는 자료는 지금과 같은 꾸러미뿐이다(D2 — 구현 담당의 글은 넣지 않는다). 실행은 scout-providers.js runScout 그대로.
+ *  - 결과 내용으로는 아무것도 막지 않는다(D3) — 막는 것은 '결과를 받았는가'뿐이고, 같은 턴에서 막는 횟수에 상한이 있다(ab-6).
+ *  - 정찰 단계는 넷 중 하나로 끝난다: ① 결과 전달(delivered) ② 사유를 남긴 건너뛰기(skip) ③ 준비 안 됨·실행 실패(not-ready·failed)
+ *    ④ 막힘 상한(cap). ②~④는 결과 없이 단계를 끝내고, ③④는 '결과 없음'으로 센다(2번 연속이면 대시보드 노란 경고 — L-4).
+ *  - 검증 의무는 그대로다 — 정찰 단계가 끝나도 기존 검증 관문(verify-guard·codex-hook)이 그대로 판정한다.
+ *
+ * 파일(모두 브릿지 홈 scout-auto/ 아래):
+ *  - turn-<담당>-<세션>.json : 이번 턴의 시작 지문(정찰 대상 저장소의 HEAD + 작업트리 변경 파일 지문)·정찰 단계 상태·막은 횟수.
+ *  - stats-<대상 키>.json     : 대상 저장소별 '결과 없음' 연속 횟수·마지막 전달·최근 기록 20개(대시보드가 읽음).
+ *  - jobs/<id>.json           : 정찰 작업 1건(대기·실행 중·성공·실패 · 결과의 '영향 높음' 항목).
+ *
+ * 비-git 대상은 변경을 판정하지 못하므로 자동 정찰을 하지 않는다(기존 안내만 — 정직 한계).
+ */
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const cp = require("child_process");
+const CL = require(path.join(__dirname, "contract-lib.js"));
+
+const DIR = path.join(CL.BRIDGE_DIR, "scout-auto");
+const JOBS_DIR = path.join(DIR, "jobs");
+const HOLD_CAP = 3;              // 같은 턴에서 검증 시작·턴 종료를 막는 최대 횟수 — 넘으면 '결과 못 받음'으로 단계를 끝내고 통과(무한 잠금 방지)
+const RECENT_KEEP = 20;          // 대상별 최근 기록 개수
+const JOB_RUN_MAX_MS = 15 * 60 * 1000; // 정찰 실행 상한(실행 함수 자체 상한 8분 + 꾸러미 수집 여유) — 넘으면 실패로 본다
+const JOB_QUEUE_MAX_MS = 2 * 60 * 1000; // 시작 기록만 있고 실행기가 자기 번호를 못 남긴 채 이만큼 지나면 실패로 본다
+const WAIT_SLICE_MS = 45000;     // 결과 기다리기 한 번의 최대 시간(검증 대기와 같은 간격)
+const HASH_FILE_MAX = 512 * 1024;      // 내용 지문을 뜨는 파일 크기 상한(넘으면 크기·수정 시각)
+const HASH_TOTAL_MAX = 32 * 1024 * 1024; // 한 번의 지문에서 읽는 총량 상한
+const DIRTY_MAX = 3000;          // 작업트리 변경 파일 상한(넘으면 앞부분만 — 넘쳤다는 표시를 남김)
+const MISS_KINDS = ["failed", "not-ready", "cap"];
+const CODE_KINDS = ["code", "test", "config"]; // 지도 모듈의 기존 분류(project-map.js CODE_EVIDENCE_KINDS)와 같은 범위
+
+const safe = (s) => String(s || "").replace(/[^0-9a-zA-Z._-]/g, "_").slice(0, 80);
+const nowIso = () => new Date().toISOString();
+const en = () => CL.loadLang() === "en";
+const T = (ko, enT) => (en() ? enT : ko);
+function readJson(f) { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return null; } }
+function turnFileFor(provider, sessionId) { return path.join(DIR, "turn-" + safe(provider) + "-" + safe(sessionId) + ".json"); }
+function statsFileFor(target) { return path.join(DIR, "stats-" + CL.wsKeyFor(target) + ".json"); }
+function jobFileFor(id) { return /^scout-[a-z0-9]+-[0-9a-f]{8}$/.test(String(id || "")) ? path.join(JOBS_DIR, id + ".json") : ""; }
+function withLock(f, fn) { try { fs.mkdirSync(path.dirname(f), { recursive: true }); } catch { /* 아래 잠금이 실패 판정 */ } return CL.withFileLockStrict(f + ".lock", fn); }
+// 오래된 기록 정리(PRIVACY 표 'scout-auto/' — 작업 기록 7일 · 턴 기록 30일). 새 턴·새 작업을 만들 때 한 프로세스에 한 번만 · 실패=무해.
+const JOB_KEEP_MS = 7 * 24 * 3600 * 1000, TURN_KEEP_MS = 30 * 24 * 3600 * 1000;
+let pruned = false;
+function pruneOld() {
+  if (pruned) return; pruned = true;
+  const sweep = (dir, re, keep) => { let names = []; try { names = fs.readdirSync(dir); } catch { return; } const now = Date.now(); for (const n of names) { if (!re.test(n)) continue; try { const p = path.join(dir, n); if (now - fs.statSync(p).mtimeMs > keep) fs.unlinkSync(p); } catch { /* 무해 */ } } };
+  sweep(JOBS_DIR, /^scout-[a-z0-9]+-[0-9a-f]{8}\.json$/, JOB_KEEP_MS);
+  sweep(DIR, /^turn-.+\.json(\.lock)?$/, TURN_KEEP_MS);
+}
+
+// ── 지문: 정찰 대상 저장소의 HEAD + 작업트리 변경 파일(추적 안 하는 새 파일 포함) 각각의 지문 ──
+function git(target, args) {
+  const sd = "safe.directory=" + String(target).replace(/\\/g, "/");
+  return cp.spawnSync("git", ["-c", sd, "-c", "core.quotepath=false", "-C", target, "--no-optional-locks", ...args], { encoding: "utf8", timeout: 10000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+}
+function fileSig(abs, budget) {
+  let st; try { st = fs.statSync(abs); } catch { return "del"; }
+  if (!st.isFile()) return "dir";
+  if (st.size <= HASH_FILE_MAX && budget.left >= st.size) {
+    try { budget.left -= st.size; return "h:" + crypto.createHash("sha1").update(fs.readFileSync(abs)).digest("hex"); } catch { /* 아래 */ }
+  }
+  return "s:" + st.size + ":" + Math.floor(st.mtimeMs);
+}
+function repoFingerprint(target) {
+  const s = git(target, ["status", "--porcelain", "-z", "-uall"]);
+  if (!s || s.error || s.status !== 0 || typeof s.stdout !== "string") return null; // 비-git·실패=판정 불가
+  const h = git(target, ["rev-parse", "--verify", "-q", "HEAD"]);
+  const head = h && h.status === 0 ? String(h.stdout).trim() : "";
+  const toks = s.stdout.split("\0");
+  const dirty = {};
+  let n = 0, capped = false;
+  const budget = { left: HASH_TOTAL_MAX };
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (!t || t.length < 4) continue;
+    const xy = t.slice(0, 2), rel = t.slice(3).replace(/\\/g, "/");
+    if (/[RC]/.test(xy)) i++; // 이름 바꿈·복사는 다음 토큰이 원래 이름
+    if (n >= DIRTY_MAX) { capped = true; break; }
+    dirty[rel] = fileSig(path.join(target, rel), budget);
+    n++;
+  }
+  return { head, dirty, capped };
+}
+// 시작 지문 이후 바뀐 파일(상대 경로). null=판정 불가.
+function changedSince(start, target) {
+  if (!start || typeof start !== "object" || !start.dirty) return null;
+  const now = repoFingerprint(target);
+  if (!now) return null;
+  const changed = new Set();
+  const budget = { left: HASH_TOTAL_MAX };
+  const headMoved = !!(now.head && start.head !== now.head); // 첫 커밋(턴 시작 때 HEAD 없음)도 '커밋이 생김'
+  // 턴 전부터 바뀌어 있던 파일(새 파일·수정·삭제)을 이번 턴에 그 상태 그대로 커밋만 한 경우는 '이번 턴의 변경'이 아니다 —
+  // 시작 지문과 지금 파일 상태가 같으면 제외(내용 지문 h: · 큰 파일 크기·시각 s: · 삭제 del 모두 같은 규칙)
+  const committedAsIs = (rel) => headMoved && Object.prototype.hasOwnProperty.call(start.dirty, rel) && !Object.prototype.hasOwnProperty.call(now.dirty, rel)
+    && start.dirty[rel] !== "dir" && fileSig(path.join(target, rel), budget) === start.dirty[rel];
+  for (const rel of new Set([...Object.keys(start.dirty), ...Object.keys(now.dirty)])) {
+    if (start.dirty[rel] === now.dirty[rel]) continue;
+    if (committedAsIs(rel)) continue;
+    changed.add(rel);
+  }
+  if (headMoved) {
+    const d = start.head ? git(target, ["diff", "--name-only", "-z", start.head, now.head]) : git(target, ["ls-tree", "-r", "--name-only", "-z", now.head]); // 첫 커밋=그 커밋에 든 파일 전부가 비교 대상
+    if (d && d.status === 0) { for (const rel of String(d.stdout).split("\0").filter(Boolean).map((x) => x.replace(/\\/g, "/"))) { if (!committedAsIs(rel)) changed.add(rel); } }
+    else changed.add(":head-unreadable"); // 기준 커밋을 못 읽음(이력 재작성 등) — 변경 있음으로 본다(보수)
+  }
+  return [...changed];
+}
+let kindOf = null;
+function codeChanges(rels) {
+  if (!kindOf) { try { kindOf = require(path.join(__dirname, "map-enrich.js")).evidenceKindOf; } catch { kindOf = () => "code"; } } // 분류기를 못 읽으면 보수(코드로 봄)
+  return rels.filter((rel) => rel === ":head-unreadable" || (!/^project-map\//.test(rel) && CODE_KINDS.includes(kindOf(rel)))); // project-map/=하네스가 만드는 지도 파일(코드 변경 아님)
+}
+
+// ── 턴 기록 ──
+function targetFor(ws, c) { try { return CL.resolveScoutRepo(ws, c).repo; } catch { return ws; } }
+// 턴 시작(질문 훅): 같은 턴(같은 앵커 — 알림으로 이어진 턴)이면 그대로 두고, 새 턴이면 지문을 새로 뜬다. 3트랙이 아니면 아무것도 안 한다.
+function markTurnStart(ws, ctx, c) {
+  if (!ctx || !ctx.provider || !ctx.sessionId || !ctx.turnAnchor) return false;
+  let cc = c; if (!cc) { try { cc = CL.loadContract(ws); } catch { return false; } }
+  if (!cc || cc.scoutMode !== "on") return false;
+  const f = turnFileFor(ctx.provider, ctx.sessionId);
+  const prev = readJson(f);
+  if (prev && prev.turnAnchor === String(ctx.turnAnchor)) return true;
+  pruneOld();
+  const target = targetFor(ws, cc);
+  const fp = repoFingerprint(target);
+  const rec = { schema: "scout-turn-v1", provider: ctx.provider, sessionId: ctx.sessionId, ws, turnAnchor: String(ctx.turnAnchor), startAt: nowIso(), target, fp, stage: null, holds: 0, jobId: null };
+  const r = withLock(f, () => CL.atomicWrite(f, JSON.stringify(rec)));
+  return !!(r && r.ok && r.result);
+}
+function readTurn(ctx) {
+  if (!ctx || !ctx.provider || !ctx.sessionId) return null;
+  const t = readJson(turnFileFor(ctx.provider, ctx.sessionId));
+  if (!t || t.schema !== "scout-turn-v1") return null;
+  if (ctx.turnAnchor && t.turnAnchor !== String(ctx.turnAnchor)) return null; // 다른 턴의 기록
+  return t;
+}
+function updateTurn(ctx, fn) {
+  const f = turnFileFor(ctx.provider, ctx.sessionId);
+  const r = withLock(f, () => {
+    const t = readJson(f);
+    if (!t || t.schema !== "scout-turn-v1" || (ctx.turnAnchor && t.turnAnchor !== String(ctx.turnAnchor))) return { ok: false, turn: t };
+    const out = fn(t);
+    if (out === null) return { ok: false, turn: t };
+    if (!CL.atomicWrite(f, JSON.stringify(out))) return { ok: false, turn: t };
+    return { ok: true, turn: out };
+  });
+  return r && r.ok ? r.result : { ok: false, turn: null };
+}
+
+// ── 대상별 기록(결과 없음 연속 횟수 · 마지막 전달 · 최근 20개) ──
+function readStats(target) {
+  const s = readJson(statsFileFor(target));
+  return s && s.schema === "scout-auto-stats-v1" ? s : { schema: "scout-auto-stats-v1", consecutiveMiss: 0, lastDelivered: null, recent: [] };
+}
+function recordOutcome(target, rec) {
+  const f = statsFileFor(target);
+  const r = withLock(f, () => {
+    const s = readStats(target);
+    s.recent = [rec, ...(Array.isArray(s.recent) ? s.recent : [])].slice(0, RECENT_KEEP);
+    // 이미 '받음'으로 센 작업의 상한·실패 집계는 결과 없음에 넣지 않는다 — 상한 마감과 결과 받기가 엇갈려 어느 쪽이 먼저 기록돼도 같은 결과로 수렴(3회차 f-c23f1aec ②)
+    const gotIt = !!(rec.jobId && Array.isArray(s.deliveredJobs) && s.deliveredJobs.includes(rec.jobId));
+    if (MISS_KINDS.includes(rec.kind) && !gotIt) s.consecutiveMiss = (Number(s.consecutiveMiss) || 0) + 1;
+    s.target = target;
+    return CL.atomicWrite(f, JSON.stringify(s));
+  });
+  return !!(r && r.ok && r.result);
+}
+// '결과를 받음'은 정찰 작업 단위로 한 번만 센다 — 대상별 기록 안의 받은 작업 목록이 멱등 표식이다.
+// 턴 상태와 무관(다음 턴에 받아도 · 중간에 끊겼다가 다시 받아도 같은 자리에서 한 번 — 구현 검증 2회차 f-c23f1aec).
+// 목록은 개수로 자르지 않고 '작업 기록이 아직 있는 것'만 남긴다 — 작업 기록(7일)이 있는 동안은 다시 받을 수 있으므로 표식도 그만큼 살아 있어야 한다(3회차 f-c23f1aec ①).
+function liveDelivered(list) { return (Array.isArray(list) ? list : []).filter((id) => { const jf = jobFileFor(id); return !!jf && fs.existsSync(jf); }); }
+function recordDelivered(target, rec) {
+  const f = statsFileFor(target);
+  const r = withLock(f, () => {
+    const s = readStats(target);
+    const done = liveDelivered(s.deliveredJobs);
+    if (rec.jobId && done.includes(rec.jobId)) return "dup";
+    s.deliveredJobs = [...done, rec.jobId].filter(Boolean);
+    s.recent = [rec, ...(Array.isArray(s.recent) ? s.recent : [])].slice(0, RECENT_KEEP);
+    s.consecutiveMiss = 0;
+    s.lastDelivered = { ts: rec.ts, arm: rec.arm || null, highCount: Number(rec.highCount) || 0 };
+    s.target = target;
+    return CL.atomicWrite(f, JSON.stringify(s)) ? "ok" : "fail";
+  });
+  return r && r.ok ? r.result : "fail";
+}
+function wasDelivered(target, jobId) { const s = readStats(target); return !!(jobId && Array.isArray(s.deliveredJobs) && s.deliveredJobs.includes(jobId)); }
+// 정찰 단계 마감(한 번만) — 처음 닫은 호출만 대상별 기록을 남긴다(opt.noRecord=기록은 호출자가 따로 — 결과 받음).
+function closeStage(ctx, by, extra, opt) {
+  const at = nowIso();
+  let first = false;
+  const u = updateTurn(ctx, (t) => { if (t.stage) return null; first = true; return { ...t, stage: { by, at, ...(extra || {}) } }; });
+  if (!u.ok || !first) return { ok: false, turn: u.turn };
+  if (!(opt && opt.noRecord)) { try { recordOutcome(u.turn.target, { ts: at, kind: by, ...(extra || {}) }); } catch { /* 기록 실패=화면 숫자만 늦음 */ } }
+  return { ok: true, turn: u.turn };
+}
+
+// ── 정찰 작업 ──
+function pidAlive(pid) { if (!Number.isSafeInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true; } catch (e) { return !!(e && e.code === "EPERM"); } }
+function readJob(id) { const f = jobFileFor(id); if (!f) return null; const j = readJson(f); return j && j.schema === "scout-auto-job-v1" ? j : null; }
+// 실제 상태: 실행기가 죽었거나 상한을 넘긴 작업은 실패로 본다(기록은 바꾸지 않고 판정만).
+function jobView(j) {
+  if (!j) return null;
+  if (j.state === "succeeded" || j.state === "failed") return j;
+  const age = Date.now() - (Date.parse(j.createdAt || "") || 0);
+  if (j.state === "running") {
+    if (Number.isSafeInteger(j.pid) && !pidAlive(j.pid)) return { ...j, state: "failed", error: { key: "runner-gone", detail: "" } };
+    if (age > JOB_RUN_MAX_MS) return { ...j, state: "failed", error: { key: "timeout", detail: "" } };
+    return j;
+  }
+  if (age > JOB_QUEUE_MAX_MS) return { ...j, state: "failed", error: { key: "runner-not-started", detail: "" } };
+  return j;
+}
+function startJob(turn, arm, deps) {
+  const id = "scout-" + Date.now().toString(36) + "-" + crypto.randomBytes(4).toString("hex");
+  const job = { schema: "scout-auto-job-v1", id, ws: turn.ws, target: turn.target, arm, turn: { provider: turn.provider, sessionId: turn.sessionId, turnAnchor: turn.turnAnchor }, state: "queued", createdAt: nowIso() };
+  try { fs.mkdirSync(JOBS_DIR, { recursive: true }); } catch { /* 아래 쓰기가 판정 */ }
+  pruneOld();
+  if (!CL.atomicWrite(jobFileFor(id), JSON.stringify(job))) return null;
+  const spawnFn = deps && typeof deps.spawnJob === "function" ? deps.spawnJob : (file) => {
+    const ch = cp.spawn(process.execPath, [__filename, "--run-job", file], { detached: true, stdio: "ignore", windowsHide: true, env: process.env });
+    ch.unref();
+  };
+  try { spawnFn(jobFileFor(id)); } catch (e) {
+    CL.atomicWrite(jobFileFor(id), JSON.stringify({ ...job, state: "failed", finishedAt: nowIso(), error: { key: "spawn-failed", detail: String((e && e.message) || e).slice(0, 200) } }));
+  }
+  return job;
+}
+// 실행기 본체(백그라운드 프로세스) — 같은 실행 함수(runScout)·같은 담당·같은 꾸러미.
+function runJobFile(file, deps) {
+  const j = readJson(file);
+  if (!j || j.schema !== "scout-auto-job-v1" || j.state !== "queued") return false;
+  CL.atomicWrite(file, JSON.stringify({ ...j, state: "running", pid: process.pid, startedAt: nowIso() }));
+  let res;
+  try { res = (deps && deps.runScout ? deps.runScout : require(path.join(__dirname, "scout-providers.js")).runScout)(j.target, j.arm, {}); }
+  catch (e) { res = { ok: false, error: { key: "call-failed", detail: "threw: " + String((e && e.message) || e) } }; }
+  const base = { ...j, state: "running", pid: process.pid };
+  if (res && res.ok === true) {
+    let hl = []; try { hl = CL.extractMapHighlights(res.rawStdout != null ? res.rawStdout : res.map, 30) || []; } catch { hl = []; }
+    const items = hl.filter((x) => x && typeof x.path === "string").slice(0, 12).map((x) => ({ path: String(x.path), note: String(x.note || "").slice(0, 240) }));
+    CL.atomicWrite(file, JSON.stringify({ ...base, state: "succeeded", finishedAt: nowIso(), result: { highCount: hl.length, items, savedNote: String(res.savedNote || ""), pkgChars: Number(res.pkgChars) || 0, mapChars: Number(res.mapChars) || 0 } }));
+    return true;
+  }
+  const er = res && res.error ? res.error : { key: "call-failed", detail: "" };
+  CL.atomicWrite(file, JSON.stringify({ ...base, state: "failed", finishedAt: nowIso(), error: { key: String(er.key || "call-failed"), detail: String(er.detail || "").slice(0, 300) } }));
+  return false;
+}
+
+// ── 판정 ──
+function statusWords(st) {
+  const s = st && st.state;
+  if (s === "no-map") return T("이 프로젝트에 정찰 결과가 아직 없음", "this project has no scout result yet");
+  if (s === "stale") return T("마지막 정찰 뒤 변경 신호 " + st.staleCount + "건", st.staleCount + " change signal(s) since the last scout");
+  if (s === "invalid") return T("마지막 정찰 결과의 형식을 알아볼 수 없음", "the last scout result has an unrecognizable format");
+  if (s === "legacy-no-seeds") return T("마지막 정찰 결과가 옛 형식이라 최신인지 판정 불가", "the last scout result is in an old format, so freshness cannot be judged");
+  return T("최신인지 전부 확인하지 못함", "freshness could not be fully confirmed");
+}
+// 이번 턴에 정찰이 필요한가 — 3트랙 · 이번 턴 기록 있음 · 단계 열림 · 정찰 결과가 최신 아님 · 이번 턴에 코드·설정 파일이 바뀜.
+function needScout(ws, ctx, c) {
+  let cc = c; if (!cc) { try { cc = CL.loadContract(ws); } catch { return { need: false, why: "contract" }; } }
+  if (!cc || cc.scoutMode !== "on") return { need: false, why: "two-track" };
+  const turn = readTurn(ctx);
+  if (!turn) return { need: false, why: "no-turn" };
+  if (turn.stage) return { need: false, why: "closed", turn };
+  // 이미 시작한 정찰은 신선도·변경과 상관없이 마감(결과 전달·실패·상한)까지 따라간다 — 정찰이 성공하면 지도가 저장돼 'fresh' 가 되므로,
+  // 신선도를 먼저 보면 결과를 받기도 전에 관문이 풀린다(구현 검증 1회차 blocker ①)
+  if (turn.jobId) return { need: true, turn, contract: cc, started: true, changed: [], status: null };
+  if (!turn.fp) return { need: false, why: "no-fingerprint", turn }; // 비-git 등 — 판정 불가(자동 정찰 안 함)
+  let st = null; try { st = CL.scoutMapStatus(turn.target); } catch { st = null; }
+  if (!st || st.state === "fresh") return { need: false, why: "fresh", turn };
+  const rels = changedSince(turn.fp, turn.target);
+  if (!rels) return { need: false, why: "unreadable", turn };
+  const code = codeChanges(rels);
+  if (!code.length) return { need: false, why: "no-code-change", turn };
+  return { need: true, turn, status: st, changed: code, contract: cc };
+}
+function cmd(tail) { return CL.bridgeCmd("codex-bridge.js", tail); }
+function armLabel(ws, c, arm) { try { return CL.scoutArmLabel(arm, CL.scoutArmView(ws, c).defaultArm, CL.loadLang()); } catch { return String(arm); } }
+function changedList(rels) { const shown = rels.filter((r) => r !== ":head-unreadable").slice(0, 4); const more = rels.length - shown.length; return shown.join(" · ") + (more > 0 ? T(" 외 " + more + "개", " and " + more + " more") : ""); }
+function holdTail(where, holds) {
+  return "\n" + T("사소한 변경이면: " + cmd('scout skip --reason "<한 줄 사유>"') + " (사유는 대시보드와 검증 담당에게 보임). 정찰 결과의 내용으로는 아무것도 막지 않습니다. (이번 턴 정찰 안내 " + holds + "/" + HOLD_CAP + " — 넘으면 '결과 못 받음'으로 세고 통과)",
+    "If the change is trivial: " + cmd('scout skip --reason "<one-line reason>"') + " (the reason is shown on the dashboard and to the verifier). Nothing is blocked by the scout result's content. (scout notice " + holds + "/" + HOLD_CAP + " this turn — beyond it, counted as 'result not received' and passed)");
+}
+function afterWord(where) { return where === "ask-start" ? T("다시 검증을 요청하세요", "request verification again") : T("검증이 켜져 있으면 검증을 요청하고, 아니면 답을 끝내세요", "request verification if it is on, otherwise finish the reply"); }
+/**
+ * 검증 시작(ask-start)·턴 종료(Stop)에서 부른다. 반환 {action:"pass"|"hold", text?, note?}.
+ *  - hold: 그 자리에서 멈추고 text 를 구현 담당에게 보여 준다(정찰 시작·진행 중·결과 대기).
+ *  - pass + note: 결과 없이 정찰 단계를 끝냈거나(준비 안 됨·실패·상한) 건너뛴 턴 — 검증 요청에 실을 한 줄.
+ */
+function gate(ws, ctx, where, deps) {
+  const n = needScout(ws, ctx, deps && deps.contract);
+  if (!n.need) {
+    const t = n.turn;
+    return { action: "pass", note: t && t.stage ? stageNote(t) : "" };
+  }
+  const turn = n.turn, c = n.contract;
+  let rd = { ready: true, eff: "self" };
+  try { rd = deps && deps.readiness ? deps.readiness : CL.scoutArmReadiness(ws, c); } catch { rd = { ready: true, eff: (CL.scoutArmView(ws, c) || {}).eff || "self" }; } // deps.readiness=시험 주입(실행기 띄우기 주입 spawnJob 과 같은 방식)
+  const arm = rd.eff || "self";
+  if (!rd.ready) {
+    const why = rd.reason === "no-key" ? T("키 없음", "no key") : T("명령줄 없음", "CLI not found");
+    const cl = closeStage(ctx, "not-ready", { arm, reason: why });
+    const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "not-ready", reason: why, arm } };
+    return { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰 담당(" + armLabel(ws, c, arm) + ")이 준비되지 않아(" + why + ") 이번 턴은 정찰하지 못했습니다 — 대시보드에서 담당을 바꾸거나 준비해 주세요. '결과 없음' 1번으로 셉니다.", "[No scout result] The scout (" + armLabel(ws, c, arm) + ") is not ready (" + why + "), so this turn was not scouted — switch or prepare it on the dashboard. Counted as one 'no result'.") };
+  }
+  let job = turn.jobId ? jobView(readJob(turn.jobId)) : null;
+  if (n.started && !job) job = { id: String(turn.jobId), arm, state: "failed", error: { key: "job-record-missing" } }; // 시작한 작업 기록이 사라짐 — 새로 띄우지 않고 실패로 마감
+  if (job && job.state === "failed") {
+    const why = String((job.error && job.error.key) || "failed");
+    const cl = closeStage(ctx, "failed", { arm: job.arm, reason: why, jobId: job.id });
+    const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "failed", reason: why, arm: job.arm } };
+    return { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰(" + job.id + ")이 실패했습니다(" + why + ") — 이번 턴은 정찰 없이 이어갑니다. '결과 없음' 1번으로 셉니다.", "[No scout result] The scout (" + job.id + ") failed (" + why + ") — continuing this turn without it. Counted as one 'no result'.") };
+  }
+  if ((Number(turn.holds) || 0) >= HOLD_CAP) {
+    const cl = closeStage(ctx, "cap", { arm, reason: "not-received", ...(job ? { jobId: job.id } : {}) });
+    const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "cap", reason: "not-received", arm } };
+    return { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 못 받음] 이번 턴 정찰 안내 상한(" + HOLD_CAP + "번)에 닿아 정찰 결과 없이 통과합니다 — '결과 없음' 1번으로 셉니다.", "[Scout result not received] This turn reached the scout notice limit (" + HOLD_CAP + "), so it passes without the result — counted as one 'no result'.") };
+  }
+  let j2 = job;
+  if (!j2) j2 = startJob(turn, arm, deps);
+  if (!j2) return { action: "pass", note: "" }; // 작업 기록조차 못 씀(디스크) — 막지 않는다(fail-open · 다음 기회에 다시)
+  const u = updateTurn(ctx, (t) => (t.stage ? null : { ...t, jobId: j2.id, holds: (Number(t.holds) || 0) + 1 }));
+  const holds = u.ok && u.turn ? u.turn.holds : (Number(turn.holds) || 0) + 1;
+  const label = armLabel(ws, c, j2.arm || arm);
+  const waitCmd = cmd("scout wait " + j2.id);
+  let head;
+  if (!job) {
+    head = T("[정찰 먼저] 이번 턴에 코드·설정 파일이 바뀌었고(" + changedList(n.changed) + ") 정찰 결과가 최신이 아니라(" + statusWords(n.status) + "), " + (where === "ask-start" ? "검증을 보내기 전에" : "턴을 끝내기 전에") + " 하네스가 " + label + "을 시작했습니다(검증 세션과 분리된 별도 실행 · 정해진 꾸러미만 근거 · 보통 몇 분).\n결과 받기: " + waitCmd + " — 받은 뒤 '영향 높음' 항목을 확인하고 " + afterWord(where) + ".",
+      "[Scout first] Code/config files changed this turn (" + changedList(n.changed) + ") and the scout result is not current (" + statusWords(n.status) + "), so " + (where === "ask-start" ? "before sending verification" : "before ending the turn") + " the harness started the " + label + " (a separate run, apart from the verifier session · grounded only in the fixed package · usually a few minutes).\nGet the result: " + waitCmd + " — then check the high-impact items and " + afterWord(where) + ".");
+  } else if (job.state === "succeeded") {
+    head = T("[정찰 결과 대기] 하네스가 시작한 정찰(" + job.id + ") 결과가 나왔습니다 — " + waitCmd + " 로 받아 '영향 높음' 항목을 확인한 뒤 " + afterWord(where) + ".",
+      "[Scout result waiting] The harness scout (" + job.id + ") has finished — get it with " + waitCmd + ", check the high-impact items, then " + afterWord(where) + ".");
+  } else {
+    head = T("[정찰 진행 중] 하네스가 시작한 정찰(" + job.id + ")이 아직 돌고 있습니다 — " + waitCmd + " 로 결과를 받은 뒤 " + afterWord(where) + ".",
+      "[Scout running] The harness scout (" + job.id + ") is still running — get the result with " + waitCmd + ", then " + afterWord(where) + ".");
+  }
+  return { action: "hold", text: head + holdTail(where, holds), jobId: j2.id };
+}
+// 검증 요청에 실을 한 줄(건너뜀 사유·결과 없음 사정) — 결과를 받은 턴은 기존 지도 동봉이 맡으므로 빈 문자열.
+function stageNote(turn) {
+  const s = turn && turn.stage;
+  if (!s || s.by === "delivered") return "";
+  if (s.by === "cap" && turn.jobId && wasDelivered(turn.target, turn.jobId)) return ""; // 상한 뒤 늦게 받은 결과 — '받지 않음' 안내를 붙이지 않음(구현 검증 2회차 보완)
+  const at = String(s.at || "").replace("T", " ").slice(0, 16);
+  if (s.by === "skip") return T("[정찰 건너뜀] 이번 턴은 코드가 바뀌었지만 구현 담당이 정찰을 건너뛰었습니다 — 사유: \"" + String(s.reason || "") + "\"(" + at + " UTC). 정찰 결과 없이 검증합니다 — 사유가 실제 변경과 맞는지도 봐 주세요.",
+    "[Scout skipped] Code changed this turn but the implementer skipped the scout — reason: \"" + String(s.reason || "") + "\" (" + at + " UTC). Verifying without a scout result — please also check whether the reason fits the actual change.");
+  const why = s.by === "not-ready" ? T("정찰 담당 준비 안 됨", "scout not ready") : s.by === "failed" ? T("정찰 실행 실패", "scout run failed") : T("구현 담당이 결과를 받지 않음", "the implementer did not receive the result");
+  return T("[정찰 결과 없음] 이번 턴은 코드가 바뀌었지만 정찰 결과가 없습니다(" + why + (s.reason ? " · " + s.reason : "") + "). 정찰 결과 없이 검증합니다.",
+    "[No scout result] Code changed this turn but there is no scout result (" + why + (s.reason ? " · " + s.reason : "") + "). Verifying without a scout result.");
+}
+// 검증 증명 결속: 정찰 단계가 끝나기 전에 시작한 검증이면 true(그 증명은 이 턴에서 인정하지 않는다 — §5-2).
+function proofPredatesStage(ctx, proofFile) {
+  const t = readTurn(ctx);
+  if (!t || !t.stage || !t.stage.at) return false;
+  const stageAt = Date.parse(t.stage.at);
+  if (!Number.isFinite(stageAt)) return false;
+  const p = readJson(proofFile);
+  if (!p) return false;
+  // 시작 시각 = 증명이 가리키는 검증 작업의 만든 시각(jobId — Codex↔Codex v2 · askJobId — Claude v1) 또는 증명에 적힌 시작 시각(직접 ask).
+  // 완료 시각(ts)으로 대신하지 않는다 — 정찰 마감 전에 시작해 마감 뒤에 끝난 검증이 통과로 새는 길(구현 검증 1회차 blocker ②).
+  // 시작 정보가 없는 증명(옛 형식)은 정찰 단계가 있었던 턴에서는 인정하지 않는다(다시 검증 — 안전한 쪽).
+  let startedAt = NaN;
+  const jid = typeof p.jobId === "string" ? p.jobId : typeof p.askJobId === "string" ? p.askJobId : "";
+  if (/^ask-[a-z0-9]+-[0-9a-f]{10}$/.test(jid)) {
+    const aj = readJson(path.join(CL.BRIDGE_DIR, "ask-jobs", jid + ".json"));
+    if (aj && typeof aj.createdAt === "string") startedAt = Date.parse(aj.createdAt);
+  }
+  if (!Number.isFinite(startedAt) && typeof p.startedAt === "string") startedAt = Date.parse(p.startedAt);
+  if (!Number.isFinite(startedAt)) return true;
+  return startedAt < stageAt;
+}
+
+// ── 명령(codex-bridge.js scout …) ──
+function resultText(job, closedNow) {
+  const r = job.result || {};
+  const items = Array.isArray(r.items) ? r.items : [];
+  const lines = items.map((x) => "- [high] " + x.path + (x.note ? " — " + String(x.note).replace(/^\[high\]\s*/i, "") : ""));
+  const label = (() => { try { const c = CL.loadContract(job.ws); return armLabel(job.ws, c, job.arm); } catch { return String(job.arm); } })();
+  const more = (Number(r.highCount) || 0) > items.length ? T("(그 밖 " + (r.highCount - items.length) + "건은 전체 보고서에)", "(" + (r.highCount - items.length) + " more in the full report)") : "";
+  return T("[정찰 결과 · 참고용] " + label + " · 영향 높음 " + (Number(r.highCount) || 0) + "건\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + "함께 확인할 시험·문서·지도 연결 제안은 대시보드 영향지도의 최신 지도에 있습니다" + (r.savedNote ? "(파일: " + r.savedNote + ")" : "") + ". 이 결과의 내용으로는 아무것도 막지 않습니다." + (closedNow ? "\n이번 턴의 정찰 단계가 끝났습니다 — 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝낼 수 있습니다." : ""),
+    "[Scout result · advisory] " + label + " · " + (Number(r.highCount) || 0) + " high-impact item(s)\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + "Tests, docs and map-link suggestions to check are in the latest map on the dashboard's impact map" + (r.savedNote ? " (file: " + r.savedNote + ")" : "") + ". Nothing is blocked by this result's content." + (closedNow ? "\nThis turn's scout stage is closed — you can now request verification (if it is on) or finish the reply." : ""));
+}
+function cmdWait(id) {
+  let j = jobView(readJob(id));
+  if (!j) return { code: 2, out: T("정찰 작업을 찾을 수 없습니다: ", "Scout job not found: ") + id };
+  const until = Date.now() + WAIT_SLICE_MS;
+  while ((j.state === "queued" || j.state === "running") && Date.now() < until) {
+    try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000); } catch { /* 즉시 재조회 */ }
+    j = jobView(readJob(id)) || j;
+  }
+  const ctx = j.turn || {};
+  if (j.state === "succeeded") {
+    const hc = Number((j.result || {}).highCount) || 0;
+    // 그 작업의 턴이 아직 열려 있으면 '전달'로 닫고(기록은 아래 한 곳에서), 받은 사실은 작업 단위로 한 번만 센다 —
+    // 상한·실패로 이미 닫혔거나 다음 턴에 받아도 '구현 담당이 결과를 받음'이므로 연속 결과 없음을 0으로(구현 검증 1·2회차 f-c23f1aec)
+    const cl = closeStage(ctx, "delivered", { arm: j.arm, jobId: j.id, highCount: hc }, { noRecord: true });
+    const late = !cl.ok && !(cl.turn && cl.turn.stage && cl.turn.stage.by === "delivered" && cl.turn.stage.jobId === j.id);
+    try { recordDelivered(j.target, { ts: nowIso(), kind: "delivered", arm: j.arm, jobId: j.id, highCount: hc, ...(late ? { late: true } : {}) }); } catch { /* 기록 실패=다시 받으면 같은 자리에서 다시 셈 */ }
+    return { code: 0, out: resultText(j, cl.ok) };
+  }
+  if (j.state === "failed") {
+    const why = String((j.error && j.error.key) || "failed");
+    closeStage(ctx, "failed", { arm: j.arm, reason: why, jobId: j.id });
+    return { code: 1, out: T("[정찰 결과 없음] 정찰(" + j.id + ")이 실패했습니다(" + why + (j.error && j.error.detail ? " — " + String(j.error.detail).slice(0, 160) : "") + "). 이번 턴은 정찰 없이 이어갑니다 — '결과 없음' 1번으로 셉니다.",
+      "[No scout result] The scout (" + j.id + ") failed (" + why + (j.error && j.error.detail ? " — " + String(j.error.detail).slice(0, 160) : "") + "). Continuing this turn without it — counted as one 'no result'.") };
+  }
+  return { code: 0, out: JSON.stringify({ jobId: j.id, state: j.state, next: cmd("scout wait " + j.id) }, null, 2) };
+}
+function currentCtx() {
+  try { const r = CL.constraintTurnContext(); if (r && r.ok) return { provider: r.provider, sessionId: r.sessionId, turnAnchor: r.turnAnchor }; } catch { /* 아래 */ }
+  return null;
+}
+function cmdSkip(reason) {
+  const rs = String(reason || "").replace(/\s+/g, " ").trim();
+  if (rs.length < 4 || rs.length > 200) return { code: 2, out: T("사유를 4~200자로 적어 주세요: scout skip --reason \"<한 줄 사유>\"", "Give a 4–200 character reason: scout skip --reason \"<one-line reason>\"") };
+  const ctx = currentCtx();
+  if (!ctx) return { code: 3, out: T("이번 턴 기록을 찾지 못했습니다(구현 대화 밖에서 실행했거나 질문 훅이 기록하지 못함) — 건너뛰기를 기록하지 않았습니다.", "No record of this turn was found (run outside the implementer conversation, or the prompt hook could not record it) — the skip was not recorded.") };
+  const t = readTurn(ctx);
+  if (!t) return { code: 3, out: T("이번 턴의 정찰 기록이 없습니다(3트랙이 아니거나 질문 훅이 기록하지 못함) — 건너뛸 정찰 단계가 없습니다.", "There is no scout record for this turn (not 3-track, or the prompt hook could not record it) — no scout stage to skip.") };
+  if (t.stage) return { code: 0, out: T("이번 턴의 정찰 단계는 이미 끝났습니다(" + t.stage.by + ") — 건너뛰기를 따로 기록하지 않았습니다.", "This turn's scout stage is already closed (" + t.stage.by + ") — no skip recorded.") };
+  const job = t.jobId ? jobView(readJob(t.jobId)) : null;
+  // 실행 이력이 있는 정찰은 건너뛰기로 바꿀 수 없다 — 실패했으면 실패로 마감(결과 없음 1번 · 구현 검증 1회차 blocker ④)
+  if (job && job.state === "failed") {
+    const why = String((job.error && job.error.key) || "failed");
+    closeStage(ctx, "failed", { arm: job.arm, reason: why, jobId: job.id });
+    return { code: 3, out: T("이번 턴의 정찰(" + job.id + ")은 이미 실행됐다가 실패했습니다(" + why + ") — 건너뛰기 대신 실패로 마감했습니다('결과 없음' 1번).", "This turn's scout (" + job.id + ") already ran and failed (" + why + ") — closed as a failure instead of a skip (one 'no result').") };
+  }
+  if (job) return { code: 3, out: T("이미 정찰(" + job.id + ")이 시작됐습니다 — " + cmd("scout wait " + job.id) + " 로 결과를 받아 주세요(시작된 정찰은 건너뛸 수 없습니다).", "A scout (" + job.id + ") has already started — get its result with " + cmd("scout wait " + job.id) + " (a started scout cannot be skipped).") };
+  const cl = closeStage(ctx, "skip", { reason: rs });
+  if (!cl.ok) return { code: 1, out: T("건너뛰기를 기록하지 못했습니다(잠금·디스크) — 다시 시도하세요.", "Could not record the skip (lock/disk) — retry.") };
+  return { code: 0, out: T("[정찰 건너뜀] 기록했습니다 — 사유 \"" + rs + "\"는 정찰 카드와 다음 검증 요청에 실립니다(결과 없음 횟수에는 넣지 않음).", "[Scout skipped] Recorded — the reason \"" + rs + "\" goes on the scout card and into the next verification request (not counted as 'no result').") };
+}
+function cmdStatus() {
+  const ctx = currentCtx();
+  const t = ctx ? readTurn(ctx) : null;
+  const target = t ? t.target : null;
+  return { code: 0, out: JSON.stringify({ turn: t ? { turnAnchor: t.turnAnchor, startAt: t.startAt, target: t.target, stage: t.stage, holds: t.holds, jobId: t.jobId } : null, job: t && t.jobId ? jobView(readJob(t.jobId)) : null, stats: target ? readStats(target) : null }, null, 2) };
+}
+function cli(rest) {
+  const sub = rest[0] || "";
+  let r;
+  if (sub === "wait") r = cmdWait(rest[1] || "");
+  else if (sub === "skip") { const i = rest.indexOf("--reason"); r = cmdSkip(i >= 0 ? rest.slice(i + 1).join(" ") : ""); }
+  else if (sub === "status") r = cmdStatus();
+  else r = { code: 2, out: T("사용법: scout wait <작업 id> | scout skip --reason \"<한 줄 사유>\" | scout status", "Usage: scout wait <job id> | scout skip --reason \"<one-line reason>\" | scout status") };
+  process.stdout.write(r.out + "\n");
+  process.exitCode = r.code;
+}
+
+module.exports = { DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
+
+if (require.main === module && process.argv[2] === "--run-job") {
+  try { runJobFile(process.argv[3] || ""); } catch { /* 실행기 실패=작업 기록이 시간 상한으로 실패 판정 */ }
+}

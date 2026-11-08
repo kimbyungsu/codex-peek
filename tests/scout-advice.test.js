@@ -2,6 +2,9 @@
  * 탐색(3트랙) 자동 지시(bridge/contract-lib.js buildScoutDirective) + 생성중 신호(scripts/scout-store.js) 동작 테스트.
  * 핵심 계약: ①지시는 '상태 서명'(지도 없음|최신 지도 이름) 기준 1회 — 시간 상수 0 ②지도가 갱신되면 서명이 바뀌어
  * 다음 낡음에 다시 1회 ③2트랙=지시 0 ④키 등록 시에만 DeepSeek 팔 언급(동의 모델) ⑤생성중 신호는 mark~clear 동안만.
+ * [계약 변경 2026-11-09 · AUTO-LIVENESS §5-5] '결론 전에 영향지도를 갱신하라 — <실행 명령>' 지시는 '하네스가 검증 요청 직전·턴 끝에 직접 돌린다' 안내로 바뀌었다
+ *   (정찰은 bridge/scout-auto.js 가 실행 — 지시 불이행이라는 개념이 사라짐). 그래서 실행 명령(scope-scout-*.js) 대신 담당 이름·건너뛰기 명령을 본다.
+ *   상태 서명·버킷 재알림·2트랙 침묵·동의 모델(키=자동 호출 동의) 계약은 그대로.
  */
 const fs = require("fs");
 const os = require("os");
@@ -24,12 +27,12 @@ const cOff = { scoutMode: "off" };
 
 console.log("[지시 발화] 지도 없음 → 이 상태에 1회만");
 const d1 = lib.buildScoutDirective(repo, cOn);
-ok(!!d1 && /영향지도가 아직 없다/.test(d1) && /scope-scout-self\.js/.test(d1), "첫 지시: 지도 없음 사유 + self 팔 명령");
-ok(/아무것도 막지 않는다/.test(d1) && /스킵해도 된다/.test(d1), "advisory 명시(게이트 아님·재량 허용)");
+ok(!!d1 && /영향지도가 아직 없다/.test(d1) && /하네스가 기본 정찰\(Claude\)을 직접 돌리고/.test(d1) && !/scope-scout-/.test(d1), "첫 안내: 지도 없음 사유 + 하네스가 기본 담당으로 직접 돌림(실행 명령 지시 없음 — §5-5)");
+ok(/아무것도 막지 않는다/.test(d1) && /scout skip --reason/.test(d1) && /검증 담당에게 보임/.test(d1), "결과는 참고용 명시 + 사유를 남기는 건너뛰기 명령 안내(L-3)");
 ok(!/deepseek/i.test(d1), "키 없으면 DeepSeek 팔 언급 없음(동의 모델)");
 ok(lib.buildScoutDirective(repo, cOn) === null, "같은 상태(no-map) 재호출 → 재지시 없음(지시 피로 방지)");
 const dArm = lib.buildScoutDirective(repo, { scoutMode: "on", scoutArm: "codex" });
-ok(!!dArm && /scope-scout-codex\.js/.test(dArm), "같은 실패 상태라도 실효 담당 self→codex 변경 → 새 실행 기회로 1회 재지시");
+ok(!!dArm && /Codex 정찰을 직접 돌리고/.test(dArm), "같은 실패 상태라도 실효 담당 self→codex 변경 → 새 담당 이름으로 1회 재안내");
 ok(lib.buildScoutDirective(repo, { scoutMode: "on", scoutArm: "codex" }) === null, "담당 변경 재지시 뒤 같은 담당·상태 → 다시 침묵");
 ok(lib.buildScoutDirective(repo, cOff) === null, "2트랙이면 어떤 상태든 지시 없음(무회귀)");
 
@@ -60,7 +63,7 @@ const d2 = lib.buildScoutDirective(repo, cOn);
 ok(!!d2 && /낡았다/.test(d2) && /변경 신호 1건\(근거 파일 1/.test(d2), "낡음 감지: 지도 자신의 근거 파일 기준 + 신호 3종 분리 표기(2026-07-10 신선도 확장)");
 ok(lib.buildScoutDirective(repo, cOn) === null, "같은 낡음 서명 재호출 → 재지시 없음");
 
-console.log("[DeepSeek 동의 모델] 키 등록 시에만 비교 팔 언급");
+console.log("[DeepSeek 동의 모델] 키를 등록해도 하네스는 고른 담당만 돌린다 — DeepSeek 을 고르면 동의 근거 표기");
 fs.writeFileSync(path.join(tmpHome, "deepseek.json"), JSON.stringify({ apiKey: "sk-fake00fixture00fixture00" }));
 store.saveMap(repo, "self", "# 지도2\n① 직접 변경 후보\n- a.md — high", { seedFiles: ["a.md"] }); // 새 지도 → 서명 리셋
 const metaFile2 = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort().reverse()[0];
@@ -68,7 +71,9 @@ const meta2 = JSON.parse(fs.readFileSync(path.join(dir, metaFile2), "utf8"));
 meta2.ts = new Date(Date.now() - 3600 * 1000).toISOString();
 fs.writeFileSync(path.join(dir, metaFile2), JSON.stringify(meta2));
 const d3 = lib.buildScoutDirective(repo, cOn);
-ok(!!d3 && /scope-scout-deepseek\.js/.test(d3) && /키 등록=자동 호출 동의됨/.test(d3), "키 있으면 DeepSeek 팔 옵션+동의 근거 명시");
+ok(!!d3 && /기본 정찰\(Claude\)/.test(d3) && !/DeepSeek/.test(d3), "키만 있고 담당 미지정 → 하네스는 기본 담당만(비교 실행 재량 문구 없음 — 실행 주체가 하네스로 바뀜)");
+const d3b = lib.buildScoutDirective(repo, { scoutMode: "on", scoutArm: "deepseek" });
+ok(!!d3b && /DeepSeek 정찰\(키 등록=자동 호출 동의됨\)/.test(d3b), "담당을 DeepSeek 으로 고르면 그 이름+동의 근거 명시");
 
 console.log("[버킷 재알림 · 2026-07-08 점화 보수] 같은 지도라도 낡음 '정도'(1,2,4,8…)가 오르면 재지시, 하강·동일은 침묵");
 ["b.md", "c.md", "d.md"].forEach((n) => fs.writeFileSync(path.join(repo, n), "seed"));
@@ -137,9 +142,9 @@ ok(/readScoutLive/.test(ext) && /SCOUT_LIVE_TTL_MS = 10 \* 60 \* 1000/.test(ext)
 ok(/지도 생성중… \(/.test(ext) && /generating map… \(/.test(ext) && /탐색중", "scouting"/.test(ext), "상태바: 생성 도는 동안만 '탐색중' 라벨(평시 아이콘만 — 거짓 신호 방지) 양언어");
 ok(/지금: 지도 생성 중…/.test(ext) && /Now: generating a map…/.test(ext), "카드 '지금:' 줄에도 생성중 최우선 반영");
 const inj = fs.readFileSync(path.join(__dirname, "..", "bridge", "contract-inject.js"), "utf8");
-ok(/buildScoutDirective\(ws, c\)/.test(inj), "훅이 자동 지시를 주입(계약 재사용 — 중복 로드 없음)");
+ok(/buildScoutDirective\(ws, c\)/.test(inj) && /scout-auto\.js"\)\.markTurnStart\(ws/.test(inj), "훅이 자동 안내를 주입(계약 재사용) + 턴 시작 지문 기록(§5-1)");
 const privacy = fs.readFileSync(path.join(__dirname, "..", "PRIVACY.md"), "utf8");
-ok(/자동 지시\(현재 동작\)/.test(privacy) && /지시문만/.test(privacy) && /키를 삭제하면 DeepSeek 자동 사용도 함께 꺼집니다/.test(privacy), "PRIVACY 현재형: 지시 주입=전송 주체 불변 + 동의 모델");
+ok(/자동 정찰\(현재 동작/.test(privacy) && /보내는 곳과 보내는 것은 직접 실행과 같습니다/.test(privacy) && /안내문만/.test(privacy) && /키를 삭제하면 DeepSeek 자동 사용도 함께 꺼집니다/.test(privacy) && /`scout-auto\/`/.test(privacy), "PRIVACY 현재형(§5-9): 하네스가 실행 · 보내는 곳·내용 불변 · 안내문만 주입 · 동의 모델 · 로컬 기록 표");
 
 try { fs.rmSync(tmpHome, { recursive: true, force: true }); fs.rmSync(repo, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

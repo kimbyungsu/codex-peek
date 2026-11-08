@@ -241,7 +241,7 @@ process.stdin.on("end", () => {
   // proof는 '사용자 발화 + 마지막 변경(도구·Bash 모두)' 이후여야 인정 → 검증 후 또 고치면(rejudge) 재검증 강제.
   const claudeSession = process.env.CLAUDE_CODE_SESSION_ID || j.session_id || sessionIdFromTx || "";
   const sinceTs = Math.max(lastUserTs, lastActionTs, fsChangeTs);
-  const verified = checkProof(claudeSession, sinceTs);
+  let verified = checkProof(claudeSession, sinceTs);
   // 재검증 카운터 키: 세션키가 있으면 그것, 없으면 transcript 경로 해시(이 시점 tp는 반드시 존재 — 위에서 검사).
   // → 세션키 결손 환경에서도 카운터가 동작해 MAX로 바운드(stop_hook_active 의존을 최소화).
   const attemptKey = claudeSession || ("tx-" + crypto.createHash("sha1").update(String(tp)).digest("hex").slice(0, 16));
@@ -275,6 +275,17 @@ process.stdin.on("end", () => {
   // ②eff required면 마지막 답의 [계약점검 <지문8>] 블록을 규칙 개수·번호·지문으로 검사 ③없으면 규칙 원문을 실어 되돌린다(답 쓰는 순간 재독).
   // 앵커 미상(파일 없음)은 비-plan 간주 금지(주입 모드 off만 disabled) · 마지막 답이 없는 도구만 턴은 대상 아님 · 검증 모드 off라도 적용.
   const anchorObj = readClaudeAnchorFile(claudeSession);
+  // [AUTO-LIVENESS §5-2] 정찰 자동 실행 — 이번 턴에 코드·설정이 바뀌었고 정찰 결과가 최신이 아닌데 정찰 단계가 열려 있으면 하네스가 정찰을 시작하고 종료를 막는다
+  // (검증 모드와 무관 · 결과 내용으로는 막지 않음 · 같은 턴 상한 뒤 통과). 정찰 단계가 끝나기 전에 시작한 검증은 이 턴의 통과 증명으로 인정하지 않는다.
+  if (anchorObj && anchorObj.constraintAnchor && claudeSession) {
+    try {
+      const SA9 = require("./scout-auto.js");
+      const sctx9 = { provider: "claude", sessionId: claudeSession, turnAnchor: String(anchorObj.constraintAnchor) };
+      const sg9 = SA9.gate(ws, sctx9, "stop", { contract: c });
+      if (sg9 && sg9.action === "hold") { process.stdout.write(JSON.stringify({ decision: "block", reason: sg9.text })); process.exit(0); }
+      if (verified && SA9.proofPredatesStage(sctx9, path.join(PROOFS_DIR, claudeSession.replace(/[^0-9a-zA-Z._-]/g, "_") + ".json"))) verified = false;
+    } catch { /* 정찰 판정 실패=기존 검증 판정 그대로(fail-open) */ }
+  }
   const turnKind = anchorObj ? (anchorObj.permissionMode === "plan" ? "plan" : "normal") : "unknown";
   const eff = effectiveRuleCheck(c, "claude", turnKind);
   const prevRC = anchorObj && anchorObj.ruleCheck && typeof anchorObj.ruleCheck === "object" ? anchorObj.ruleCheck : null;

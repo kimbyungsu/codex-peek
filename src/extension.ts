@@ -243,6 +243,7 @@ interface BridgeState {
   scoutMaps: ScoutMapsView | null; // 영향지도 게시판 — 러너가 브릿지 홈 scouts/에 보관한 지도 목록+최신 본문(3트랙에서만). null=2트랙
   scoutMapStale: number | null;    // 낡은 지도 배지 — 지도 이후 변경 신호 수(seed 변경+새 커밋+작업트리 — 브릿지 scoutMapStatus 정합·판단 불가면 null·경고 아님)
   scoutLive: { arm: string; startedAt: string } | null; // 지도 생성중(러너 실행 동안만 — TTL로 잔존 걸러냄)
+  scoutAuto: ScoutAutoView | null; // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록(결과 없음 연속 횟수·마지막 전달·최근 정찰 턴) — 3트랙에서만. null=2트랙·판독 실패
   deepseek: { hasKey: boolean; masked: string; model: string }; // 고급설정 탭 표시용 — 키 원문은 절대 웹뷰로 안 보냄(마스킹만)
   scoutCodex: { model: string; reasoning: string }; // 고급설정 탭 — Codex 정찰 두뇌 설정(P6b·전역·비밀 아님)
   // 사용량 카드에서 기록에 모델이 없을 때 보여줄 값(2026-07-28 사용자 요청): 담당별로 **실행이 쓰는 설정값**.
@@ -2668,7 +2669,7 @@ h1{font-size:16px} h2{font-size:13px;margin:6px 0} .sub{color:var(--vscode-descr
 <div class="flow">
 ${card("#3ca89a", "⚙", "변경 감지", "Change sensing", [[tE("무엇", "what"), tE("지금 고치는 파일 + 예전에 같이 바뀌던 파일 힌트", "files you're editing + hints of files that changed together before")],[tE("누가", "who"), tE("기계(확장) — 자동", "machine (extension) — automatic")], [tE("비용", "cost"), tE("0 · LLM 없음 · 전부 로컬", "0 · no LLM · all local")], [tE("저장", "store"), tE("표시만(대시보드)", "display only (dashboard)")]])}
 <div class="arrow">→</div>
-${card("#9a6cdc", "⚡", "영향지도", "Impact map", [[tE("무엇", "what"), tE("이 변경이 어디까지 번질지 미리보기(확인 목록)", "a preview/checklist of how far the change reaches")], [tE("누가", "who"), tE("정찰 LLM — 직접 또는 자동 지시로 실행", "scout LLM — run directly or via auto-directive")], [tE("비용", "cost"), tE("Claude 정찰=별도 과금 없음(쓰시던 Claude 사용량 범위) · DeepSeek 정찰은 키 등록 시(=동의) · Codex 정찰은 쓰시는 Codex 계정 사용량 범위 — 기본 담당은 모드 따라(클로드-코덱스=Claude · 코덱스-코덱스=Codex)", "Claude scout = no separate billing (within the Claude usage you already have) · DeepSeek scout only with a key (=consent) · Codex scout within your existing Codex account usage — the default follows the mode (Claude↔Codex = Claude · Codex↔Codex = Codex)")], [tE("저장", "store"), tE("보관함(최근 30장) → 영향지도 카드", "archive (last 30) → impact-map card")]])}
+${card("#9a6cdc", "⚡", "영향지도", "Impact map", [[tE("무엇", "what"), tE("이 변경이 어디까지 번질지 미리보기(확인 목록)", "a preview/checklist of how far the change reaches")], [tE("누가", "who"), tE("정찰 LLM — 직접 또는 하네스 자동 실행(코드·설정이 바뀐 턴)", "scout LLM — run directly or automatically by the harness (turns that change code/config)")], [tE("비용", "cost"), tE("Claude 정찰=별도 과금 없음(쓰시던 Claude 사용량 범위) · DeepSeek 정찰은 키 등록 시(=동의) · Codex 정찰은 쓰시는 Codex 계정 사용량 범위 — 기본 담당은 모드 따라(클로드-코덱스=Claude · 코덱스-코덱스=Codex)", "Claude scout = no separate billing (within the Claude usage you already have) · DeepSeek scout only with a key (=consent) · Codex scout within your existing Codex account usage — the default follows the mode (Claude↔Codex = Claude · Codex↔Codex = Codex)")], [tE("저장", "store"), tE("보관함(최근 30장) → 영향지도 카드", "archive (last 30) → impact-map card")]])}
 <div class="arrow">→</div>
 ${card("#3ca89a", "⚙", "관찰 일지", "Field journal", [[tE("무엇", "what"), tE("지도의 제안이 검증을 지나며 맞음/틀림으로 자동 분류", "map suggestions auto-classified right/wrong through verification")], [tE("누가", "who"), tE("자동 — 검증 대화에 편승(추가 LLM 호출 0)", "automatic — rides the verify chat (0 extra LLM calls)")], [tE("신분", "states"), tE("미검증 → 검증됨(다음 정찰 자료에 우선 동봉) / 틀림 판명 — 반박 뒤 재확인(사람 1회·검증 2회)이 쌓이면 복권", "unverified → verified (prioritized in future scout packages) / disputed — rehabilitated if re-confirmed after (1 human / 2 verify)")], [tE("개입", "override"), tE("선택: 직접 확인·정정, 고정·차단, 교범 기록", "optional: confirm/correct, pin/ban, manual export")]])}
 <div class="arrow">→</div>
@@ -3510,6 +3511,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     scoutMaps,                          // 영향지도 게시판(3트랙에서만 — 러너가 보관한 지도 읽기 전용)
     scoutMapStale: computeScoutMapStale(ws, scope, scoutMaps), // 낡은 지도 배지 — 최신 지도 생성 후 더 바뀐 seed 파일 수(경고 아님·게시판 표기)
     scoutLive: readScoutLive(ws),       // 지도 생성중 신호(러너 실행 동안만 — 카드 '지금:'과 상태바 라벨)
+    scoutAuto: readScoutAutoExt(ws),    // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록(3트랙에서만)
     scoutTarget: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const r = scoutTargetFor(ws); const dr = detectScoutTargetDriftExt(r.repo, ws); return { repo: r.repo, differs: normWs(r.repo) !== normWs(ws), invalid: r.source === "ws-fallback-invalid", configured: r.source === "contract" || r.source === "contract-other-lang", inherited: r.source === "contract-other-lang", drift: dr.drift ? { repo: dr.repo as string, sample: dr.sample || 0, agree: dr.agree || 0 } : null }; } catch { return null; } })(),
     scoutGate: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; return effectiveScoutGate(ws); } catch { return null; } })(),
     bridgeStale: bridgeStaleView(), // 브릿지 판 어긋남(창 미로드) — 매 렌더 관측·최초 감지 시 1회 알림
@@ -4679,6 +4681,25 @@ function readScopeState(ws: string | null): ScopeState | null {
 // wsKey = sha1(normWs) 앞 16자(계약 키·scripts/scout-store.js와 동일 규칙 — 한쪽만 바꾸면 게시판이 빈다).
 // 읽기 전용 표시일 뿐 — 확장은 지도를 생성·전송하지 않는다(생성은 사용자의 수동 스크립트 실행. PRIVACY와 일치).
 type ScoutMapItem = { ts: string | null; arm: string; model: string | null; usageIn: number | null; usageOut: number | null };
+// [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록 — 브릿지 scout-auto.js 가 대상 저장소별로 남긴 stats 파일(결과 없음 연속 횟수·마지막 전달·최근 20개) 판독.
+type ScoutAutoRec = { ts: string; kind: string; reason: string | null; highCount: number | null; arm: string | null };
+type ScoutAutoView = { consecutiveMiss: number; lastDelivered: { ts: string; arm: string | null; highCount: number } | null; recent: ScoutAutoRec[] };
+const SCOUT_AUTO_KINDS = ["delivered", "skip", "failed", "not-ready", "cap"];
+function readScoutAutoExt(ws: string | null): ScoutAutoView | null {
+  if (!ws) return null;
+  try {
+    if (loadContract(ws).scoutMode !== "on") return null; // 2트랙 — 자동 정찰 없음
+    const t = scoutTargetFor(ws).repo;
+    const f = path.join(BRIDGE_DIR, "scout-auto", "stats-" + crypto.createHash("sha1").update(normWs(t)).digest("hex").slice(0, 16) + ".json");
+    let s: any = null; try { s = JSON.parse(fs.readFileSync(f, "utf8")); } catch { s = null; }
+    if (!s || s.schema !== "scout-auto-stats-v1") return { consecutiveMiss: 0, lastDelivered: null, recent: [] }; // 아직 기록 없음(첫 자동 정찰 전)
+    const str = (v: any) => (typeof v === "string" && v ? v : null);
+    const recent: ScoutAutoRec[] = (Array.isArray(s.recent) ? s.recent : []).filter((r: any) => r && typeof r.ts === "string" && SCOUT_AUTO_KINDS.includes(r.kind)).slice(0, 6)
+      .map((r: any) => ({ ts: r.ts, kind: r.kind, reason: str(r.reason) ? String(r.reason).slice(0, 200) : null, highCount: Number.isFinite(r.highCount) ? r.highCount : null, arm: str(r.arm) }));
+    const ld = s.lastDelivered && typeof s.lastDelivered.ts === "string" ? { ts: s.lastDelivered.ts, arm: str(s.lastDelivered.arm), highCount: Number(s.lastDelivered.highCount) || 0 } : null;
+    return { consecutiveMiss: Math.max(0, Number(s.consecutiveMiss) || 0), lastDelivered: ld, recent };
+  } catch { return null; }
+}
 type ScoutMapsView = { count: number; items: ScoutMapItem[]; latest: { arm: string; ts: string | null; text: string; truncated: boolean; seedFiles: string[]; head?: string; seedMissing?: string[]; basisTs?: string; seedHashes?: Record<string, string>; nonGitFiles?: { n: number; complete: boolean } } | null };
 const SCOUT_MAP_TEXT_CAP = 12000; // 웹뷰로 보내는 최신 지도 본문 상한(게시판은 열람용 — 전문은 scouts/ 파일)
 let scoutMapsCache: { key: string; at: number; val: ScoutMapsView | null } | null = null;
@@ -7044,7 +7065,7 @@ class Dashboard {
       <div class="flow" id="scoutFlow" style="display:none;margin-top:9px;border-top:1px dashed var(--vscode-panel-border);padding-top:9px">
         <div class="fmlane">${t("정찰", "Recon")} <span class="tag">${t("3트랙만", "3-track only")}</span></div>
         <div class="fnode actor claude"><span class="mono c">C</span><span id="scoutImplName">Claude</span><small>${t("증거 봉투 꾸림", "packs evidence")}</small></div>
-        <div class="farrow" id="faScout"><span class="lbl">${t("정찰(3트랙)", "recon (3-track)")}<br><b id="faScoutVal">${t("직접/자동 지시 실행 시", "on direct/auto-directive runs")}</b></span><span class="ln"></span></div>
+        <div class="farrow" id="faScout"><span class="lbl">${t("정찰(3트랙)", "recon (3-track)")}<br><b id="faScoutVal">${t("직접/하네스 자동 실행 시", "on direct/harness auto runs")}</b></span><span class="ln"></span></div>
         <div class="fnode actor scout" id="fnScout"><span class="mono s">S</span>${t("정찰자", "Scout")}<small>${t("영향지도 ⚡LLM", "impact map ⚡LLM")}</small></div>
         <div class="farrow"><span class="lbl">${t("지도 반환", "returns map")}<br><b>${t("게시판+Claude", "board + Claude")}</b></span><span class="ln"></span></div>
         <div class="fnode rule">${t("영향지도<br>게시판", "impact-map<br>board")}</div>
@@ -7260,7 +7281,7 @@ class Dashboard {
       <h2 class="sec base accent-yellow">${t("도우미 모델·키", "Helper models & keys")} <span class="sub2">${t("별도 1회 실행 도우미(수칙 분류·서고 선별·정리 담당 · 3트랙의 정찰·의미 보강)가 쓰는 키·모델 — 전역 설정(모든 프로젝트 공통)", "keys & models used by the separate one-off helper runs (rule classification · rule selection · curator · 3-track recon & enrichment) — global (shared by all projects)")}</span></h2>
     <div class="card">
       <div class="chead">${t("DeepSeek API 키", "DeepSeek API key")} <span class="muted" style="font-weight:400">${t("· 3트랙에서 탐색 담당·의미 보강 담당을 DeepSeek 으로 고를 때만 필요(3트랙에서는 정리 담당도 탐색 담당을 따름 · 2트랙에서는 쓰이지 않음) — 키 없이도 변경 감지와 모드 기본 담당(클로드-코덱스=Claude 정찰·별도 과금 없음 / 코덱스-코덱스=Codex 정찰)의 영향지도는 동작해요", "· only needed when you pick DeepSeek as the scout or the enrichment provider in 3-track (in 3-track the curator follows the scout too · never used in 2-track) — change sensing and impact maps by the mode's default scout (Claude↔Codex = Claude scout, no separate billing / Codex↔Codex = Codex scout) work without it")}</span></div>
-      <div class="hint">${t("키는 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/deepseek.json</code>)에만 저장되고 저장소(GitHub)에는 절대 들어가지 않아요. 자료 꾸러미 전송은 <b>지도 생성이 실행될 때만</b> 일어나요 — 당신이 직접 실행하거나, <b>키 등록=동의 모델</b>에 따라 3트랙 자동 지시를 받은 구현 담당(운용 모드에 따라 Claude 또는 구현 Codex)이 실행(조건: 지도가 없거나 낡았을 때 그 상태에 1회 지시 — 확장·훅 자체는 전송하지 않음). <b>연결 점검</b>(꾸러미 아님 — 접속 확인용 요청 1회)은 탐색 담당을 DeepSeek 으로 새로 고를 때만 보내요. 의미 보강·정리 담당을 DeepSeek 이 맡을 때 보내는 것은 PRIVACY 에 따로 적혀 있어요. 대시보드를 보는 것만으로는 전송 없음. 발동 조건과 전송·제외 내용은 PRIVACY에 명시돼 있어요.", "The key is stored only in this machine's bridge home (<code>~/.codex-bridge/deepseek.json</code>) and never enters the repo (GitHub). The evidence package is sent <b>only when map generation runs</b> — you run it directly, or under the <b>key-registration=consent model</b> the implementer of the current mode (Claude, or an implementer Codex) runs it on the 3-track auto-directive (issued once per missing/stale-map state — the extension/hooks themselves never transmit). The <b>connection check</b> (not a package — a single reachability request) is sent only when you newly pick DeepSeek as the scout. What is sent when DeepSeek handles enrichment or curation is listed separately in PRIVACY. Viewing the dashboard sends nothing. Trigger conditions and what is sent/excluded are documented in PRIVACY.")}</div>
+      <div class="hint">${t("키는 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/deepseek.json</code>)에만 저장되고 저장소(GitHub)에는 절대 들어가지 않아요. 자료 꾸러미 전송은 <b>지도 생성이 실행될 때만</b> 일어나요 — 당신이 직접 실행하거나, <b>키 등록=동의 모델</b>에 따라 탐색 담당을 DeepSeek 으로 고른 3트랙에서 하네스가 자동 실행(조건: 코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴 — 검증 요청 직전이나 턴 끝에 백그라운드 실행기가 보냄 · 대시보드를 보는 것만으로는 전송 없음). <b>연결 점검</b>(꾸러미 아님 — 접속 확인용 요청 1회)은 탐색 담당을 DeepSeek 으로 새로 고를 때만 보내요. 의미 보강·정리 담당을 DeepSeek 이 맡을 때 보내는 것은 PRIVACY 에 따로 적혀 있어요. 대시보드를 보는 것만으로는 전송 없음. 발동 조건과 전송·제외 내용은 PRIVACY에 명시돼 있어요.", "The key is stored only in this machine's bridge home (<code>~/.codex-bridge/deepseek.json</code>) and never enters the repo (GitHub). The evidence package is sent <b>only when map generation runs</b> — you run it directly, or under the <b>key-registration=consent model</b> the harness runs it automatically in 3-track when DeepSeek is the chosen scout (on a turn that changes code/config files while the scout result is not current — a background runner sends it right before verification or at turn end · viewing the dashboard sends nothing). The <b>connection check</b> (not a package — a single reachability request) is sent only when you newly pick DeepSeek as the scout. What is sent when DeepSeek handles enrichment or curation is listed separately in PRIVACY. Viewing the dashboard sends nothing. Trigger conditions and what is sent/excluded are documented in PRIVACY.")}</div>
       <div class="row" style="margin-top:8px">
         <input type="password" id="dsKey" placeholder="sk-..." style="flex:1;min-width:220px" autocomplete="off" />
         <button id="dsSave">${t("저장", "Save")}</button>
@@ -7669,7 +7690,7 @@ class Dashboard {
     const son = appSM==="on";
     const sf=$("scoutFlow"); if(sf) sf.style.display = son?"":"none";
     const hs=$("heroScout"); if(hs) hs.style.display = son?"":"none";
-    const sv=$("faScoutVal"); if(sv) sv.textContent = son?T("켜짐 · 지도는 직접/자동 지시 실행","on · maps run directly or via auto-directive"):T("꺼짐","off");
+    const sv=$("faScoutVal"); if(sv) sv.textContent = son?T("켜짐 · 지도는 직접/하네스 자동 실행","on · maps run directly or automatically by the harness"):T("꺼짐","off");
     // [UI 개편 1차] 상단바 '작업 깊이' 미러 — 표시 전용(적용값만 반영). 쓰기 경로는 검증 카드 segScout의
     // 초안·저장 상태기계 그대로다(상단 즉시 토글은 초안 보호를 우회하므로 만들지 않는다 — 클릭=설정 위치로 이동).
     { const tb=$("tbTrack"); if(tb){ tb.style.display = appSM===null?"none":""; tb.querySelectorAll("button[data-tbsm]").forEach(function(x){ x.classList.toggle("on", x.getAttribute("data-tbsm")===(son?"on":"off")); }); } }
@@ -8138,6 +8159,8 @@ class Dashboard {
     if(d.mapPrep) acts9.push({n:1, tab:"setup", el:"#mapPrepLine", elAlt:"#vsMapFold", attn:true, label:T("지도 준비 멈춤 — 자동 보강이 돌지 못하고 있어요(지도 담당에서 다시 시도)","map preparation stopped — auto-enrichment cannot run (retry under Map roles)")});
     // [AUTO-LIVENESS §3-5] 1시간 넘은 기다림 — 지도 준비 멈춤 항목이 이미 같은 원인을 말하면 겹쳐 올리지 않는다
     else if(d.enrich&&d.enrich.stop&&d.enrich.stop.waiting&&d.enrich.stop.issued) acts9.push({n:1, tab:"setup", el:"#vsMapFold", attn:true, label:T("자동 보강 결과 없음 1시간+ — 실행이 '대기표 기다림'에서 끝나는 중(지도 담당에서 확인)","auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Map roles)")});
+    // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음(실행 실패·준비 안 됨·결과 못 받음 — 사유를 남긴 건너뛰기는 세지 않음) — 정찰 카드의 경고 상자로 보낸다
+    if(d.scoutAuto&&d.scoutAuto.consecutiveMiss>=2) acts9.push({n:1, tab:"setup", el:"#scoutAutoBox", elAlt:"#vsMapFold", attn:true, label:T("정찰 결과 "+d.scoutAuto.consecutiveMiss+"번 연속 없음 — 정찰 담당 상태 확인","no scout result "+d.scoutAuto.consecutiveMiss+" times in a row — check the scout")});
     if(d.envelope&&d.envelope.btn) acts9.push({n:1, tab:"setup", el:"#envCard", label:T("검증 경계(수칙서) 승인 대기","verify-envelope approval pending")}); // el=수칙서 카드 실위치(2026-08-22 실보고 — 탭 상단 오착지 봉합·보관함 두 줄과 동일 계보)
     // [초인종 2026-08-20 사용자 실보고] 수칙서 후보(판단 대기)가 검증 설정 탭 안에만 있어 존재를 알 길이
     // 없었음 — 개요 합산에 편입+해당 위치로 이동(el=교차 패널 스크롤은 gotoEl 경유 규칙).
@@ -9369,7 +9392,7 @@ class Dashboard {
           mk("self", scoutName("selfShort"), T("Claude · 무과금","Claude · free"), slotMismatch); // 이름은 정본(selfShort — 모드 기본이 codex 면 'Claude 정찰')
           mk("deepseek", "DeepSeek", av.hasKey?T("키 등록됨","key set"):T("키 필요","key required"), slotMismatch);
           mk("codex", "Codex", av.defaultArm==="codex" ? T("독립 세션 · 모드 기본","own session · mode default") : T("독립 세션","own session"), slotMismatch); // P6(2026-07-22): 구 '예정' 배지의 실체 — 실선택 가능 · 묶음 (다): C-C 모드 기본
-          btns.codex.title=T("Codex가 탐색을 맡아요 — 검증 세션과 분리된 독립 실행 1회(쓰시는 Codex 계정 사용량 범위). 선택은 자동 지시의 1순위 러너에 반영돼요.","Codex handles scouting — one independent run, separate from the verification session (uses your existing Codex account). Your choice becomes the auto-directive's first-choice runner.");
+          btns.codex.title=T("Codex가 탐색을 맡아요 — 검증 세션과 분리된 독립 실행 1회(쓰시는 Codex 계정 사용량 범위). 하네스의 자동 정찰도 이 담당으로 돌아요.","Codex handles scouting — one independent run, separate from the verification session (uses your existing Codex account). The harness's automatic scout also uses this scout.");
           setOn(av.eff);
           row.appendChild(seg);
           // 고급설정 바로가기(2026-07-23 사용자 요청 ③): 딥시크·코덱스 선택 시 '옵션이 고급설정에 있다'는
@@ -9379,14 +9402,14 @@ class Dashboard {
           else if(av.raw==="deepseek"&&!av.hasKey){ note.textContent=T("선호=DeepSeek이나 키 미등록 — 키 등록 전까지 "+armText(av.eff)+"이 맡아요","Preference=DeepSeek but no key — "+armText(av.eff)+" runs until you register one"); note.appendChild(advBtn()); } // 강등 실효(=모드 기본)
           else if(av.raw==="deepseek"){ note.textContent=T("키·모델 옵션은 ⚙️ 설정에 있어요(전역)","Key & model options live in ⚙️ Settings (global)"); note.appendChild(advBtn()); }
           else if(av.raw==="codex"){ note.textContent=T("모델·추론 강도 옵션은 ⚙️ 설정에 있어요(전역 — 모든 프로젝트 공통 · '기본'=쓰시는 codex 기본)","Model & reasoning options live in ⚙️ Settings (global — all projects · 'Default' = your codex defaults)"); note.appendChild(advBtn()); } // P6b: codex 선택 시 고급설정 안내+원클릭 이동
-          else if(av.raw===null) note.textContent=T("미지정(기본값) — 선택은 자동 지시의 1순위 러너에 반영돼요","Unset (default) — your choice becomes the auto-directive's first-choice runner");
+          else if(av.raw===null) note.textContent=T("미지정(기본값) — 고른 담당으로 하네스가 자동 정찰을 돌려요","Unset (default) — the harness's automatic scout uses the scout you pick");
           else note.textContent="";
           row.appendChild(note);
           if(av.ready===false){ // 묶음 (다): 정찰 담당 준비 안 됨(명령줄/키 없음) — 게이트·자동 지시는 실행을 요구하지 않는다
             const rn=document.createElement("div"); rn.className="integrity"; rn.style.cssText="margin-top:4px;font-size:12px";
             rn.textContent = av.reason==="no-key"
               ? T("정찰 담당 준비 안 됨 — DeepSeek 키가 없어요. 키를 등록하거나 다른 담당을 고르세요.","Scout not ready — no DeepSeek key. Register a key or pick another scout.")
-              : T("정찰 담당 준비 안 됨 — "+(av.eff==="codex"?"codex":"claude")+" 명령줄을 찾을 수 없어요. 설치하거나 다른 담당을 고르세요(플랜 게이트·자동 지시는 실행을 요구하지 않아요).","Scout not ready — the "+(av.eff==="codex"?"codex":"claude")+" CLI was not found. Install it or pick another scout (the plan gate and auto-directive will not demand a run).");
+              : T("정찰 담당 준비 안 됨 — "+(av.eff==="codex"?"codex":"claude")+" 명령줄을 찾을 수 없어요. 설치하거나 다른 담당을 고르세요(플랜 게이트는 실행을 요구하지 않고, 자동 정찰은 '결과 없음'으로 세요).","Scout not ready — the "+(av.eff==="codex"?"codex":"claude")+" CLI was not found. Install it or pick another scout (the plan gate will not demand a run, and the automatic scout counts a 'no result').");
             row.appendChild(rn);
           }
         });
@@ -9775,9 +9798,9 @@ class Dashboard {
         const sc=d.scope; let line;
         if(d.scoutLive) line=T("지금: 지도 생성 중… ("+armName(d.scoutLive.arm)+" — 끝나면 아래 게시판에 도착)","Now: generating a map… ("+armName(d.scoutLive.arm)+" — lands on the board below when done)");
         else if(!sc) line=T("지금: 계산 대기 — 3트랙 저장 직후 자동 시작돼요.","Now: pending — starts right after saving 3-track.");
-        else if(sc.note==="no-git") line=T("지금: 이 폴더엔 변경 기록(버전 관리)이 없어요 — '같이 바뀌던 파일' 힌트는 계산 불가 · 지도는 최근 수정 파일 기준으로 직접/자동 지시 실행 시 생성돼요.","Now: this folder has no change history (version control) — 'changed-together' hints can't be computed · maps are generated from recent edits on direct/auto-directive runs.");
+        else if(sc.note==="no-git") line=T("지금: 이 폴더엔 변경 기록(버전 관리)이 없어요 — '같이 바뀌던 파일' 힌트는 계산 불가 · 지도는 최근 수정 파일 기준으로 직접 실행할 때 생성돼요(변경 기록이 없어 자동 정찰은 돌지 않아요).","Now: this folder has no change history (version control) — 'changed-together' hints can't be computed · maps are generated from recent edits when you run one directly (no automatic scout without change history).");
         else if(sc.note==="error") line=T("지금: 변경 기록을 읽지 못했어요 — 잠시 후 자동 재시도돼요.","Now: couldn't read the change history — retries shortly.");
-        else if(sc.note==="no-changes") line=T("지금: 대기 — 작업트리에 변경이 없어요. 파일이 바뀌면 변경 감지가 자동으로 후보를 찾고, 지도는 직접/자동 지시 실행으로 만들어져요.","Now: idle — no working-tree changes. Change sensing finds candidates automatically once files change; maps are made on direct/auto-directive runs.");
+        else if(sc.note==="no-changes") line=T("지금: 대기 — 작업트리에 변경이 없어요. 파일이 바뀌면 변경 감지가 자동으로 후보를 찾고, 지도는 직접 실행하거나, 코드·설정 파일이 바뀐 턴에 하네스가 자동으로 만들어요.","Now: idle — no working-tree changes. Change sensing finds candidates automatically once files change; maps are made when you run one directly, or automatically by the harness on a turn that changes code/config files.");
         else {
           // 상태 칩+수치 칩으로 분해(5정보 한 문장 나열 → 훑어 읽기 — 2026-07-20 UI 개선)
           const when = sc.checkedAt ? new Date(sc.checkedAt).toLocaleTimeString() : "?";
@@ -9789,7 +9812,7 @@ class Dashboard {
           c9(T("검토한 과거 변경","past changes reviewed"), sc.logCount, !sc.logCount);
           c9(T("후보","candidates"), cand, !cand);
           const nx9=document.createElement("span"); nx9.className="muted"; nx9.style.fontSize = "12px";
-          nx9.textContent=T("지도는 직접/자동 지시 실행 대기","maps await a direct/auto-directive run");
+          nx9.textContent=T("지도는 직접 실행 또는 하네스 자동 실행 대기","maps await a direct run or the harness's automatic run");
           el9.appendChild(nx9);
           box.appendChild(el9);
           return;
@@ -9848,6 +9871,42 @@ class Dashboard {
           : T("플랜 게이트: 꺼짐(직접 끄심) — 켜기: " + BC9("scope-gate.js") + " <이 폴더> on","Plan gate: off (turned off by you) — turn on: " + BC9("scope-gate.js") + " <this folder> on");
         sec.appendChild(gl);
       });
+      // [AUTO-LIVENESS §5-6] 정찰 자동 실행 — 코드·설정 파일이 바뀌었는데 정찰 결과가 최신이 아닌 턴에 하네스가 돌린 기록(목업 https://claude.ai/artifact/Dcw9YpjTAHNiCppKuxZySD).
+      // 지도가 0장이어도 보여야 하므로 아래 조기 return 보다 앞. 결과 없음 2번 연속=노란 경고(사유를 남긴 건너뛰기는 세지 않음 — L-4).
+      safe(function(){
+        const sa=d.scoutAuto; if(!sa) return;
+        const wrap=document.createElement("div"); wrap.id="scoutAutoBox"; sec.appendChild(wrap);
+        const fmt=(iso)=>{ const t=new Date(iso||""); return isNaN(t.getTime())?"?":(t.getMonth()+1)+"/"+t.getDate()+" "+String(t.getHours()).padStart(2,"0")+":"+String(t.getMinutes()).padStart(2,"0"); };
+        const kindTxt=(r)=> r.kind==="delivered" ? T("실행 · 결과 전달","ran · result delivered")+(r.highCount!=null?T(" · 영향 높음 "+r.highCount+"건"," · "+r.highCount+" high-impact"):"")
+          : r.kind==="skip" ? T("건너뜀 — 사유 \\""+(r.reason||"")+"\\"","skipped — reason \\""+(r.reason||"")+"\\"")
+          : r.kind==="not-ready" ? T("결과 없음(정찰 담당 준비 안 됨"+(r.reason?" · "+r.reason:"")+")","no result (scout not ready"+(r.reason?" · "+r.reason:"")+")")
+          : r.kind==="failed" ? T("결과 없음(실행 실패"+(r.reason?" · "+r.reason:"")+")","no result (run failed"+(r.reason?" · "+r.reason:"")+")")
+          : T("결과 없음(결과를 받지 않고 턴이 끝남)","no result (the turn ended without receiving it)");
+        const row=(k,v)=>{ const r=document.createElement("div"); r.className="sbrow"; const b=document.createElement("b"); b.textContent=k; r.appendChild(b); r.appendChild(document.createTextNode(" "+v)); wrap.appendChild(r); return r; };
+        if(sa.consecutiveMiss>=2){
+          const w=document.createElement("div"); w.className="mpline";
+          const h=document.createElement("div"); h.className="mphead"; h.textContent=T("⚠ 정찰 결과가 "+sa.consecutiveMiss+"번 연속 나오지 않았어요 — 정찰 담당 준비를 확인하세요","⚠ No scout result "+sa.consecutiveMiss+" times in a row — check that the scout is ready"); w.appendChild(h);
+          const miss=[]; for(const r of (sa.recent||[])){ if(r.kind==="delivered") break; if(r.kind!=="skip") miss.push(fmt(r.ts)+" "+kindTxt(r)); }
+          if(miss.length){ const y=document.createElement("div"); y.className="mpwhy"; y.textContent=miss.slice(0,3).reverse().join(" · "); w.appendChild(y); }
+          const b=document.createElement("button"); b.type="button"; b.textContent=T("정찰 담당 설정 열기","Open scout settings");
+          b.addEventListener("click",()=>{ const t9=$("scoutArmRow"); if(t9){ gotoEl(t9); flashNode(t9); } }); w.appendChild(b);
+          if(sa.lastDelivered){ const l=document.createElement("div"); l.className="mperr"; l.textContent=T("마지막으로 결과를 받은 정찰: "+fmt(sa.lastDelivered.ts),"Last scout whose result was received: "+fmt(sa.lastDelivered.ts)); w.appendChild(l); }
+          wrap.appendChild(w);
+        }
+        const eff9=(d.scoutArm&&d.scoutArm.eff)||"self";
+        row(T("자동 정찰","Auto scout"), T("코드·설정 파일이 바뀌었는데 정찰 결과가 최신이 아니면 하네스가 돌려요(검증 요청 직전 또는 턴 끝) · 담당: ","When code/config files change and the scout result is not current, the harness runs it (right before verification or at turn end) · scout: ")+armName(eff9));
+        const smA=d.scoutMaps, lt=smA&&smA.latest&&smA.latest.ts?smA.latest:null;
+        if(lt){
+          const ld=sa.lastDelivered, gap=ld?(Date.parse(ld.ts)-Date.parse(lt.ts)):NaN;
+          const dlv=Number.isFinite(gap)&&gap>=-1000&&gap<3600000;
+          row(T("마지막 정찰","Last scout"), fmt(lt.ts)+" · "+armName(lt.arm)+(dlv?T(" · 결과 전달됨 · 영향 높음 "+ld.highCount+"건"," · result delivered · "+ld.highCount+" high-impact"):""));
+        } else row(T("마지막 정찰","Last scout"), T("아직 없음","none yet"));
+        if(typeof d.scoutMapStale==="number") row(T("그 뒤 바뀐 것","Changed since"), d.scoutMapStale>0
+          ? T("변경 신호 "+d.scoutMapStale+"건(파일 변경·새 커밋·작업트리) — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요",d.scoutMapStale+" change signal(s) (file edits · new commits · working tree) — runs again on the next turn that changes code/config files")
+          : T("없음 — 지금 상태에 맞아요","nothing — it matches the current state"));
+        row(T("최근 정찰 턴","Recent scout turns"), (sa.recent||[]).length ? sa.recent.slice(0,3).map(r=>fmt(r.ts)+" "+kindTxt(r)).join(" / ") : T("아직 없음 — 코드·설정 파일이 바뀐 다음 턴부터 여기에 쌓여요","none yet — they appear from the next turn that changes code/config files"));
+        row(T("결과 없음","No result"), T("연속 "+sa.consecutiveMiss+"번",sa.consecutiveMiss+" in a row"));
+      });
       const sm=d.scoutMaps;
       if(!sm || !sm.count){
         const nonGit = d.scope && d.scope.note==="no-git";
@@ -9857,7 +9916,7 @@ class Dashboard {
         return;
       }
       // 낡은 지도 배지(신선도 — 경고 아님): 최신 지도 생성 이후 지금 변경 중인 파일이 더 바뀌었으면 정직 표기.
-      if(typeof d.scoutMapStale==="number" && d.scoutMapStale>0){
+      if(!d.scoutAuto && typeof d.scoutMapStale==="number" && d.scoutMapStale>0){ // [AUTO-LIVENESS §5-6] 자동 정찰 기록이 있으면 위 '그 뒤 바뀐 것' 줄이 같은 사실을 말한다
         add(T("⏳ 최신 지도 이후 변경 신호 "+d.scoutMapStale+"건(파일 변경·새 커밋·작업트리) — 지도가 지금 상태보다 낡았을 수 있어요(재생성은 아래 명령 그대로).","⏳ "+d.scoutMapStale+" change signal(s) since the latest map (file edits · new commits · working tree) — it may be older than your current state (regenerate with the same command)."),"muted");
       }
       sm.items.forEach(it=>{
@@ -9874,8 +9933,8 @@ class Dashboard {
         keepInnerScroll(pre, "mapPre:"+(sm.latest.ts||"?")); // 내부 스크롤 보존(새 지도=새 키라 자연 리셋)
         det.appendChild(pre); sec.appendChild(det);
       }
-      { const impl9 = (d.contract&&d.contract.harnessMode==="codex-codex") ? T("구현 Codex","the implementer Codex") : "Claude"; // 자동 지시 수신자=현재 모드의 구현 담당(문구 감사 2026-09-21 — Claude 단정 제거)
-      add(T("ⓘ 이 게시판은 열람 전용(보는 것만으로는 아무것도 전송 안 됨) — 지도 생성·전송은 명령이 실행될 때만: 당신이 직접, 또는 3트랙 자동 지시를 받은 "+impl9+"가(같은 상태엔 1회 지시). 대형·장기 프로젝트를 위해 프로젝트별 최근 30장을 보관.","ⓘ Read-only board (viewing sends nothing) — maps are generated/sent only when the command runs: by you directly, or by "+impl9+" on the 3-track auto-directive (issued once per state). The latest 30 are kept per project for large, long-running work."),"muted"); }
+      // [AUTO-LIVENESS §5-9] '누가 실행하나' — 하네스가 코드·설정이 바뀐 턴에 직접 돌린다(종전: 자동 지시를 받은 구현 담당이 실행).
+      add(T("ⓘ 이 게시판은 열람 전용(보는 것만으로는 아무것도 전송 안 됨) — 지도 생성·전송은 정찰이 실행될 때만: 당신이 직접, 또는 코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴에 하네스가(검증 요청 직전이나 턴 끝 · 고르신 정찰 담당으로). 대형·장기 프로젝트를 위해 프로젝트별 최근 30장을 보관.","ⓘ Read-only board (viewing sends nothing) — maps are generated/sent only when a scout runs: by you directly, or by the harness on a turn that changes code/config files while the scout result is not current (right before verification or at turn end · with the scout you picked). The latest 30 are kept per project for large, long-running work."),"muted");
     });
     // ⑤-3 MAP 장부(자동 관측 기억 — 역할 전환 2026-07-07) — 승인 큐가 아니라 관측 패널:
     // 무엇을 봤고(제안)·반영했고(동봉/확인)·정정했는지(반박/차단)를 신분·타임라인으로 보여주고,
@@ -11343,7 +11402,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const maps = readScoutMaps(ws);
         const stale = computeScoutMapStale(ws, sc, maps);
         const scout = !sc ? tE("대기", "idle")
-          : sc.note === "no-git" ? tE("변경 기록 없음 — 힌트 불가 · 지도는 최근 수정 기준(직접/자동 지시 실행)", "no change history — hints unavailable · maps from recent edits (direct/auto-directive runs)")
+          : sc.note === "no-git" ? tE("변경 기록 없음 — 힌트 불가 · 지도는 최근 수정 기준(직접 실행 — 변경 기록이 없어 자동 정찰은 돌지 않음)", "no change history — hints unavailable · maps from recent edits (direct runs — no auto scout without change history)")
           : sc.note === "no-changes" ? tE("대기(변경 없음)", "idle (no changes)")
           : sc.note === "error" ? tE("변경 기록 읽기 실패", "couldn't read change history")
           : tE(`변경 감지 동작 중 — 후보 ${sc.suggestion?.candidates.length ?? 0}개`, `change sensing active — ${sc.suggestion?.candidates.length ?? 0} candidate(s)`);
@@ -11351,10 +11410,14 @@ export function activate(context: vscode.ExtensionContext): void {
         const last = maps?.latest?.ts ? new Date(maps.latest.ts).toLocaleString() : "";
         const mapsTxt = n
           ? tE(` · 지도 ${n}장(마지막 ${last || "?"}${stale ? ` · 이후 파일 ${stale}개 더 바뀜 = 지도 낡음` : ""})`, ` · ${n} map(s) (last ${last || "?"}${stale ? `, ${stale} file(s) changed since = map stale` : ""})`)
-          : tE(" · 지도 없음 — 직접/자동 지시 실행으로 생성", " · no maps — generated on direct/auto-directive runs");
+          : tE(" · 지도 없음 — 코드·설정 파일이 바뀐 턴에 하네스가 자동 생성(직접 실행도 가능)", " · no maps — the harness generates one on a turn that changes code/config files (direct runs also work)");
         return tE("정찰(3트랙): ", "recon (3-track): ") + scout + mapsTxt;
       } catch { return ""; }
     })();
+    // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음 — 상태바에도 노랑(대시보드 정찰 카드 경고 상자·개요 '지금 할 일'과 같은 사실 · 사유 있는 건너뛰기는 세지 않음)
+    const scoutMiss = (() => { if (!ws || (mode !== "linked" && mode !== "unlinked")) return 0; try { const v = readScoutAutoExt(ws); return v && v.consecutiveMiss >= 2 ? v.consecutiveMiss : 0; } catch { return 0; } })();
+    const missSb = scoutMiss ? " $(warning) " + tE("정찰 결과 없음 " + scoutMiss + "번", "no scout result ×" + scoutMiss) : "";
+    const missLine = scoutMiss ? tE("⚠ 정찰 결과가 " + scoutMiss + "번 연속 나오지 않았어요 — 대시보드 검증 설정 › 지도 담당의 정찰 카드에서 확인", "⚠ No scout result " + scoutMiss + " times in a row — check the scout card under Verify settings › Map roles") : "";
     // 두뇌 '실제 답' 정보 줄(연결/미연결 툴팁 공용) — 앱 UI 표기가 서로 어긋나도 믿을 정본(대화 기록 실측).
     const ba = (mode === "linked" || mode === "unlinked") ? brainActualTexts(ws) : { cc: "", cx: "", sig: "" };
     let implActual = ba.cc;
@@ -11397,6 +11460,7 @@ export function activate(context: vscode.ExtensionContext): void {
       // (멱등 가드의 존재 이유). 대가: 툴팁의 '분 전' 표기는 다른 상태 변화가 있을 때 갱신(모델이 바뀌면 항상 즉시 갱신).
       ba: ba.sig || null,
       pend: (mode === "linked" || mode === "unlinked") ? pendKind : null, // §6-5 보강 안내도 표시 요소(바뀌면 즉시 갱신)
+      scoutMiss, // [AUTO-LIVENESS §5-6] 정찰 결과 없음 연속 횟수도 표시 요소
       llm: scoutLiveNow ? scoutLiveNow.arm : "none", // LLM 상시 줄+flow 병기의 정찰 라이브 상태 — 켜짐/꺼짐 전환 시 즉시 갱신
     });
     if (key === lastRenderKey) return; // 표시 동일 → status/flow 갱신 전체 skip(불필요 RPC·호버 닫힘 방지)
@@ -11412,7 +11476,7 @@ export function activate(context: vscode.ExtensionContext): void {
       // $(telescope) 접미 = 3트랙 탐색 켜짐 신호 — 대시보드를 안 열어도 상태바만으로 인지(툴팁에 상세 흐름).
       // 지도 생성이 실제 도는 동안만 '탐색중' 라벨(회전 아이콘) — 평시엔 아이콘만(거짓 신호 방지: 늑대소년 회피).
       const scoutBusy = scoutSb.includes(tE("지도 생성중…", "generating map…"));
-      status.text = `$(link) Codex: ${(snip || link.codexSession).slice(0, 14)}` + (scoutBusy ? " $(sync~spin) " + tE("탐색중", "scouting") + (scoutLiveNow && scoutLiveNow.arm === "deepseek" ? "·DeepSeek" : scoutLiveNow && scoutLiveNow.arm === "codex" ? "·Codex" : "") : scoutSb ? " $(telescope)" : "") + pendSb;
+      status.text = `$(link) Codex: ${(snip || link.codexSession).slice(0, 14)}` + (scoutBusy ? " $(sync~spin) " + tE("탐색중", "scouting") + (scoutLiveNow && scoutLiveNow.arm === "deepseek" ? "·DeepSeek" : scoutLiveNow && scoutLiveNow.arm === "codex" ? "·Codex" : "") : scoutSb ? " $(telescope)" : "") + pendSb + missSb;
       status.tooltip = new vscode.MarkdownString(
         tE(`**Codex Bridge — 연결됨**\n\n`,`**Codex Bridge — linked**\n\n`) +
           tE(`세션: `,`session: `) + `\`${link.codexSession}\`\n\n` +
@@ -11420,16 +11484,17 @@ export function activate(context: vscode.ExtensionContext): void {
           tE(`연결: `,`linked: `) + `${link.linkedAt ? new Date(link.linkedAt).toLocaleString() : "-"}\n\n` +
           (file ? "" : tE("⚠️ 세션 파일을 찾을 수 없음\n\n","⚠️ session file not found\n\n")) +
           (scoutSb ? scoutSb + "\n\n" : "") +
+          (missLine ? missLine + "\n\n" : "") +
           (pendLine ? pendLine + "\n\n" : "") +
           (baLine ? baLine + "\n\n" : "") +
           (llmLine ? llmLine + "\n\n" : "") +
           tE(`클릭 → 대시보드`,`click → dashboard`),
       );
-      status.backgroundColor = file ? undefined : new vscode.ThemeColor("statusBarItem.warningBackground");
+      status.backgroundColor = (file && !scoutMiss) ? undefined : new vscode.ThemeColor("statusBarItem.warningBackground");
     } else {
-      status.text = "$(plug) " + tE("Codex: 미연결","Codex: not linked") + (scoutSb.includes(tE("지도 생성중…", "generating map…")) ? " $(sync~spin) " + tE("탐색중", "scouting") + (scoutLiveNow && scoutLiveNow.arm === "deepseek" ? "·DeepSeek" : scoutLiveNow && scoutLiveNow.arm === "codex" ? "·Codex" : "") : scoutSb ? " $(telescope)" : "") + pendSb;
-      status.tooltip = tE("연결된 Codex 세션 없음 · 클릭 → 대시보드에서 연결","No linked Codex session · click → link in dashboard") + (scoutSb ? " · " + scoutSb : "") + (pendLine ? " · " + pendLine : "") + (baLine ? " · " + baLine : "") + (llmLine ? " · " + llmLine : "");
-      status.backgroundColor = undefined;
+      status.text = "$(plug) " + tE("Codex: 미연결","Codex: not linked") + (scoutSb.includes(tE("지도 생성중…", "generating map…")) ? " $(sync~spin) " + tE("탐색중", "scouting") + (scoutLiveNow && scoutLiveNow.arm === "deepseek" ? "·DeepSeek" : scoutLiveNow && scoutLiveNow.arm === "codex" ? "·Codex" : "") : scoutSb ? " $(telescope)" : "") + pendSb + missSb;
+      status.tooltip = tE("연결된 Codex 세션 없음 · 클릭 → 대시보드에서 연결","No linked Codex session · click → link in dashboard") + (scoutSb ? " · " + scoutSb : "") + (missLine ? " · " + missLine : "") + (pendLine ? " · " + pendLine : "") + (baLine ? " · " + baLine : "") + (llmLine ? " · " + llmLine : "");
+      status.backgroundColor = scoutMiss ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined; // [AUTO-LIVENESS §5-6] 정찰 결과 없음 2번+ 이면 미연결 상태에서도 노랑(구현 검증 1회차 보완)
     }
     if (flowActive && live) {
       if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = undefined; } lastErrCount = 0;
