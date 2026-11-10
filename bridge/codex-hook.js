@@ -523,6 +523,7 @@ function onPrompt(j, ws, sid, c, roleRevision, preface, prePinned) {
   if (!pinned.ok) { context("UserPromptSubmit", preface + "[Codex Bridge] " + pinned.why); return; }
   // [AUTO-LIVENESS §3-3 · 묶음 A 남은 일] Codex 구현 담당의 턴 시작 — 자동 보강 기다림 시계가 이 턴 동안 멈춘다(Claude 경로 contract-inject 와 같은 함수)
   try { require("./enrich-wait.js").markTurnStart(ws, undefined, "codex:" + String(sid)); } catch { /* 기록 실패=시계가 이 턴을 못 빼는 쪽(최대 한 턴) */ }
+  try { require("./enrich-stall.js").issueDueAtTurnStart(ws); } catch { /* 무해 — [묶음 C §8-3 · C-1] 쉬는 동안 미뤄 둔 자동 보강 경보를 다음 구현 턴 시작 때 올림 */ }
   const turnId = pinned.turnId;
   // [약속 발화 포착 §1] Codex 경로 turnAnchor=훅이 이미 가진 turnId. 스냅샷 성공 시에만 anchor 필드 기록(fail-closed).
   let capFields = null;

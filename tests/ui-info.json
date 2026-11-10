@@ -8237,6 +8237,102 @@
    [
     "원인: 지도 준비가 멈춰 새 대기표를 못 써요 — 위 상자에서 멈춘 이유와 '지도 준비 다시 시도' 결과를 확인해 주세요",
     "Cause: map preparation is stopped and cannot write a fresh queue — check why it stopped and the result of 'Retry map preparation' in the box above"
+   ],
+   [
+    "담당 호출이 시간 상한에 걸려 끊겼어요",
+    "the provider call hit its time limit"
+   ],
+   [
+    " 네트워크·서버가 잠시 느렸을 수 있어요. 이미 사용량이 들었을 수 있고, 다시 물으면(자동 한 번 포함) 판정까지 사용량이 더 들 수 있어요.",
+    " The network or server may have been briefly slow. Quota may already have been used, and asking again (including the one automatic retry) can use more, including the follow-up judgment."
+   ],
+   [
+    "쉬는 중이라 알림은 다음 대화를 시작할 때 올려요 · 그 전에 풀리면 알림 없이 사라져요",
+    "You are resting, so the alert goes up when the next conversation starts · if it clears before then it disappears without an alert"
+   ],
+   [
+    "⚠ 자동 보강 실행이 60분 넘게 끝나지 않고 있어요 — 확인이 필요할 수 있어요",
+    "⚠ An auto-enrich run has not finished for over 60 minutes — it may need a check"
+   ],
+   [
+    " 시작 · 실행 프로그램은 살아 있음",
+    " — started "
+   ],
+   [
+    "이 실행이 끝나야 다음 실행이 시작돼요",
+    "The next run starts only after this one ends"
+   ],
+   [
+    "긴 AI 호출이면 정상일 수도 있어요 · 창이 열려 있고 PC가 깨어 있던 시간만 셌어요",
+    "A long AI call can also be normal · only time with a window open and the PC awake was counted"
+   ],
+   [
+    "자동 보강 실행 60분+ 안 끝남 — 확인 필요할 수 있음",
+    "auto-enrich run unfinished for 60+ min — may need a check"
+   ],
+   [
+    "⚠ 자동 보강 실행이 2번 연속 끝나지 못했어요 — 확인이 필요할 수 있어요",
+    "⚠ Auto-enrich runs failed to finish 2 times in a row — it may need a check"
+   ],
+   [
+    " 시작한 실행이 끝 기록 없이 끝남(오류나 프로그램 꺼짐)",
+    " — runs started "
+   ],
+   [
+    "한 번만으로는 경고하지 않아요 · 다음 실행이 정상으로 끝나면 사라져요",
+    "One time alone does not warn · it clears when the next run finishes normally"
+   ],
+   [
+    " · 마지막 정상 결과: ",
+    null
+   ],
+   [
+    "자동 보강 실행 2번 연속 끝나지 못함 — 확인 필요할 수 있음",
+    "auto-enrich runs unfinished twice in a row — may need a check"
+   ],
+   [
+    "⚠ 기다리는 중인데 자동 보강 실행이 30분 넘게 이어지지 않아요 — 확인이 필요할 수 있어요",
+    "⚠ Auto-enrich is waiting but no new run has followed for over 30 minutes — it may need a check"
+   ],
+   [
+    " — 마지막 실행 ",
+    null
+   ],
+   [
+    " · 대기표 기다림은 ",
+    null
+   ],
+   [
+    "부터",
+    null
+   ],
+   [
+    "창이 열려 있고 PC가 깨어 있던 시간만 셌고, 실행을 일부러 미룬 시간(보류 작업 재확인 간격)은 뺐어요 · 새 실행 결과가 나오면 사라져요",
+    "Only time with a window open and the PC awake was counted, excluding intentionally deferred time (the parked-job recheck interval) · clears when a new run result appears"
+   ],
+   [
+    "기다리는 중 자동 보강 실행 30분+ 끊김 — 확인 필요할 수 있음",
+    "auto-enrich waiting with no run for 30+ min — may need a check"
+   ],
+   [
+    " (쉬는 중 — 알림 보류)",
+    " (resting — alert deferred)"
+   ],
+   [
+    " (쉬는 중 — 알림 보류)",
+    " (resting — alert deferred)"
+   ],
+   [
+    " · 받을 때 바뀐 파일 ",
+    null
+   ],
+   [
+    "개",
+    " · "
+   ],
+   [
+    " · 받을 때 상태 확인 못 함",
+    " · state at delivery unchecked"
    ]
   ]
  }

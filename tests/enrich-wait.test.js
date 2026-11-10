@@ -88,6 +88,7 @@ console.log("[4] 1시간 + 실행 3번 → 경보 한 번(중복 없음) · 작�
 {
   const repo = mkRepo("c"), ws = path.join(os.tmpdir(), "enrwait_ws_c");
   writeStart(repo, ws, { reason: "queue-stale", since: new Date(Date.now() - 2 * HOUR).toISOString(), ws, mark: "none", sid: "s1", scope: "start", issued: false, alertId: "enrich-parked-x-" + ME.labelKeyOf(ws) + "-start-s1", waiting: true, runs: 2, lastAt: new Date().toISOString(), aliveSpans: [[0, HOUR]], foldedMs: 0, openWaitMs: HOUR });
+  EW.markTurnStart(ws, Date.now() - 1000); // [묶음 C §8-3] 진행 중인 구현 턴이 있으면 바로 경보(쉬는 중 미룸은 [4b])
   ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
   let s = startRec(repo, ws);
   ok(s.st === "ok" && s.rec.runs === 3 && s.rec.issued === true, "세 번째 기다림에서 1시간이 차 있으면 경보를 띄우고 '띄움' 기록");
@@ -102,6 +103,36 @@ console.log("[4] 1시간 + 실행 3번 → 경보 한 번(중복 없음) · 작�
   writeStart(repo2, ws2, { reason: "queue-stale", since: new Date().toISOString(), ws: ws2, mark: "none", sid: "s2", scope: "start", issued: false, alertId: "a2", waiting: true, runs: 9, lastAt: new Date().toISOString(), aliveSpans: [], foldedMs: 0, openWaitMs: HOUR - 1000 });
   ME.settleEnrichStop(repo2, { ws: ws2 }, { outcome: "noop", reason: "queue-stale" });
   ok(startRec(repo2, ws2).rec.issued === false && openParked(ws2).length === 0, "창이 열린 시간이 1시간 미만이면 실행이 많아도 경보 없음");
+}
+
+console.log("[4b] [묶음 C §8-3 · C-1] 쉬는 중(진행 중인 구현 턴 없음)이면 경보 대신 미룸 → 다음 구현 턴 시작 때 경보");
+{
+  const repo = mkRepo("r"), ws = path.join(os.tmpdir(), "enrwait_ws_rest");
+  const big = { reason: "queue-stale", since: new Date(Date.now() - 2 * HOUR).toISOString(), ws, mark: "none", sid: "r1", scope: "start", issued: false, alertId: "enrich-parked-r-" + ME.labelKeyOf(ws) + "-start-r1", waiting: true, runs: 2, lastAt: new Date().toISOString(), aliveSpans: [[0, HOUR]], foldedMs: 0, openWaitMs: HOUR };
+  writeStart(repo, ws, big);
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
+  let s = startRec(repo, ws);
+  ok(s.st === "ok" && s.rec.due === true && s.rec.issued === false && openParked(ws).length === 0, "쉬는 중=경보 없음 · 기록에 미룸(대시보드에만)");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
+  s = startRec(repo, ws);
+  ok(s.rec.due === true && s.rec.runs === 4 && openParked(ws).length === 0, "쉬는 동안 이어지는 기다림=미룸 그대로(경보가 쌓이지 않음)");
+  ok(ME.issueDueWait(repo, ws) === true && openParked(ws).length === 1 && startRec(repo, ws).rec.issued === true && !startRec(repo, ws).rec.due, "다음 구현 턴 시작(issueDueWait)=미뤄 둔 경보를 한 번 올림 · 미룸 지움");
+  ok(ME.issueDueWait(repo, ws) === false && openParked(ws).length === 1, "두 번째 부름=아무것도 안 함(한 번만)");
+  ME.settleEnrichStop(repo, { ws }, { outcome: "applied", reason: "" });
+  ok(startRec(repo, ws).st === "absent" && openParked(ws).length === 0, "풀리면 기록과 경보가 함께 닫힘");
+  // 미룬 채 풀리면 경보 없이 사라짐
+  const repoB = mkRepo("r2"), wsB = path.join(os.tmpdir(), "enrwait_ws_rest2");
+  writeStart(repoB, wsB, { ...big, ws: wsB, sid: "r2", alertId: "enrich-parked-r2-" + ME.labelKeyOf(wsB) + "-start-r2" });
+  ME.settleEnrichStop(repoB, { ws: wsB }, { outcome: "noop", reason: "queue-stale" });
+  ME.settleEnrichStop(repoB, { ws: wsB }, { outcome: "applied", reason: "" });
+  ok(startRec(repoB, wsB).st === "absent" && openParked(wsB).length === 0 && ME.issueDueWait(repoB, wsB) === false, "미룬 채 풀림=경보 없이 사라짐 · 다음 턴에도 올릴 것 없음");
+  // 쉬는 중 미룸 뒤 구현 턴이 진행 중일 때 다음 실행이 끝나면 그 자리에서 경보(훅을 놓쳐도)
+  const repoC = mkRepo("r3"), wsC = path.join(os.tmpdir(), "enrwait_ws_rest3");
+  writeStart(repoC, wsC, { ...big, ws: wsC, sid: "r3", alertId: "enrich-parked-r3-" + ME.labelKeyOf(wsC) + "-start-r3" });
+  ME.settleEnrichStop(repoC, { ws: wsC }, { outcome: "noop", reason: "queue-stale" });
+  EW.markTurnStart(wsC, Date.now() - 1000);
+  ME.settleEnrichStop(repoC, { ws: wsC }, { outcome: "noop", reason: "queue-stale" });
+  ok(openParked(wsC).length === 1 && startRec(repoC, wsC).rec.issued === true && !startRec(repoC, wsC).rec.due, "턴 진행 중 다음 기다림 실행=미뤄 둔 경보를 올림");
 }
 
 console.log("[5] 창 시계(tickEnrichAlive) — 실제 기록에 보탬");
@@ -147,6 +178,7 @@ console.log("[6b] 정리 조건 — 작업 단계 도달이 확인된 결과만(
 {
   const repo = mkRepo("e"), ws = path.join(os.tmpdir(), "enrwait_ws_e");
   writeStart(repo, ws, { reason: "queue-stale", since: new Date(Date.now() - 2 * HOUR).toISOString(), ws, mark: "none", sid: "s5", scope: "start", issued: false, alertId: "enrich-parked-y-" + ME.labelKeyOf(ws) + "-start-s5", waiting: true, runs: 2, lastAt: new Date().toISOString(), aliveSpans: [[0, HOUR]], foldedMs: 0, openWaitMs: HOUR });
+  EW.markTurnStart(ws, Date.now() - 1000); // [묶음 C] 진행 중인 턴=바로 경보
   ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "queue-stale" });
   ok(openParked(ws).length === 1, "승격된 기다림 경보 1건");
   ME.settleEnrichStop(repo, { ws }, { outcome: "noop", reason: "carry-write" });
@@ -253,7 +285,7 @@ console.log("[9] 화면 — 예정 판정·카드·0회인 이유·할 일 (빌�
 console.log("[9b] 목업 대조 고침(2026-11-09) — 기다림 줄을 제목+설명 줄로 · 기다림 뒤 지도 준비가 다시 돌았는지 · 원인 줄");
 {
   const ext = fs.readFileSync(path.join(ROOT, "out", "extension.js"), "utf8");
-  ok(ext.includes("wl9={ warn: en9.stop.issued===true, lines: [] };") && ext.includes("wb9.className=\"mpline\"; wb9.id=\"enrichWaitWarn\";") && ext.includes("wh9.textContent=msg; wb9.appendChild(wh9);"), "기다림=제목 한 줄 + 설명 줄 · 1시간 넘으면 노란 경고 상자");
+  ok(ext.includes("wl9={ warn: en9.stop.issued===true||en9.stop.due===true, lines: [] };") && ext.includes("wb9.className=\"mpline\"; wb9.id=\"enrichWaitWarn\";") && ext.includes("wh9.textContent=msg; wb9.appendChild(wh9);"), "기다림=제목 한 줄 + 설명 줄 · 1시간 넘으면 노란 경고 상자");
   ok(!ext.includes("+T(\" (지도 준비가 새 대기표를 써 주기를 기다려요)\"") && ext.includes("var why9=T(\"지도 준비가 새 대기표를 써 주기를 기다려요\""), "기다리는 대상은 제목 괄호가 아니라 설명 줄로");
   ok(ext.includes("기다림 뒤 지도 준비가 다시 돌았어요(") && ext.includes("지도 준비가 돌고 있어요(") && ext.includes("prep: enrichWaitPrepView(repo9, String(st9.since || \"\"))"), "기다림 뒤 지도 준비가 다시 돌았는지(돌고 있는지) — 화면 자료 배선");
   ok(ext.includes("if(d.mapPrep) wl9.lines.push(T(\"원인: 지도 준비가 멈춰 새 대기표를 못 써요"), "지도 준비가 멈췄으면 원인 줄(버튼은 위 '지도 준비 멈춤' 상자)");

@@ -71,6 +71,8 @@ const BRIDGE_SCRIPTS = [
   "enrich-calls.js", // 묶음 1: 호출 횟수·재시도 이력·인용 측정 요약(순수 계산) — 확장 카드가 require
   "enrich-wait.js", // [AUTO-LIVENESS] 자동 보강 기다림 감시(기다림 판정·구간 합치기·턴 기록) — map-enrich.js·확장·훅이 require
   "scout-auto.js", // [AUTO-LIVENESS §5] 정찰 자동 실행(턴 시작 지문·정찰 먼저 판정·백그라운드 정찰·결과 받기·건너뛰기) — codex-bridge·훅 3곳이 require
+  "enrich-stall.js", // [묶음 C §8-2] 자동 보강 실행 멈춤 감시(시작했는데 안 끝남·끝나지 못한 실행 연속·기다리는 중 실행 끊김)·쉬는 중 알림 미룸 — map-enrich·확장·질문 훅이 씀
+  "scout-basis.js", // [묶음 C §8-4] 정찰 결과의 기준 상태(수집기 기준과 지금 비교 · 변경 내용의 파일 이름) — scope-package·scout-auto 가 씀
   "enrich-excerpt-cfg.js", // 묶음 3: 발췌 범위 옵션(프리셋·기본값·정규화·계약 뷰) — 실행기·프롬프트·확장 카드가 require
   "evidence-challenge.js", // 근거 재확인(증분 4): codex-bridge가 발송·판정에 require — 누락 시 설치본 로드 불능
   "citation-check.js", // [HARNESS-STRUCTURE-2026-09-11 §B1] 인용 대조(순수 계층) — codex-bridge flagEvidence·evidenceInfoLine이 require(try/catch라 누락 시 조용히 비활성 — 배포 편입 필수)

@@ -22,7 +22,7 @@
  */
 const PROVIDER_LABEL = { self: "claude", economy: "deepseek", precision: "codex" };
 const ANSWER_STAGES = ["response", "validation", "conversion"];
-const FAILURE_CODES_CLOSED = ["process-failed", "empty-output", "parse-invalid", "schema-invalid", "evidence-mismatch", "evidence-unreadable", "evidence-outside-excerpt", "convert-invalid"]; // map-enrich FAILURE_CODES 와 동형(strict 장부가 이미 이 열거만 승인)
+const FAILURE_CODES_CLOSED = ["process-failed", "call-timeout", "empty-output", "parse-invalid", "schema-invalid", "evidence-mismatch", "evidence-unreadable", "evidence-outside-excerpt", "convert-invalid"]; // map-enrich FAILURE_CODES 와 동형(strict 장부가 이미 이 열거만 승인)
 // 실행기(map-enrich.js)의 자동 재시도 대상 사유와 동형이어야 한다 — tests/enrich-calls.test.js 가 소스 대조로 잠근다.
 const AUTO_RETRY_REASONS = ["precision-failed", "economy-failed", "both-failed"];
 // 사람 없이 이어지는 호출 규칙(소스가 그대로일 때 · 절대 상한 아님 — 호출 중 편집이 반복되면 source-changed 자기치유가 다시 부른다):

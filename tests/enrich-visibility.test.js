@@ -124,18 +124,20 @@ console.log("[3-1a] 첫 경보를 확인해도, 자동 재시도가 또 실패�
   ok(ME.readEnrichJob(ws).job.phase === "parked", "상태는 보류로 유지");
 }
 
-console.log("[3-1d] 허용 단계 전수 — 답이 도착해 거부된 단계는 모두 자동 1회(call만 제외)");
+console.log("[3-1d] 허용 단계 전수 — 답이 도착해 거부된 단계는 모두 자동 1회(call 은 시간 초과만 — 묶음 C)");
 {
   // 단계 열거가 늘어나도 이 반례가 누락을 잡는다(확인 검증 blocker: conversion이 빠져 있었다)
   const me = fs.readFileSync(path.join(ROOT, "bridge", "map-enrich.js"), "utf8");
   const stages = /const FAILURE_STAGES = \[([^\]]+)\]/.exec(me);
   ok(!!stages, "실패 단계 열거 추출");
   const all = stages[1].split(",").map((x) => x.trim().replace(/"/g, ""));
-  const allowed = /const answerRejected = !!lastAtt && \[([^\]]+)\]/.exec(me);
-  ok(!!allowed, "자동 재시도 허용 단계 추출");
+  // [묶음 C §8-5] 허용 단계 목록은 실행기 판정 함수 autoRetryAttempt 안으로 옮겨 감(실행기 자동 재시도가 그 함수를 씀 — 화면과 동형)
+  const allowed = /function autoRetryAttempt\(a\) \{[\s\S]*?if \(\[([^\]]+)\]\.includes\(st\)\) return true;/.exec(me);
+  ok(!!allowed && /const answerRejected = autoRetryAttempt\(lastAtt\);/.test(me), "자동 재시도 허용 단계 추출(실행기가 그 판정 함수를 씀)");
   const allow = allowed[1].split(",").map((x) => x.trim().replace(/"/g, ""));
   ok(all.filter((x) => x !== "call").every((x) => allow.includes(x)), "call을 뺀 모든 단계가 허용(답 도착 후 거부는 빠짐없이 재시도)");
-  ok(!allow.includes("call"), "call은 제외(답이 오지 않은 실패)");
+  ok(!allow.includes("call"), "call은 답 거부 단계 목록에서 제외(답이 오지 않은 실패)");
+  ok(ME.autoRetryAttempt({ failureStage: "call", failureCode: "call-timeout" }) === true && ME.autoRetryAttempt({ failureStage: "call", failureCode: "process-failed" }) === false, "[묶음 C C-7] call 은 시간 상한에 걸려 끊긴 경우(call-timeout)만 자동 1회 · 그 밖 호출 실패는 사람 몫");
   // 실제 conversion 거부 경로: 근거 파일이 사라져 재판독에 실패하면 conversion 단계로 거부된다.
   // 살아있는 코드 파일 1개를 함께 둔다 — 없으면 입력이 '답 원천 불가능'(input-doc-only)으로 정확히
   // 재진단돼 자동 재시도 자체가 안 걸린다(2026-08-04(2) 관문 — 그 경로는 p8-enrich-run [10]이 잠금).

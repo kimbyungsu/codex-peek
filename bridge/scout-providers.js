@@ -266,7 +266,11 @@ function runScout(repo, providerId, opts) {
     for (const t of CL.extractMapPatches(exSrc)) { n++; if (CL.appendLedgerEvent(repo, { ts: now, type: "proposed", sig: CL.ledgerSig(t), text: t, from: providerId + " 지도 " + now }) === false) anyFail = true; }
     ledgerNote = n === 0 ? "" : anyFail ? "failed" : "ok";
   } catch { ledgerNote = "failed"; }
-  return { ok: true, provider: providerId, map, usage, pkgChars: (preface + md).length, mapChars: exSrc.length, savedNote, saveErr, ledgerNote, stderrPass: sp, rawStdout: call.rawStdout != null ? call.rawStdout : null };
+  // [묶음 C §8-4 · C-4] 수집기가 만든 기준(기준 시각·커밋·기준 파일과 지문·변경 내용에 나온 파일)을 결과와 함께 — 정찰 작업 기록에 묶어 받을 때 '그 뒤 손댄 파일'을 센다(실행기는 따로 재지 않음)
+  const basis = pkg.meta && typeof pkg.meta.basisTs === "string" && Array.isArray(pkg.meta.diffFiles)
+    ? { basisTs: pkg.meta.basisTs, head: String(pkg.meta.head || ""), seeds: Array.isArray(pkg.seeds) ? pkg.seeds.map(String) : [], seedHashes: pkg.meta.seedHashes && typeof pkg.meta.seedHashes === "object" ? pkg.meta.seedHashes : {}, seedMissing: Array.isArray(pkg.meta.seedMissing) ? pkg.meta.seedMissing : [], diffFiles: pkg.meta.diffFiles }
+    : null;
+  return { ok: true, provider: providerId, map, usage, pkgChars: (preface + md).length, mapChars: exSrc.length, savedNote, saveErr, ledgerNote, stderrPass: sp, rawStdout: call.rawStdout != null ? call.rawStdout : null, basis };
 }
 
 module.exports = { PROVIDERS, runScout, SELF_DENY };

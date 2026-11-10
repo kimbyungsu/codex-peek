@@ -158,7 +158,16 @@ const JOB_KEYS = ["schema", "jobKey", "mapId", "authorityHash", "decisionContext
 const ATTEMPT_KEYS = ["attemptId", "provider", "consentGen", "phase", "startedAt", "excerptBase", "excerptCfg", "priorAttached", "sourceFp", "results", "cursor", "resolutions", "citation", "failReason", "failureStage", "failureCode", "failureFile", "failureDetail", "droppedItems", "sourceIdx", "parkedReason", "finishedAt", "excerptSent"]; // sourceIdx: results.items[k] 가 담당 응답의 몇 번째 항목이었는지(관문 제외로 압축된 배열의 원래 색인) // droppedItems: 1단계 관문에서 항목 단위로 제외된 항목(결정 D-2026-09-18-enrich-item-gate)
 // 단계와 코드는 닫힌 열거다(화면이 이 값만 보고 문구를 고른다 — 모르는 값은 화면이 '알 수 없음'으로 표시).
 const FAILURE_STAGES = ["call", "response", "validation", "conversion"];
-const FAILURE_CODES = ["process-failed", "empty-output", "parse-invalid", "schema-invalid", "evidence-mismatch", "evidence-unreadable", "evidence-outside-excerpt", "convert-invalid"]; // evidence-outside-excerpt=보낸 발췌 밖(또는 보내지 않은 파일) 인용(묶음 2 · D1)
+const FAILURE_CODES = ["process-failed", "call-timeout", "empty-output", "parse-invalid", "schema-invalid", "evidence-mismatch", "evidence-unreadable", "evidence-outside-excerpt", "convert-invalid"]; // evidence-outside-excerpt=보낸 발췌 밖(또는 보내지 않은 파일) 인용(묶음 2 · D1) · call-timeout=호출이 시간 상한에 걸려 끊김(묶음 C §8-5)
+// 자동 재시도 1회 대상인 마지막 시도인가(실행기 판정 — 화면 extension.ts enrichNextAuto·enrichHumanActionNeeded 와 같은 결론이어야 함 · 묶음 4 동형 계약):
+// ① 답이 도착한 뒤 거부된 단계(response·validation·conversion) ② [묶음 C §8-5 · C-7] 호출이 시간 상한에 걸려 끊긴 경우(call · call-timeout — 실행 결과의 시간 초과 표지로만 남음).
+// 그 밖의 호출 실패(실행 파일 없음·설정·연결 등 process-failed)는 다시 불러도 같은 환경 문제일 공산이 커 사람 몫 그대로.
+function autoRetryAttempt(a) {
+  if (!a) return false;
+  const st = String(a.failureStage || "");
+  if (["response", "validation", "conversion"].includes(st)) return true;
+  return st === "call" && a.failureCode === "call-timeout";
+}
 // 항목 제외 단계(닫힌 열거): shape=형태 · id=대상 미실존 · evidence=근거 인용 불일치/판독 불가 · cap=노드 상한
 const DROP_STAGES = ["shape", "id", "evidence", "cap", "convert"]; // convert=변환 단계(패치 형태·변환 시점 재실증) 결함
 // 재개 사건(닫힌 열거 — 묶음 1 '호출 횟수 표시', 계획 ENRICH-NEXT-AXES-PLAN §3): retryFrom 을 옮기는 다섯 경로가 같은 잠금 안에서
@@ -556,7 +565,8 @@ function readEnrichStopEx(repo, label, scope) {
   // 정상 기록은 필수 칸 형식이 모두 맞을 때만 — 그 밖은 손상(보존 대상 · 구현 검증 6판: 형식이 틀린 기록을 '정리됨'으로 보고 보존 없이 덮었다)
   const okShape = typeof o.reason === "string" && o.reason.length > 0 && typeof o.sid === "string" && o.sid.length > 0 && typeof o.mark === "string"
     && (o.issued === undefined || typeof o.issued === "boolean") && (o.scope === undefined || o.scope === "job" || o.scope === "start")
-    && (o.alertId === undefined || typeof o.alertId === "string") && (o.ws === undefined || typeof o.ws === "string") && (o.since === undefined || typeof o.since === "string");
+    && (o.alertId === undefined || typeof o.alertId === "string") && (o.ws === undefined || typeof o.ws === "string") && (o.since === undefined || typeof o.since === "string")
+    && (o.due === undefined || typeof o.due === "boolean"); // [묶음 C §8-3] 쉬는 중이라 경보를 미룸
   if (!okShape) return { st: "damaged" };
   const rec = toStopRec(o);
   return { st: "ok", rec };
@@ -573,6 +583,7 @@ function toStopRec(o) {
     rec.aliveSpans = Array.isArray(o.aliveSpans) ? o.aliveSpans.filter((x) => Array.isArray(x) && x.length === 2 && Number.isFinite(x[0]) && Number.isFinite(x[1])) : [];
     rec.foldedMs = Number.isFinite(o.foldedMs) ? o.foldedMs : 0;
     rec.openWaitMs = Number.isFinite(o.openWaitMs) ? o.openWaitMs : 0;
+    if (o.due === true) rec.due = true; // [묶음 C §8-3 · C-1] 1시간·3번이 찼지만 쉬는 중이라 경보를 미룸(대시보드에만) — 다음 구현 턴 시작 때 경보
   }
   return rec;
 }
@@ -638,6 +649,9 @@ function settleEnrichStop(repo, o, result, jobNow) {
     let cleared = clearEnrichStop(repo, own, { slots: parked ? ["start"] : ["start", "job"] });
     const cw = jr.st === "ok" && jr.job && jr.job.configWs ? String(jr.job.configWs) : "";
     if (!parked && cw && CL.normWs(cw) !== CL.normWs(own)) cleared = clearEnrichStop(repo, cw, { slots: ["job"] }) || cleared;
+    // [묶음 C ㄷ] 기다림을 정리한 뒤 이 작업 폴더의 실행 끊김 감시를 바로 다시 판정한다(감시 잠금 아래 — 시간은 보태지 않음): 정리하는 사이에 다른 처리가
+    // 옛 기다림으로 경보를 띄웠어도 그 처리 뒤에 줄 서서 닫는다(구현 검증 2회차 blocker — 다음 정기 처리까지 남지 않게)
+    try { require(path.join(__dirname, "enrich-stall.js")).tickStall(repo, own, NaN, Date.now()); } catch { /* 무해 — 다음 정기 처리가 닫음 */ }
     return cleared;
   } catch { return false; }
 }
@@ -647,6 +661,7 @@ function settleEnrichStopOff(repo, label, jobNow) {
   try {
     const lbl = String(label || "");
     if (!lbl) return false;
+    try { require(path.join(__dirname, "enrich-stall.js")).settleOff(repo, lbl); } catch { /* 무해 — [묶음 C] 실행 멈춤 감시 항목·경보도 함께 닫음 */ }
     return clearEnrichStop(repo, lbl, { guard: (slot) => {
       if (slot !== "job") return true;
       const jr = jobNow !== undefined ? jobNow : readEnrichJob(repo);
@@ -694,11 +709,31 @@ function recordEnrichWait(repo, o, result) {
         rec = { reason, since: nowIso, ws: wsLbl, mark: jobMarkOf(repo), sid, scope: "start", issued: false, alertId: "enrich-parked-" + repoKeyFor(repo) + "-" + labelKeyOf(wsLbl) + "-start-" + sid, waiting: true, runs: 1, lastAt: nowIso, aliveSpans: [], foldedMs: 0, openWaitMs: 0 };
       }
       if (!writeEnrichStop(repo, wsLbl, rec)) return "deferred";
-      if (EW.shouldPromote(rec)) return issueStopAlertLocked(repo, wsLbl, "start", rec, stallEvOf(wsLbl, rec)) ? "promoted" : "deferred";
+      if (EW.shouldPromote(rec)) {
+        // [묶음 C §8-3 · C-1] 쉬는 중(그 작업 폴더에 진행 중인 구현 턴 없음)이면 경보 대신 미룸 — 대시보드에만 보이고 다음 구현 턴 시작 때 경보(issueDueWait)
+        let rest9 = true; try { const t9 = EW.readTurn(wsLbl); rest9 = !(t9 && t9.start && !t9.end); } catch { rest9 = true; }
+        if (rest9) { if (!rec.due) writeEnrichStop(repo, wsLbl, { ...rec, due: true }); return "due"; }
+        return issueStopAlertLocked(repo, wsLbl, "start", { ...rec, due: false }, stallEvOf(wsLbl, rec)) ? "promoted" : "deferred";
+      }
       return rec.runs === 1 ? "started" : "continued";
     });
+    try { require(path.join(__dirname, "enrich-stall.js")).tickStall(repo, wsLbl, NaN, Date.now()); } catch { /* 무해 — 새 실행 결과로 ㄷ(실행 끊김) 감시를 바로 새로 잡음(시간은 보태지 않음) */ }
     return w.ok ? w.result : "deferred";
   } catch { return "deferred"; }
+}
+// [묶음 C §8-3 · C-1] 다음 구현 턴 시작 때(질문 훅 → enrich-stall issueDueAtTurnStart) 미뤄 둔 1시간 기다림 경보를 올린다(멈춤 기록 잠금 안 · 한 번만 규칙 그대로).
+function issueDueWait(repo, label) {
+  try {
+    const lbl = String(label || repo);
+    const pre = readEnrichStopEx(repo, lbl, "start");
+    if (pre.st !== "ok" || !pre.rec.waiting || !pre.rec.due || pre.rec.issued) return false; // 평소 비용=작은 파일 하나 읽기
+    const w = withStopLock(repo, lbl, () => {
+      const ex = readEnrichStopEx(repo, lbl, "start");
+      if (ex.st !== "ok" || !ex.rec.waiting || !ex.rec.due || ex.rec.issued || ex.rec.sid !== pre.rec.sid) return false;
+      return issueStopAlertLocked(repo, lbl, "start", { ...ex.rec, due: false }, stallEvOf(lbl, ex.rec));
+    });
+    return !!(w.ok && w.result);
+  } catch { return false; }
 }
 // 확장의 정기 처리(창이 열려 있을 때만 · 창마다)가 부른다: 이 창의 직전 처리(prevTick — 창 메모리)부터 지금까지 중 턴 진행 구간(cuts)을 뺀 조각을
 // 기다림 기록의 열린 구간 목록에 보태 합친다(구간 합치기라 여러 창이 같은 시간을 두 번 세지 않고, 처리 순서와 무관하게 빠짐없이 센다 — 설계 §3-3).
@@ -1853,6 +1888,7 @@ function runEnrich(repo, opts) {
       usage(jobKey, jobRunId) { return { repoKey: rKey, runId: p10RunId, jobKey: jobKey || null, jobRunId: jobRunId || null }; },
     };
     CL.appendMapAutomation({ schema: "map-automation-v1", event: "enrich-start", ts: new Date().toISOString(), repoKey: rKey, runId: p10RunId, jobKey: startJobRunId ? startJob.job.jobKey : null, jobRunId: startJobRunId, mapId: queue.mapId, mode: o.mode, trigger: p10.trigger });
+    try { require(path.join(__dirname, "enrich-stall.js")).noteRunStart(repo, p10RunId, String(o.ws || repo)); } catch { /* 무해 — [묶음 C ㄴ] 시작·끝 장부(앞 실행의 끝 기록이 없으면 '끝나지 못한 실행'으로 셈) */ }
     // 이전 프로세스가 verifier 호출 시작을 기록한 뒤 결과를 못 남기고 죽은 경우 자동 재호출하지 않는다.
     const dr9 = recoverDeferredCalls(repo);
     let result;
@@ -1871,6 +1907,7 @@ function runEnrich(repo, opts) {
     }
     settleEnrichStop(repo, o, result); // [PERF-UI-RULES-FIXES §5 (나)] 멈춤이 풀렸으면 멈춤 상태·미확인 멈춤 경보를 함께 닫는다
     appendP10Terminals(repo, p10, result);
+    try { require(path.join(__dirname, "enrich-stall.js")).noteRunEnd(repo, p10RunId); } catch { /* 무해 — [묶음 C ㄱ·ㄴ] 정상 끝(끝나지 못한 실행 수 0 · 이 실행의 '안 끝남' 감시 닫음) */ }
     return result;
   } finally {
     acq9.release(); // HELD_RUN_LOCKS 정리 포함(자기 토큰 확인 후 해제 — 종전과 동일 규칙)
@@ -2161,7 +2198,8 @@ function runEnrichLocked(repo, o, env) {
       const lastAtt = Array.isArray(j.attempts) && j.attempts.length ? j.attempts[j.attempts.length - 1] : null;
       // 답이 도착한 뒤 거부된 단계 전부: response(형식)·validation(근거 대조)·conversion(변환·근거
       // 재판독). call만 제외한다(확인 검증 blocker — conversion 누락으로 정작 그 경로가 재시도 밖이었다).
-      const answerRejected = !!lastAtt && ["response", "validation", "conversion"].includes(String(lastAtt.failureStage || ""));
+      // [묶음 C §8-5 · C-7] 시간 상한에 걸려 끊긴 호출(call-timeout)도 같은 한 번(autoRetryAttempt) — 다른 호출 실패는 그대로 사람 몫.
+      const answerRejected = autoRetryAttempt(lastAtt);
       if (AUTO_RETRY_REASONS.includes(String(j.parkedReason || "")) && answerRejected && !Number.isInteger(j.retryFrom)) {
         const wAr = fencedUpdateEnrichJob(repo, env.fence, (jj) => {
           if (!jj || jj.phase !== "parked" || Number.isInteger(jj.retryFrom)) return null; // 경합 시 한쪽만 성공
@@ -2407,7 +2445,7 @@ function runAttempt(repo, o, env, st, provider) {
     // 어댑터가 '답은 왔는데 형태가 아니다'로 알려주면 응답 단계, 그 밖은 호출 단계로 남긴다.
     const fx0 = call && call.failureKind === "result-invalid"
       ? { failureStage: "response", failureCode: "parse-invalid" }
-      : { failureStage: "call", failureCode: "process-failed" };
+      : { failureStage: "call", failureCode: call && call.failureKind === "call-timeout" ? "call-timeout" : "process-failed" }; // [묶음 C §8-5] 시간 초과는 따로(자동 재시도 1회 대상)
     // 소유 재검증을 '잠금 보유 중'(mutator 안)에서 수행(8차 ab-6 변형): 사전 fence~RMW 사이의 오탈취는
     // 새 소유자의 park(같은 job-lock 경유)와 직렬화되지 않아 덮어쓰기 창이 남는다. 잠금 안 재검증이면
     // park가 선행한 경우 반드시 상실이 관측되고(무기록 물러남), 잠금 중 획득만 된 경우의 기록은 아직
@@ -3107,6 +3145,6 @@ function cliMain(argv) {
   return r.outcome === "applied" || r.outcome === "settled" || r.outcome === "noop" ? 0 : r.outcome === "busy" ? 3 : 1;
 }
 
-module.exports = { slotOf, readEnrichStop, readEnrichStopEx, clearEnrichStop, recordEnrichWait, tickEnrichAlive, stallEvOf, closeEnrichAlerts, settleEnrichStop, settleEnrichStopOff, labelKeyOf, stopFileFor, notifyEnrichParked, staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, quoteInFile, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
+module.exports = { slotOf, readEnrichStop, readEnrichStopEx, clearEnrichStop, recordEnrichWait, issueDueWait, autoRetryAttempt, tickEnrichAlive, stallEvOf, closeEnrichAlerts, settleEnrichStop, settleEnrichStopOff, labelKeyOf, stopFileFor, notifyEnrichParked, staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, quoteInFile, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
 
 if (require.main === module) process.exit(cliMain(process.argv));

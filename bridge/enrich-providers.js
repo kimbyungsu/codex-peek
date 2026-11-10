@@ -291,6 +291,7 @@ const ENRICH_ADAPTERS = {
     const bridge = path.join(BR, "deepseek-bridge.js"); // 브릿지가 bounded repair(원격 1회)+usage(arm enrich) 기록
     const usageEnv = JSON.stringify({ ...(ctx.usageContext || {}), flow: "map-enrich" });
     const r = spawnSync(process.execPath, [bridge, "enrich"], { input: buildEnrichPrompt(ctx), encoding: "utf8", timeout: 6 * 60 * 1000, windowsHide: true, env: { ...process.env, CODEX_BRIDGE_USAGE_CONTEXT: usageEnv } });
+    if (r.error && r.error.code === "ETIMEDOUT") return { ok: false, failureKind: "call-timeout", detail: "timeout " + String(r.error.message || "") + " " + String(r.stderr || "").slice(-200) }; // [묶음 C §8-5] 시간 상한 만료 표지로만(종료 신호·출력 문구로 가르지 않음)
     if (r.error || r.status !== 0) return { ok: false, ...(String(r.stderr || "").includes("enrich-shape-fail") ? { failureKind: "result-invalid" } : {}), detail: ((r.error && r.error.message) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200) };
     return parseResult(r.stdout);
   },
@@ -309,6 +310,7 @@ const ENRICH_ADAPTERS = {
       let outTxt = "";
       try { outTxt = fs.readFileSync(outF, "utf8").trim(); } catch { /* 실패 판정 */ }
       if (Number.isSafeInteger(r.pid) && r.pid > 0) recordCliUsage("codex", "map-enrich", callId, ctx.usageContext, prompt.length, outTxt.length);
+      if (r.error && r.error.code === "ETIMEDOUT") return { ok: false, failureKind: "call-timeout", detail: "timeout " + String(r.error.message || "") + " " + String(r.stderr || "").slice(-200) }; // [묶음 C §8-5] 시간 상한 만료 표지로만(종료 신호·출력 문구로 가르지 않음)
       if (r.error || r.status !== 0 || !outTxt) return { ok: false, detail: ((r.error && r.error.message) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200) };
       return parseResult(outTxt);
     } finally { try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch { /* 무해 */ } }

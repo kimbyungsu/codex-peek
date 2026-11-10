@@ -252,11 +252,13 @@ console.log("[4] 결과 받기 · 실패 · 2번 연속 · 실행기 상태 판�
 const mapText = "diff 요약\n\n① 직접 영향 후보\n\n- **[high] `a.js`** — 내보내는 값 변경\n- **[high] `src/b.ts`** — a.js 를 읽음\n\n② 간접 영향 후보\n\n- **[medium] `c.js`** — 참고\n";
 {
   const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  // 성공 결과에는 실제 정찰처럼 수집기 기준을 붙인다(기준 없는 새 작업은 '확인할 수 없어요'가 붙음 — [14])
+  const realBasis = () => { const c = fs.readFileSync(path.join(r, "a.js")); return { basisTs: new Date(Date.now() + 1000).toISOString(), head: git(r, ["rev-parse", "HEAD"]).stdout.trim(), seeds: ["a.js"], seedHashes: { "a.js": require("crypto").createHash("sha1").update(c).digest("hex") }, seedMissing: [], diffFiles: ["a.js"] }; };
   const run = (ctx, scoutRes) => {
     SA.markTurnStart(r, ctx);
     fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n");
     const g = SA.gate(r, ctx, "stop", noSpawn);
-    SA.runJobFile(SA.jobFileFor(g.jobId), { runScout: () => scoutRes });
+    SA.runJobFile(SA.jobFileFor(g.jobId), { runScout: () => (scoutRes.ok ? { ...scoutRes, basis: realBasis() } : scoutRes) });
     return { g, w: SA.cmdWait(g.jobId) };
   };
   let ctx = newCtx("sess-w");
@@ -582,6 +584,58 @@ console.log("[13] 목업 대조 고침(2026-11-09) — 실패 사유를 말로 �
   ok(p1 && p1.seed === 1 && p1.commits === 1 && p1.files === 1 && p1.total === 3, "지도가 본 파일 1 · 새 커밋 1 · 작업 중인 파일 1 = 합계 3(지도가 본 파일은 작업 중 목록에서 두 번 세지 않음) — 실제: " + JSON.stringify(p1));
   ok(p1 && p1.total === p1.seed + p1.commits + p1.files, "합계=세 종류의 합");
   try { fs.rmSync(r9, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }
+}
+
+console.log("[14] [묶음 C §8-4] 받은 정찰 결과의 기준 상태 — 결과 앞줄 · 받을 때 바뀐 파일 수 · 같은 턴 검증 요청 한 줄(막지 않음)");
+{
+  const crypto = require("crypto");
+  const mk = (sid, changeAfter) => {
+    const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+    const ctx = newCtx(sid);
+    SA.markTurnStart(r, ctx);
+    fs.writeFileSync(path.join(r, "a.js"), "module.exports = 7;\n");
+    const g = SA.gate(r, ctx, "ask-start", { spawnJob: () => {} });
+    const head = git(r, ["rev-parse", "HEAD"]).stdout.trim();
+    const past = new Date(Date.now() - 10 * 60000); fs.utimesSync(path.join(r, "a.js"), past, past);
+    const basis = { basisTs: new Date(Date.now() - 5 * 60000).toISOString(), head, seeds: ["a.js"], seedHashes: { "a.js": crypto.createHash("sha1").update("module.exports = 7;\n").digest("hex") }, seedMissing: [], diffFiles: ["a.js"] };
+    const jf = SA.jobFileFor(g.jobId), j0 = JSON.parse(fs.readFileSync(jf, "utf8"));
+    fs.writeFileSync(jf, JSON.stringify({ ...j0, state: "succeeded", finishedAt: new Date().toISOString(), result: { highCount: 1, items: [{ path: "a.js", note: "메모" }], savedNote: "", ...(changeAfter === "unbound" ? {} : changeAfter === "null" ? { basis: null } : changeAfter === "nohead" ? { basis: { ...basis, head: "" } } : { basis }) } }));
+    if (changeAfter === true) { fs.writeFileSync(path.join(r, "a.js"), "module.exports = 8;\n"); fs.writeFileSync(path.join(r, "README.md"), "# 바뀜\n"); }
+    return { r, ctx, jobId: g.jobId };
+  };
+  const A = mk("sess-basis-a", true);
+  const wA = SA.cmdWait(A.jobId);
+  ok(wA.code === 0 && /^이 결과는 \d\d:\d\d에 모으기 시작한 자료로 만들었어요 — 그 뒤 손댄 코드·설정 파일 1개: a\.js \(검증은 그대로 진행돼요\)\n\[정찰 결과 · 참고용\]/.test(wA.out), "받을 때: 결과 앞줄에 '그 뒤 손댄 코드·설정 파일'(문서 README.md 는 세지 않음)");
+  ok(SA.readStats(A.r).recent[0].basisChanged === 1, "기록에 받을 때 바뀐 파일 수(대시보드 '받을 때 바뀐 파일 n개')");
+  const gA = SA.gate(A.r, A.ctx, "ask-start", { spawnJob: () => {} });
+  ok(gA.action === "pass" && /^\[정찰 기준\] 이번 턴 정찰 결과는 \d\d:\d\d에 모으기 시작한 자료로 만듦 — 그 뒤 손댄 코드·설정 파일 1개\(a\.js\)/.test(gA.note), "같은 턴 검증 요청: 통과(막지 않음) + '[정찰 기준]' 한 줄");
+  const B = mk("sess-basis-b", false);
+  const wB = SA.cmdWait(B.jobId);
+  ok(wB.code === 0 && /^\[정찰 결과 · 참고용\]/.test(wB.out) && SA.readStats(B.r).recent[0].basisChanged === 0 && SA.gate(B.r, B.ctx, "ask-start", { spawnJob: () => {} }).note === "", "그 뒤 손댄 코드 없음=앞줄 없음 · 수 0 · 검증 요청 줄 없음");
+  const C = mk("sess-basis-c", "unbound");
+  const wC = SA.cmdWait(C.jobId);
+  ok(wC.code === 0 && /^\[정찰 결과 · 참고용\]/.test(wC.out) && SA.readStats(C.r).recent[0].basisChanged === undefined && !SA.readStats(C.r).recent[0].basisUnknown, "기준을 묶지 않은 옛 작업=표시 없이 지금처럼");
+  // 새 작업인데 수집기가 기준을 못 남김(basis:null) · 기준 모양을 쓸 수 없음(기준 커밋 없음) — 옛 작업처럼 숨기지 않고 '확인할 수 없어요'(구현 검증 1회차 blocker)
+  for (const [sid, kind] of [["sess-basis-d", "null"], ["sess-basis-e", "nohead"]]) {
+    const D = mk(sid, kind);
+    const wD = SA.cmdWait(D.jobId);
+    ok(wD.code === 0 && /^이 결과의 자료를 모은 상태를 확인할 수 없어요\(비교 실패\) — 검증은 그대로 진행돼요\.\n\[정찰 결과 · 참고용\]/.test(wD.out) && SA.readStats(D.r).recent[0].basisUnknown === true, "새 작업의 기준 " + (kind === "null" ? "수집 실패" : "모양 불량") + "=결과 앞줄 '확인할 수 없어요' · 기록 basisUnknown");
+    const gD = SA.gate(D.r, D.ctx, "ask-start", { spawnJob: () => {} });
+    ok(gD.action === "pass" && /^\[정찰 기준\] 이번 턴 정찰 결과의 자료를 모은 상태를 확인할 수 없음/.test(gD.note), "같은 턴 검증 요청: 통과(막지 않음) + '확인할 수 없음' 한 줄");
+  }
+  // 실행기는 기준이 없어도 칸을 남김(basis:null) — 옛 작업(칸 없음)과 구별
+  {
+    const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+    const ctx = newCtx("sess-basis-run");
+    SA.markTurnStart(r, ctx);
+    fs.writeFileSync(path.join(r, "a.js"), "module.exports = 9;\n");
+    const g = SA.gate(r, ctx, "ask-start", { spawnJob: () => {} });
+    SA.runJobFile(SA.jobFileFor(g.jobId), { runScout: () => ({ ok: true, map: "지도", rawStdout: "", savedNote: "", pkgChars: 1, mapChars: 1 }) });
+    const jr = JSON.parse(fs.readFileSync(SA.jobFileFor(g.jobId), "utf8"));
+    ok(jr.state === "succeeded" && Object.prototype.hasOwnProperty.call(jr.result, "basis") && jr.result.basis === null, "실행기: 기준 없음도 basis:null 로 남김");
+  }
+  const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
+  ok(/r\.basisChanged>0\?T\(" · 받을 때 바뀐 파일 "\+r\.basisChanged\+"개"/.test(ext) && /basisChanged: r\.basisChanged/.test(ext), "대시보드 '최근 정찰 턴'에 '받을 때 바뀐 파일 n개'");
 }
 
 try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }

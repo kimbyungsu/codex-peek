@@ -69,6 +69,8 @@ const baseline = captureSeedBaseline(repo, seeds);
 const wtDiff = (git(["diff"]) || "") + "\n" + (git(["diff", "--cached"]) || "");
 const committedDiff = range.base ? git(["diff", range.base, "HEAD"]) : "";
 const raw = wtDiff + (committedDiff ? "\n" + committedDiff : "");
+// [묶음 C §8-4] 실제로 읽은 변경 내용에 이름이 나온 파일 — 목록을 정한 뒤·변경 내용을 읽기 전에 새로 고쳐진 파일까지(정찰 결과의 기준 비교 대상 · 로컬 작업 기록에만)
+let diffFiles = null; try { diffFiles = require(path.join(__dirname, "scout-basis.js")).diffFilesOf(raw); } catch { diffFiles = null; }
 const { text: diffText, excluded: sensitiveExcluded } = redactSensitiveDiff(raw);
 
 // 바뀐 식별자 → 저장소 역참조(git grep -l, tracked 한정) — seed 파일 자신은 제외
@@ -93,7 +95,7 @@ const logOut = git(["log", "--no-merges", "--first-parent", "--pretty=format:%H|
 const coChange = logOut ? suggest(parseGitLog(logOut), seeds) : null;
 
   const pkg = buildPackage({ repo, head, seeds, diffText, tokenHits, droppedTokens, coChange, ...collectCommon(repo), ledger: ledgerForPackage(repo, seeds), sensitiveExcluded, basisNote: range.note });
-  if (pkg && pkg.meta) Object.assign(pkg.meta, baseline, { seedRange: range.meta }); // 러너가 지도 메타로 그대로 저장(scoutMapStatus의 신선도 기준) · [E8] 씨앗 범위 기록
+  if (pkg && pkg.meta) Object.assign(pkg.meta, baseline, { seedRange: range.meta }, Array.isArray(diffFiles) ? { diffFiles } : {}); // 러너가 지도 메타로 그대로 저장(scoutMapStatus의 신선도 기준) · [E8] 씨앗 범위 기록 · [묶음 C] 변경 내용의 파일 이름
   if (pkg && pkg.meta && range.base && committedDiff === null) { pkg.meta.truncations.push("직전 지도 이후 커밋된 변경의 diff 를 읽지 못함 — 작업트리 diff·씨앗 목록만"); pkg.meta.seedRange.committedDiff = "unreadable"; }
   return pkg;
 }

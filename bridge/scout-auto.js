@@ -245,7 +245,10 @@ function runJobFile(file, deps) {
   if (res && res.ok === true) {
     let hl = []; try { hl = CL.extractMapHighlights(res.rawStdout != null ? res.rawStdout : res.map, 30) || []; } catch { hl = []; }
     const items = hl.filter((x) => x && typeof x.path === "string").slice(0, 12).map((x) => ({ path: String(x.path), note: String(x.note || "").slice(0, 240) }));
-    CL.atomicWrite(file, JSON.stringify({ ...base, state: "succeeded", finishedAt: nowIso(), result: { highCount: hl.length, items, savedNote: String(res.savedNote || ""), pkgChars: Number(res.pkgChars) || 0, mapChars: Number(res.mapChars) || 0 } }));
+    // [묶음 C §8-4] 수집기가 만든 기준을 결과에 묶음(받을 때 '그 뒤 손댄 파일' 비교) — 수집기가 기준을 못 남겼어도(비-git·판독 실패) basis:null 로 칸을 남겨
+    // 기준 기능이 생기기 전의 옛 작업(칸 없음 — 표시 없음)과 구별한다(null=확인할 수 없어요 · 구현 검증 1회차 blocker)
+    const basis = res.basis && typeof res.basis === "object" ? res.basis : null;
+    CL.atomicWrite(file, JSON.stringify({ ...base, state: "succeeded", finishedAt: nowIso(), result: { highCount: hl.length, items, savedNote: String(res.savedNote || ""), pkgChars: Number(res.pkgChars) || 0, mapChars: Number(res.mapChars) || 0, basis } }));
     return true;
   }
   const er = res && res.error ? res.error : { key: "call-failed", detail: "" };
@@ -343,10 +346,35 @@ function gate(ws, ctx, where, deps) {
   }
   return { action: "hold", text: head + holdTail(where, holds), jobId: j2.id };
 }
-// 검증 요청에 실을 한 줄(건너뜀 사유·결과 없음 사정) — 결과를 받은 턴은 기존 지도 동봉이 맡으므로 빈 문자열.
+// [묶음 C §8-4 · C-4] 받은 정찰 결과가 어느 상태의 자료로 만들어졌나 — 수집기 기준(결과에 묶인 basis)과 지금을 비교해 그 뒤 손댄 코드·설정 파일을 센다.
+// 반환 { st:"ok", files, at } | { st:"unknown", at }(비교 실패·수집기가 기준을 못 남김 — 추측하지 않음) | { st:"unbound" }(기준 칸이 없는 옛 작업 — 표시 없음)
+function basisDrift(job) {
+  const res = job && job.result && typeof job.result === "object" ? job.result : null;
+  if (!res || !Object.prototype.hasOwnProperty.call(res, "basis")) return { st: "unbound" }; // 기준 기능 전의 옛 작업
+  const b = res.basis;
+  if (!b || typeof b !== "object") return { st: "unknown", at: null }; // 새 작업인데 수집기가 기준·이름 목록을 못 남김(비-git·판독 실패)
+  let r; try { r = require(path.join(__dirname, "scout-basis.js")).changedSinceBasis(job.target, b); } catch { r = { st: "unknown" }; }
+  if (r.st === "ok") r = { st: "ok", files: codeChanges(r.files) };
+  else r = { st: "unknown" }; // 기준이 있는데 모양이 쓸 수 없음(기준 커밋 없음 등)도 '확인할 수 없어요' — '그대로'로 숨기지 않음
+  return { ...r, at: typeof b.basisTs === "string" ? b.basisTs : null };
+}
+const hmOf = (iso) => { const t = new Date(String(iso || "")); return isNaN(t.getTime()) ? "?" : String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0"); };
+// 구현 담당에게 주는 결과 앞줄(where="result") · 같은 턴 검증 요청 줄(where="verify") — 손댄 파일이 없으면 빈 문자열(검증은 막지 않음)
+function basisLine(d, where) {
+  if (!d || d.st === "unbound" || (d.st === "ok" && !d.files.length)) return "";
+  if (d.st !== "ok") return where === "verify"
+    ? T("[정찰 기준] 이번 턴 정찰 결과의 자료를 모은 상태를 확인할 수 없음(비교 실패) — 참고용 그대로.", "[Scout basis] Could not check the state this turn's scout result was collected from (comparison failed) — still advisory.")
+    : T("이 결과의 자료를 모은 상태를 확인할 수 없어요(비교 실패) — 검증은 그대로 진행돼요.", "Could not check the state this result's material was collected from (comparison failed) — verification proceeds as usual.");
+  const hm = hmOf(d.at), n = d.files.length, list = changedList(d.files);
+  return where === "verify"
+    ? T("[정찰 기준] 이번 턴 정찰 결과는 " + hm + "에 모으기 시작한 자료로 만듦 — 그 뒤 손댄 코드·설정 파일 " + n + "개(" + list + ")", "[Scout basis] This turn's scout result was built from material collected starting " + hm + " — " + n + " code/config file(s) touched since (" + list + ")")
+    : T("이 결과는 " + hm + "에 모으기 시작한 자료로 만들었어요 — 그 뒤 손댄 코드·설정 파일 " + n + "개: " + list + " (검증은 그대로 진행돼요)", "This result was built from material collected starting " + hm + " — " + n + " code/config file(s) touched since: " + list + " (verification proceeds as usual)");
+}
+// 검증 요청에 실을 한 줄(건너뜀 사유·결과 없음 사정 · [묶음 C] 받은 결과의 자료 기준 뒤 손댄 파일) — 결과를 받았고 그 뒤 손댄 코드가 없으면 빈 문자열.
 function stageNote(turn) {
   const s = turn && turn.stage;
-  if (!s || s.by === "delivered") return "";
+  if (!s) return "";
+  if (s.by === "delivered") { if (!s.jobId) return ""; try { return basisLine(basisDrift(jobView(readJob(String(s.jobId)))), "verify"); } catch { return ""; } }
   if (s.by === "cap" && turn.jobId && wasDelivered(turn.target, turn.jobId)) return ""; // 상한 뒤 늦게 받은 결과 — '받지 않음' 안내를 붙이지 않음(구현 검증 2회차 보완)
   const at = String(s.at || "").replace("T", " ").slice(0, 16);
   if (s.by === "skip") return T("[정찰 건너뜀] 이번 턴은 코드가 바뀌었지만 구현 담당이 정찰을 건너뛰었습니다 — 사유: \"" + String(s.reason || "") + "\"(" + at + " UTC). 정찰 결과 없이 검증합니다 — 사유가 실제 변경과 맞는지도 봐 주세요.",
@@ -424,8 +452,11 @@ function cmdWait(id) {
     // 상한·실패로 이미 닫혔거나 다음 턴에 받아도 '구현 담당이 결과를 받음'이므로 연속 결과 없음을 0으로(구현 검증 1·2회차 f-c23f1aec)
     const cl = closeStage(ctx, "delivered", { arm: j.arm, jobId: j.id, highCount: hc }, { noRecord: true });
     const late = !cl.ok && !(cl.turn && cl.turn.stage && cl.turn.stage.by === "delivered" && cl.turn.stage.jobId === j.id);
-    try { recordDelivered(j.target, { ts: nowIso(), kind: "delivered", arm: j.arm, jobId: j.id, highCount: hc, ...(late ? { late: true } : {}) }); } catch { /* 기록 실패=다시 받으면 같은 자리에서 다시 셈 */ }
-    return { code: 0, out: resultText(j, cl.ok) };
+    const bd = basisDrift(j); // [묶음 C §8-4] 받을 때 — 자료를 모으기 시작한 뒤 손댄 코드·설정 파일(표시만)
+    const bdRec = bd.st === "ok" ? { basisChanged: bd.files.length } : bd.st === "unknown" ? { basisUnknown: true } : {};
+    try { recordDelivered(j.target, { ts: nowIso(), kind: "delivered", arm: j.arm, jobId: j.id, highCount: hc, ...bdRec, ...(late ? { late: true } : {}) }); } catch { /* 기록 실패=다시 받으면 같은 자리에서 다시 셈 */ }
+    const bl = basisLine(bd, "result");
+    return { code: 0, out: (bl ? bl + "\n" : "") + resultText(j, cl.ok) };
   }
   if (j.state === "failed") {
     const why = String((j.error && j.error.key) || "failed");
