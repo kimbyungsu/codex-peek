@@ -53,7 +53,7 @@ export function trailMatchesActual(trail: EffortTrail, actual: { model: string; 
   return !!actual && !!trail.last && trail.last.model === actual.model && trail.last.ts === actual.ts;
 }
 
-const PERSISTED = new Set(["low", "medium", "high", "xhigh"]); // 설정 파일에 저장할 수 있는 값(max 는 세션 한정 — 넣어도 무시됨, 실측)
+export const PERSISTED = new Set(["low", "medium", "high", "xhigh"]); // 설정 파일에 저장할 수 있는 값(max 는 세션 한정 — 넣어도 무시됨, 실측)
 export const normModelKey = (m: string): string => String(m || "").trim().toLowerCase().replace(/\[[^\]]*\]$/, "");
 
 export type SettingsLayer = { state: "absent" | "read" | "unreadable"; json: any };
@@ -157,13 +157,13 @@ export function shouldPinChoice(settingsMtimeMs: number, focusStartMs: number | 
 }
 
 // 원문 서식(줄 끝·끝 줄바꿈·BOM·들여쓰기)을 지키며 다시 쓴다. 다른 항목(권한 등)은 건드리지 않는다.
-function renderLike(raw: string | null, obj: any): string {
+export function renderLike(raw: string | null, obj: any): string {
   const src = raw || "";
   const eol = src.includes("\r\n") ? "\r\n" : "\n";
   const bom = src.charCodeAt(0) === 0xfeff ? "﻿" : "";
   return bom + JSON.stringify(obj, null, 2).replace(/\n/g, eol) + (raw === null || /\n$/.test(src) ? eol : "");
 }
-function parseProjectFile(raw: string | null): any | null {
+export function parseProjectFile(raw: string | null): any | null {
   if (raw === null) return {};
   try {
     const j = JSON.parse(raw.replace(/^﻿/, ""));
@@ -233,8 +233,10 @@ export function projectPinGitGuard(ws: string, run?: (args: string[]) => { statu
 }
 
 // 기록 = 하네스가 프로젝트 파일에 적은 칸 목록. 값은 두지 않는다 — 값은 늘 파일에서 읽으므로 기록과 파일의 값이 어긋날 일이 없다(쓰는 도중 꺼져도 표시·풀기 유지).
-export type PinRecord = { model?: boolean; efforts: string[]; ts: number; error?: string };
-function readRaw(file: string): { raw: string | null } | null {
+// released = 사용자가 대시보드에서 '풀기'를 누른 폴더 — 자동 기억(src/cc-remember.ts)이 다시 적지 않는다(직접 고른 값은 그대로 고정 · 표식 유지 · D-2026-11-11-cc-remember 구현 검증 1회차 f-77b616e1)
+// picks = 칸별로 사용자가 고른 시각(강도 'e:<모델 키>' · 모델 'model' · 풀기 '*' = 모든 칸) — 늦게 옮겨지는 옛 선택이 더 늦은 선택·풀기를 덮지 않게(D-2026-11-11-cc-remember · 구현 검증 f-6d10e2a8)
+export type PinRecord = { model?: boolean; efforts: string[]; ts: number; error?: string; released?: boolean; picks?: Record<string, number> };
+export function readRaw(file: string): { raw: string | null } | null {
   try { return { raw: fs.readFileSync(file, "utf8") }; } catch (e: any) { return e && e.code === "ENOENT" ? { raw: null } : null; }
 }
 // 교체: 시간이 걸리는 임시 파일 쓰기를 먼저 끝내고, 교체 바로 전에 다시 읽어 합칠 때 본 내용과 같을 때만 바꾼다.
@@ -289,6 +291,8 @@ export function plannedPinRecord(rec: PinRecord | undefined, change: ChoiceChang
   for (const k of Object.keys(change.efforts)) efforts.add(k);
   const out: PinRecord = { efforts: [...efforts], ts: nowMs };
   if ((rec && rec.model) || change.model !== undefined) out.model = true;
+  if (rec && rec.released) out.released = true;
+  if (rec && rec.picks) out.picks = { ...rec.picks };
   return out;
 }
 // 쓰기 뒤 기록 — 성공이면 지운 칸을 빼고 오류를 지운다. 실패면 이전 칸 그대로 두고 이유만 남긴다.
@@ -302,6 +306,8 @@ export function nextPinRecord(rec: PinRecord | undefined, change: ChoiceChange, 
   } else out.error = result.why || "unknown";
   out.efforts = [...efforts];
   if (model) out.model = true;
+  if (rec && rec.released) out.released = true;
+  if (rec && rec.picks) out.picks = { ...rec.picks };
   return out;
 }
 // 화면 표시용 — 하네스가 적은 칸의 지금 값(파일이 정본)

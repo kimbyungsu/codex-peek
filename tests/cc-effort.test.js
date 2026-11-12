@@ -5,6 +5,7 @@ const path = require("path");
 const cp = require("child_process");
 const ROOT = path.join(__dirname, "..");
 const M = require(path.join(ROOT, "out", "cc-effort.js"));
+const R = require(path.join(ROOT, "out", "cc-remember.js")); // [D-2026-11-11-cc-remember] 직접 선택·풀기의 순서 판단(f-6d10e2a8)
 const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8").replace(/\r\n?/g, "\n");
 const outSrc = fs.readFileSync(path.join(ROOT, "out", "extension.js"), "utf8").replace(/\r\n?/g, "\n");
 let pass = 0, fail = 0;
@@ -224,6 +225,8 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
   const atomicWrite = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); return true; };
   const setEffort = (opus, fable = "low", model = "opus") => fs.writeFileSync(settingsFile, JSON.stringify({ model, modelSettings: { "claude-opus-5-5": { effortLevel: opus }, "claude-fable-5-1": { effortLevel: fable } } }));
   const fails = { pinFile: false, crash: false };
+  const lockBusy = { v: false }; // [D-2026-11-11-cc-remember] 고정 기록 잠금을 다른 창이 쥔 상태 흉내
+  const notes = []; // [D-2026-11-11-cc-remember] 직접 고른 값을 옮겨 적은 뒤 상태 표시줄 안내
   const owner = { id: "" };
   const atomicWriteF = (f, t) => (fails.pinFile && f === pinFile ? false : atomicWrite(f, t));
   const readRecs = () => { try { return JSON.parse(fs.readFileSync(pinFile, "utf8")).byWorkspace; } catch { return {}; } };
@@ -232,12 +235,13 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
     const id = "w" + ++nextId;
     const picks = [];
     const st = { last: M.readClaudeChoices(JSON.parse(fs.readFileSync(settingsFile, "utf8"))), focus, lastPoll: 0 };
-    const body = new Function("readSettingsLayer", "readClaudeChoices", "diffClaudeChoices", "isSingleChoice", "shouldPinChoice", "applyProjectPin", "plannedPinRecord", "nextPinRecord", "claudeSettingsFile", "dashboardWorkspace", "isCcFocusOwner", "writeCcEffortPickFor", "ccPinEnabled", "readCcPinRecords", "atomicWrite", "normWs", "CC_PIN_FILE", "fs", "st", `
+    const body = new Function("readSettingsLayer", "readClaudeChoices", "diffClaudeChoices", "isSingleChoice", "shouldPinChoice", "applyProjectPin", "plannedPinRecord", "nextPinRecord", "claudeSettingsFile", "dashboardWorkspace", "isCcFocusOwner", "writeCcEffortPickFor", "ccPinEnabled", "readCcPinRecords", "atomicWrite", "normWs", "CC_PIN_FILE", "fs", "st", "noteCcPinned", "projectPinGitGuard", "withCcPinLock", "isStalePick", "stampPick", `
       let lastDriftSync = 1;
-      return () => { let lastSeenClaudeChoices = st.last; let lastPinPollMs = st.lastPoll; const focusStartMs = st.focus.start, focusEndMs = st.focus.end;
-        const f = ${seg.replace(/^function maybePinClaudeChoice\(\)/, "function ()").replace(/cc_effort_1\./g, "")};
-        const r = f(); st.last = lastSeenClaudeChoices; st.lastPoll = lastPinPollMs; return r; };`);
-    const run = body(M.readSettingsLayer, M.readClaudeChoices, M.diffClaudeChoices, M.isSingleChoice, M.shouldPinChoice, (w, c) => { if (fails.crash) throw new Error("강제 종료 흉내"); return M.applyProjectPin(w, c, undefined, () => ({ ok: true })); }, M.plannedPinRecord, M.nextPinRecord, () => settingsFile, () => ws, () => owner.id === id, (w, p) => picks.push(p), () => enabled, readRecs, atomicWriteF, normWs, pinFile, fs, st);
+      const CC_PIN_PENDING_MAX_MS = 60000;
+      return () => { let lastSeenClaudeChoices = st.last; let lastPinPollMs = st.lastPoll; let pendingCcPin = st.pending || null; const focusStartMs = st.focus.start, focusEndMs = st.focus.end;
+        const f = ${seg.replace(/^function maybePinClaudeChoice\(\)/, "function ()").replace(/cc_effort_1\.|cc_remember_1\./g, "")};
+        const r = f(); st.last = lastSeenClaudeChoices; st.lastPoll = lastPinPollMs; st.pending = pendingCcPin; return r; };`);
+    const run = body(M.readSettingsLayer, M.readClaudeChoices, M.diffClaudeChoices, M.isSingleChoice, M.shouldPinChoice, (w, c) => { if (fails.crash) throw new Error("강제 종료 흉내"); return M.applyProjectPin(w, c, undefined, () => ({ ok: true })); }, M.plannedPinRecord, M.nextPinRecord, () => settingsFile, () => ws, () => owner.id === id, (w, p) => picks.push(p), () => enabled, readRecs, atomicWriteF, normWs, pinFile, fs, st, (c) => notes.push(c), () => ({ ok: true }), (w, fn) => (lockBusy.v ? { ok: false } : { ok: true, result: fn() }), R.isStalePick, R.stampPick);
     return { run, picks, st, focusNow() { owner.id = id; } };
   };
   const pinned = (ws) => M.readSettingsLayer(M.projectLocalFile(ws));
@@ -373,6 +377,81 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
   const recZ = readRecs()[normWs(wsZ)];
   ok(M.pinnedItems(recZ, pinned(wsZ)).efforts["claude-opus-5-5"] === "medium" && M.pinnedItems(recZ, pinned(wsZ)).efforts["claude-fable-5-1"] === "high", "★재시작 뒤 다른 모델을 골라도 앞 고정값이 표시에 남음");
   ok(M.clearProjectPin(wsZ, recZ).ok && !pinned(wsZ).json.modelSettings, "★풀기로 전부 지울 수 있음");
+  // [D-2026-11-11-cc-remember · 구현 검증 f-0a72c9e5] 고정 기록 잠금을 다른 창이 쥐어 못 옮긴 선택 — 그 확인이 2.5초를 넘겨도(공백) 버리지 않고 다음 확인 때 옮김
+  const wsP = mkProj();
+  setEffort("high");
+  const P = mkWindow(wsP, { start: now - 60000, end: null });
+  P.focusNow(); P.run();
+  lockBusy.v = true;
+  setEffort("xhigh");
+  ok(P.run() === false && !fs.existsSync(M.projectLocalFile(wsP)) && P.st.pending && P.st.pending.change.efforts["claude-opus-5-5"] === "xhigh", "잠금을 못 잡으면 쓰지 않고 그 선택을 대기 칸에 둠");
+  P.st.lastPoll = Date.now() - 10000; // 잠금 대기·git 확인으로 확인 간격이 2.5초를 넘음(공백)
+  lockBusy.v = false;
+  ok(P.run() === true && pinned(wsP).json.modelSettings["claude-opus-5-5"].effortLevel === "xhigh" && readRecs()[normWs(wsP)].efforts.includes("claude-opus-5-5") && !P.st.pending, "★공백 판정과 무관하게 대기 칸의 선택을 먼저 옮김(프로젝트 파일·고정 기록)");
+  lockBusy.v = true;
+  setEffort("low");
+  P.run();
+  P.st.pending.ts = Date.now() - 61000; // 60초가 지난 대기
+  lockBusy.v = false;
+  ok(P.run() === false && pinned(wsP).json.modelSettings["claude-opus-5-5"].effortLevel === "xhigh" && !P.st.pending, "60초가 지난 대기 선택은 버림(그사이 다른 선택이 있었을 수 있음)");
+  // [구현 검증 f-6d10e2a8] 대기 중인 옛 선택이 그 뒤 끝난 직접 선택·풀기를 덮지 않음 — 시각은 사용자가 고른 시각(공용 파일이 바뀐 시각)
+  const refreshW = (W) => refresh(M.readSettingsLayer, M.readClaudeChoices, () => settingsFile, W.st); // 그 창이 포커스를 얻는 순간
+  const stampAt = (ms) => { const d = new Date(ms); fs.utimesSync(settingsFile, d, d); };
+  const opusOf = (w) => { const l = pinned(w); return l.state === "read" && l.json.modelSettings && l.json.modelSettings["claude-opus-5-5"] ? l.json.modelSettings["claude-opus-5-5"].effortLevel : undefined; };
+  // ① 같은 폴더 두 창: A 의 xhigh 가 대기 → B 가 medium 을 고르고 저장까지 끝냄 → A 로 돌아옴(검증 재현)
+  const wsQ = mkProj();
+  setEffort("high");
+  const QA = mkWindow(wsQ, { start: now - 60000, end: null }), QB = mkWindow(wsQ, { start: now - 60000, end: null });
+  QA.focusNow(); QA.run();
+  lockBusy.v = true;
+  setEffort("xhigh"); stampAt(Date.now() - 3000);
+  QA.run();
+  ok(QA.st.pending && QA.st.pending.change.efforts["claude-opus-5-5"] === "xhigh" && !fs.existsSync(M.projectLocalFile(wsQ)), "(전제) A 의 xhigh 가 대기");
+  lockBusy.v = false;
+  QB.focusNow(); refreshW(QB); QB.run();
+  setEffort("medium"); stampAt(Date.now() + 1000);
+  ok(QB.run() === true && opusOf(wsQ) === "medium", "(전제) B 의 medium 이 그 프로젝트에 저장됨");
+  const notesQ = notes.length;
+  QA.focusNow(); refreshW(QA);
+  QA.run();
+  ok(opusOf(wsQ) === "medium" && !QA.st.pending && notes.length === notesQ, "★A 로 돌아와도 대기 중이던 옛 xhigh 가 B 의 medium 을 덮지 않음(대기 버림 · '고정했어요' 안내도 없음)");
+  QA.run();
+  ok(opusOf(wsQ) === "medium" && readRecs()[normWs(wsQ)].efforts.includes("claude-opus-5-5"), "★다음 확인에서도 medium 그대로 · 고정 칸 유지");
+  // ② 대기 뒤 같은 폴더에서 '풀기'를 끝냄 → 대기 선택을 다시 고정하지 않음 · 그 뒤 새로 고르면 평소처럼 고정
+  const unpinSeg = pick(outSrc, "function unpinCcProject(");
+  ok(!!unpinSeg, "(전제) 산출물에서 풀기 함수 추출");
+  const unpin = new Function("withCcPinLock", "readCcPinRecords", "normWs", "clearProjectPin", "atomicWrite", "CC_PIN_FILE", "vscode", "tE", `let lastDriftSync = 1; return ${unpinSeg.replace(/^function unpinCcProject\(/, "function (").replace(/cc_effort_1\.|cc_remember_1\./g, "")};`)((w, fn) => (lockBusy.v ? { ok: false } : { ok: true, result: fn() }), readRecs, normWs, M.clearProjectPin, atomicWriteF, pinFile, { window: { showWarningMessage: () => undefined } }, (k) => k);
+  const wsR2 = mkProj();
+  setEffort("high");
+  const UA = mkWindow(wsR2, { start: now - 60000, end: null });
+  UA.focusNow(); UA.run();
+  setEffort("low"); stampAt(Date.now() - 5000);
+  ok(UA.run() === true && opusOf(wsR2) === "low", "(전제) 먼저 low 를 고정");
+  lockBusy.v = true;
+  setEffort("xhigh"); stampAt(Date.now() - 3000);
+  UA.run();
+  ok(UA.st.pending && UA.st.pending.change.efforts["claude-opus-5-5"] === "xhigh", "(전제) xhigh 가 대기");
+  lockBusy.v = false;
+  unpin(wsR2);
+  ok(opusOf(wsR2) === undefined && readRecs()[normWs(wsR2)].released === true, "(전제) 풀기 완료(프로젝트 파일에서 지움 · 풀어 둠 표식)");
+  UA.run();
+  ok(opusOf(wsR2) === undefined && !UA.st.pending && readRecs()[normWs(wsR2)].released === true && readRecs()[normWs(wsR2)].efforts.length === 0, "★풀기 뒤 대기 중이던 옛 선택을 다시 고정하지 않음");
+  setEffort("medium"); stampAt(Date.now() + 2000);
+  ok(UA.run() === true && opusOf(wsR2) === "medium", "★풀기 뒤 새로 고른 값은 평소처럼 고정(풀기 시각보다 늦음)");
+  // ③ 칸별: 대기는 Opus 강도 · 그사이 다른 창이 같은 폴더의 다른 모델 강도를 고름 → 대기 선택은 그대로 옮김(다른 칸)
+  const wsK = mkProj();
+  setEffort("high", "low");
+  const KA = mkWindow(wsK, { start: now - 60000, end: null }), KB = mkWindow(wsK, { start: now - 60000, end: null });
+  KA.focusNow(); KA.run();
+  lockBusy.v = true;
+  setEffort("xhigh", "low"); stampAt(Date.now() - 3000);
+  KA.run();
+  lockBusy.v = false;
+  KB.focusNow(); refreshW(KB); KB.run();
+  setEffort("xhigh", "medium"); stampAt(Date.now() + 1000);
+  KB.run();
+  KA.focusNow(); refreshW(KA);
+  ok(KA.run() === true && opusOf(wsK) === "xhigh" && pinned(wsK).json.modelSettings["claude-fable-5-1"].effortLevel === "medium" && !KA.st.pending, "★다른 칸의 늦은 선택은 대기 선택을 막지 않음(Opus xhigh · Fable medium 둘 다)");
 }
 
 console.log("[8] 배선");
