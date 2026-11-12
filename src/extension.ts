@@ -4777,7 +4777,7 @@ function unpinCcProject(ws: string): void {
     const r = clearProjectPin(ws, rec);
     if (!r.ok) return "fail";
     const at = Date.now();
-    recs[normWs(ws)] = { efforts: [], ts: at, released: true, picks: { "*": at } }; // [D-2026-11-11-cc-remember] 풀어 둔 폴더 — 자동 기억이 다시 적지 않음(f-77b616e1) · 이보다 먼저 고른 대기 선택은 다시 고정하지 않음('*' = 모든 칸 · f-6d10e2a8)
+    recs[normWs(ws)] = { efforts: [], ts: at, released: true, picks: { "*": at } }; // [D-2026-11-11-cc-remember] 풀어 둔 폴더 — 자동 기억이 다시 적지 않음(f-77b616e1) · 이보다 먼저 고른 대기 선택은 다시 고정하지 않음('*' = 모든 칸 · 시각은 프로젝트 파일의 풀기를 마친 뒤 · f-6d10e2a8)
     atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }));
     return "ok";
   });

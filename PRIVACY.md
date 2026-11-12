@@ -79,7 +79,7 @@
 | `sessions-meta.json` | 세션 숨김 표시 |
 | `codex-bin.txt`, `codex-home.txt` | 코덱스 실행 경로·홈 경로(자동 탐지 결과 기억). 못 찾으면 지웁니다. |
 | `claude-home.txt` | Claude 설정 폴더(`CLAUDE_CONFIG_DIR`/기본 `~/.claude`) 자동 탐지 결과 — `contract-inject` 훅이 받은 `transcript_path`에서 도출해 기록(확장이 env를 직접 못 보는 환경 대응). |
-| `cc-intent.json`, `cc-project-pin.json` | 이 창에서 고른 Claude 모델·강도 기록과, 프로젝트 파일에 옮겨 적은 값 기록(고정 풀기·표시용 · 풀어 둔 프로젝트 표식 · 칸마다 직접 고른 시각과 풀기를 누른 시각 — 늦게 옮겨지는 옛 선택이 더 늦은 선택·풀기를 덮지 않게). 여러 창이 이 기록을 고칠 때 잠깐 생기는 잠금 파일 `cc-project-pin.json.lock`(끝난 프로그램이 남긴 잠금은 지우지 않고 `….lock.quarantined.<무작위>`로 옮겨 둠) |
+| `cc-intent.json`, `cc-project-pin.json` | 이 창에서 고른 Claude 모델·강도 기록과, 프로젝트 파일에 옮겨 적은 값 기록(고정 풀기·표시용 · 풀어 둔 프로젝트 표식 · 칸마다 직접 고른 시각과 풀기를 마친 시각 — 늦게 옮겨지는 옛 선택이 더 늦은 선택·풀기를 덮지 않게). 여러 창이 이 기록을 고칠 때 잠깐 생기는 잠금 파일 `cc-project-pin.json.lock`(끝난 프로그램이 남긴 잠금은 지우지 않고 `….lock.quarantined.<무작위>`로 옮겨 둠) |
 | `onboard-dismissed` | 첫 안내를 닫았는지 표시(닫으면 생성, 다시 보기 누르면 삭제) |
 | `.bridge-deployed-by.json` | 확장이 브릿지 스크립트를 자동 배치했다는 표식(확장 버전) — 레포 설치기(install.js)로 설치하면 지워져 '수동 모드'로 표시 |
 | `codex-hooks-installed-by-extension` | 확장이 등록한 Codex 사용자 훅의 소유권 표식. JSON으로 **실제로 수정한 모든 `hooks.json` 절대경로**를 기록해 `$CODEX_HOME`이 바뀌어도 제거 때 옛 경로까지 안전하게 정리합니다. 여러 VS Code 창의 설치·제거는 옆의 `.lock` 파일로 직렬화합니다(짧게 생성됐다 작업 뒤 제거). 표식이 손상됐거나 훅 제거를 확인할 수 없으면 고아 명령 방지를 위해 브릿지 런타임을 지우지 않습니다. |
