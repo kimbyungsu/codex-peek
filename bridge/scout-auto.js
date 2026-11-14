@@ -24,6 +24,7 @@ const CL = require(path.join(__dirname, "contract-lib.js"));
 
 const DIR = path.join(CL.BRIDGE_DIR, "scout-auto");
 const JOBS_DIR = path.join(DIR, "jobs");
+const LIST_SEEDS_MAX = 2000;     // [§13-7] 작업 기록에 남기는 씨앗 경로 상한 — 넘으면 잘림 표시(listSeedsCut)를 남기고 '(목록 밖)' 꼬리표를 쓰지 않음
 const HOLD_CAP = 3;              // 같은 턴에서 검증 시작·턴 종료를 막는 최대 횟수 — 넘으면 '결과 못 받음'으로 단계를 끝내고 통과(무한 잠금 방지)
 const RECENT_KEEP = 20;          // 대상별 최근 기록 개수
 const JOB_RUN_MAX_MS = 15 * 60 * 1000; // 정찰 실행 상한(실행 함수 자체 상한 8분 + 꾸러미 수집 여유) — 넘으면 실패로 본다
@@ -248,7 +249,14 @@ function runJobFile(file, deps) {
     // [묶음 C §8-4] 수집기가 만든 기준을 결과에 묶음(받을 때 '그 뒤 손댄 파일' 비교) — 수집기가 기준을 못 남겼어도(비-git·판독 실패) basis:null 로 칸을 남겨
     // 기준 기능이 생기기 전의 옛 작업(칸 없음 — 표시 없음)과 구별한다(null=확인할 수 없어요 · 구현 검증 1회차 blocker)
     const basis = res.basis && typeof res.basis === "object" ? res.basis : null;
-    CL.atomicWrite(file, JSON.stringify({ ...base, state: "succeeded", finishedAt: nowIso(), result: { highCount: hl.length, items, savedNote: String(res.savedNote || ""), pkgChars: Number(res.pkgChars) || 0, mapChars: Number(res.mapChars) || 0, basis } }));
+    // [§13-7] 기계 후보 목록 경로(목록 줄 순서)와 정찰 판정 수 — 턴 끝 전달의 목록 대조 꼬리표·판정 요약 줄 재료(목록이 없던 실행은 칸 없음 — 1차 동작)
+    // 씨앗(listSeeds — 수집기 씨앗 그대로)은 꼬리표를 붙이지 않는 쪽 — 모르면 목록 대조를 쓰지 않는다(씨앗을 '목록 밖'으로 잘못 붙이지 않게).
+    // 씨앗이 상한(LIST_SEEDS_MAX)을 넘으면 잘렸다는 표시(listSeedsCut)를 남기고, 그때는 '(목록 밖)'을 붙이지 않는다(잘린 뒤쪽 씨앗을 목록 밖으로 오인 — 구현 검증 2회차)
+    const listPaths = Array.isArray(res.listPaths) && res.listPaths.length ? res.listPaths.slice(0, 50).map(String) : null;
+    const seeds0 = listPaths && Array.isArray(res.listSeeds) ? res.listSeeds : null;
+    const listSeeds = seeds0 ? seeds0.slice(0, LIST_SEEDS_MAX).map(String) : null;
+    const judge = validJudge(res.judge);
+    CL.atomicWrite(file, JSON.stringify({ ...base, state: "succeeded", finishedAt: nowIso(), result: { highCount: hl.length, items, savedNote: String(res.savedNote || ""), pkgChars: Number(res.pkgChars) || 0, mapChars: Number(res.mapChars) || 0, basis, ...(listPaths && listSeeds ? { listPaths, listSeeds, ...(seeds0.length > LIST_SEEDS_MAX ? { listSeedsCut: true } : {}) } : {}), ...(judge ? { judge } : {}) } }));
     return true;
   }
   const er = res && res.error ? res.error : { key: "call-failed", detail: "" };
@@ -421,40 +429,105 @@ function pathIn(note, p) {
 // (보통 번호 목록 '1.'·'1)' 은 cleanNote 가 이미 지움 — 숫자로 시작하는 다른 글을 꼬리표로 오인하지 않게).
 const OUT_OF_LIST_ONE = /\((?:목록 밖|not in list)\)/i;
 const OUT_OF_LIST_ALL = /\s*\((?:목록 밖|not in list)\)\s*/gi;
-function tagNote(n, p) {
+// tagFor(경로) — [§13-7] 목록 경로 대조로 정한 꼬리표('' = 붙이지 않음). 없으면(목록 기록이 없는 작업) 정찰이 쓴 표시를 옮기는 1차 동작.
+function tagNote(n, p, tagFor) {
   let s = String(n || ""), tag = "";
   // 번호 바로 뒤 '낱말 하나'가 이 항목의 경로와 통째로 같을 때만 — 앞부분만 같은 다른 경로(x.js.map 의 x.js)에 꼬리표를 붙여 경로를 깨뜨리지 않게(구현 검증 4회차)
   const m = /^#?(\d{1,3})\s+(\S+)(.*)$/.exec(s);
-  if (m && m[2].replace(/[.,;:]+$/, "") === p) { s = m[2] + m[3]; tag = T("(기계 후보 #" + m[1] + ")", "(machine candidate #" + m[1] + ")"); }
-  if (OUT_OF_LIST_ONE.test(s)) {
-    if (!tag) tag = T("(목록 밖)", "(not in list)");
-    s = s.replace(OUT_OF_LIST_ALL, " ").replace(/\s+/g, " ").trim();
+  const numbered = !!(m && m[2].replace(/[.,;:]+$/, "") === p);
+  if (numbered) s = m[2] + m[3];
+  const saidOut = OUT_OF_LIST_ONE.test(s);
+  if (saidOut) s = s.replace(OUT_OF_LIST_ALL, " ").replace(/\s+/g, " ").trim();
+  if (typeof tagFor === "function") {
+    try { tag = String(tagFor(p) || ""); } catch { tag = ""; }
+    if (!tag) return s;
+    // 목록 대조 꼬리표는 그 경로가 글에 나온 자리(경로 통째 경계) 바로 뒤에 — 한 줄에 경로가 여럿이면 경로마다 자기 자리에(구현 검증 2회차)
+    const at = insertTagAfter(s, p, tag);
+    return at !== null ? at : tag + " " + s;
   }
+  if (numbered) tag = T("(기계 후보 #" + m[1] + ")", "(machine candidate #" + m[1] + ")");
+  if (saidOut && !tag) tag = T("(목록 밖)", "(not in list)");
   if (!tag) return s;
   // 꼬리표를 경로 바로 뒤에 붙이는 것은 글이 '그 경로 통째'로 시작할 때만 — 앞부분만 같은 다른 경로(x.js.map 의 x.js) 안에 끼우지 않는다(구현 검증 5회차: 목록 밖 꼬리표도 같은 경계)
   const startsWithPath = s.startsWith(p) && (s.length === p.length || /[^A-Za-z0-9_./\\-]/.test(s[p.length]));
   return startsWithPath ? p + " " + tag + s.slice(p.length) : tag + " " + s;
 }
-function formatHighItems(items) {
-  const out = [], seen = new Set(), groups = new Map();
+// 글 s 안에서 경로 p 가 경로 통째로 나온 첫 자리(pathIn 과 같은 경계) 바로 뒤에 꼬리표를 끼운다 — 못 찾으면 null
+function insertTagAfter(s, p, tag) {
+  const esc = String(p).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp("(^|[^A-Za-z0-9_./\\\\-])(" + esc + ")(?=$|[^A-Za-z0-9_./\\\\-]|\\.(?=$|[^A-Za-z0-9_]))").exec(String(s || ""));
+  if (!m) return null;
+  const at = m.index + m[1].length + m[2].length;
+  return s.slice(0, at) + " " + tag + s.slice(at);
+}
+function formatHighItems(items, tagFor) {
+  const out = [], seen = new Map(), groups = new Map();
+  const tagOf = (p) => { if (typeof tagFor !== "function") return ""; try { return String(tagFor(p) || ""); } catch { return ""; } };
+  const withTag = (p) => { const t = tagOf(p); return t ? p + " " + t : p; };
   for (const x of Array.isArray(items) ? items : []) {
     const p = String((x && x.path) || ""); if (!p) continue;
     const n = cleanNote(x.note);
-    if (n && pathIn(n, p)) { if (!seen.has(n)) { seen.add(n); out.push({ k: n, line: "- " + tagNote(n, p) }); } continue; }
-    if (!n) { if (!seen.has(p)) { seen.add(p); out.push({ k: p, line: "- " + p }); } continue; }
+    if (n && pathIn(n, p)) {
+      if (!seen.has(n)) { const o = { k: n, line: "- " + tagNote(n, p, tagFor) }; seen.set(n, o); out.push(o); continue; }
+      // 같은 줄에서 나온 다음 경로 — 목록 대조가 있으면 그 경로 자리 바로 뒤에도 꼬리표(줄은 하나 그대로)
+      const o = seen.get(n), t = tagOf(p);
+      if (o && o.line && t) { const r2 = insertTagAfter(o.line.slice(2), p, t); if (r2 !== null) o.line = "- " + r2; }
+      continue;
+    }
+    if (!n) { if (!seen.has(p)) { const o = { k: p, line: "- " + withTag(p) }; seen.set(p, o); out.push(o); } continue; }
     if (!groups.has(n)) { const g = { k: n, paths: [] }; groups.set(n, g); out.push(g); }
     const g = groups.get(n); if (!g.paths.includes(p)) g.paths.push(p);
   }
-  return out.map((o) => o.line || ("- " + o.paths.join(" · ") + " — " + o.k));
+  return out.map((o) => o.line || ("- " + o.paths.map(withTag).join(" · ") + " — " + o.k));
+}
+// [§13-7] 정찰 판정 수 — 작업 기록·지도 메타에서 읽을 때 모양 확인(모두 0 이상 정수 · 합이 맞음). 아니면 null(요약 없음).
+function validJudge(j) {
+  if (!j || typeof j !== "object") return null;
+  const ks = ["listed", "confirmed", "dropped", "unjudged", "outOfList"];
+  if (!ks.every((k) => Number.isInteger(j[k]) && j[k] >= 0)) return null;
+  if (j.listed < 1 || j.confirmed + j.dropped + j.unjudged !== j.listed) return null;
+  const o = {}; for (const k of ks) o[k] = j[k]; return o;
+}
+function judgeSummary(j) {
+  const v = validJudge(j); if (!v) return "";
+  return T(" · 기계 후보 " + v.listed + "개 중 확인 " + v.confirmed + " · 뺌 " + v.dropped + " · 목록 밖 " + v.outOfList + (v.unjudged ? " · 판정 없음 " + v.unjudged : ""),
+    " · of " + v.listed + " machine candidates: check " + v.confirmed + " · dropped " + v.dropped + " · not in list " + v.outOfList + (v.unjudged ? " · unjudged " + v.unjudged : ""));
+}
+// [§13-7] 목록 경로 대조 꼬리표 — 목록에 있으면 '(기계 후보 #순번)'(목록 줄 순번 · 정찰이 쓴 번호가 아님) · 씨앗이면 없음 ·
+// 목록·씨앗이 아니고 저장소에 실제로 있는 파일이면 '(목록 밖)' · 그 밖(없는 경로·저장소 밖 모양)은 없음.
+// 폴더 없는 이름은 목록·씨앗 안에서 하나로만 풀릴 때 그 경로로 본다(판정 세기 judgeMachineList 와 같은 규칙). 목록 기록이 없으면 null(1차 동작).
+function listTagger(job) {
+  const r = (job && job.result) || {};
+  const list = Array.isArray(r.listPaths) ? r.listPaths.map(String).filter(Boolean) : [];
+  if (!list.length || !Array.isArray(r.listSeeds)) return null; // 씨앗을 모르면 대조하지 않음(씨앗 자신을 '목록 밖'으로 붙이지 않게)
+  const lk = (p) => String(p || "").replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+  const seeds = r.listSeeds.map(String);
+  const idx = new Map(); list.forEach((p, i) => { const k = lk(p); if (!idx.has(k)) idx.set(k, i + 1); });
+  const seedSet = new Set(seeds.map(lk));
+  const byBase = new Map();
+  for (const p of [...list, ...seeds]) { const k = lk(p), b = k.split("/").pop(); if (!byBase.has(b)) byBase.set(b, new Set()); byBase.get(b).add(k); }
+  const repo = job && typeof job.target === "string" ? job.target : "";
+  return (p) => {
+    let k = lk(p);
+    // 폴더 없는 이름의 '하나뿐' 판정은 씨앗 전체를 알 때만 — 씨앗이 잘렸으면 잘린 뒤쪽에 같은 이름이 있을 수 있어 이름만으로 후보를 확정하지 않는다
+    // (정확한 목록 경로의 번호는 그대로 · 구현 검증 3회차: 목록 lib/shared.ts · 2,001번째 씨앗 src/shared.ts · 답 'shared.ts' → 판정은 미정인데 꼬리표는 #1)
+    if (!k.includes("/") && r.listSeedsCut !== true) { const s = byBase.get(k); if (s && s.size === 1) k = [...s][0]; }
+    if (idx.has(k)) return T("(기계 후보 #" + idx.get(k) + ")", "(machine candidate #" + idx.get(k) + ")");
+    if (seedSet.has(k) || r.listSeedsCut === true) return ""; // 씨앗 목록이 잘렸으면 목록·씨앗 밖을 확정할 수 없음 — 목록 밖 꼬리표 없음
+    const rel = String(p || "").replace(/\\/g, "/").replace(/^\.\//, "");
+    if (!repo || !rel || /^[\/~]|:|(^|\/)\.\.(\/|$)/.test(rel)) return "";
+    try { return fs.statSync(path.join(repo, rel)).isFile() ? T("(목록 밖)", "(not in list)") : ""; } catch { return ""; }
+  };
 }
 function resultText(job, closedNow) {
   const r = job.result || {};
   const items = Array.isArray(r.items) ? r.items : [];
-  const lines = formatHighItems(items);
+  const lines = formatHighItems(items, listTagger(job));
   const label = (() => { try { const c = CL.loadContract(job.ws); return armLabel(job.ws, c, job.arm); } catch { return String(job.arm); } })();
   const more = (Number(r.highCount) || 0) > items.length ? T("(그 밖 " + (r.highCount - items.length) + "건은 전체 보고서에)", "(" + (r.highCount - items.length) + " more in the full report)") : "";
-  return T("[정찰 결과 · 참고용] " + label + " · 영향 높음 " + (Number(r.highCount) || 0) + "건\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + "함께 확인할 시험·문서·지도 연결 제안은 대시보드 영향지도의 최신 지도에 있습니다" + (r.savedNote ? "(파일: " + r.savedNote + ")" : "") + ". 이 결과의 내용으로는 아무것도 막지 않습니다." + (closedNow ? "\n이번 턴의 정찰 단계가 끝났습니다 — 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝낼 수 있습니다." : ""),
-    "[Scout result · advisory] " + label + " · " + (Number(r.highCount) || 0) + " high-impact item(s)\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + "Tests, docs and map-link suggestions to check are in the latest map on the dashboard's impact map" + (r.savedNote ? " (file: " + r.savedNote + ")" : "") + ". Nothing is blocked by this result's content." + (closedNow ? "\nThis turn's scout stage is closed — you can now request verification (if it is on) or finish the reply." : ""));
+  const js = judgeSummary(r.judge); // [§13-7 · 목업 8판 ④] 판정 요약 — 판정 기록이 없으면 빈 글(지금 그대로)
+  return T("[정찰 결과 · 참고용] " + label + " · 영향 높음 " + (Number(r.highCount) || 0) + "건" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + "함께 확인할 시험·문서·지도 연결 제안은 대시보드 영향지도의 최신 지도에 있습니다" + (r.savedNote ? "(파일: " + r.savedNote + ")" : "") + ". 이 결과의 내용으로는 아무것도 막지 않습니다." + (closedNow ? "\n이번 턴의 정찰 단계가 끝났습니다 — 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝낼 수 있습니다." : ""),
+    "[Scout result · advisory] " + label + " · " + (Number(r.highCount) || 0) + " high-impact item(s)" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + "Tests, docs and map-link suggestions to check are in the latest map on the dashboard's impact map" + (r.savedNote ? " (file: " + r.savedNote + ")" : "") + ". Nothing is blocked by this result's content." + (closedNow ? "\nThis turn's scout stage is closed — you can now request verification (if it is on) or finish the reply." : ""));
 }
 function cmdWait(id) {
   let j = jobView(readJob(id));
@@ -526,7 +599,7 @@ function cli(rest) {
   process.exitCode = r.code;
 }
 
-module.exports = { DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, cleanNote, pathIn, tagNote, formatHighItems, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
+module.exports = { DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, cleanNote, pathIn, tagNote, formatHighItems, validJudge, judgeSummary, listTagger, resultText, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
 
 if (require.main === module && process.argv[2] === "--run-job") {
   try { runJobFile(process.argv[3] || ""); } catch { /* 실행기 실패=작업 기록이 시간 상한으로 실패 판정 */ }

@@ -418,4 +418,76 @@ function machineCandidates(input) {
   };
 }
 
-module.exports = { parseGitLogStatus, newFileCoChange, machineCandidates, MACHINE_CAP, MACHINE_LINE_MAX, NEWCO_TOP, GENERATED_RE, splitSections, cutText, buildSelected, namesInChunks, isNameLike, fillEvenly, knownLinks, ledgerPairsOf, isChecksumList, unquoteGitPath, MARK_MAX, MIN_BODY, HUNK_MAX, DIGEST_MAX, NOTICE_MAX, KNOWN_LINES_MAX, KNOWN_CHARS_MAX, KNOWN_PARTNERS_MAX, _internal: { nameIndex, classify, markText, sectionPath } };
+// ── 저장소 밖 언급 줄 빼기(scripts/scope-pack-ab.js 에서 옮김 — 실험 채점·제품 판정 세기가 같은 규칙 하나를 쓴다 · §13-7) ──
+// 불변 규칙: 저장소 밖 위치를 언급한 줄은 그 줄의 어떤 경로도 세지 않는다 — 자유 글에서는 바깥 경로가 어디서 끝나는지(공백·점·괄호) 가를 수 없으므로
+// 끝을 추측하지 않고 줄째 뺀다(앞이든 뒤든 · 'a.ts (위치: C:\old src)' 같은 앞쪽 언급도). 뺀 줄은 removed 로 남겨 요약·확인에 쓴다.
+// 판정이 먼저다: 바깥 표시는 아무것도 지우지 않은 원문 줄에서 찾는다(실험 구현 검증 4회차 — 정규식 칸을 먼저 지우는 예외가 `/mnt/c/C++/src/` 같은 진짜 바깥 경로를 지워 표시를 가렸음).
+// 경로 주장이 아닌 링크 표시 글([표시]( · [표시][ — 주장은 목적지)은 표시가 없는 줄에서만, 판정 뒤에 지운다 — 지우기가 표시를 가릴 수 없다.
+// 정규식·주석·이스케이프는 지우지 않고 표시 기준으로 거른다: / 뒤가 따옴표·*·닫는 괄호·공백 등이면(`/"decision"/` `/* … */`) · \ 뒤가 한 글자 이스케이프면(`\n` `\s*` `\r\n`) 표시 아님.
+// 바깥 표시 = 드라이브 문자(C:\ C:/) · 주소(scheme://) · 홈(~/ ~사용자/) · 환경 변수로 시작($HOME/ ${HOME}/ %APPDATA%\ $env:USERPROFILE\)
+//            · 낱말 머리의 /(영문·한글 낱말 글자·. - \ / 바로 뒤가 아닐 때 — 콜론·괄호 뒤 포함 · / 다음이 영문·숫자 계열 2글자 이상이거나 1글자+구분자일 때 — /opt /c/Users · 문장의 '미종료)/ㄷ' '(1/2)' 는 아님) · 한글 바로 뒤의 여러 단계 절대 경로(경로/opt/x/) · 낱말 머리의 \(\\서버 또는 뒤에 2글자 이상) · .. 구획.
+// 표시 없는 바깥 경로는 저장소 경로와 구별할 수 없다(한계 — 그때도 정확히 같은 저장소 경로이거나 이름이 하나로 풀릴 때만 적중).
+const OUTSIDE_MARK = /(?<![A-Za-z0-9_])[A-Za-z]:[\\/]|(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9+.-]*:\/\/|(?<![A-Za-z0-9_])~[A-Za-z0-9_.-]*[\\/]|(?<![A-Za-z0-9_])[$%][{(]?[A-Za-z_][A-Za-z0-9_:]*[})%]?[\\/]|(?<![A-Za-z0-9_.가-힣\-\\/])\/(?=[A-Za-z0-9_.~@$%+-]{2}|[A-Za-z0-9_.~@$%+-][\\/])|(?<=[가-힣])\/[A-Za-z0-9_.+@~-]+\/|(?<![A-Za-z0-9_.\-\\/])\\(?:\\[^\s\\]|[^\s*"'`)\]}>\/,;|\\]{2})|(?<![A-Za-z0-9_가-힣-])\.\.[\\/]|[\\/]\.\.(?=[\\/\s]|$)/;
+function stripOutside(text) {
+  const removed = [];
+  let t = String(text || "").split(/\r?\n/).map((ln) => { if (OUTSIDE_MARK.test(ln)) { removed.push(ln.trim()); return ""; } return ln; }).join("\n");
+  t = t.replace(/\[[^\]\n]*\]([(\[])/g, " $1"); // 링크 표시 글 — 판정 뒤라 표시가 없는 줄에만 남아 있다
+  return { text: t, removed };
+}
+
+// ── §13-7 정찰 판정 세기 — 정찰 답(지도 글)을 기계 후보 목록 경로와 대조한다(정찰이 쓴 '(목록 밖)' 표기는 쓰지 않음 · R-6) ──
+// 반환 { listed, confirmed, dropped, unjudged, outOfList } (개수) — list 가 비면 null.
+//  - ①~④ = 첫 ① 부터 그 뒤 처음 나오는 ⑤ 또는 ⑥ 앞까지(실험 채점 predictedPaths 와 같음) · ⑤ = ⑤ 부터 ⑥ 앞까지 · 두 구간 모두 stripOutside 뒤.
+//  - 확인 = 목록 경로가 ①~④ 에 경로 통째로(앞뒤가 경로 글자가 아님 · 대소문자 무시) 나오거나, 폴더 없는 이름만 나왔고 그 이름이 목록·씨앗 안에서 하나로만 풀려 그것이 목록 경로.
+//  - 뺌 = 확인이 아니고 ⑤ 에 같은 규칙으로 나옴 · 판정 없음 = 나머지.
+//  - 목록 밖 = ①~④ 의 경로 조각 중 목록·씨앗이 아니고 exists(정규화 상대 경로)가 참인 것(폴더 없는 이름은 저장소 맨 위 파일일 때만 참이 된다 — exists 가 상대 경로 그대로 봄).
+const PATH_CH = "A-Za-z0-9_./\\\\-";
+function sectionsOf(mapText) {
+  const t = String(mapText || "");
+  const s1 = t.indexOf("①");
+  let main = "";
+  if (s1 >= 0) {
+    const rest = t.slice(s1);
+    const ends = [rest.indexOf("⑤"), rest.indexOf("⑥")].filter((i) => i > 0);
+    main = ends.length ? rest.slice(0, Math.min(...ends)) : rest;
+  }
+  let five = "";
+  const s5 = t.indexOf("⑤", s1 >= 0 ? s1 : 0);
+  if (s5 >= 0) { const rest = t.slice(s5); const e6 = rest.indexOf("⑥"); five = e6 > 0 ? rest.slice(0, e6) : rest; }
+  // 바깥 줄을 뺀 '뒤에' 경로 표기를 맞춘다 — 역슬래시는 / 로, 경로 머리의 ./ 는 뗀다(턴 끝 꼬리표 listTagger 와 같은 정규화 · 구현 검증 2회차:
+  // 목록 src/a.ts 에 대해 답의 src\a.ts·./src/a.ts 가 판정에서 빠지고 꼬리표만 붙었음). ../ 는 바깥 줄 빼기가 이미 뺐다.
+  const fix = (s) => stripOutside(s).text.replace(/\\/g, "/").replace(/(^|[^A-Za-z0-9_.\-/])\.\/(?=[^/\s])/g, "$1");
+  return { main: fix(main), five: fix(five) };
+}
+function mentions(text, p) {
+  const esc = String(p).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(?:^|[^" + PATH_CH + "])" + esc + "(?=$|[^" + PATH_CH + "]|\\.(?=$|[^A-Za-z0-9_]))", "i").test(String(text || ""));
+}
+function judgeMachineList(mapText, opts) {
+  const o = opts || {};
+  const list = (Array.isArray(o.list) ? o.list : []).map(norm).filter(Boolean);
+  if (!list.length) return null;
+  const seeds = (Array.isArray(o.seeds) ? o.seeds : []).map(norm).filter(Boolean);
+  const exists = typeof o.exists === "function" ? o.exists : () => false;
+  const { main, five } = sectionsOf(mapText);
+  const listKeys = new Set(list.map(key)), seedKeys = new Set(seeds.map(key));
+  // 폴더 없는 이름 → 목록·씨앗 안에서 하나로만 풀리면 그 경로
+  const byBase = new Map();
+  for (const p of [...list, ...seeds]) { const b = key(p).split("/").pop(); if (!byBase.has(b)) byBase.set(b, new Set()); byBase.get(b).add(key(p)); }
+  const uniqueByBase = (p) => { const b = key(p).split("/").pop(); const s = byBase.get(b); return s && s.size === 1 ? [...s][0] : ""; };
+  const said = (text, p) => mentions(text, p) || (key(p).includes("/") && uniqueByBase(p) === key(p) && mentions(text, key(p).split("/").pop()));
+  let confirmed = 0, dropped = 0;
+  for (const p of list) { if (said(main, p)) confirmed++; else if (said(five, p)) dropped++; }
+  const out = new Set();
+  for (const m of main.match(/[A-Za-z0-9_.\-/\\:~가-힣]+\.[A-Za-z0-9]{1,8}/g) || []) {
+    if (m.includes(":") || /^[\/\\~]/.test(m) || /(^|[\/\\])\.\.([\/\\]|$)/.test(m)) continue;
+    const c = norm(m).replace(/^[가-힣]+/, ""), k = key(c); // 경로 앞에 붙은 한글(조사·낱말)은 떼어 본다
+    if (!k || listKeys.has(k) || seedKeys.has(k) || out.has(k)) continue;
+    if (!c.includes("/") && uniqueByBase(c)) continue; // 목록·씨앗 파일을 이름만으로 가리킨 것 — 목록 밖이 아님
+    let ok = false; try { ok = !!exists(c); } catch { ok = false; }
+    if (ok) out.add(k);
+  }
+  return { listed: list.length, confirmed, dropped, unjudged: list.length - confirmed - dropped, outOfList: out.size };
+}
+
+module.exports = { parseGitLogStatus, newFileCoChange, machineCandidates, judgeMachineList, stripOutside, OUTSIDE_MARK, MACHINE_CAP, MACHINE_LINE_MAX, NEWCO_TOP, GENERATED_RE, splitSections, cutText, buildSelected, namesInChunks, isNameLike, fillEvenly, knownLinks, ledgerPairsOf, isChecksumList, unquoteGitPath, MARK_MAX, MIN_BODY, HUNK_MAX, DIGEST_MAX, NOTICE_MAX, KNOWN_LINES_MAX, KNOWN_CHARS_MAX, KNOWN_PARTNERS_MAX, _internal: { nameIndex, classify, markText, sectionPath } };

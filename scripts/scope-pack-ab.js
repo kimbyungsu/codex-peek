@@ -84,13 +84,8 @@ function predictedPaths(mapText, fileList) {
 // 바깥 표시 = 드라이브 문자(C:\ C:/) · 주소(scheme://) · 홈(~/ ~사용자/) · 환경 변수로 시작($HOME/ ${HOME}/ %APPDATA%\ $env:USERPROFILE\)
 //            · 낱말 머리의 /(영문·한글 낱말 글자·. - \ / 바로 뒤가 아닐 때 — 콜론·괄호 뒤 포함 · / 다음이 영문·숫자 계열 2글자 이상이거나 1글자+구분자일 때 — /opt /c/Users · 문장의 '미종료)/ㄷ' '(1/2)' 는 아님) · 한글 바로 뒤의 여러 단계 절대 경로(경로/opt/x/) · 낱말 머리의 \(\\서버 또는 뒤에 2글자 이상) · .. 구획.
 // 표시 없는 바깥 경로는 저장소 경로와 구별할 수 없다(한계 — 그때도 정확히 같은 저장소 경로이거나 이름이 하나로 풀릴 때만 적중).
-const OUTSIDE_MARK = /(?<![A-Za-z0-9_])[A-Za-z]:[\\/]|(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9+.-]*:\/\/|(?<![A-Za-z0-9_])~[A-Za-z0-9_.-]*[\\/]|(?<![A-Za-z0-9_])[$%][{(]?[A-Za-z_][A-Za-z0-9_:]*[})%]?[\\/]|(?<![A-Za-z0-9_.가-힣\-\\/])\/(?=[A-Za-z0-9_.~@$%+-]{2}|[A-Za-z0-9_.~@$%+-][\\/])|(?<=[가-힣])\/[A-Za-z0-9_.+@~-]+\/|(?<![A-Za-z0-9_.\-\\/])\\(?:\\[^\s\\]|[^\s*"'`)\]}>\/,;|\\]{2})|(?<![A-Za-z0-9_가-힣-])\.\.[\\/]|[\\/]\.\.(?=[\\/\s]|$)/;
-function stripOutside(text) {
-  const removed = [];
-  let t = String(text || "").split(/\r?\n/).map((ln) => { if (OUTSIDE_MARK.test(ln)) { removed.push(ln.trim()); return ""; } return ln; }).join("\n");
-  t = t.replace(/\[[^\]\n]*\]([(\[])/g, " $1"); // 링크 표시 글 — 판정 뒤라 표시가 없는 줄에만 남아 있다
-  return { text: t, removed };
-}
+// [§13-7] 규칙 본문은 bridge/scout-input.js 로 옮겼다 — 제품의 정찰 판정 세기와 이 채점기가 같은 규칙 하나를 쓴다(글자 그대로 옮김).
+const { stripOutside } = SI;
 
 // D-3: 커밋 전 새 파일 → 앞부분 구획(거르기: 무시 규칙·도구 캐시·이진 · 체크섬 목록 · 민감 범주)
 function newFileSections(wt, git) {

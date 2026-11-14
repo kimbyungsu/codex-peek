@@ -251,5 +251,32 @@ ok(extP6b.includes("function clickJumpRestore(prevY, nowY, maxY)") && extP6b.inc
 ok(/codexScoutExecArgs/.test(fs.readFileSync(path.join(ROOT, "bridge", "scout-providers.js"), "utf8")) && /scoutCodexArgs\(\)/.test(fs.readFileSync(path.join(ROOT, "bridge", "contract-lib.js"), "utf8")), "어댑터→공용 빌더→정찰 전용 슬롯 소비(검증 modelPrefs 재사용 아님 — P7 빌더 이동 반영)");
 ok(/scout-codex\.json/.test(fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8")), "PRIVACY 파일 표에 scout-codex.json 행(비밀 아님 명시)");
 
+console.log("[12] [§13-7 D-5] 받은 자료 기록·정찰 판정 — 지도 메타와 결과에 남음(목 provider · 실 git 픽스처)");
+{
+  const rj = fs.mkdtempSync(path.join(os.tmpdir(), "scout-providers-judge-"));
+  const gj = (args) => spawnSync("git", ["-C", rj, ...args], { encoding: "utf8", windowsHide: true });
+  gj(["init"]); gj(["config", "user.email", "t@t"]); gj(["config", "user.name", "t"]);
+  fs.writeFileSync(path.join(rj, "a.js"), "module.exports = 1;\n");
+  fs.writeFileSync(path.join(rj, "b.js"), "const x = require('./a').judgeTokenName;\n");
+  fs.writeFileSync(path.join(rj, "c.js"), "c\n");
+  gj(["add", "."]); gj(["commit", "-m", "c1"]);
+  fs.writeFileSync(path.join(rj, "a.js"), "module.exports.judgeTokenName = 1;\n"); // 바뀐 이름을 b.js 가 씀 → 기계 후보 #1 b.js
+  fs.writeFileSync(path.join(rj, "new.md"), "새 문서\n"); // 커밋 전 새 파일 — 앞부분 1개
+  const MJ = ["① 직접 영향 후보", "- #1 b.js [high] 바뀐 이름을 씀", "- c.js [low] 새로 찾음 (목록 밖)", "- a.js [high] 씨앗", "⑤ 범위 밖", "- 없음"].join("\n");
+  const rr = SP.runScout(rj, "mockj", { _providers: { mockj: { id: "mockj", available: () => true, probe: () => ({ ok: true }), invoke: () => ({ ok: true, map: MJ, usage: null }) } } });
+  ok(rr.ok === true && JSON.stringify(rr.listPaths) === JSON.stringify(["b.js"]) && Array.isArray(rr.listSeeds) && rr.listSeeds.includes("a.js") && rr.listSeeds.includes("new.md"), "결과에 기계 목록 경로·씨앗 — " + JSON.stringify(rr.listPaths) + " " + JSON.stringify(rr.listSeeds));
+  ok(rr.judge && rr.judge.listed === 1 && rr.judge.confirmed === 1 && rr.judge.dropped === 0 && rr.judge.unjudged === 0 && rr.judge.outOfList === 1, "판정: 확인 1 · 목록 밖 1(c.js — 씨앗 a.js 는 셈 안 함) — " + JSON.stringify(rr.judge));
+  const mj = JSON.parse(fs.readFileSync(rr.savedNote.replace(/\.md$/, ".json"), "utf8"));
+  ok(mj.input && mj.input.newFiles.withBody === 1 && mj.input.machine && JSON.stringify(mj.input.machine.paths) === JSON.stringify(["b.js"]) && typeof mj.input.diffChars === "number" && mj.input.sentChars <= mj.input.diffChars, "지도 메타에 받은 자료(input) — " + JSON.stringify(mj.input));
+  ok(JSON.stringify(mj.judge) === JSON.stringify(rr.judge), "지도 메타에 정찰 판정(judge) — 카드 '정찰 판정' 줄 재료");
+  // 목록이 없는 저장소(위 기본 픽스처) — 판정 칸 없음 · 받은 자료는 남음
+  const r0 = SP.runScout(repo, "mock0", { _providers: { mock0: { id: "mock0", available: () => true, probe: () => ({ ok: true }), invoke: () => ({ ok: true, map: MJ, usage: null }) } } });
+  const m0 = JSON.parse(fs.readFileSync(r0.savedNote.replace(/\.md$/, ".json"), "utf8"));
+  ok(r0.judge === null && !("judge" in m0) && m0.input && m0.input.machine === null && r0.listPaths === null, "목록이 없으면 판정 없음(카드 줄·요약 없음) · 받은 자료 기록은 남음");
+  const pv = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8");
+  ok(/\*\*커밋 전 새 파일의 앞부분\*\*\(2026-11-15 추가[^)]*파일당 앞 4,000자[^)]*어느 정찰 담당이든 같음\)·기계 후보 목록/.test(pv) && /git 모드=diff와 경로·통계, 그리고 커밋 전 새 파일의 앞부분/.test(pv), "PRIVACY '보내는 것'·'무차별 전송 없음' 줄에 새 파일 앞부분·기계 후보 목록(D-Q2 — 어느 담당이든)");
+  try { fs.rmSync(rj, { recursive: true, force: true }); } catch { /* 무해 */ }
+}
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

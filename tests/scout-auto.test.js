@@ -322,6 +322,74 @@ const mapText = "diff 요약\n\n① 직접 영향 후보\n\n- **[high] `a.js`** 
   ok(SA.cmdWait("scout-zz-11111111").code === 2 && SA.cmdWait("../evil").code === 2, "없는 작업·이상한 번호 → 찾지 못함");
 }
 
+console.log("[4b] [§13-7] 판정 요약 줄 · 목록 경로 대조 꼬리표(정찰이 쓴 번호·'(목록 밖)' 대신)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+  fs.mkdirSync(path.join(r, "src"), { recursive: true }); fs.mkdirSync(path.join(r, "lib"), { recursive: true });
+  fs.writeFileSync(path.join(r, "src", "b.ts"), "b\n"); fs.writeFileSync(path.join(r, "c.js"), "c\n"); fs.writeFileSync(path.join(r, "lib", "z.js"), "z\n");
+  const map4 = "① 직접 영향 후보\n- #7 src/b.ts [high] 읽는 쪽\n- a.js [high] 씨앗 자신\n- c.js [high] 새로 찾음\n- ghost.js [high] 없는 파일 (목록 밖)\n⑤ 범위 밖\n- #1 lib/z.js — 불필요\n";
+  const judge = { listed: 2, confirmed: 1, dropped: 1, unjudged: 0, outOfList: 1 };
+  const ctx = newCtx("sess-j");
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n");
+  const g = SA.gate(r, ctx, "stop", noSpawn);
+  SA.runJobFile(SA.jobFileFor(g.jobId), { runScout: () => ({ ok: true, provider: "self", map: map4, rawStdout: map4, savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: ["lib/z.js", "src/b.ts"], listSeeds: ["a.js"], judge }) });
+  const job = JSON.parse(fs.readFileSync(SA.jobFileFor(g.jobId), "utf8"));
+  ok(JSON.stringify(job.result.listPaths) === JSON.stringify(["lib/z.js", "src/b.ts"]) && JSON.stringify(job.result.listSeeds) === JSON.stringify(["a.js"]) && JSON.stringify(job.result.judge) === JSON.stringify(judge), "작업 기록에 목록 경로(목록 줄 순서)·씨앗·판정 수");
+  // 씨앗은 수집기 씨앗(listSeeds)에서 — 수집기 기준(basis)이 없어도(비교 실패 등) 씨앗 자신을 '목록 밖'으로 붙이지 않음
+  const jb = job;
+  const lines = SA.formatHighItems(job.result.items, SA.listTagger(jb));
+  ok(JSON.stringify(lines) === JSON.stringify(["- src/b.ts (기계 후보 #2) 읽는 쪽", "- a.js 씨앗 자신", "- c.js (목록 밖) 새로 찾음", "- ghost.js 없는 파일"]),
+    "목록에 있으면 목록 순번(정찰이 쓴 #7 아님) · 씨앗은 꼬리표 없음 · 목록 밖은 실제 있는 파일만 · 정찰이 쓴 '(목록 밖)' 글자는 지움 — " + JSON.stringify(lines));
+  const w = SA.cmdWait(g.jobId);
+  ok(w.code === 0 && /^\[정찰 결과 · 참고용\] .* · 영향 높음 4건 · 기계 후보 2개 중 확인 1 · 뺌 1 · 목록 밖 1$/m.test(w.out), "머리 줄 끝에 판정 요약 — " + w.out.split("\n").find((l) => /정찰 결과/.test(l)));
+  ok(/^- src\/b\.ts \(기계 후보 #2\) 읽는 쪽$/m.test(w.out) && /^- c\.js \(목록 밖\) 새로 찾음$/m.test(w.out), "실제 받기 글에도 대조 꼬리표");
+  const tg = SA.listTagger(jb);
+  ok(JSON.stringify(SA.formatHighItems([{ path: "src/b.ts", note: "공통 설명" }, { path: "c.js", note: "공통 설명" }, { path: "lib/z.js", note: "" }], tg)) === JSON.stringify(["- src/b.ts (기계 후보 #2) · c.js (목록 밖) — 공통 설명", "- lib/z.js (기계 후보 #1)"]), "같은 설명으로 묶인 줄·설명 없는 줄도 경로마다 꼬리표");
+  ok(tg("b.ts") === "(기계 후보 #2)" && tg("../c.js") === "" && tg("C:/x/c.js") === "", "폴더 없는 이름은 목록·씨앗 안에서 하나로 풀리면 그 경로 · 저장소 밖 모양은 꼬리표 없음");
+  // 되돌림 점검이 찾은 빈틈(2026-11-15) — 저장소 밖에 실제로 있는 파일을 가리켜도 '(목록 밖)'이 아님(저장소 파일이 아니므로)
+  const outName = "outside-" + process.pid + "-" + Date.now() + ".js", outAbs = path.join(r, "..", outName);
+  fs.writeFileSync(outAbs, "x\n");
+  try { ok(tg("../" + outName) === "", "★저장소 밖에 실제로 있는 파일(../" + outName.slice(0, 14) + "…)도 '(목록 밖)' 꼬리표 없음"); } finally { try { fs.unlinkSync(outAbs); } catch { /* 무해 */ } }
+  // 구현 검증 2회차 반례 ① — 한 줄에 경로가 여럿이면 경로마다 자기 자리 바로 뒤에 꼬리표
+  const CLm = require(path.join(__dirname, "..", "bridge", "contract-lib.js"));
+  const hm = CLm.extractMapHighlights("① 직접 영향 후보\n- #2 src/b.ts [high] calls lib/z.js and c.js", 30).map((x) => ({ path: x.path, note: x.note }));
+  const fm = SA.formatHighItems(hm, tg);
+  ok(JSON.stringify(fm) === JSON.stringify(["- src/b.ts (기계 후보 #2) calls lib/z.js (기계 후보 #1) and c.js (목록 밖)"]), "★한 줄의 경로 셋 모두 자기 자리 뒤에 꼬리표 — " + JSON.stringify(fm));
+  // 반례 ② — 씨앗이 상한(2,000)을 넘으면 잘림 표시를 남기고 '(목록 밖)'을 붙이지 않음(뒤쪽 씨앗을 목록 밖으로 오인하지 않게)
+  const manySeeds = Array.from({ length: 2000 }, (_, i) => "gen/s" + i + ".js").concat(["c.js"]); // 2,001번째 씨앗 = 실제 있는 c.js
+  const g3 = (() => { const c3 = newCtx("sess-j3"); SA.markTurnStart(r, c3); fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n"); return SA.gate(r, c3, "stop", noSpawn); })();
+  SA.runJobFile(SA.jobFileFor(g3.jobId), { runScout: () => ({ ok: true, provider: "self", map: map4, rawStdout: map4, savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: ["lib/z.js", "src/b.ts"], listSeeds: manySeeds, judge }) });
+  const job3 = JSON.parse(fs.readFileSync(SA.jobFileFor(g3.jobId), "utf8"));
+  const tg3 = SA.listTagger(job3);
+  ok(job3.result.listSeedsCut === true && job3.result.listSeeds.length === 2000 && tg3("c.js") === "" && tg3("src/b.ts") === "(기계 후보 #2)", "★씨앗 2,001개 → 잘림 표시 · 잘린 뒤쪽 씨앗(c.js)에 '(목록 밖)' 없음 · 목록 꼬리표는 그대로");
+  ok(!("listSeedsCut" in job.result), "씨앗이 상한 안이면 잘림 표시 없음");
+  // 구현 검증 3회차 반례 — 씨앗이 잘렸으면 폴더 없는 이름만으로 후보 번호를 확정하지 않음(잘린 뒤쪽에 같은 이름이 있을 수 있음)
+  const seedsS = Array.from({ length: 2000 }, (_, i) => "gen/s" + i + ".js").concat(["src/shared.ts"]);
+  const g4 = (() => { const c4 = newCtx("sess-j4"); SA.markTurnStart(r, c4); fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n"); return SA.gate(r, c4, "stop", noSpawn); })();
+  SA.runJobFile(SA.jobFileFor(g4.jobId), { runScout: () => ({ ok: true, provider: "self", map: map4, rawStdout: map4, savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: ["lib/shared.ts"], listSeeds: seedsS, judge: null }) });
+  const tg4 = SA.listTagger(JSON.parse(fs.readFileSync(SA.jobFileFor(g4.jobId), "utf8")));
+  ok(tg4("shared.ts") === "" && tg4("lib/shared.ts") === "(기계 후보 #1)", "★씨앗이 잘린 결과: 이름만 'shared.ts' 는 꼬리표 없음 · 정확한 목록 경로는 번호 그대로");
+  const tg5 = SA.listTagger({ target: r, result: { listPaths: ["lib/shared.ts"], listSeeds: ["a.js"] } });
+  ok(tg5("shared.ts") === "(기계 후보 #1)", "정상: 씨앗을 다 알면 이름만으로도 하나로 풀릴 때 번호");
+  // 반례 ③ — 깨진 받은 자료 기록은 카드 줄을 그리지 않음(빌드된 확장의 실제 함수로)
+  const outExt = fs.readFileSync(path.join(__dirname, "..", "out", "extension.js"), "utf8");
+  const s9 = outExt.indexOf("function scoutInputView("), e9 = outExt.indexOf("\nfunction ", s9 + 10);
+  const siv = new Function("return (" + outExt.slice(s9, e9) + ");")();
+  const good = { diffChars: 100000, sentChars: 20000, cut: true, newFiles: { withBody: 1 }, excluded: { binary: 20, checksum: 1, ignored: 0, toolCache: 0, harnessMap: 1175, sensitive: 0 }, machine: { shown: 20, total: 48 } }; // 실제 기록 모양(뺀 파일 여섯 칸 모두)
+  ok(!!siv(good) && siv({ ...good, cut: undefined }) === undefined && siv({ ...good, cut: "true" }) === undefined && siv({ ...good, cut: false }) === undefined && siv({ ...good, sentChars: 200000 }) === undefined && !!siv({ ...good, diffChars: 20000, cut: false }) && siv({ ...good, diffChars: 20000, cut: true }) === undefined,
+    "★잘림 표시 누락·문자열·관계 불일치(보낸>전체 · 잘림 표시와 글자 수 관계가 다름)면 줄 없음 · 맞으면 그림");
+  ok(SA.listTagger({ ...job, result: { ...job.result, listPaths: undefined } }) === null && SA.listTagger(null) === null, "목록 기록이 없는 작업은 대조 없음(1차 동작 — 정찰이 쓴 표시를 옮김)");
+  ok(SA.listTagger({ ...job, result: { ...job.result, listSeeds: undefined } }) === null, "★씨앗을 모르는 작업도 대조 없음 — 씨앗 자신을 '(목록 밖)'으로 잘못 붙이지 않음");
+  const g2 = (() => { const c2 = newCtx("sess-j2"); SA.markTurnStart(r, c2); fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n"); return SA.gate(r, c2, "stop", noSpawn); })();
+  SA.runJobFile(SA.jobFileFor(g2.jobId), { runScout: () => ({ ok: true, provider: "self", map: map4, rawStdout: map4, savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: ["lib/z.js"], judge: null }) });
+  const job2 = JSON.parse(fs.readFileSync(SA.jobFileFor(g2.jobId), "utf8"));
+  ok(!("listPaths" in job2.result) && !("judge" in job2.result), "씨앗 없이 온 목록·판정 없는 결과는 기록 칸 없음(1차 동작)");
+  ok(SA.judgeSummary({ listed: 2, confirmed: 2, dropped: 1, unjudged: 0, outOfList: 0 }) === "" && SA.judgeSummary({ listed: 0, confirmed: 0, dropped: 0, unjudged: 0, outOfList: 0 }) === "" && SA.judgeSummary(null) === "" && SA.judgeSummary({ listed: 3, confirmed: 1, dropped: 1, unjudged: 1, outOfList: 0 }) === " · 기계 후보 3개 중 확인 1 · 뺌 1 · 목록 밖 0 · 판정 없음 1", "판정 수가 맞지 않거나 없으면 요약 없음 · 판정 없음이 있으면 덧붙임");
+  const ext = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
+  ok(/row\(T\("받은 자료","Material received"\)/.test(ext) && /row\(T\("정찰 판정","Scout judgment"\)/.test(ext) && /input = scoutInputView\(m0\.input\); judge = scoutJudgeView\(m0\.judge\)/.test(ext), "정찰 카드: '받은 자료'·'정찰 판정' 줄(지도 메타 input·judge 를 모양 확인 뒤)");
+}
+
 console.log("[5] 건너뛰기");
 {
   const r = mkRepo(); writeContract(r, { scoutMode: "on" });

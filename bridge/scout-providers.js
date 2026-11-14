@@ -252,9 +252,21 @@ function runScout(repo, providerId, opts) {
   // 쓰기 실패는 구 러너처럼 그대로 전파되어 러너가 비정상 종료한다. 조용한 삼킴으로 바꾸지 않는다.)
   if (o.outFile && !P.handlesOutFile) fs.writeFileSync(o.outFile, map);
   // 게시판 보관 — 실패는 게시판에만 영향(기존 계약)
+  // [§13-7 D-5] 받은 자료 기록과 정찰 판정(기계 후보 목록 경로와 정찰 답 대조) — 지도 메타·작업 기록·정찰 카드·턴 끝 전달의 재료.
+  // 판정 모듈이 없거나(부분 배포) 목록이 없으면 판정은 null(카드 줄·요약 없음 — 지금 동작).
+  const input = pkg.meta && pkg.meta.input && typeof pkg.meta.input === "object" ? pkg.meta.input : null;
+  let judge = null;
+  try {
+    const listPaths = input && input.machine && Array.isArray(input.machine.paths) ? input.machine.paths : [];
+    if (listPaths.length) {
+      const SI = require(path.join(__dirname, "scout-input.js"));
+      const isFileIn = (rel) => { try { const r = String(rel).replace(/\\/g, "/"); if (!r || /^[\/\\~]|:|(^|\/)\.\.(\/|$)/.test(r)) return false; return fs.statSync(path.join(repo, r)).isFile(); } catch { return false; } };
+      judge = SI.judgeMachineList(exSrc, { list: listPaths, seeds: Array.isArray(pkg.seeds) ? pkg.seeds : [], exists: isFileIn });
+    }
+  } catch { judge = null; }
   let savedNote = "", saveErr = "";
   try {
-    const meta = { ...(usage ? { usageIn: usage.in, usageOut: usage.out, model: usage.model } : {}), ...CL.scoutPromptSignature(lang), highlights: CL.extractMapHighlights(exSrc), mapPatches: CL.extractMapPatches(exSrc), basis: pkg.basisNote || (pkg.historyless ? "" : "git-status"), seedFiles: pkg.seeds, ...baseline, head: (pkg.meta && pkg.meta.head) || "", ...(pkg.meta && pkg.meta.seedRange && typeof pkg.meta.seedRange === "object" ? { seedRange: pkg.meta.seedRange } : {}) }; // [묶음 4 · E8] 씨앗 범위(직전 지도 이후 커밋 포함 여부·폴백 사유)
+    const meta = { ...(input ? { input } : {}), ...(judge ? { judge } : {}), ...(usage ? { usageIn: usage.in, usageOut: usage.out, model: usage.model } : {}), ...CL.scoutPromptSignature(lang), highlights: CL.extractMapHighlights(exSrc), mapPatches: CL.extractMapPatches(exSrc), basis: pkg.basisNote || (pkg.historyless ? "" : "git-status"), seedFiles: pkg.seeds, ...baseline, head: (pkg.meta && pkg.meta.head) || "", ...(pkg.meta && pkg.meta.seedRange && typeof pkg.meta.seedRange === "object" ? { seedRange: pkg.meta.seedRange } : {}) }; // [묶음 4 · E8] 씨앗 범위(직전 지도 이후 커밋 포함 여부·폴백 사유)
     savedNote = saveMap(repo, providerId, map, meta);
   } catch (e) { saveErr = (e && e.message) || "save-failed"; }
   // 관측 장부: ⑥(MAP patch) 제안 적재 — 실패가 지도 출력 흐름을 막지 않되(기존 계약), 결과 보고는 실제
@@ -270,7 +282,8 @@ function runScout(repo, providerId, opts) {
   const basis = pkg.meta && typeof pkg.meta.basisTs === "string" && Array.isArray(pkg.meta.diffFiles)
     ? { basisTs: pkg.meta.basisTs, head: String(pkg.meta.head || ""), seeds: Array.isArray(pkg.seeds) ? pkg.seeds.map(String) : [], seedHashes: pkg.meta.seedHashes && typeof pkg.meta.seedHashes === "object" ? pkg.meta.seedHashes : {}, seedMissing: Array.isArray(pkg.meta.seedMissing) ? pkg.meta.seedMissing : [], diffFiles: pkg.meta.diffFiles }
     : null;
-  return { ok: true, provider: providerId, map, usage, pkgChars: (preface + md).length, mapChars: exSrc.length, savedNote, saveErr, ledgerNote, stderrPass: sp, rawStdout: call.rawStdout != null ? call.rawStdout : null, basis };
+  return { ok: true, provider: providerId, map, usage, pkgChars: (preface + md).length, mapChars: exSrc.length, savedNote, saveErr, ledgerNote, stderrPass: sp, rawStdout: call.rawStdout != null ? call.rawStdout : null, basis,
+    listPaths: input && input.machine && Array.isArray(input.machine.paths) ? input.machine.paths.slice() : null, listSeeds: Array.isArray(pkg.seeds) ? pkg.seeds.map(String) : null, judge }; // [§13-7] 턴 끝 전달의 목록 대조 꼬리표(씨앗은 꼬리표 없음)·판정 요약
 }
 
 module.exports = { PROVIDERS, runScout, SELF_DENY };

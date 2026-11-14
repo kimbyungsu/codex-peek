@@ -268,5 +268,73 @@ console.log("[11] 기계 후보 목록(§13 R-1)");
   ok(dup.items[0].score === 10 && /바뀐 이름\(a1_n, a2_n, a3_n 외 2\)/.test(dup.lines[0]), "같은 재료 근거는 3개까지 + 외 수");
 }
 
+console.log("[12] 정찰 판정 세기(§13-7 judgeMachineList) — 목록 경로 대조 · 정찰이 쓴 '(목록 밖)' 표기는 안 씀");
+{
+  const list = ["install.js", "src/hook-setup.ts", "bridge/map-cutover.js", "package.json", "docs/README.en.md"];
+  const seeds = ["bridge/scout-auto.js", "tests/scout-auto.test.js"];
+  const files = new Set(["install.js", "bridge/contract-lib.js", "tests/codex-stop-guard.test.js", "PRIVACY.md", "tests/scout-auto.test.js"]); // 씨앗 파일도 실제로 있음 — 그래도 목록 밖으로 세지 않아야 함
+  const exists = (p) => files.has(p);
+  const map = [
+    "① 직접 영향 후보",
+    "- #1 install.js [high] 새 파일 설치 목록",
+    "- #2 src/hook-setup.ts [medium] 배포 목록",
+    "- bridge/contract-lib.js [high] 헬퍼 공유 (목록 밖)",
+    "② 간접 영향 후보",
+    "- tests/codex-stop-guard.test.js [low] Stop 훅 시험",
+    "- tests/scout-auto.test.js [high] 씨앗 자신",
+    "- bridge/ghost.js [low] 없는 파일",
+    "③ 테스트",
+    "- map-cutover.js [medium] 이름만 적음",
+    "④ 문서/설정/UI·함께 고칠 목록",
+    "- PRIVACY.md [low] 자동 정찰 설명",
+    "⑤ 범위 밖",
+    "- #4 package.json — 시험 목록 아님",
+    "- #2 src/hook-setup.ts — ①에 이미",
+    "⑥ MAP patch 후보",
+    "- docs/README.en.md ↔ README.md",
+  ].join("\n");
+  const j = SI.judgeMachineList(map, { list, seeds, exists });
+  ok(j && j.listed === 5 && j.confirmed === 3 && j.dropped === 1 && j.unjudged === 1, "확인 3(경로 · 경로 · 폴더 없는 이름이 목록 안에서 하나로 풀림) · 뺌 1(⑤ 에만) · 판정 없음 1(⑥ 에만 나온 목록 경로는 판정 아님) — " + JSON.stringify(j));
+  ok(j.outOfList === 3, "목록 밖 3 = contract-lib.js · codex-stop-guard.test.js · PRIVACY.md (씨앗·없는 파일 제외)");
+  ok(SI.judgeMachineList(map, { list: [], seeds, exists }) === null && SI.judgeMachineList(map, {}) === null, "목록이 없으면 null(카드 줄·요약 없음)");
+  // 경계: 앞부분만 같은 다른 경로 · 저장소 밖 언급 줄 · 대소문자
+  const m2 = "① 직접\n- install.js.map [high] 다른 파일\n- C:\\outside\\src\\hook-setup.ts [high] 바깥 경로 줄은 줄째 뺌\n- SRC/Hook-Setup.ts? 아니고 src/HOOK-setup.ts [low] 대소문자\n⑤ 범위 밖\n- 없음";
+  const j2 = SI.judgeMachineList(m2, { list: ["install.js", "src/hook-setup.ts"], seeds: [], exists: () => true });
+  ok(j2.confirmed === 1 && j2.unjudged === 1, "'install.js.map' 은 install.js 확인이 아님 · 대소문자 다른 경로 표기는 확인 — " + JSON.stringify(j2));
+  const m3 = "① 직접\n- C:\\outside\\install.js [high]\n- /mnt/c/C++/src/hook-setup.ts [low]\n⑤ 범위 밖\n- 없음";
+  const j3 = SI.judgeMachineList(m3, { list: ["install.js", "src/hook-setup.ts"], seeds: [], exists: () => true });
+  ok(j3.confirmed === 0 && j3.outOfList === 0, "저장소 밖을 언급한 줄의 경로는 확인·목록 밖 어디에도 세지 않음 — " + JSON.stringify(j3));
+  const m4 = "## 지도\n① 직접\n- 파일src/new.ts [low] 붙은 한글\n- ../up/x.ts [low]\n⑤ 범위 밖\n- install.js — 불필요";
+  const j4 = SI.judgeMachineList(m4, { list: ["install.js"], seeds: [], exists: (p) => p === "src/new.ts" || p === "up/x.ts" });
+  ok(j4.dropped === 1 && j4.outOfList === 1, "앞에 붙은 한글을 떼고 본 경로는 목록 밖 · .. 구획은 거부 — " + JSON.stringify(j4));
+  ok(SI.judgeMachineList("판정 표기 없는 자유 글 install.js", { list: ["install.js"], exists: () => true }).unjudged === 1, "① 이 없는 글은 확인 0(실험 채점과 같음)");
+  const dupBase = SI.judgeMachineList("① 직접\n- a.ts [high]", { list: ["src/a.ts", "lib/a.ts"], exists: () => true });
+  ok(dupBase.confirmed === 0 && dupBase.outOfList === 1, "폴더 없는 이름이 목록 안에서 둘로 풀리면 확인 아님(저장소 맨 위 a.ts 가 있으면 목록 밖) — " + JSON.stringify(dupBase));
+  // 되돌림 점검이 찾은 빈틈(2026-11-15) — 각 규칙을 실제로 건드리는 반례
+  const lb = SI.judgeMachineList("① 직접\n- scripts/install.js [high] 다른 폴더의 같은 이름", { list: ["install.js"], exists: () => false });
+  ok(lb.confirmed === 0, "경로 앞 경계: 'scripts/install.js' 는 맨 위 install.js 확인이 아님 — " + JSON.stringify(lb));
+  const so1 = SI.judgeMachineList("① 직접\n- install.js (위치: C:\\old src) [high] 바깥 위치를 함께 말한 줄\n⑤ 범위 밖\n- 없음", { list: ["install.js"], exists: () => true });
+  ok(so1.confirmed === 0 && so1.unjudged === 1, "저장소 밖 위치를 함께 언급한 줄은 그 줄의 경로를 세지 않음(줄째 빼기) — " + JSON.stringify(so1));
+  const rj = SI.judgeMachineList("① 직접\n- 참고:x.ts [low]\n- y.ts:12 [low]", { list: ["z.js"], exists: () => true });
+  ok(rj.outOfList === 1, "콜론이 경로 조각 안에 붙은 '참고:x.ts' 는 세지 않음(바깥 모양 거부 — 실험 채점과 같음) · 줄 번호 표기 'y.ts:12' 는 경로 y.ts 로 셈 — " + JSON.stringify(rj));
+  const rj2 = SI.judgeMachineList("① 직접\n- 참고:x.ts [low]", { list: ["z.js"], exists: () => true });
+  ok(rj2.outOfList === 0, "콜론 붙은 조각만 있으면 목록 밖 0 — " + JSON.stringify(rj2));
+  // 구현 검증 2회차 반례 — 같은 파일의 다른 표기(역슬래시 · 머리 ./)도 판정에 들어감(턴 끝 꼬리표와 같은 정규화)
+  const nm1 = SI.judgeMachineList("① 직접\n- src\\a.ts [high] 역슬래시\n⑤ 범위 밖\n- ./lib/b.ts — 불필요", { list: ["src/a.ts", "lib/b.ts"], exists: () => true });
+  ok(nm1.confirmed === 1 && nm1.dropped === 1 && nm1.unjudged === 0 && nm1.outOfList === 0, "★'src\\a.ts' 는 확인 · './lib/b.ts' 는 뺌 — " + JSON.stringify(nm1));
+  const nm2 = SI.judgeMachineList("① 직접\n- ./src/a.ts [high]\n- x../y.ts? 아님", { list: ["src/a.ts"], exists: () => false });
+  ok(nm2.confirmed === 1, "머리 ./ 표기도 확인 — " + JSON.stringify(nm2));
+  const bn = SI.judgeMachineList("① 직접\n- x.js [high] 이름만", { list: ["bridge/x.js"], exists: () => true });
+  ok(bn.confirmed === 1 && bn.outOfList === 0, "목록 파일을 이름만으로 가리킨 것은 확인이고 목록 밖이 아님(저장소 맨 위에 같은 이름이 있어도) — " + JSON.stringify(bn));
+}
+
+console.log("[13] 저장소 밖 언급 줄 빼기(stripOutside) — 실험 채점기에서 글자 그대로 옮김(한 곳)");
+{
+  const so = SI.stripOutside("a C:\\old src\\a.ts\nkeep src/b.ts\n/mnt/c/C++/src/x\nre /\"decision\"/ ok\n[a.ts](https://x/a.ts)\ntext \\n escape");
+  ok(so.removed.length === 3 && /keep src\/b\.ts/.test(so.text) && /re \/"decision"\/ ok/.test(so.text) && /text \\n escape/.test(so.text), "드라이브·절대 경로·주소 줄은 빼고 정규식·이스케이프 줄은 남김 — " + JSON.stringify(so.removed));
+  const ab = require("fs").readFileSync(path.join(ROOT, "scripts", "scope-pack-ab.js"), "utf8");
+  ok(/const \{ stripOutside \} = SI;/.test(ab) && !/const OUTSIDE_MARK = /.test(ab), "실험 채점기는 공용 모듈의 규칙을 씀(사본 없음)");
+}
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

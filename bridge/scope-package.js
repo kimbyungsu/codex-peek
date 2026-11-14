@@ -80,7 +80,10 @@ const baseline = captureSeedBaseline(repo, seeds);
 const NO_MAP = ["--", ".", ":(exclude)project-map"];
 const wtDiff = (git(["diff", ...NO_MAP]) || "") + "\n" + (git(["diff", "--cached", ...NO_MAP]) || "");
 const committedDiff = range.base ? git(["diff", range.base, "HEAD", ...NO_MAP]) : "";
-const raw = wtDiff + (committedDiff ? "\n" + committedDiff : "");
+// [§13-7 D-3] 커밋 전 새 파일 앞부분 — 지금 고치는 것(작업트리·스테이지) 뒤 · 직전 지도 뒤 커밋분 앞(앞 2만 자 자르기에서 지금 작업이 먼저 남게).
+// 이름 뽑기·이름 참조·받을 때 바뀐 파일 비교도 이 구획을 포함해서 한다(커밋된 새 파일이 이미 변경 내용 전체로 들어가는 것과 같은 대우).
+const newHeads = newFileHeads(repo, screenNew.listed);
+const raw = wtDiff + (newHeads.text ? "\n" + newHeads.text : "") + (committedDiff ? "\n" + committedDiff : "");
 // [묶음 C §8-4] 실제로 읽은 변경 내용에 이름이 나온 파일 — 목록을 정한 뒤·변경 내용을 읽기 전에 새로 고쳐진 파일까지(정찰 결과의 기준 비교 대상 · 로컬 작업 기록에만)
 let diffFiles = null; try { diffFiles = require(path.join(__dirname, "scout-basis.js")).diffFilesOf(raw); } catch { diffFiles = null; }
 const { text: diffText, excluded: sensitiveExcluded } = redactSensitiveDiff(raw);
@@ -119,9 +122,24 @@ const coChange = coChange0 && Array.isArray(coChange0.candidates) ? { ...coChang
   if (screenNew.overflow) notices.push("커밋 전 새 파일 이름 " + screenNew.kept.length + "개 중 " + screenNew.listed.length + "개만 실음(외 " + screenNew.overflow + "개)");
   if (screenNew.unscreened) notices.push("커밋 전 새 파일이 너무 많아 " + screenNew.unscreened + "개는 거르지도 싣지도 않음(앞 " + SCREEN_MAX + "개만 봄)");
   if (harnessMapN) notices.push("하네스 지도 폴더(project-map/) 변경 파일 " + harnessMapN + "개 뺌(지도는 지도 칸으로)");
+  if (newHeads.sensitive) notices.push("커밋 전 새 파일 " + newHeads.sensitive + "개는 민감 범주라 앞부분을 싣지 않음(이름도 가림)");
+  if (newHeads.tooBig) notices.push("커밋 전 새 파일 " + newHeads.tooBig + "개는 " + Math.round(HL.maxFileBytes / 1024) + "KB 를 넘어 앞부분을 싣지 않음");
   // 거르기에서 뺀 새 파일은 테스트 목록에서도 빼서 이름이 다시 나오지 않게(구현 검증 4회차 — tests/ 아래 설치 압축 파일 등)
   const pkg = buildPackage({ repo, head, seeds, diffText, tokenHits, droppedTokens, coChange, ...collectCommon(repo, { skip: new Set(screenNew.excludedPaths.map((p) => String(p).replace(/\\/g, "/").toLowerCase())) }), ledger, sensitiveExcluded, basisNote: range.note, machine, notices });
   if (pkg && pkg.meta) Object.assign(pkg.meta, baseline, { seedRange: range.meta }, Array.isArray(diffFiles) ? { diffFiles } : {}); // 러너가 지도 메타로 그대로 저장(scoutMapStatus의 신선도 기준) · [E8] 씨앗 범위 기록 · [묶음 C] 변경 내용의 파일 이름
+  // [§13-7 D-5] 받은 자료 기록 — 지도 메타·작업 기록·정찰 카드 '받은 자료' 줄의 재료(로컬 기록 전용 · machine.paths 는 가리기 전 실제 경로)
+  if (pkg && pkg.meta) {
+    const c = screenNew.counts || {};
+    // 새 파일 앞부분 수는 '실제로 보낸 것' — 앞 2만 자 자르기 뒤 꾸러미 변경 내용 칸에 머리줄과 본문 한 줄 이상이 남은 구획만 센다
+    // (구현 검증 2회차: 추적 변경이 길어 새 파일 구획이 통째로 잘려도 만든 수로 세어 카드가 '새 파일 1개 앞부분'을 거짓으로 보였음)
+    const sentHeads = sentNewHeads(pkg.diff);
+    pkg.meta.input = {
+      diffChars: diffText.length, sentChars: String(pkg.diff || "").length, cut: String(pkg.diff || "").length < diffText.length,
+      newFiles: { kept: screenNew.kept.length, listed: screenNew.listed.length, withBody: sentHeads, bodyBuilt: newHeads.withBody, overflow: screenNew.overflow, unscreened: screenNew.unscreened },
+      excluded: { binary: c.binary || 0, checksum: c.checksum || 0, ignored: c.ignored || 0, toolCache: c.toolCache || 0, harnessMap: harnessMapN, sensitive: sensitiveExcluded.length + newHeads.sensitive },
+      machine: machine ? { shown: machine.shown, total: machine.total, paths: Array.isArray(machine.paths) ? machine.paths.slice() : [] } : null,
+    };
+  }
   if (pkg && pkg.meta && range.base && committedDiff === null) { pkg.meta.truncations.push("직전 지도 이후 커밋된 변경의 diff 를 읽지 못함 — 작업트리 diff·씨앗 목록만"); pkg.meta.seedRange.committedDiff = "unreadable"; }
   return pkg;
 }
@@ -186,6 +204,40 @@ function screenNewFiles(repo, untracked) {
   return { kept, listed, overflow: kept.length - listed.length, unscreened, excludedPaths, excludedTotal: counts.binary + counts.checksum + counts.ignored + counts.toolCache, excludedParts: parts, counts };
 }
 
+// [§13-7 D-3] 커밋 전 새 파일 앞부분 구획 — 거르기를 통과해 이름이 실린 새 파일(listed)만. 민감 범주는 본문을 만들지 않고 개수만,
+// 512KB(HL.maxFileBytes — 무이력 발췌와 같은 상한)를 넘는 파일도 본문 없이 개수만. 파일당 앞 HL.excerptChars(4,000)자.
+// 구획 모양은 git 의 새 파일 diff 와 같다(diff --git 머리 · /dev/null · @@ · 줄마다 '+') — 민감 구획 빼기·이름 뽑기·변경 파일 이름 읽기가 그대로 동작.
+function newFileHeads(repo, files) {
+  let text = "", withBody = 0, sensitive = 0, tooBig = 0;
+  for (const f of files || []) {
+    if (isSensitivePath(f)) { sensitive++; continue; }
+    let body;
+    try {
+      const abs = path.join(repo, f); const st = fs.statSync(abs);
+      if (!st.isFile()) continue;
+      if (st.size > HL.maxFileBytes) { tooBig++; continue; }
+      body = fs.readFileSync(abs, "utf8");
+    } catch { continue; } // 그사이 지워짐·판독 실패 — 이름은 씨앗에 그대로
+    if (!body) continue; // 빈 새 파일 — 실을 앞부분이 없음(이름은 씨앗에)
+    const p = String(f).replace(/\\/g, "/");
+    const head = body.slice(0, HL.excerptChars).replace(/\r\n/g, "\n");
+    const lines = head.replace(/\n$/, "").split("\n");
+    text += "diff --git a/" + p + " b/" + p + "\nnew file mode 100644 (커밋 전 새 파일 · 앞부분 " + Math.min(body.length, HL.excerptChars) + "/" + body.length + "자)\n--- /dev/null\n+++ b/" + p + "\n@@ -0,0 +1," + lines.length + " @@\n" + lines.map((l) => "+" + l).join("\n") + "\n";
+    withBody++;
+  }
+  return { text, withBody, sensitive, tooBig };
+}
+
+// [§13-7 D-5] 실제로 보낸 새 파일 앞부분 수 — 꾸러미 변경 내용 칸(자르기 뒤)에서 새 파일 구획 머리줄이 온전히 남고, 그 뒤 '+' 줄들에
+// 원래 내용 글자가 한 자 이상 남은 구획만 센다(구현 검증 2회차: 통째로 잘린 구획을 셈 · 3회차: 첫 '+' 바로 뒤에서 끊겨 내용 0자인 구획을 셈).
+const NEW_HEAD_RE = /^diff --git [^\n]*\nnew file mode 100644 \(커밋 전 새 파일 · 앞부분 \d+\/\d+자\)\n--- \/dev\/null\n\+\+\+ b\/[^\n]*\n@@ [^\n]* @@\n/;
+function sentNewHeads(diff) {
+  return String(diff || "").split(/^(?=diff --git )/m).filter((part) => {
+    const h = NEW_HEAD_RE.exec(part); if (!h) return false;
+    return part.slice(h[0].length).split("\n").some((l) => l.startsWith("+") && l.length > 1);
+  }).length;
+}
+
 // [§13 R-1·R-2] 기계 후보 목록 — 이미 아는 연결(지도 topology 의 살아 있는 연결 + 관찰 일지 확인됨·참고 짝) · 바뀐 이름을 쓰는 파일(tokenHits) ·
 // 새 파일 동반(이번 새 파일이 생긴 폴더에 과거 새 파일이 생길 때 함께 고친 파일 — git 이력) · 과거 함께 변경(coChange) 을 점수로 합쳐 줄을 만든다(bridge/scout-input.js).
 // 판정 모듈이 없거나 실패하면 null(칸 없이 지금 꾸러미 그대로).
@@ -207,7 +259,7 @@ function machineListFor(repo, git, o) {
     if (ls === null) return null;
     const fileList = ls.split("\0").filter(Boolean).filter((f) => !isHarnessMapPath(f)).concat(o.untrackedKept || []);
     const mc = SI.machineCandidates({ seeds: o.seeds, knownPartners: K.partners, tokenHits: o.tokenHits || [], newFileCo: newCo, coChange: o.coChange, fileList, isSensitive: isSensitivePath });
-    return mc && mc.shown > 0 ? { text: mc.text, shown: mc.shown, total: mc.total, overflow: mc.overflow, longOmitted: mc.longOmitted } : null;
+    return mc && mc.shown > 0 ? { text: mc.text, shown: mc.shown, total: mc.total, overflow: mc.overflow, longOmitted: mc.longOmitted, paths: Array.isArray(mc.listed) ? mc.listed.slice() : [] } : null;
   } catch { return null; }
 }
 
@@ -464,7 +516,7 @@ function collectPackageHistoryless(repo) {
   return pkg;
 }
 
-module.exports = { collectPackage, captureSeedBaseline, collectCommon, cliMain, _internal: { machineListFor, screenNewFiles, isHarnessMapPath } };
+module.exports = { collectPackage, captureSeedBaseline, collectCommon, cliMain, _internal: { machineListFor, screenNewFiles, isHarnessMapPath, sentNewHeads } };
 
 // CLI 본체 — 얇은 래퍼(scripts/scope-package.js)가 require.main 일 때 호출(이관 뒤에도 레포 명령 무회귀)
 function cliMain() {

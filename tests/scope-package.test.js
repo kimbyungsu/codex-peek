@@ -215,7 +215,58 @@ console.log("[§9 D-1·D-2 · §13 R-2] 실제 git 임시 저장소 — 새 폴�
   for (let i = 0; i < 2010; i++) fs2.writeFileSync(path.join(big, "f" + i + ".txt"), "t" + i);
   const pk3 = collectPackage(tmpG);
   ok(pk3.meta.truncations.some((t) => /커밋 전 새 파일이 너무 많아 \d+개는 거르지도 싣지도 않음\(앞 2000개만 봄\)/.test(t)) && pk3.meta.truncations.some((t) => /커밋 전 새 파일 이름 \d+개 중 60개만 실음/.test(t)) && pk3.seeds.filter((s) => /^gen\//.test(s)).length <= 60, "새 파일이 아주 많으면 거르기는 앞 2,000개 · 이름은 60개까지 · 둘 다 고지");
+  ok(pk3.meta.input && pk3.meta.input.newFiles.listed === 60 && pk3.meta.input.newFiles.withBody <= 60 && pk3.meta.input.newFiles.unscreened > 0, "[§13-7] 앞부분도 이름이 실린 60개 안에서만 · 받은 자료 기록에 거르지 않은 수");
   try { fs2.rmSync(tmpG, { recursive: true, force: true }); } catch { /* 무해 */ }
+}
+
+console.log("[§13-7 D-3·D-5] 커밋 전 새 파일 앞부분 · 받은 자료 기록(실제 git 임시 저장소)");
+{
+  const fs2 = require("fs"), cp2 = require("child_process");
+  const tmpN = fs2.mkdtempSync(path.join(os2.tmpdir(), "sp-newhead-"));
+  const g = (...a) => cp2.spawnSync("git", ["-c", "safe.directory=*", "-c", "user.email=t@t", "-c", "user.name=t", "-C", tmpN, ...a], { encoding: "utf8" });
+  g("init", "-q");
+  fs2.writeFileSync(path.join(tmpN, "a.js"), "module.exports = 1;\n");
+  fs2.mkdirSync(path.join(tmpN, "lib")); fs2.writeFileSync(path.join(tmpN, "lib", "use.js"), "const v = sharedHelperName();\n");
+  g("add", "-A"); g("commit", "-q", "-m", "init");
+  fs2.writeFileSync(path.join(tmpN, "a.js"), "module.exports = 2; // trackedChangeMark\n"); // 지금 고치는 추적 파일
+  fs2.mkdirSync(path.join(tmpN, "src"));
+  const body = "function sharedHelperName() { return 1; }\n" + ("// filler line for length\n").repeat(200); // 5,000자 남짓 — 앞 4,000자만
+  fs2.writeFileSync(path.join(tmpN, "src", "new.js"), body);
+  fs2.writeFileSync(path.join(tmpN, "secrets.json"), "{\"k\":\"TOPSECRETVALUE\"}\n"); // 민감 범주 이름 — 본문 없음
+  fs2.writeFileSync(path.join(tmpN, "big.txt"), "y".repeat(600 * 1024)); // 512KB 넘음 — 본문 없음
+  fs2.writeFileSync(path.join(tmpN, "empty.txt"), ""); // 빈 파일 — 본문 없음
+  const pk = collectPackage(tmpN);
+  const d = pk.diff;
+  const hi = d.indexOf("diff --git a/src/new.js b/src/new.js");
+  ok(hi > 0 && d.indexOf("trackedChangeMark") >= 0 && d.indexOf("trackedChangeMark") < hi, "새 파일 구획은 지금 고치는 추적 파일 변경 뒤에");
+  ok(d.includes("new file mode 100644 (커밋 전 새 파일 · 앞부분 4000/" + body.length + "자)\n--- /dev/null\n+++ b/src/new.js\n@@ -0,0 +1,") && d.includes("\n+function sharedHelperName() { return 1; }\n"), "git 새 파일 diff 모양 · 앞 4,000자 · 줄마다 '+'");
+  const sec = d.slice(hi, (d.indexOf("\ndiff --git ", hi + 1) + 1 || d.length + 1) - 1);
+  ok(sec.split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).join("\n").length <= 4000 + 400, "구획 본문은 앞 4,000자 안(줄 머리 '+' 만큼만 늘어남)");
+  ok(!/TOPSECRETVALUE/.test(d) && !d.includes("b/secrets.json") && !d.includes("b/big.txt") && !d.includes("b/empty.txt"), "민감 범주·512KB 넘는 파일·빈 파일은 본문 구획 없음");
+  ok(pk.meta.truncations.some((t) => t === "커밋 전 새 파일 1개는 민감 범주라 앞부분을 싣지 않음(이름도 가림)") && pk.meta.truncations.some((t) => t === "커밋 전 새 파일 1개는 512KB 를 넘어 앞부분을 싣지 않음"), "본문을 안 실은 까닭은 개수로 고지");
+  ok(pk.tokenHits.some((h) => h.token === "sharedHelperName" && h.files.includes("lib/use.js")), "새 파일 앞부분의 이름도 바뀐 이름으로 — 추적 파일 역참조(lib/use.js)");
+  ok(Array.isArray(pk.meta.diffFiles) && pk.meta.diffFiles.includes("src/new.js"), "받을 때 바뀐 파일 비교 대상(diffFiles)에도 새 파일");
+  const inp = pk.meta.input;
+  ok(inp && inp.newFiles.kept === 4 && inp.newFiles.listed === 4 && inp.newFiles.withBody === 1 && inp.excluded.sensitive === 1 && inp.excluded.binary === 0 && inp.excluded.harnessMap === 0, "받은 자료 기록: 새 파일 4 · 앞부분 1 · 민감 1 — " + JSON.stringify(inp && inp.newFiles) + " " + JSON.stringify(inp && inp.excluded));
+  ok(inp.sentChars === d.length && inp.diffChars >= inp.sentChars && inp.cut === (inp.diffChars > inp.sentChars), "보낸 글자 수 = 꾸러미 변경 내용 칸 · 자르기 전 글자 수 · 잘림 여부");
+  ok(inp.machine === null || (Array.isArray(inp.machine.paths) && inp.machine.paths.length === inp.machine.shown), "기계 목록 경로는 목록 줄 수만큼(없으면 null)");
+  const mdN = renderPackageMarkdown(pk);
+  ok(!/secrets\.json/.test(mdN.split("## 절단 고지")[0]), "민감 범주 새 파일 이름은 꾸러미 본문에서 가림(기존 렌더 가리기)");
+  ok(inp.newFiles.bodyBuilt === 1 && inp.newFiles.withBody === 1, "만든 앞부분 1 · 실제로 보낸 앞부분 1(자르기 안에 들어감)");
+  // 구현 검증 2회차 반례 — 추적 변경이 2만 자를 넘어 새 파일 구획이 통째로 잘리면 '보낸 앞부분'은 0
+  fs2.writeFileSync(path.join(tmpN, "a.js"), "module.exports = 3; // trackedChangeMark\n" + ("// long tracked change line to push past the cap\n").repeat(500));
+  const pkCut = collectPackage(tmpN);
+  ok(pkCut.meta.input.cut === true && !pkCut.diff.includes("커밋 전 새 파일 · 앞부분") && pkCut.meta.input.newFiles.bodyBuilt === 1 && pkCut.meta.input.newFiles.withBody === 0, "★자르기로 새 파일 구획이 빠지면 보낸 앞부분 0(만든 수 1과 구별) — " + JSON.stringify(pkCut.meta.input.newFiles));
+  // 구현 검증 3회차 반례 — 자르기가 구획 경계 어디서 끊기든 '내용 글자가 한 자 이상 남은 구획'만 셈(세는 함수에 경계 글자를 직접)
+  const SN = require(path.join(__dirname, "..", "bridge", "scope-package.js"))._internal.sentNewHeads;
+  const H = (p) => "diff --git a/" + p + " b/" + p + "\nnew file mode 100644 (커밋 전 새 파일 · 앞부분 30/30자)\n--- /dev/null\n+++ b/" + p + "\n@@ -0,0 +1,2 @@\n";
+  const tracked = "diff --git a/a.js b/a.js\nindex 1..2 100644\n--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-x\n+y\n";
+  ok(SN(tracked + H("n.js") + "+") === 0, "★첫 '+' 바로 뒤에서 끊김(내용 0자) → 0");
+  ok(SN(tracked + H("n.js") + "+\n+") === 0, "빈 줄 '+' 만 남음 → 0");
+  ok(SN(tracked + H("n.js") + "+f") === 1 && SN(tracked + H("n.js") + "+\n+function x() {}\n") === 1, "내용 한 자 이상(줄 중간 끊김 포함 · 첫 줄이 빈 줄이어도 뒤 줄에 내용) → 1");
+  ok(SN(tracked + H("n.js") + "+a\n" + H("m.js").slice(0, 40)) === 1 && SN(tracked + H("n.js").slice(0, 60)) === 0, "머리줄이 중간에 끊긴 구획은 셈 안 함");
+  ok(SN(tracked.replace("+y\n", "+new file mode 100644 (커밋 전 새 파일 · 앞부분 1/1자)\n")) === 0, "추적 파일 내용 줄에 같은 글이 있어도 머리줄로 보지 않음");
+  try { fs2.rmSync(tmpN, { recursive: true, force: true }); } catch { /* 무해 */ }
 }
 
 console.log("[구현 검증 4회차 반례] 뺀 파일이 다른 칸으로 재유입되지 않음 · 파일 목록 판독 실패면 기계 목록 칸 없음");

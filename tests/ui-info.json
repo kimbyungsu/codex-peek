@@ -8333,6 +8333,110 @@
    [
     " · 받을 때 상태 확인 못 함",
     " · state at delivery unchecked"
+   ],
+   [
+    "변경 내용 앞 ",
+    null
+   ],
+   [
+    "자(전체 ",
+    null
+   ],
+   [
+    "자 · 잘림)",
+    "first "
+   ],
+   [
+    "변경 내용 ",
+    null
+   ],
+   [
+    "자(전부)",
+    "changes "
+   ],
+   [
+    "새 파일 ",
+    null
+   ],
+   [
+    "개 앞부분",
+    "opening part of "
+   ],
+   [
+    "기계 후보 ",
+    null
+   ],
+   [
+    "기계 후보 ",
+    null
+   ],
+   [
+    "개",
+    null
+   ],
+   [
+    "(그 밖 ",
+    null
+   ],
+   [
+    "개 생략)",
+    null
+   ],
+   [
+    "이진 ",
+    "binary "
+   ],
+   [
+    "체크섬 목록 ",
+    "checksum lists "
+   ],
+   [
+    "무시 규칙 ",
+    "ignore rules "
+   ],
+   [
+    "도구 캐시 ",
+    "tool caches "
+   ],
+   [
+    "하네스 지도 폴더 ",
+    "harness map folder "
+   ],
+   [
+    "민감 범주 ",
+    "sensitive "
+   ],
+   [
+    "뺀 파일(",
+    "excluded files ("
+   ],
+   [
+    "받은 자료",
+    "Material received"
+   ],
+   [
+    "정찰 판정",
+    "Scout judgment"
+   ],
+   [
+    "개 중 확인 필요 ",
+    null
+   ],
+   [
+    " · 필요 없음 ",
+    null
+   ],
+   [
+    " · 목록 밖에서 새로 ",
+    null
+   ],
+   [
+    "곳",
+    null
+   ],
+   [
+    " · 판정 없음 ",
+    null
    ]
   ]
  }

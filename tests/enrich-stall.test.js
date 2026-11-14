@@ -243,7 +243,8 @@ console.log("[7] 정찰 결과의 기준 상태 — 변경 내용의 파일 이�
   const pkg = require(path.join(ROOT, "bridge", "scope-package.js")).collectPackage(r2);
   ok(pkg && pkg.meta && Array.isArray(pkg.meta.diffFiles) && pkg.meta.diffFiles.includes("m.js") && typeof pkg.meta.basisTs === "string" && pkg.meta.seedHashes && pkg.meta.seedHashes["m.js"], "수집기: 변경 내용의 파일 이름·기준 시각·지문을 함께 남김");
   const sp = fs.readFileSync(path.join(ROOT, "bridge", "scout-providers.js"), "utf8");
-  ok(/const basis = pkg\.meta && typeof pkg\.meta\.basisTs === "string" && Array\.isArray\(pkg\.meta\.diffFiles\)/.test(sp) && /rawStdout: call\.rawStdout != null \? call\.rawStdout : null, basis \};/.test(sp), "정찰 실행 함수가 수집기 기준을 결과와 함께 돌려줌(실행기에서 따로 재지 않음)");
+  // [§13-7] 돌려주는 줄 끝에 목록 경로·씨앗·판정 칸이 붙었다(2026-11-15) — 기준(basis)을 결과와 함께 돌려준다는 계약은 그대로
+  ok(/const basis = pkg\.meta && typeof pkg\.meta\.basisTs === "string" && Array\.isArray\(pkg\.meta\.diffFiles\)/.test(sp) && /rawStdout: call\.rawStdout != null \? call\.rawStdout : null, basis(?: \};|,\r?\n)/.test(sp), "정찰 실행 함수가 수집기 기준을 결과와 함께 돌려줌(실행기에서 따로 재지 않음)");
 }
 
 console.log("[8] 배선(소스 계약)");

@@ -4900,7 +4900,31 @@ function readScoutAutoExt(ws: string | null): ScoutAutoView | null {
     return { consecutiveMiss: Math.max(0, Number(s.consecutiveMiss) || 0), lastDelivered: ld, recent };
   } catch { return null; }
 }
-type ScoutMapsView = { count: number; items: ScoutMapItem[]; latest: { arm: string; ts: string | null; text: string; truncated: boolean; seedFiles: string[]; head?: string; seedMissing?: string[]; basisTs?: string; seedHashes?: Record<string, string>; nonGitFiles?: { n: number; complete: boolean } } | null };
+// [§13-7 D-5] 정찰이 받은 자료(지도 메타 input)와 정찰 판정(judge) — 카드 '받은 자료'·'정찰 판정' 줄 재료(옛 지도는 칸 없음 = 줄 없음)
+type ScoutInputView = { diffChars: number; sentChars: number; cut: boolean; newWithBody: number; machineShown: number; machineTotal: number; excluded: { binary: number; checksum: number; ignored: number; toolCache: number; harnessMap: number; sensitive: number } };
+type ScoutJudgeView = { listed: number; confirmed: number; dropped: number; unjudged: number; outOfList: number };
+type ScoutMapsView = { count: number; items: ScoutMapItem[]; latest: { arm: string; ts: string | null; text: string; truncated: boolean; seedFiles: string[]; head?: string; seedMissing?: string[]; basisTs?: string; seedHashes?: Record<string, string>; nonGitFiles?: { n: number; complete: boolean }; input?: ScoutInputView; judge?: ScoutJudgeView } | null };
+// 지도 메타의 input·judge 를 화면용으로 — 숫자 칸이 0 이상 정수가 아니면 그 칸 전체를 버린다(깨진 메타가 이상한 줄을 그리지 않게)
+function scoutInputView(m: any): ScoutInputView | undefined {
+  const n = (v: any) => (Number.isInteger(v) && v >= 0 ? v : -1);
+  if (!m || typeof m !== "object") return undefined;
+  const ex = m.excluded && typeof m.excluded === "object" ? m.excluded : {};
+  const mc = m.machine && typeof m.machine === "object" ? m.machine : null;
+  const nf = m.newFiles && typeof m.newFiles === "object" ? m.newFiles : {};
+  const v: ScoutInputView = { diffChars: n(m.diffChars), sentChars: n(m.sentChars), cut: m.cut === true, newWithBody: n(nf.withBody), machineShown: mc ? n(mc.shown) : 0, machineTotal: mc ? n(mc.total) : 0,
+    excluded: { binary: n(ex.binary), checksum: n(ex.checksum), ignored: n(ex.ignored), toolCache: n(ex.toolCache), harnessMap: n(ex.harnessMap), sensitive: n(ex.sensitive) } };
+  const nums = [v.diffChars, v.sentChars, v.newWithBody, v.machineShown, v.machineTotal, ...Object.values(v.excluded)];
+  // 숫자 사이 관계까지 맞아야 줄을 그린다 — 잘림 표시가 참·거짓 값이고, 보낸 글자 ≤ 전체 글자이며, 잘림 표시가 그 관계와 같을 때만
+  // (구현 검증 2회차: 잘림 표시가 빠진 깨진 기록이 '변경 내용 20,000자(전부)'로 보였음)
+  if (typeof m.cut !== "boolean" || !(v.sentChars <= v.diffChars) || m.cut !== (v.sentChars < v.diffChars)) return undefined;
+  return nums.every((x) => x >= 0) && v.machineTotal >= v.machineShown ? v : undefined;
+}
+function scoutJudgeView(j: any): ScoutJudgeView | undefined {
+  if (!j || typeof j !== "object") return undefined;
+  const ks = ["listed", "confirmed", "dropped", "unjudged", "outOfList"] as const;
+  if (!ks.every((k) => Number.isInteger(j[k]) && j[k] >= 0) || j.listed < 1 || j.confirmed + j.dropped + j.unjudged !== j.listed) return undefined;
+  return { listed: j.listed, confirmed: j.confirmed, dropped: j.dropped, unjudged: j.unjudged, outOfList: j.outOfList };
+}
 const SCOUT_MAP_TEXT_CAP = 12000; // 웹뷰로 보내는 최신 지도 본문 상한(게시판은 열람용 — 전문은 scouts/ 파일)
 let scoutMapsCache: { key: string; at: number; val: ScoutMapsView | null } | null = null;
 function readScoutMaps(ws: string | null): ScoutMapsView | null {
@@ -4928,6 +4952,7 @@ function readScoutMaps(ws: string | null): ScoutMapsView | null {
         let basisTs = "";
         let seedHashes: Record<string, string> | undefined;
         let nonGitFiles: { n: number; complete: boolean } | undefined;
+        let input: ScoutInputView | undefined, judge: ScoutJudgeView | undefined;
         try {
           const m0 = JSON.parse(fs.readFileSync(path.join(dir, bases[0] + ".json"), "utf8"));
           if (Array.isArray(m0.seedFiles)) seedFiles = m0.seedFiles.filter((s: any) => typeof s === "string");
@@ -4936,8 +4961,9 @@ function readScoutMaps(ws: string | null): ScoutMapsView | null {
           if (typeof m0.basisTs === "string") basisTs = m0.basisTs;
           if (m0.seedHashes && typeof m0.seedHashes === "object") seedHashes = m0.seedHashes;          // 내용 지문(L1-C — 끝단 판독까지 배선: Codex #2)
           if (m0.nonGitFiles && typeof m0.nonGitFiles === "object") nonGitFiles = m0.nonGitFiles;      // 비-git 삭제 감지 기준선(Codex #6)
+          input = scoutInputView(m0.input); judge = scoutJudgeView(m0.judge); // [§13-7 D-5] 받은 자료·정찰 판정
         } catch { /* 메타 없음 — 낡음 배지만 비활성 */ }
-        latest = { arm: items[0]?.arm || "?", ts: items[0]?.ts || null, text: raw.slice(0, SCOUT_MAP_TEXT_CAP), truncated: raw.length > SCOUT_MAP_TEXT_CAP, seedFiles, head, seedMissing, basisTs, seedHashes, nonGitFiles };
+        latest = { arm: items[0]?.arm || "?", ts: items[0]?.ts || null, text: raw.slice(0, SCOUT_MAP_TEXT_CAP), truncated: raw.length > SCOUT_MAP_TEXT_CAP, seedFiles, head, seedMissing, basisTs, seedHashes, nonGitFiles, ...(input ? { input } : {}), ...(judge ? { judge } : {}) };
       } catch { /* 방금 지워졌을 수 있음 — 목록만 */ }
     }
     const val: ScoutMapsView = { count: bases.length, items, latest };
@@ -10159,6 +10185,17 @@ class Dashboard {
           const ld=sa.lastDelivered, gap=ld?(Date.parse(ld.ts)-Date.parse(lt.ts)):NaN;
           const dlv=Number.isFinite(gap)&&gap>=-1000&&gap<3600000;
           row(T("마지막 정찰","Last scout"), fmt(lt.ts)+" · "+armName(lt.arm)+(dlv?T(" · 결과 전달됨 · 영향 높음 "+ld.highCount+"건"," · result delivered · "+ld.highCount+" high-impact"):""));
+          // [§13-7 · 목업 8판 ③] 그 지도가 받은 자료와 정찰 판정 — 지도 메타에 기록이 있을 때만(옛 지도는 줄 없음)
+          const inp=lt.input, jd=lt.judge, nf=(x)=>Number(x).toLocaleString("en-US");
+          if(inp){
+            const parts=[inp.cut?T("변경 내용 앞 "+nf(inp.sentChars)+"자(전체 "+nf(inp.diffChars)+"자 · 잘림)","first "+nf(inp.sentChars)+" chars of the changes ("+nf(inp.diffChars)+" in all · cut)"):T("변경 내용 "+nf(inp.sentChars)+"자(전부)","changes "+nf(inp.sentChars)+" chars (all)")];
+            if(inp.newWithBody>0) parts.push(T("새 파일 "+inp.newWithBody+"개 앞부분","opening part of "+inp.newWithBody+" new file(s)"));
+            if(inp.machineShown>0) parts.push(T("기계 후보 "+inp.machineShown+"개"+(inp.machineTotal>inp.machineShown?"(그 밖 "+(inp.machineTotal-inp.machineShown)+"개 생략)":""),inp.machineShown+" machine candidates"+(inp.machineTotal>inp.machineShown?" ("+(inp.machineTotal-inp.machineShown)+" more omitted)":"")));
+            const ex=inp.excluded, exP=[[ex.binary,"이진 ","binary "],[ex.checksum,"체크섬 목록 ","checksum lists "],[ex.ignored,"무시 규칙 ","ignore rules "],[ex.toolCache,"도구 캐시 ","tool caches "],[ex.harnessMap,"하네스 지도 폴더 ","harness map folder "],[ex.sensitive,"민감 범주 ","sensitive "]].filter(x=>x[0]>0).map(x=>T(x[1]+nf(x[0]),x[2]+nf(x[0])));
+            if(exP.length) parts.push(T("뺀 파일(","excluded files (")+exP.join(", ")+")");
+            row(T("받은 자료","Material received"), parts.join(" · "));
+          }
+          if(jd) row(T("정찰 판정","Scout judgment"), T("기계 후보 "+jd.listed+"개 중 확인 필요 "+jd.confirmed+" · 필요 없음 "+jd.dropped+" · 목록 밖에서 새로 "+jd.outOfList+"곳"+(jd.unjudged?" · 판정 없음 "+jd.unjudged:""),"of "+jd.listed+" machine candidates: needs a check "+jd.confirmed+" · not needed "+jd.dropped+" · new outside the list "+jd.outOfList+(jd.unjudged?" · unjudged "+jd.unjudged:"")));
         } else row(T("마지막 정찰","Last scout"), T("아직 없음","none yet"));
         // 목업 대조: 종류별 건수('새 커밋 1 · 작업 중인 파일 1') — 0인 종류는 뺀다 · 종류별 자료가 없으면(옛 자료) 합계만
         const sp9=d.scoutMapStaleParts;

@@ -145,7 +145,8 @@ export function buildPackage(input: {
       "실행해봐야 드러나는 동작(OS별 차이·타이밍·권한)은 담기지 않는다",
       "의미적 연쇄(코드에 글자로 안 남는 규칙)는 MAP에 없으면 없다" + (input.mapContent ? "" : input.mapContentBlocked ? " — 이 저장소의 MAP은 지금 판독 불가(" + (input.mapContentBlockedKey || "unknown") + ") — 없음과 다르다" : " — 이 저장소는 아직 MAP이 없다"), // 사유는 키만(언어 중립 — en 렌더에 한국어 원문 재노출 금지·구현검증 4차 #1)
       "grep은 문자열 일치만 — 리네임·간접 호출·동적 키는 놓칠 수 있다",
-      "역참조 grep은 git이 추적(tracked)하는 파일만 본다 — 새(untracked) 파일의 내용과 그 안의 참조는 이 꾸러미에 빠질 수 있다(새 파일 중심 변경이면 과소보고 가능)",
+      // [§13-7 D-3] 커밋 전 새 파일은 앞부분이 변경 내용에 실린다 — 그 뒤 내용·새 파일끼리의 참조만 남는 한계로 고침
+      "역참조 grep은 git이 추적(tracked)하는 파일만 본다 — 커밋 전 새(untracked) 파일은 앞부분(파일당 4,000자 · 이름이 실린 최대 60개)만 변경 내용에 실리고, 그 뒤 내용과 새 파일끼리의 참조는 이 꾸러미에 빠질 수 있다(새 파일 중심 변경이면 과소보고 가능)",
       "테스트 발견은 node(package.json·tests 폴더 *.test.*)와 pytest(test_*.py 등) 관행만, 그것도 tests/·test/ 폴더 바로 아래만 본다 — 중첩 폴더(tests/unit/ 등)·그 외 생태계의 테스트는 못 볼 수 있다",
     ],
   };
