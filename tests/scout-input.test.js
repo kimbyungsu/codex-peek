@@ -183,5 +183,90 @@ console.log("[8] 실측 예 — 커밋 029ec53→8166013(파일 10개 · 109,928
   }
 }
 
+console.log("[9] 이름·상태 이력 읽기(§13 R-2)");
+{
+  const log = [
+    "abc1234|1700000000|feat x",
+    "M\tbridge/a.js",
+    "A\tbridge/new.js",
+    "R087\tbridge/old.js\tbridge/renamed.js",
+    "C075\tsrc/x.ts\tsrc/y.ts",
+    'A\t"docs/\\355\\225\\234.md"',
+    "",
+    "def5678|1690000000|fix",
+    "M\tinstall.js",
+  ].join("\n");
+  const cs = SI.parseGitLogStatus(log);
+  ok(cs.length === 2 && cs[0].hash === "abc1234" && cs[0].ts === 1700000000000 && cs[0].subject === "feat x", "커밋 머리(해시·시각·제목)");
+  ok(JSON.stringify(cs[0].files) === JSON.stringify(["bridge/a.js", "bridge/new.js", "bridge/renamed.js", "src/y.ts", "docs/한.md"]), "바뀐 파일 — 이름 바꿈·복사는 새 경로 · 따옴표 한글 경로 되돌림");
+  ok(JSON.stringify(cs[0].added) === JSON.stringify(["bridge/new.js", "src/y.ts", "docs/한.md"]), "새로 생긴 파일 = A · 복사(C)의 새 경로 (이름 바꿈 R 은 아님)");
+  ok(cs[1].files.length === 1 && cs[1].added.length === 0, "새 파일 없는 커밋");
+}
+
+console.log("[10] 새 파일 동반(§13 R-2)");
+{
+  const ledger = require(path.join(ROOT, "bridge", "scope-ledger-core.js"));
+  const C = (subject, added, mod) => ({ subject, files: [...added, ...mod], added });
+  const commits = [
+    C("f1", ["bridge/n1.js", "gen/same.md"], ["install.js", "src/hook-setup.ts", "package.json", "README.md", "package-lock.json", "out/x.js"]),
+    C("f2", ["bridge/n2.js", "gen/same.md"], ["install.js", "src/hook-setup.ts", "package.json", "README.md", "package-lock.json", "out/x.js"]),
+    C("f3", ["bridge/n3.js", "gen/same.md"], ["install.js", "src/hook-setup.ts", "package.json", "README.md", "package-lock.json", "out/x.js"]),
+    C("f4", ["bridge/n4.js"], ["install.js", "src/hook-setup.ts", "package.json", "package-lock.json", "out/x.js"]),
+    C("f5", ["bridge/n5.js"], ["package.json"]),
+    C("t1", ["tests/t1.test.js"], ["package.json", "install.js"]),
+    C("chore(release): 0.1.2", ["bridge/z.js"], ["install.js"]),
+    C("big", ["bridge/big.js"], Array.from({ length: 34 }, (_, i) => "m/f" + i + ".js")),
+    C("plain", [], ["install.js", "README.md"]),
+  ];
+  const r = SI.newFileCoChange(commits, ["bridge/new-thing.js"], { exclude: ["bridge/new-thing.js", "src/hook-setup.ts"], isMechanical: ledger.isMechanicalCommit });
+  const g = r[0];
+  ok(r.length === 1 && g.folder === "bridge" && g.m === 5, "폴더 bridge 에 새 파일이 생긴 비기계 커밋 m=5(릴리스·34파일 커밋·다른 폴더·새 파일 없는 커밋 제외)");
+  ok(JSON.stringify(g.candidates.map((c) => c.file + ":" + c.n)) === JSON.stringify(["package.json:5", "install.js:4", "README.md:3"]), "후보 순서·횟수 — package.json 은 남김 · lock·out/ 생성물 제외 · 씨앗(hook-setup) 제외");
+  ok(!g.candidates.some((c) => /^bridge\/n\d/.test(c.file) || c.file === "gen/same.md"), "그 커밋에서 새로 생긴 파일은 동반 후보가 아님(지웠다 다시 만든 파일이 문턱을 넘어도)");
+  ok(!g.candidates.some((c) => /package-lock|^out\//.test(c.file)), "생성물(lock·out/)은 문턱(4번)을 넘어도 후보 아님");
+  const noMech = SI.newFileCoChange(commits, ["bridge/q.js"], {});
+  ok(noMech[0].m === 6, "기계 커밋 판정을 넘기지 않으면 릴리스 커밋이 들어와 m=6(새 파일 커밋 5 + 릴리스 1) · 34파일 커밋은 30개 초과로 여전히 빠짐" + " — m=" + noMech[0].m);
+  const many = Array.from({ length: 8 }, (_, i) => C("x" + i, ["lib/a" + i + ".js"], i < 3 ? ["lib/idx.js"] : []));
+  const r2 = SI.newFileCoChange(many, ["lib/new.js"], {});
+  ok(r2[0].m === 8 && r2[0].candidates.length === 0, "n=3 이어도 2n < m(3/8)이면 후보 아님");
+  const wide = Array.from({ length: 4 }, (_, i) => C("w" + i, ["w/a" + i + ".js"], ["k1", "k2", "k3", "k4", "k5", "k6", "k7"].map((k) => k + ".js")));
+  ok(SI.newFileCoChange(wide, ["w/n.js"], {})[0].candidates.length === SI.NEWCO_TOP, "폴더마다 상위 " + SI.NEWCO_TOP + "개");
+  const root = [C("r1", ["A.md"], ["index.js"]), C("r2", ["B.md"], ["index.js"]), C("r3", ["C.md"], ["index.js"])];
+  const r3 = SI.newFileCoChange(root, ["NEW.md", "bridge/zz.js"], {});
+  ok(r3.length === 2 && r3[0].folder === "" && r3[0].candidates[0].file === "index.js" && r3[1].folder === "bridge" && r3[1].m === 0, "루트 폴더 · 새 파일 폴더마다 따로(이력 없는 폴더 m=0)");
+  ok(SI.GENERATED_RE.test("yarn.lock") && SI.GENERATED_RE.test("a/dist/x.js") && !SI.GENERATED_RE.test("package.json") && !SI.GENERATED_RE.test("src/outline.ts"), "생성물 판정 — package.json·out 으로 시작하는 이름은 생성물 아님");
+}
+
+console.log("[11] 기계 후보 목록(§13 R-1)");
+{
+  const fileList = ["src/A.ts", "lib/K.ts", "lib/n.ts", "lib/t.ts", "install.js", "lib/c.ts", ".env.local"];
+  const r = SI.machineCandidates({
+    seeds: ["src/A.ts"],
+    knownPartners: new Map([["src/a.ts", ["lib/k.ts"]]]),
+    tokenHits: [{ token: "fooBar", files: ["lib/K.ts", "lib/n.ts", "gone/x.ts"] }, { token: "BAZ_Q", files: ["lib/n.ts"] }, { token: "qq_x", files: ["lib/t.ts"] }],
+    newFileCo: [{ folder: "bridge", m: 5, candidates: [{ file: "install.js", n: 4 }] }],
+    coChange: { sparse: false, candidates: [{ file: "lib/c.ts", n: 6 }, { file: "src/A.ts", n: 9 }, { file: ".env.local", n: 3 }] },
+    fileList,
+    isSensitive: (p) => /\.env/.test(p),
+  });
+  ok(JSON.stringify(r.items.map((i) => i.path + ":" + i.score)) === JSON.stringify(["lib/K.ts:5", "lib/n.ts:4", "lib/t.ts:2", "install.js:2", "lib/c.ts:1", ".env.local:1"]), "점수 합·순서 · 동점은 먼저 더해진 재료 순(이름 참조 → 새 파일 동반) · 씨앗·저장소에 없는 파일 제외 · 표기는 파일 목록 대소문자");
+  ok(r.lines[0] === "#1 lib/K.ts — 아는 연결(A.ts) · 바뀐 이름(fooBar)" && /^#4 install\.js — 새 파일 동반\(bridge\/ 새 파일 커밋 5번 중 4번\)$/.test(r.lines[3]) && /^#5 lib\/c\.ts — 함께 변경\(6회\)$/.test(r.lines[4]), "줄 = #번호 경로 — 근거");
+  ok(r.lines[5] === "#6 (가림) — 함께 변경(3회)", "민감 범주 경로는 가림");
+  const sp = SI.machineCandidates({ seeds: [], coChange: { sparse: true, candidates: [{ file: "x.js", n: 9 }] } });
+  ok(sp.total === 0 && sp.text === "", "표본 부족(sparse) 함께 변경은 쓰지 않음 · 빈 목록");
+  const bigFiles = Array.from({ length: 25 }, (_, i) => "deep/" + "d".repeat(150) + "/f" + i + ".js");
+  const big = SI.machineCandidates({ seeds: [], tokenHits: [{ token: "t_" + "x".repeat(400), files: bigFiles }] });
+  ok(big.shown === SI.MACHINE_CAP && big.overflow === 5 && /\(그 밖 5개 — 점수 낮아 생략\)$/.test(big.text), "상한 " + SI.MACHINE_CAP + "줄 · 넘친 수 고지");
+  ok(big.lines.every((l) => l.length <= SI.MACHINE_LINE_MAX), "줄 길이 ≤ " + SI.MACHINE_LINE_MAX);
+  ok(big.lines.every((l, i) => l.startsWith("#" + (i + 1) + " " + bigFiles[i] + " — 바뀐 이름(t_")) && JSON.stringify(big.listed) === JSON.stringify(bigFiles.slice(0, 20)), "★경로는 자르지 않고 근거 글만 줄임(설계 검증 — 잘린 경로는 없는 파일) · 실린 경로 목록(listed)");
+  const longP = "src/" + "a".repeat(240) + ".ts";
+  const lo = SI.machineCandidates({ seeds: [], tokenHits: [{ token: "k_1", files: [longP, "ok/b.ts"] }] });
+  ok(lo.shown === 1 && lo.longOmitted === 1 && lo.lines[0] === "#1 ok/b.ts — 바뀐 이름(k_1)" && /\(경로가 너무 길어 뺀 후보 1개\)$/.test(lo.text) && JSON.stringify(lo.listed) === JSON.stringify(["ok/b.ts"]), "'#번호 경로'만으로 상한을 넘는 후보는 번호 없이 빼고 수를 고지");
+  const sx = SI.machineCandidates({ seeds: [".env.bak-token-example"], knownPartners: new Map([[".env.bak-token-example", ["src/public.ts"]]]), newFileCo: [{ folder: "secrets", m: 4, candidates: [{ file: "src/reg.ts", n: 3 }] }], isSensitive: (p) => /(^|\/)\.env|(^|\/)secrets$/.test(p) });
+  ok(sx.lines[0] === "#1 src/public.ts — 아는 연결((가림))" && sx.lines[1] === "#2 src/reg.ts — 새 파일 동반((가림)/ 새 파일 커밋 4번 중 3번)" && !/\.env|secrets/.test(sx.text), "★근거 글의 씨앗 이름·새 파일 폴더도 민감 범주면 가림(설계 검증 ab-7)");
+  const dup = SI.machineCandidates({ seeds: [], tokenHits: ["a1", "a2", "a3", "a4", "a5"].map((t) => ({ token: t + "_n", files: ["z.js"] })) });
+  ok(dup.items[0].score === 10 && /바뀐 이름\(a1_n, a2_n, a3_n 외 2\)/.test(dup.lines[0]), "같은 재료 근거는 3개까지 + 외 수");
+}
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

@@ -320,4 +320,102 @@ function isChecksumList(text) {
   return lines.length > 0 && lines.every((l) => /^[0-9a-fA-F]{32,}\s+\*?\S/.test(l));
 }
 
-module.exports = { splitSections, cutText, buildSelected, namesInChunks, isNameLike, fillEvenly, knownLinks, ledgerPairsOf, isChecksumList, unquoteGitPath, MARK_MAX, MIN_BODY, HUNK_MAX, DIGEST_MAX, NOTICE_MAX, KNOWN_LINES_MAX, KNOWN_CHARS_MAX, KNOWN_PARTNERS_MAX, _internal: { nameIndex, classify, markText, sectionPath } };
+// ── §13 정찰 역할 나누기(docs/AUTO-LIVENESS-SCOUT-2026-11-08.md §13 R-1·R-2) — 아직 제품 미연결(실험 도구·시험만) ──
+// ── §13 R-2·R-1 ──
+const MACHINE_CAP = 20, MACHINE_LINE_MAX = 240, NEWCO_TOP = 5;
+// 생성물(lock 파일 · 산출물 폴더) — 새 파일 동반에서 뺀다. 버전 파일(package.json 류)은 남긴다(§13 R-2: 새 파일 커밋에서 시험·배포 목록 등록을 겸함)
+const GENERATED_RE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|[^/]*\.lock)$|(^|\/)(dist|out|build|node_modules)\//i;
+const lcPath = (p) => String(p || "").replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+const folderOf = (p) => { const s = lcPath(p); const i = s.lastIndexOf("/"); return i < 0 ? "" : s.slice(0, i); };
+// `git -c core.quotepath=false log --no-merges --first-parent --pretty=format:%H|%ct|%s --name-status -n N` 읽기.
+// 커밋마다 files(바뀐 파일 · 이름 바꿈은 새 경로) · added(새로 생긴 파일 — A · 복사 C 의 새 경로). 경로는 원래 대소문자 유지(비교는 소문자로).
+function parseGitLogStatus(text) {
+  const out = []; let cur = null;
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.replace(/\r$/, "");
+    const m = /^([0-9a-f]{7,40})\|(\d+)\|(.*)$/.exec(line);
+    if (m) { if (cur) out.push(cur); cur = { hash: m[1], ts: Number(m[2]) * 1000, subject: m[3], files: [], added: [] }; continue; }
+    if (!cur || !line.trim()) continue;
+    const parts = line.split("\t");
+    if (parts.length < 2 || !/^[A-Z][0-9]*$/.test(parts[0])) continue;
+    const p = unquoteGitPath(parts[parts.length - 1]).replace(/\\/g, "/");
+    cur.files.push(p);
+    if (parts[0] === "A" || parts[0][0] === "C") cur.added.push(p);
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+// R-2 새 파일 동반: 이번 새 파일들의 폴더 F 마다, 과거 'F 에 새 파일이 생긴 비기계 커밋' m 개 중 함께 바뀐(이미 있던) 파일 X 의 횟수 n.
+// 후보 = n ≥ minN(3) 그리고 2n ≥ m · F 마다 상위 top(5) · 같은 n 이면 이력에서 먼저 본 순(최근 커밋 먼저 — git log 순서).
+// 거르기: 기계 커밋(isMechanical) · maxFilesPerCommit 초과 · 그 커밋에서 새로 생긴 파일(이미 있던 파일만 '함께 고칠 곳') · 생성물 · exclude(씨앗).
+function newFileCoChange(commits, newFiles, opts) {
+  const o = { minN: 3, maxFilesPerCommit: 30, top: NEWCO_TOP, exclude: [], isMechanical: null, ...(opts || {}) };
+  const isMech = typeof o.isMechanical === "function" ? o.isMechanical : () => false;
+  const ex = new Set((o.exclude || []).map(lcPath));
+  const folders = [...new Set((newFiles || []).map(folderOf))];
+  const out = [];
+  for (const F of folders) {
+    let m = 0; const acc = new Map();
+    for (const c of commits || []) {
+      if (!c || !Array.isArray(c.files)) continue;
+      if (isMech({ subject: c.subject, files: c.files.map(lcPath) })) continue;
+      if (c.files.length > o.maxFilesPerCommit) continue;
+      const added = new Set((c.added || []).map(lcPath));
+      if (![...added].some((a) => folderOf(a) === F)) continue;
+      m++;
+      const seen = new Set();
+      for (const f of c.files) {
+        const k = lcPath(f);
+        if (seen.has(k) || added.has(k) || ex.has(k) || GENERATED_RE.test(k)) continue;
+        seen.add(k);
+        const e = acc.get(k) || { file: f.replace(/\\/g, "/"), n: 0 }; e.n++; acc.set(k, e);
+      }
+    }
+    const cands = [...acc.values()].filter((e) => e.n >= o.minN && 2 * e.n >= m).sort((a, b) => b.n - a.n).slice(0, o.top);
+    out.push({ folder: F, m, candidates: cands });
+  }
+  return out;
+}
+// R-1 기계 후보 목록: 재료 점수(아는 상대 3 · 바뀐 이름 참조 2 · 새 파일 동반 2 · 과거 함께 변경 1)를 합해 순위(같으면 먼저 더해진 순 — 안정 정렬).
+// 씨앗 제외 · fileList 가 있으면 그 안의 파일만(대소문자는 fileList 표기) · 줄 = '#번호 경로 — 근거' (MACHINE_LINE_MAX 이내) · 상한 cap 줄 · 넘친 수 고지.
+function machineCandidates(input) {
+  const { seeds = [], knownPartners = null, tokenHits = [], newFileCo = [], coChange = null, fileList = null, cap = MACHINE_CAP, isSensitive = null, hidden = "(가림)" } = input || {};
+  const seedSet = new Set(seeds.map(lcPath));
+  const exists = Array.isArray(fileList) ? new Map(fileList.map((f) => [lcPath(f), String(f).replace(/\\/g, "/")])) : null;
+  const pts = new Map();
+  const add = (f, w, kind, detail) => {
+    const k = lcPath(f); if (!k || seedSet.has(k)) return;
+    if (exists && !exists.has(k)) return;
+    let e = pts.get(k);
+    if (!e) { e = { path: exists ? exists.get(k) : String(f).replace(/\\/g, "/"), score: 0, why: new Map() }; pts.set(k, e); }
+    e.score += w;
+    const arr = e.why.get(kind) || []; if (detail && !arr.includes(detail)) arr.push(detail); e.why.set(kind, arr);
+  };
+  // 민감 범주 가림은 후보 경로뿐 아니라 근거 글에 넣는 경로·파일 이름(씨앗 이름 · 새 파일 폴더)에도(설계 검증 — 꾸러미의 '민감 파일명도 가린다' 계약)
+  const sens = (p) => typeof isSensitive === "function" && !!p && isSensitive(p);
+  for (const s of seeds) for (const p of ((knownPartners && knownPartners.get(lcPath(s))) || [])) add(p, 3, "아는 연결", sens(s) ? hidden : String(s).replace(/\\/g, "/").split("/").pop());
+  for (const th of tokenHits || []) for (const f of (th && th.files) || []) add(f, 2, "바뀐 이름", th.token);
+  for (const g of newFileCo || []) for (const c of g.candidates || []) add(c.file, 2, "새 파일 동반", (g.folder ? (sens(g.folder) ? hidden : g.folder) : "(루트)") + "/ 새 파일 커밋 " + g.m + "번 중 " + c.n + "번");
+  for (const c of (coChange && !coChange.sparse ? coChange.candidates : []) || []) if (c && c.file) add(c.file, 1, "함께 변경", c.n + "회");
+  const items = [...pts.values()].sort((a, b) => b.score - a.score);
+  // 경로는 자르지 않는다(정찰이 경로를 다시 적어야 하므로 — 잘린 경로는 없는 파일) · 줄 상한은 근거 글을 줄여 맞추고,
+  // '#번호 경로'만으로 상한을 넘는 후보는 번호를 주지 않고 빼서 수를 고지한다.
+  const lines = [], listed = []; let longOmitted = 0, i = 0;
+  for (; i < items.length && lines.length < cap; i++) {
+    const e = items[i];
+    const p = sens(e.path) ? hidden : e.path;
+    const head = "#" + (lines.length + 1) + " " + p;
+    if (head.length > MACHINE_LINE_MAX) { longOmitted++; continue; }
+    const why = [...e.why.entries()].map(([kind, ds]) => kind + (ds.length ? "(" + ds.slice(0, 3).join(", ") + (ds.length > 3 ? " 외 " + (ds.length - 3) : "") + ")" : "")).join(" · ");
+    const room = MACHINE_LINE_MAX - head.length - 3;
+    lines.push(room >= 1 && why ? head + " — " + cutText(why, room).text : head);
+    listed.push(e.path);
+  }
+  const overflow = items.length - i;
+  return {
+    items: items.map((e) => ({ path: e.path, score: e.score })), listed, lines, total: items.length, shown: lines.length, overflow, longOmitted,
+    text: lines.join("\n") + (overflow ? "\n(그 밖 " + overflow + "개 — 점수 낮아 생략)" : "") + (longOmitted ? "\n(경로가 너무 길어 뺀 후보 " + longOmitted + "개)" : ""),
+  };
+}
+
+module.exports = { parseGitLogStatus, newFileCoChange, machineCandidates, MACHINE_CAP, MACHINE_LINE_MAX, NEWCO_TOP, GENERATED_RE, splitSections, cutText, buildSelected, namesInChunks, isNameLike, fillEvenly, knownLinks, ledgerPairsOf, isChecksumList, unquoteGitPath, MARK_MAX, MIN_BODY, HUNK_MAX, DIGEST_MAX, NOTICE_MAX, KNOWN_LINES_MAX, KNOWN_CHARS_MAX, KNOWN_PARTNERS_MAX, _internal: { nameIndex, classify, markText, sectionPath } };
