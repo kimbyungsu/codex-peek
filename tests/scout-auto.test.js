@@ -283,6 +283,30 @@ const mapText = "diff 요약\n\n① 직접 영향 후보\n\n- **[high] `a.js`** 
   // 부분 문자열 반례(2026-11-09 Codex 검증 1회차): 'data.js' 를 말하는 줄 아래의 별도 파일 a.js 가 사라지면 안 됨
   ok(JSON.stringify(SA.formatHighItems([{ path: "data.js", note: "1. **[high] data.js 연결 확인**" }, { path: "a.js", note: "1. **[high] data.js 연결 확인**" }])) === JSON.stringify(["- data.js 연결 확인", "- a.js — data.js 연결 확인"]), "설명 속 경로는 경로 전체로만 판정 — data.js 안의 a.js 를 같은 경로로 보지 않음(두 파일 모두 남음)");
   ok(SA.pathIn("src/a.js 확인", "a.js") === false && SA.pathIn("a.js.map 확인", "a.js") === false && SA.pathIn("(a.js) 확인", "a.js") === true && SA.pathIn("a.js. 끝", "a.js") === true && SA.pathIn("x → bridge/scout-auto.js", "bridge/scout-auto.js") === true, "경로 경계: 앞 폴더·뒤 확장자가 붙으면 다른 경로 · 괄호·문장 끝 마침표는 경계");
+  // [§13 R-3 · 목업 8판 ④] 기계 후보 판정 줄의 '#번호 경로'·'(목록 밖)' → 경로 뒤 꼬리표(지금까지는 '3 install.js …'처럼 번호가 남았음)
+  const tg = SA.formatHighItems([
+    { path: "install.js", note: "#3 install.js [high] scout-auto.js 를 새로 만들면 설치 목록 반영" },
+    { path: "scout-auto.js", note: "#3 install.js [high] scout-auto.js 를 새로 만들면 설치 목록 반영" },
+    { path: "bridge/contract-lib.js", note: "- bridge/contract-lib.js [high] 헬퍼를 부를 가능성 (목록 밖)" },
+    { path: "docs/a.md", note: "12 docs/a.md [medium] 문서" },
+    { path: "lib/x.js", note: "3 files changed lib/x.js 확인" },
+    { path: "y.js", note: "1. **[high] y.js 연결 확인**" },
+  ]);
+  ok(JSON.stringify(tg) === JSON.stringify(["- install.js (기계 후보 #3) scout-auto.js 를 새로 만들면 설치 목록 반영", "- bridge/contract-lib.js (목록 밖) 헬퍼를 부를 가능성", "- docs/a.md (기계 후보 #12) 문서", "- 3 files changed lib/x.js 확인", "- y.js 연결 확인"]), "번호 → '(기계 후보 #n)' · '(목록 밖)' → 경로 뒤 · 같은 줄에서 나온 다른 경로는 한 줄 · 번호 뒤가 그 경로가 아니면 꼬리표 아님 · 보통 번호 목록은 그대로");
+  ok(SA.tagNote("7 src/a.ts 이유 (목록 밖)", "src/a.ts") === "src/a.ts (기계 후보 #7) 이유" && SA.tagNote("이유만 (목록 밖)", "src/a.ts") === "(목록 밖) 이유만", "번호와 목록 밖이 함께면 번호가 이김 · 경로가 글 첫머리에 없으면 꼬리표를 글 앞에");
+  // 구현 검증 4회차 반례 — 번호 뒤 경로가 앞부분만 같은 다른 경로(x.js.map)면 x.js 항목에 꼬리표를 붙이지 않음(경로 손상·오귀속 금지)
+  const CLx = require(path.join(__dirname, "..", "bridge", "contract-lib.js"));
+  const hlx = CLx.extractMapHighlights("① 직접 영향 후보\n- x.js.map [high] 첫 근거\n- #3 x.js.map [high] calls x.js", 30).map((x) => ({ path: x.path, note: x.note }));
+  const fx = SA.formatHighItems(hlx);
+  ok(!fx.some((l) => /x\.js \(기계 후보 #3\)\.map/.test(l)) && fx.every((l) => !/\(기계 후보 #3\)/.test(l) || /^- x\.js\.map \(기계 후보 #3\)/.test(l)), "★번호 꼬리표는 번호 바로 뒤 낱말이 그 경로와 통째로 같을 때만(x.js.map 안의 x.js 에 붙이지 않음) — " + JSON.stringify(fx));
+  ok(SA.tagNote("3 x.js.map calls x.js", "x.js") === "3 x.js.map calls x.js" && SA.tagNote("3 x.js, 이유", "x.js") === "x.js (기계 후보 #3), 이유", "앞부분만 같은 경로는 그대로 · 끝 문장부호는 떼고 비교");
+  // 구현 검증 5회차 반례 — '(목록 밖)'·'(not in list)' 꼬리표도 앞부분만 같은 경로 안에 끼우지 않음
+  for (const mk of ["(목록 밖)", "(not in list)"]) {
+    const hy = CLx.extractMapHighlights("① 직접 영향 후보\n- x.js.map [high] 첫 근거\n- x.js.map [high] calls x.js " + mk, 30).map((x) => ({ path: x.path, note: x.note }));
+    const fy = SA.formatHighItems(hy);
+    ok(!fy.some((l) => /x\.js \((?:목록 밖|not in list)\)\.map/.test(l)) && fy.some((l) => /^- \((?:목록 밖|not in list)\) x\.js\.map calls x\.js$/.test(l)), "★" + mk + " 꼬리표는 경로 통째 경계에서만 — 아니면 글 앞에 — " + JSON.stringify(fy));
+  }
+  ok(SA.tagNote("src/a.ts 이유 (목록 밖)", "src/a.ts") === "src/a.ts (목록 밖) 이유" && SA.tagNote("src/a.ts", "src/a.ts") === "src/a.ts", "정상: 경로로 시작하면 경로 바로 뒤 · 꼬리표 없으면 그대로");
   const fl = SA.formatHighItems(realItems);
   ok(JSON.stringify(fl) === JSON.stringify(["- bridge/codex-bridge.js → bridge/scout-auto.js", "- tests/ask-job.test.js · tests/ask-active.test.js — 자동 정찰과 검증 시작의 경계", "- SHA256SUMS.txt — 기록된 파일명·해시와 seed ZIP의 실제 지문 대응.", "- lone.js"]), "실제 결과 모양: 같은 줄 두 항목=한 줄 · 같은 설명=한 줄에 모음 · 경로가 두 번 보이지 않음" + " ← " + JSON.stringify(fl));
   ok(/아무것도 막지 않습니다/.test(o.w.out) && /정찰 단계가 끝났습니다/.test(o.w.out), "결과 내용으로 안 막음 + 단계 마감 알림");

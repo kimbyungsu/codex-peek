@@ -43,19 +43,29 @@ function collectPackage(repo) {
   if (!head) return collectPackageHistoryless(repo); // 이력(git) 없음 → 무이력 모드 폴백(최근 수정 파일 기준 축소 꾸러미)
 
 // seeds: 작업트리 변경(-z, rename은 새 경로)
-const stz = git(["status", "--porcelain", "-z"]) || "";
+// [§9 D-2] -uall — 통째로 새로 생긴 폴더도 안의 파일까지 펼친다(자동 정찰 지문 scout-auto·기준 비교 scout-basis 와 같은 범위).
+// [§9 D-1] 하네스 지도 폴더(project-map/)는 씨앗에서 뺀다(자동 정찰·자동 보강과 같은 규칙) · 커밋 전 새 파일(??)은 거르기를 거친다.
+const stz = git(["status", "--porcelain", "-z", "-uall"]) || "";
 const toks = stz.split("\0").filter(Boolean);
 const seeds = [];
+const untracked = [], stagedNew = [];
+let harnessMapN = 0;
 for (let i = 0; i < toks.length; i++) {
   const t = toks[i]; const status = t.slice(0, 2); const p = t.slice(3);
   if (/[RC]/.test(status)) i++;
-  if (p && !/\/$/.test(p)) seeds.push(p);
+  if (!p || /\/$/.test(p)) continue;
+  if (isHarnessMapPath(p)) { harnessMapN++; continue; }
+  if (status === "??") { untracked.push(p); continue; }
+  if (status[0] === "A") stagedNew.push(p);
+  seeds.push(p);
 }
+const screenNew = screenNewFiles(repo, untracked);
+for (const p of screenNew.listed) seeds.push(p);
 // [RULE-SUPPLY-REDESIGN 묶음 4 · E8] 직전 지도 이후 커밋된 변경도 본다 — 씨앗=직전 지도 기준 커밋..HEAD 변경 파일 ∪ 작업트리 변경,
 // diff=기준 커밋 대비(작업트리 포함). 기준 커밋이 없어졌거나 지금 이력의 조상이 아니면(이력 재작성·브랜치 전환) 지금 방식으로 떨어지고
 // 그 사실을 꾸러미(간주 기준 줄)·지도 메타에 적는다. 직전 지도가 없거나 무이력 지도면 지금 방식 그대로(적을 것 없음). 크기는 기존 상한(diff 글자 수 등) 안.
 const range = seedRangeFor(git, repo, head, seeds);
-for (const p of range.committed) if (!seeds.includes(p)) seeds.push(p);
+for (const p of range.committed) if (!seeds.includes(p)) { if (isHarnessMapPath(p)) { harnessMapN++; continue; } seeds.push(p); }
 // 신선도 기준선 — seed '확정 직후' 캡처(러너가 AI 응답 뒤 재조사하면 diff 수집~응답 사이 삭제/복원이 오분류 —
 // Codex 반례 2026-07-10). basisTs=이 시점(이후 mtime 변경은 전부 신호), seedMissing='없음'을 ENOENT만으로 판정
 // (접근 오류를 없음으로 확정 금지 — 그 외 오류면 seedMissing만 생략·basisTs는 유지[삭제 판정만 불가]).
@@ -66,8 +76,10 @@ const baseline = captureSeedBaseline(repo, seeds);
 // 비밀값 파편이 역참조 씨앗으로도 새지 않게 한다(§3.2). 제외 목록은 꾸러미에 정직 표기.
 // [E8] 기준 커밋 대비 — 작업트리 부분(지금 고치는 것 · 종전과 같은 두 호출)을 먼저, 직전 지도 이후 커밋된 부분(기준..HEAD)을 뒤에 붙인다:
 // 글자 상한(maxDiffChars)으로 잘릴 때 지금 작업이 먼저 남게. 커밋된 부분을 못 읽으면(시간·판독 실패) 그 사실을 꾸러미에 적는다.
-const wtDiff = (git(["diff"]) || "") + "\n" + (git(["diff", "--cached"]) || "");
-const committedDiff = range.base ? git(["diff", range.base, "HEAD"]) : "";
+// [§9 D-1] 하네스 지도 폴더 변경은 변경 내용에서도 뺀다(pathspec 제외 — 지도 자체는 꾸러미의 지도 칸으로 따로 감)
+const NO_MAP = ["--", ".", ":(exclude)project-map"];
+const wtDiff = (git(["diff", ...NO_MAP]) || "") + "\n" + (git(["diff", "--cached", ...NO_MAP]) || "");
+const committedDiff = range.base ? git(["diff", range.base, "HEAD", ...NO_MAP]) : "";
 const raw = wtDiff + (committedDiff ? "\n" + committedDiff : "");
 // [묶음 C §8-4] 실제로 읽은 변경 내용에 이름이 나온 파일 — 목록을 정한 뒤·변경 내용을 읽기 전에 새로 고쳐진 파일까지(정찰 결과의 기준 비교 대상 · 로컬 작업 기록에만)
 let diffFiles = null; try { diffFiles = require(path.join(__dirname, "scout-basis.js")).diffFilesOf(raw); } catch { diffFiles = null; }
@@ -82,7 +94,8 @@ for (const { token } of tokens) {
   const out = git(["grep", "-l", "-F", "--", token]);
   if (out === null) continue;
   const files = out.split(/\r?\n/).filter(Boolean)
-    .filter((f) => !seedSet.has(f.replace(/\\/g, "/").toLowerCase()));
+    .filter((f) => !seedSet.has(f.replace(/\\/g, "/").toLowerCase()))
+    .filter((f) => !isHarnessMapPath(f)); // [§9 D-1] 씨앗에서 뺀 하네스 지도 폴더가 역참조로 다시 들어오지 않게(편재 판정도 뺀 뒤에 셈 · 구현 검증 4회차)
   if (!files.length) continue;
   // 편재 필터: 참조 파일이 상한을 넘는 토큰은 '어디에나 있는 말'(test·node류)이라 결합 증거가 안 됨 —
   // 단어 목록 하드코딩 대신 실측(참조 수) 기준으로 제외하고, 제외 사실은 꾸러미에 정직 표기.
@@ -92,9 +105,22 @@ for (const { token } of tokens) {
 
 // co-change(L0 채굴기 재사용)
 const logOut = git(["log", "--no-merges", "--first-parent", "--pretty=format:%H|%ct|%s", "--name-only", "-n", "300"]);
-const coChange = logOut ? suggest(parseGitLog(logOut), seeds) : null;
+const coChange0 = logOut ? suggest(parseGitLog(logOut), seeds) : null;
+// [§9 D-1] 과거 함께 변경 후보에서도 하네스 지도 폴더는 뺀다(지도는 지도 칸으로 · 구현 검증 4회차 재유입 지적)
+const coChange = coChange0 && Array.isArray(coChange0.candidates) ? { ...coChange0, candidates: coChange0.candidates.filter((c) => !(c && isHarnessMapPath(c.file))) } : coChange0;
 
-  const pkg = buildPackage({ repo, head, seeds, diffText, tokenHits, droppedTokens, coChange, ...collectCommon(repo), ledger: ledgerForPackage(repo, seeds), sensitiveExcluded, basisNote: range.note });
+  // 관측 장부 선별은 한 번만(선별이 'attached' 이벤트를 적재하므로 두 번 부르면 두 번 쌓임) — 꾸러미 칸과 기계 후보의 아는 연결이 같은 선별분을 쓴다
+  const ledger = ledgerForPackage(repo, seeds);
+  // [§13 R-1·R-2] 기계 후보 목록 — 판정 모듈이 없거나(부분 배포) 실패하면 칸 없이 지금 꾸러미 그대로
+  const newForCo = [...screenNew.kept, ...stagedNew, ...range.committedNew];
+  const machine = machineListFor(repo, git, { seeds, tokenHits, coChange, ledger, newFiles: newForCo, untrackedKept: screenNew.kept });
+  const notices = [];
+  if (screenNew.excludedTotal) notices.push("커밋 전 새 파일 " + screenNew.excludedTotal + "개 뺌 — " + screenNew.excludedParts.join(" · ") + " (이름은 적지 않음)");
+  if (screenNew.overflow) notices.push("커밋 전 새 파일 이름 " + screenNew.kept.length + "개 중 " + screenNew.listed.length + "개만 실음(외 " + screenNew.overflow + "개)");
+  if (screenNew.unscreened) notices.push("커밋 전 새 파일이 너무 많아 " + screenNew.unscreened + "개는 거르지도 싣지도 않음(앞 " + SCREEN_MAX + "개만 봄)");
+  if (harnessMapN) notices.push("하네스 지도 폴더(project-map/) 변경 파일 " + harnessMapN + "개 뺌(지도는 지도 칸으로)");
+  // 거르기에서 뺀 새 파일은 테스트 목록에서도 빼서 이름이 다시 나오지 않게(구현 검증 4회차 — tests/ 아래 설치 압축 파일 등)
+  const pkg = buildPackage({ repo, head, seeds, diffText, tokenHits, droppedTokens, coChange, ...collectCommon(repo, { skip: new Set(screenNew.excludedPaths.map((p) => String(p).replace(/\\/g, "/").toLowerCase())) }), ledger, sensitiveExcluded, basisNote: range.note, machine, notices });
   if (pkg && pkg.meta) Object.assign(pkg.meta, baseline, { seedRange: range.meta }, Array.isArray(diffFiles) ? { diffFiles } : {}); // 러너가 지도 메타로 그대로 저장(scoutMapStatus의 신선도 기준) · [E8] 씨앗 범위 기록 · [묶음 C] 변경 내용의 파일 이름
   if (pkg && pkg.meta && range.base && committedDiff === null) { pkg.meta.truncations.push("직전 지도 이후 커밋된 변경의 diff 를 읽지 못함 — 작업트리 diff·씨앗 목록만"); pkg.meta.seedRange.committedDiff = "unreadable"; }
   return pkg;
@@ -104,22 +130,85 @@ const coChange = logOut ? suggest(parseGitLog(logOut), seeds) : null;
 // 반환 { base(쓸 수 있는 기준 커밋 · 아니면 ""), committed(기준..HEAD 변경 파일), note(꾸러미 간주 기준 줄 · 지금 방식이면 ""), meta(지도 메타 seedRange) }.
 // 기준 커밋 검사: 지도 신선도 판정(scoutMapStatus)의 형식(7~40 hex·0만은 무이력)·존재(cat-file -e) 검사에, 여기서 지금 HEAD 의 조상 검사(merge-base --is-ancestor)를 더한다(신선도 판정에는 조상 검사가 없다).
 function seedRangeFor(git, repo, head, wtSeeds) {
-  const none = { base: "", committed: [], note: "", meta: { mode: "worktree" } };
+  const none = { base: "", committed: [], committedNew: [], note: "", meta: { mode: "worktree" } };
   // 지도 보관 모듈은 쓸 때만 읽는다 — 일부 파일이 빠진 낡은 배포에서도 꾸러미 수집이 죽지 않고 지금 방식으로(부분 배포 실물 시험 p3b-stage1 [14])
   let prev = null; try { prev = require(path.join(__dirname, "scout-store.js")).latestMapMeta(repo); } catch { prev = null; }
   const b = prev && typeof prev.head === "string" ? prev.head.trim() : "";
   if (!/^[0-9a-f]{7,40}$/i.test(b) || /^0+$/.test(b)) return none; // 직전 지도 없음·무이력 지도·옛 메타
   const short = b.slice(0, 7);
-  const fallback = (why) => ({ base: "", committed: [], note: "직전 지도 기준 커밋 " + short + " 을(를) 지금 이력에서 찾을 수 없어(" + why + ") 작업트리 변경만 봤다", meta: { mode: "worktree", fallback: why, prevHead: b } });
+  const fallback = (why) => ({ base: "", committed: [], committedNew: [], note: "직전 지도 기준 커밋 " + short + " 을(를) 지금 이력에서 찾을 수 없어(" + why + ") 작업트리 변경만 봤다", meta: { mode: "worktree", fallback: why, prevHead: b } });
   if (git(["cat-file", "-e", b + "^{commit}"]) === null) return fallback("기준 커밋 없음 — 이력 재작성 등");
-  if (b === head || (head && head.startsWith(b))) return { base: "", committed: [], note: "", meta: { mode: "worktree", prevHead: b, sameHead: true } }; // 직전 지도 뒤 커밋 없음=지금 방식과 같음
+  if (b === head || (head && head.startsWith(b))) return { base: "", committed: [], committedNew: [], note: "", meta: { mode: "worktree", prevHead: b, sameHead: true } }; // 직전 지도 뒤 커밋 없음=지금 방식과 같음
   if (git(["merge-base", "--is-ancestor", b, "HEAD"]) === null) return fallback("지금 HEAD 의 조상이 아님 — 이력 재작성·브랜치 전환 등");
   const out = git(["diff", "--name-only", "-z", b, "HEAD"]);
   if (out === null) return fallback("변경 목록 판독 실패");
   const committed = out.split("\0").filter((p) => p && !/\/$/.test(p));
   const wtSet = new Set((wtSeeds || []).map((p) => p.replace(/\\/g, "/").toLowerCase()));
   const nNew = committed.filter((p) => !wtSet.has(p.replace(/\\/g, "/").toLowerCase())).length;
-  return { base: b, committed, note: "직전 지도(기준 커밋 " + short + ") 이후 커밋된 변경 " + committed.length + "개(작업트리와 겹치지 않는 것 " + nNew + "개) + 작업트리 변경 " + (wtSeeds || []).length + "개 · diff 는 기준 커밋 대비(작업트리 포함)", meta: { mode: "since-map", base: b, committed: committed.length } };
+  // [§13 R-2] 기준..HEAD 에서 새로 생긴 파일(새 파일 동반 재료) — 판독 실패면 없음으로(목록이 덜 찰 뿐 꾸러미는 그대로)
+  const addOut = git(["diff", "--name-only", "--diff-filter=A", "-z", b, "HEAD"]);
+  const committedNew = addOut === null ? [] : addOut.split("\0").filter((p) => p && !/\/$/.test(p) && !isHarnessMapPath(p));
+  return { base: b, committed, committedNew, note: "직전 지도(기준 커밋 " + short + ") 이후 커밋된 변경 " + committed.length + "개(작업트리와 겹치지 않는 것 " + nNew + "개) + 작업트리 변경 " + (wtSeeds || []).length + "개 · diff 는 기준 커밋 대비(작업트리 포함)", meta: { mode: "since-map", base: b, committed: committed.length } };
+}
+
+// [§9 D-1] 하네스가 만드는 지도 폴더 — 자동 정찰(scout-auto codeChanges)·자동 보강(map-enrich)·map-runtime 과 같은 규칙으로 씨앗·변경 내용에서 뺀다
+function isHarnessMapPath(p) { return /^project-map\//i.test(String(p || "").replace(/\\/g, "/").replace(/^\.\//, "")); }
+
+// [§9 D-1·D-2] 커밋 전 새 파일(??) 거르기 — ① 무시 규칙 ② 도구 캐시 표식 폴더 ③ 이진은 자동 보강 입력과 같은 판정(map-enrich makeEnrichScreen),
+// ④ 체크섬 목록은 내용 모양으로(scout-input isChecksumList · 64KB 이하만 읽음 — 파일 이름 목록을 박지 않음). 남은 것 중 이름은 최대 NEW_FILES_MAX 개까지 씨앗으로.
+// 판정 모듈이 없으면(부분 배포) 그 거르기만 건너뛴다 — 꾸러미 수집은 막지 않음.
+const NEW_FILES_MAX = 60, CHECKSUM_READ_MAX = 64 * 1024, SCREEN_MAX = 2000;
+function screenNewFiles(repo, untracked) {
+  // 거르기 비용 상한 — 무시 규칙 없는 큰 새 폴더(빌드 산출물 등)에서 파일마다 앞부분을 읽는 일이 끝없이 늘지 않게 앞 SCREEN_MAX 개만 거르고, 나머지는 이름도 싣지 않고 개수만 고지
+  const all = (untracked || []).slice();
+  const unscreened = Math.max(0, all.length - SCREEN_MAX);
+  const screened = all.slice(0, SCREEN_MAX);
+  let kept = screened.slice();
+  const counts = { binary: 0, ignored: 0, toolCache: 0, checksum: 0 };
+  try {
+    const sp = require(path.join(__dirname, "map-enrich.js")).makeEnrichScreen(repo).split(kept);
+    if (sp && Array.isArray(sp.kept)) { kept = sp.kept; counts.binary = sp.counts.binary || 0; counts.ignored = sp.counts.ignored || 0; counts.toolCache = sp.counts.toolCache || 0; }
+  } catch { /* 판정 모듈 없음 — 이진·무시·도구 캐시 거르기 생략 */ }
+  let isChecksumList = null; try { isChecksumList = require(path.join(__dirname, "scout-input.js")).isChecksumList; } catch { isChecksumList = null; }
+  if (typeof isChecksumList === "function") {
+    kept = kept.filter((p) => {
+      try {
+        const abs = path.join(repo, p); const st = fs.statSync(abs);
+        if (st.isFile() && st.size > 0 && st.size <= CHECKSUM_READ_MAX && isChecksumList(fs.readFileSync(abs, "utf8"))) { counts.checksum++; return false; }
+      } catch { /* 판독 실패=그대로 둠 */ }
+      return true;
+    });
+  }
+  const parts = [["이진", counts.binary], ["체크섬 목록", counts.checksum], ["무시 규칙", counts.ignored], ["도구 캐시", counts.toolCache]].filter((x) => x[1] > 0).map((x) => x[0] + " " + x[1]);
+  const listed = kept.slice(0, NEW_FILES_MAX);
+  const keptSet = new Set(kept);
+  const excludedPaths = screened.filter((p) => !keptSet.has(p)); // 내부용(다른 칸 재유입 막기) — 꾸러미에는 싣지 않음
+  return { kept, listed, overflow: kept.length - listed.length, unscreened, excludedPaths, excludedTotal: counts.binary + counts.checksum + counts.ignored + counts.toolCache, excludedParts: parts, counts };
+}
+
+// [§13 R-1·R-2] 기계 후보 목록 — 이미 아는 연결(지도 topology 의 살아 있는 연결 + 관찰 일지 확인됨·참고 짝) · 바뀐 이름을 쓰는 파일(tokenHits) ·
+// 새 파일 동반(이번 새 파일이 생긴 폴더에 과거 새 파일이 생길 때 함께 고친 파일 — git 이력) · 과거 함께 변경(coChange) 을 점수로 합쳐 줄을 만든다(bridge/scout-input.js).
+// 판정 모듈이 없거나 실패하면 null(칸 없이 지금 꾸러미 그대로).
+function machineListFor(repo, git, o) {
+  let SI; try { SI = require(path.join(__dirname, "scout-input.js")); } catch { return null; }
+  try {
+    const { isMechanicalCommit } = require(path.join(__dirname, "scope-ledger-core.js"));
+    const newFiles = o.newFiles || [];
+    let newCo = [];
+    if (newFiles.length) {
+      const hist = SI.parseGitLogStatus(git(["-c", "core.quotepath=false", "log", "--no-merges", "--first-parent", "--pretty=format:%H|%ct|%s", "--name-status", "-n", "300"]) || "");
+      newCo = SI.newFileCoChange(hist, newFiles, { exclude: o.seeds, isMechanical: isMechanicalCommit });
+    }
+    let topo = null; try { topo = JSON.parse(fs.readFileSync(path.join(repo, "project-map", "topology.json"), "utf8")); } catch { topo = null; }
+    const entries = o.ledger ? [].concat(o.ledger.trusted || [], o.ledger.reference || []) : [];
+    const K = SI.knownLinks({ topology: topo, seeds: o.seeds, ledgerPairs: SI.ledgerPairsOf(entries, o.seeds) });
+    // 지금 저장소 파일 목록을 못 읽으면 칸을 빼고 지금 꾸러미로(목록 없이는 지워진 옛 경로를 걸러 낼 수 없음 — 구현 검증 4회차)
+    const ls = git(["ls-files", "-z"]);
+    if (ls === null) return null;
+    const fileList = ls.split("\0").filter(Boolean).filter((f) => !isHarnessMapPath(f)).concat(o.untrackedKept || []);
+    const mc = SI.machineCandidates({ seeds: o.seeds, knownPartners: K.partners, tokenHits: o.tokenHits || [], newFileCo: newCo, coChange: o.coChange, fileList, isSensitive: isSensitivePath });
+    return mc && mc.shown > 0 ? { text: mc.text, shown: mc.shown, total: mc.total, overflow: mc.overflow, longOmitted: mc.longOmitted } : null;
+  } catch { return null; }
 }
 
 // 신선도 기준선 캡처 — seed 확정 직후 1회. 기준 시각(basisTs)은 stat 순회 '전' 확보해 항상 반환 —
@@ -151,7 +240,10 @@ function captureSeedBaseline(repo, seeds) {
 }
 
 // 공용 수집(테스트 목록·최근 검증 실패·stable MAP) — git 경로와 무이력 경로가 공유.
-function collectCommon(repo) {
+function collectCommon(repo, opts) {
+  const skip = opts && opts.skip instanceof Set ? opts.skip : null; // [§9 D-1] 거르기에서 뺀 새 파일(소문자 경로) — 테스트 목록에 다시 넣지 않음
+  // 일반 테스트 파일 줄뿐 아니라 pytest 전용 탐지 줄(conftest.py · pytest.ini · pyproject.toml)에도 같은 제외(구현 검증 5회차 미완 수정)
+  const skipped = (rel) => !!(skip && skip.has(String(rel).toLowerCase()));
   // tests: node 관행(package.json test 체인 + tests/*.test.* 글롭) + pytest 관행(test_*.py·*_test.py·conftest/pytest.ini)
   // — 대형 Python 서비스 실측(2026-07-08, tg-chat-engine)에서 pytest 테스트 다수를 '없음'으로 오보하던 결함.
   // 생태계 무한 나열은 안 함(실사용 범위 node+python) — 그 외 관행은 blindSpots가 정직 고지.
@@ -163,12 +255,12 @@ function collectCommon(repo) {
   for (const dir of ["tests", "test"]) {
     try {
       const names = fs.readdirSync(path.join(repo, dir));
-      for (const f of names) if (/\.test\./.test(f) || /^test_.*\.py$/.test(f) || /_test\.py$/.test(f)) tests.push(dir + "/" + f);
-      if (names.includes("conftest.py")) tests.push("pytest  ← " + dir + "/conftest.py 실재");
+      for (const f of names) if ((/\.test\./.test(f) || /^test_.*\.py$/.test(f) || /_test\.py$/.test(f)) && !(skip && skip.has((dir + "/" + f).toLowerCase()))) tests.push(dir + "/" + f);
+      if (names.includes("conftest.py") && !skipped(dir + "/conftest.py")) tests.push("pytest  ← " + dir + "/conftest.py 실재");
     } catch { /* 폴더 없음 */ }
   }
-  try { if (fs.existsSync(path.join(repo, "pytest.ini"))) tests.push("pytest  ← pytest.ini 실재"); } catch { /* 무해 */ }
-  try { if (/\[tool\.pytest/.test(fs.readFileSync(path.join(repo, "pyproject.toml"), "utf8"))) tests.push("pytest  ← pyproject.toml [tool.pytest]"); } catch { /* 없음 */ }
+  try { if (fs.existsSync(path.join(repo, "pytest.ini")) && !skipped("pytest.ini")) tests.push("pytest  ← pytest.ini 실재"); } catch { /* 무해 */ }
+  try { if (!skipped("pyproject.toml") && /\[tool\.pytest/.test(fs.readFileSync(path.join(repo, "pyproject.toml"), "utf8"))) tests.push("pytest  ← pyproject.toml [tool.pytest]"); } catch { /* 없음 */ }
   if (tests.length > 40) { const n = tests.length; tests.length = 40; tests.push(`(…외 ${n - 40}개 — 상한 절단)`); }
 
   // 최근 검증 실패/미완(무결성 기록) — 이 repo '소유' ws들의 것(P1-③ 귀속, 감사 2026-07-10): 실패는 '연 폴더(ws)'
@@ -372,7 +464,7 @@ function collectPackageHistoryless(repo) {
   return pkg;
 }
 
-module.exports = { collectPackage, captureSeedBaseline, collectCommon, cliMain };
+module.exports = { collectPackage, captureSeedBaseline, collectCommon, cliMain, _internal: { machineListFor, screenNewFiles, isHarnessMapPath } };
 
 // CLI 본체 — 얇은 래퍼(scripts/scope-package.js)가 require.main 일 때 호출(이관 뒤에도 레포 명령 무회귀)
 function cliMain() {

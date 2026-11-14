@@ -76,8 +76,10 @@ export function extractDiffTokens(diffText: string, opts?: Partial<typeof PKG_DE
 export type TokenHit = { token: string; files: string[]; truncated: boolean };
 // 관측 장부 선별분 — 구조만 요구(text 있는 항목 배열 3차선). 유도·선별은 out/ledger-events.js selectForPackage.
 export type LedgerSection = { trusted: { text: string }[]; reference: { text: string }[]; disputed: { text: string }[] };
+// [§13 R-1] 기계 후보 목록 — 드라이버가 bridge/scout-input.js machineCandidates 로 만든 줄 묶음(이 모듈은 싣기만)
+export type MachineList = { text: string; shown: number; total: number; overflow: number; longOmitted: number };
 export type ScopePackage = {
-  meta: { repo: string; head: string; generatedBy: string; caps: typeof PKG_DEFAULTS; truncations: string[]; basisTs?: string; seedMissing?: string[]; seedHashes?: Record<string, string>; nonGitFiles?: { n: number; complete: boolean }; mapContentBlocked?: string; mapContentBlockedKey?: string; mapContentBlockedEn?: string }; // 기준선 필드는 수집 드라이버(scripts/scope-package.js)가 seed 확정 직후 주입 — 신선도 계약(2026-07-10·L1-C 지문/비-git 인벤토리 포함). mapContentBlocked=P3b B-2(MAP 판독 차단 사유 — '지도 없음' 위장 금지)
+  meta: { repo: string; head: string; generatedBy: string; caps: typeof PKG_DEFAULTS; truncations: string[]; machine?: { shown: number; total: number }; basisTs?: string; seedMissing?: string[]; seedHashes?: Record<string, string>; nonGitFiles?: { n: number; complete: boolean }; mapContentBlocked?: string; mapContentBlockedKey?: string; mapContentBlockedEn?: string }; // 기준선 필드는 수집 드라이버(scripts/scope-package.js)가 seed 확정 직후 주입 — 신선도 계약(2026-07-10·L1-C 지문/비-git 인벤토리 포함). mapContentBlocked=P3b B-2(MAP 판독 차단 사유 — '지도 없음' 위장 금지)
   seeds: string[];                 // 지금 바뀌는 파일들(작업트리) — '무엇을 바꾸는가'
   diff: string;                    // 실제 변경 내용(상한 적용)
   tokenHits: TokenHit[];           // 바뀐 식별자를 참조하는 다른 파일들 — 파일채널·사본 결합의 결정론 후보
@@ -87,6 +89,7 @@ export type ScopePackage = {
   recentFailures: { ts?: string; kind?: string; detail?: string }[]; // 최근 검증 실패/미완(무결성 기록)
   map: string | null;              // stable MAP(있으면 — 의미 결합의 확정층)
   ledger: LedgerSection | null;    // 관측 장부 선별분(신뢰/미검증/틀림판명 — 자동 축적, 판정 기준 아님). null=장부 없음/전부 빈 차선
+  machine: MachineList | null;     // [§13 R-1] 기계 후보 목록(근거 있는 후보 — 정찰이 판정) · null=없음(무이력·판정 모듈 없음)
   historyless: boolean;            // 무이력(비-git) 모드 여부 — 렌더 라벨·각주가 달라짐
   basisNote: string;               // 변경 간주 기준(무이력 계단 표기 — 빈 문자열이면 미표기)
   blindSpots: string[];            // ★이 꾸러미가 못 보는 것 — 탐색자·소비자에게 강제로 전달되는 정직성 각주
@@ -105,9 +108,11 @@ export function buildPackage(input: {
   sensitiveExcluded?: string[]; // redactSensitiveDiff가 제외한 민감 범주 파일(경로만) — 은폐 금지, 고지로 표기
   historyless?: boolean;        // 무이력(비-git) 모드 — '최근 수정 파일'을 변경으로 간주한 축소 꾸러미(전후 비교·함께변경 통계 없음)
   basisNote?: string;           // '무엇을 기준으로 변경을 간주했나'(무이력 계단: 세션 편집/마지막 지도 이후/최근 수정 순) — 1절 아래 표기
+  machine?: MachineList | null; // [§13 R-1] 기계 후보 목록(드라이버 산출) — 줄이 없으면 칸을 그리지 않음
+  notices?: string[];           // [§9 D-1·D-2] 드라이버가 거른 것의 종류별 개수 등 — '절단 고지'에 그대로 싣는다(이름은 적지 않음)
 }, opts?: Partial<typeof PKG_DEFAULTS>): ScopePackage {
   const o = { ...PKG_DEFAULTS, ...(opts || {}) };
-  const truncations: string[] = [];
+  const truncations: string[] = (input.notices || []).filter((s) => typeof s === "string" && s.trim()).map(String);
   // 파일명도 생략 — 민감 범주는 이름 자체가 힌트(.env.bak-token-… 실측 2026-07-08 tg-chat-engine). 개수만 정직 고지.
   if (input.sensitiveExcluded && input.sensitiveExcluded.length) truncations.push(`민감 범주 파일 ${input.sensitiveExcluded.length}개의 diff 제외(외부 전송 안전 — 파일명도 생략)`);
   let diff = String(input.diffText || "");
@@ -117,7 +122,7 @@ export function buildPackage(input: {
   const failures = (input.recentFailures || []).slice(0, o.maxFailures);
   if ((input.recentFailures || []).length > o.maxFailures) truncations.push(`최근 실패 ${input.recentFailures.length}→${o.maxFailures}건`);
   return {
-    meta: { repo: input.repo, head: input.head, generatedBy: "scope-package v1 (deterministic)", caps: o as typeof PKG_DEFAULTS, truncations, ...(input.mapContentBlocked ? { mapContentBlocked: input.mapContentBlocked } : {}), ...(input.mapContentBlockedKey ? { mapContentBlockedKey: input.mapContentBlockedKey } : {}), ...(input.mapContentBlockedEn ? { mapContentBlockedEn: input.mapContentBlockedEn } : {}) },
+    meta: { repo: input.repo, head: input.head, generatedBy: "scope-package v1 (deterministic)", caps: o as typeof PKG_DEFAULTS, truncations, ...(input.machine && input.machine.shown > 0 ? { machine: { shown: input.machine.shown, total: input.machine.total } } : {}), ...(input.mapContentBlocked ? { mapContentBlocked: input.mapContentBlocked } : {}), ...(input.mapContentBlockedKey ? { mapContentBlockedKey: input.mapContentBlockedKey } : {}), ...(input.mapContentBlockedEn ? { mapContentBlockedEn: input.mapContentBlockedEn } : {}) },
     seeds: input.seeds,
     diff,
     tokenHits: input.tokenHits,
@@ -127,6 +132,7 @@ export function buildPackage(input: {
     recentFailures: failures,
     map,
     ledger: input.ledger && (input.ledger.trusted.length || input.ledger.reference.length || input.ledger.disputed.length) ? input.ledger : null,
+    machine: input.machine && input.machine.shown > 0 && String(input.machine.text || "").trim() ? input.machine : null,
     historyless: !!input.historyless,
     basisNote: input.basisNote || "",
     blindSpots: [
@@ -154,8 +160,8 @@ export function buildPackage(input: {
 // ①~⑥ 기호·high/medium/low 표기는 언어 중립 불변(파서 계약) — 언어는 서술문만 바꾼다.
 export function scoutDirectiveText(lang?: string): string {
   return lang === "en"
-    ? `[Scout directive] Using ONLY the material above, write an 'impact-scope map' — ①direct impact candidates ②indirect impact candidates ③tests/behaviors that must be checked ④docs/config/UI impact ⑤safely out of scope ⑥MAP patch candidates (semantic couplings to add/update in the stable MAP — proposals only, never auto-applied). Tag each of ①~④ with a confirmation-need of high/medium/low (max 5 high · max 10 candidates total). No pass/fail verdicts · no fix instructions · only paths to check. Write the map in English.`
-    : `[탐색자 지시] 위 자료만 근거로 '영향범위 지도'를 작성하라 — ①직접 영향 후보 ②간접 영향 후보 ③반드시 확인할 테스트/동작 ④문서/설정/UI 영향 ⑤범위 밖으로 봐도 되는 것 ⑥MAP patch 후보(stable MAP에 추가/수정할 의미 결합 — 제안일 뿐, 자동 반영 아님). 각 항목(①~④)에 확인필요도 high/medium/low를 달아라(high 최대 5·전체 후보 최대 10). 최종 통과/실패 판정 금지 · 수정 지시 금지 · 확인할 경로만. 지도는 한국어로 작성하라.`;
+    ? `[Scout directive] Using ONLY the material above, write an 'impact-scope map' — ①direct impact candidates ②indirect impact candidates ③tests/behaviors that must be checked ④docs/config/UI · lists to update together ⑤safely out of scope ⑥MAP patch candidates (semantic couplings to add/update in the stable MAP — proposals only, never auto-applied). Tag each of ①~④ with a confirmation-need of high/medium/low (max 5 high · max 10 candidates total). If a [1-1 machine candidate list] is present, judge every item in it — if it needs checking, write one line '#number repo-relative-path [confirmation-need] reason' in the fitting ①~④; if not, write '#number repo-relative-path — reason' in ⑤. Never write the number without the path (lines without a path are dropped from delivery, attachment and scoring). For places you find that are not in the list, write 'path [confirmation-need] reason (not in list)' in ①~④. Judgments of machine-list items do not count toward the max 10 candidates (max 5 high still applies). Treat places that must change together — lists that register new files, docs, tests — as impact too. No pass/fail verdicts · no fix instructions · only paths to check. Write the map in English.`
+    : `[탐색자 지시] 위 자료만 근거로 '영향범위 지도'를 작성하라 — ①직접 영향 후보 ②간접 영향 후보 ③반드시 확인할 테스트/동작 ④문서/설정/UI·함께 고칠 목록 ⑤범위 밖으로 봐도 되는 것 ⑥MAP patch 후보(stable MAP에 추가/수정할 의미 결합 — 제안일 뿐, 자동 반영 아님). 각 항목(①~④)에 확인필요도 high/medium/low를 달아라(high 최대 5·전체 후보 최대 10). [1-1 기계 후보 목록]이 있으면 그 항목마다 판정하라 — 확인이 필요하면 ①~④ 알맞은 곳에 한 줄로 '#번호 저장소 상대 경로 [확인필요도] 이유'를, 필요 없으면 ⑤ 에 '#번호 저장소 상대 경로 — 이유'를 써라. 번호만 쓰고 경로를 빼지 마라(경로가 없는 줄은 전달·동봉·채점에서 사라진다). 목록에 없는 곳을 찾으면 ①~④ 에 '경로 [확인필요도] 이유 (목록 밖)'. 기계 후보 판정은 '전체 후보 최대 10'에 세지 않는다(high 최대 5 는 유지). 새 파일을 등록하는 목록·문서·시험처럼 '함께 고쳐야 할 곳'도 영향으로 본다. 최종 통과/실패 판정 금지 · 수정 지시 금지 · 확인할 경로만. 지도는 한국어로 작성하라.`;
 }
 export function scoutLedgerNotes(lang?: string): { header: string; trusted: string; reference: string; disputed: string } {
   return lang === "en"
@@ -190,6 +196,9 @@ export function renderPackageMarkdown(p: ScopePackage, lang?: string): string {
   const seedM = maskList(p.seeds);
   const seedLines = seedM.shown.map((s) => `- ${s}`).concat(seedM.hidden ? [`- ${HIDDEN(seedM.hidden)}`] : []);
   L.push(`\n## 1. ${p.historyless ? "변경으로 간주한 파일(이력 없음)" : "지금 바뀌는 파일(seed)"}\n${seedLines.length ? seedLines.join("\n") : "(변경 없음)"}${p.basisNote ? `\n(간주 기준: ${p.basisNote})` : ""}`);
+  // [§13 R-1] 기계 후보 목록 — 지도·관찰 일지·바뀐 이름 참조·새 파일 동반·과거 함께 변경을 점수로 합친 근거 있는 후보(정찰이 판정).
+  // 줄은 드라이버가 민감 범주를 가려 만든다 — 여기서 경로꼴 토큰을 한 번 더 가린다(이중 안전).
+  if (p.machine) L.push(`\n## 1-1. 기계 후보 목록 — 근거 있는 후보(판정 대상 · 결정론 수집)\n${maskText(p.machine.text)}`);
   L.push(p.historyless
     ? `\n## 2. 최근 수정 파일 발췌 (전후 비교 불가 — 지금 내용의 앞부분만)\n\`\`\`\n${p.diff || "(없음)"}\n\`\`\``
     : `\n## 2. 변경 내용(diff)\n\`\`\`diff\n${p.diff || "(없음)"}\n\`\`\``);

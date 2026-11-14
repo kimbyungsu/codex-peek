@@ -215,7 +215,8 @@ console.log("[9] 기준 시점 계약 — 기준선은 수집기가 seed '확정
 const pkgSrc = fs.readFileSync(path.join(__dirname, "..", "bridge", "scope-package.js"), "utf8");
 ok(/function captureSeedBaseline/.test(pkgSrc) && /ENOENT/.test(pkgSrc), "수집기에 기준선 캡처 함수(ENOENT만 '없음'·그 외 오류=seedMissing만 생략)");
 ok((pkgSrc.match(/= captureSeedBaseline\(repo, /g) || []).length === 2, "git·무이력 두 경로 모두 seed 확정 직후 캡처(러너 사후 재조사는 수집~응답 사이 삭제를 오분류 — Codex 반례)");
-ok(pkgSrc.indexOf("captureSeedBaseline(repo, seeds)") < pkgSrc.indexOf('git(["diff"])'), "git 경로 — 캡처가 diff/grep/log 수집보다 앞");
+// [§9 D-1] diff 호출에 하네스 지도 폴더 제외(pathspec)가 붙어 'git(["diff", ...NO_MAP])' 모양 — 첫 diff 호출의 앞부분으로 찾는다
+ok(pkgSrc.indexOf('git(["diff"') > 0 && pkgSrc.indexOf("captureSeedBaseline(repo, seeds)") < pkgSrc.indexOf('git(["diff"'), "git 경로 — 캡처가 diff/grep/log 수집보다 앞");
 for (const rp of ["bridge/scout-providers.js", "bridge/scope-scout-self.js", "bridge/scope-scout-deepseek.js"]) {
   const rs = fs.readFileSync(path.join(__dirname, "..", rp), "utf8");
   ok((rp !== "scripts/scout-providers.js" || /pkg\.meta\.basisTs/.test(rs)) && !/new Date\(\)\.toISOString\(\), seedMissing/.test(rs), rp + " — 기준선은 수집기 것 전달만(자체 재조사 금지 — P5: 전달은 공통층 한 곳)");

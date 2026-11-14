@@ -416,12 +416,31 @@ function pathIn(note, p) {
   const esc = String(p).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp("(?:^|[^A-Za-z0-9_./\\\\-])" + esc + "(?=$|[^A-Za-z0-9_./\\\\-]|\\.(?=$|[^A-Za-z0-9_]))").test(String(note || ""));
 }
+// [§13 R-3 · 목업 8판 ④] 정찰이 기계 후보 판정 줄에 쓴 '#번호 경로 …' 와 '(목록 밖)' 표시를 경로 바로 뒤 꼬리표로 옮긴다 —
+// 지금까지는 cleanNote 뒤에 '3 install.js …' 처럼 번호만 남아 보였다(목업 검증 실측). 번호는 그 번호 바로 뒤가 이 항목의 경로일 때만 꼬리표로 본다
+// (보통 번호 목록 '1.'·'1)' 은 cleanNote 가 이미 지움 — 숫자로 시작하는 다른 글을 꼬리표로 오인하지 않게).
+const OUT_OF_LIST_ONE = /\((?:목록 밖|not in list)\)/i;
+const OUT_OF_LIST_ALL = /\s*\((?:목록 밖|not in list)\)\s*/gi;
+function tagNote(n, p) {
+  let s = String(n || ""), tag = "";
+  // 번호 바로 뒤 '낱말 하나'가 이 항목의 경로와 통째로 같을 때만 — 앞부분만 같은 다른 경로(x.js.map 의 x.js)에 꼬리표를 붙여 경로를 깨뜨리지 않게(구현 검증 4회차)
+  const m = /^#?(\d{1,3})\s+(\S+)(.*)$/.exec(s);
+  if (m && m[2].replace(/[.,;:]+$/, "") === p) { s = m[2] + m[3]; tag = T("(기계 후보 #" + m[1] + ")", "(machine candidate #" + m[1] + ")"); }
+  if (OUT_OF_LIST_ONE.test(s)) {
+    if (!tag) tag = T("(목록 밖)", "(not in list)");
+    s = s.replace(OUT_OF_LIST_ALL, " ").replace(/\s+/g, " ").trim();
+  }
+  if (!tag) return s;
+  // 꼬리표를 경로 바로 뒤에 붙이는 것은 글이 '그 경로 통째'로 시작할 때만 — 앞부분만 같은 다른 경로(x.js.map 의 x.js) 안에 끼우지 않는다(구현 검증 5회차: 목록 밖 꼬리표도 같은 경계)
+  const startsWithPath = s.startsWith(p) && (s.length === p.length || /[^A-Za-z0-9_./\\-]/.test(s[p.length]));
+  return startsWithPath ? p + " " + tag + s.slice(p.length) : tag + " " + s;
+}
 function formatHighItems(items) {
   const out = [], seen = new Set(), groups = new Map();
   for (const x of Array.isArray(items) ? items : []) {
     const p = String((x && x.path) || ""); if (!p) continue;
     const n = cleanNote(x.note);
-    if (n && pathIn(n, p)) { if (!seen.has(n)) { seen.add(n); out.push({ k: n, line: "- " + n }); } continue; }
+    if (n && pathIn(n, p)) { if (!seen.has(n)) { seen.add(n); out.push({ k: n, line: "- " + tagNote(n, p) }); } continue; }
     if (!n) { if (!seen.has(p)) { seen.add(p); out.push({ k: p, line: "- " + p }); } continue; }
     if (!groups.has(n)) { const g = { k: n, paths: [] }; groups.set(n, g); out.push(g); }
     const g = groups.get(n); if (!g.paths.includes(p)) g.paths.push(p);
@@ -507,7 +526,7 @@ function cli(rest) {
   process.exitCode = r.code;
 }
 
-module.exports = { DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, cleanNote, pathIn, formatHighItems, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
+module.exports = { DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, cleanNote, pathIn, tagNote, formatHighItems, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
 
 if (require.main === module && process.argv[2] === "--run-job") {
   try { runJobFile(process.argv[3] || ""); } catch { /* 실행기 실패=작업 기록이 시간 상한으로 실패 판정 */ }

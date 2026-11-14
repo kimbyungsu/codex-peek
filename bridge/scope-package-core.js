@@ -85,7 +85,7 @@ function extractDiffTokens(diffText, opts) {
 }
 function buildPackage(input, opts) {
     const o = { ...exports.PKG_DEFAULTS, ...(opts || {}) };
-    const truncations = [];
+    const truncations = (input.notices || []).filter((s) => typeof s === "string" && s.trim()).map(String);
     // 파일명도 생략 — 민감 범주는 이름 자체가 힌트(.env.bak-token-… 실측 2026-07-08 tg-chat-engine). 개수만 정직 고지.
     if (input.sensitiveExcluded && input.sensitiveExcluded.length)
         truncations.push(`민감 범주 파일 ${input.sensitiveExcluded.length}개의 diff 제외(외부 전송 안전 — 파일명도 생략)`);
@@ -103,7 +103,7 @@ function buildPackage(input, opts) {
     if ((input.recentFailures || []).length > o.maxFailures)
         truncations.push(`최근 실패 ${input.recentFailures.length}→${o.maxFailures}건`);
     return {
-        meta: { repo: input.repo, head: input.head, generatedBy: "scope-package v1 (deterministic)", caps: o, truncations, ...(input.mapContentBlocked ? { mapContentBlocked: input.mapContentBlocked } : {}), ...(input.mapContentBlockedKey ? { mapContentBlockedKey: input.mapContentBlockedKey } : {}), ...(input.mapContentBlockedEn ? { mapContentBlockedEn: input.mapContentBlockedEn } : {}) },
+        meta: { repo: input.repo, head: input.head, generatedBy: "scope-package v1 (deterministic)", caps: o, truncations, ...(input.machine && input.machine.shown > 0 ? { machine: { shown: input.machine.shown, total: input.machine.total } } : {}), ...(input.mapContentBlocked ? { mapContentBlocked: input.mapContentBlocked } : {}), ...(input.mapContentBlockedKey ? { mapContentBlockedKey: input.mapContentBlockedKey } : {}), ...(input.mapContentBlockedEn ? { mapContentBlockedEn: input.mapContentBlockedEn } : {}) },
         seeds: input.seeds,
         diff,
         tokenHits: input.tokenHits,
@@ -113,6 +113,7 @@ function buildPackage(input, opts) {
         recentFailures: failures,
         map,
         ledger: input.ledger && (input.ledger.trusted.length || input.ledger.reference.length || input.ledger.disputed.length) ? input.ledger : null,
+        machine: input.machine && input.machine.shown > 0 && String(input.machine.text || "").trim() ? input.machine : null,
         historyless: !!input.historyless,
         basisNote: input.basisNote || "",
         blindSpots: [
@@ -139,8 +140,8 @@ function buildPackage(input, opts) {
 // ①~⑥ 기호·high/medium/low 표기는 언어 중립 불변(파서 계약) — 언어는 서술문만 바꾼다.
 function scoutDirectiveText(lang) {
     return lang === "en"
-        ? `[Scout directive] Using ONLY the material above, write an 'impact-scope map' — ①direct impact candidates ②indirect impact candidates ③tests/behaviors that must be checked ④docs/config/UI impact ⑤safely out of scope ⑥MAP patch candidates (semantic couplings to add/update in the stable MAP — proposals only, never auto-applied). Tag each of ①~④ with a confirmation-need of high/medium/low (max 5 high · max 10 candidates total). No pass/fail verdicts · no fix instructions · only paths to check. Write the map in English.`
-        : `[탐색자 지시] 위 자료만 근거로 '영향범위 지도'를 작성하라 — ①직접 영향 후보 ②간접 영향 후보 ③반드시 확인할 테스트/동작 ④문서/설정/UI 영향 ⑤범위 밖으로 봐도 되는 것 ⑥MAP patch 후보(stable MAP에 추가/수정할 의미 결합 — 제안일 뿐, 자동 반영 아님). 각 항목(①~④)에 확인필요도 high/medium/low를 달아라(high 최대 5·전체 후보 최대 10). 최종 통과/실패 판정 금지 · 수정 지시 금지 · 확인할 경로만. 지도는 한국어로 작성하라.`;
+        ? `[Scout directive] Using ONLY the material above, write an 'impact-scope map' — ①direct impact candidates ②indirect impact candidates ③tests/behaviors that must be checked ④docs/config/UI · lists to update together ⑤safely out of scope ⑥MAP patch candidates (semantic couplings to add/update in the stable MAP — proposals only, never auto-applied). Tag each of ①~④ with a confirmation-need of high/medium/low (max 5 high · max 10 candidates total). If a [1-1 machine candidate list] is present, judge every item in it — if it needs checking, write one line '#number repo-relative-path [confirmation-need] reason' in the fitting ①~④; if not, write '#number repo-relative-path — reason' in ⑤. Never write the number without the path (lines without a path are dropped from delivery, attachment and scoring). For places you find that are not in the list, write 'path [confirmation-need] reason (not in list)' in ①~④. Judgments of machine-list items do not count toward the max 10 candidates (max 5 high still applies). Treat places that must change together — lists that register new files, docs, tests — as impact too. No pass/fail verdicts · no fix instructions · only paths to check. Write the map in English.`
+        : `[탐색자 지시] 위 자료만 근거로 '영향범위 지도'를 작성하라 — ①직접 영향 후보 ②간접 영향 후보 ③반드시 확인할 테스트/동작 ④문서/설정/UI·함께 고칠 목록 ⑤범위 밖으로 봐도 되는 것 ⑥MAP patch 후보(stable MAP에 추가/수정할 의미 결합 — 제안일 뿐, 자동 반영 아님). 각 항목(①~④)에 확인필요도 high/medium/low를 달아라(high 최대 5·전체 후보 최대 10). [1-1 기계 후보 목록]이 있으면 그 항목마다 판정하라 — 확인이 필요하면 ①~④ 알맞은 곳에 한 줄로 '#번호 저장소 상대 경로 [확인필요도] 이유'를, 필요 없으면 ⑤ 에 '#번호 저장소 상대 경로 — 이유'를 써라. 번호만 쓰고 경로를 빼지 마라(경로가 없는 줄은 전달·동봉·채점에서 사라진다). 목록에 없는 곳을 찾으면 ①~④ 에 '경로 [확인필요도] 이유 (목록 밖)'. 기계 후보 판정은 '전체 후보 최대 10'에 세지 않는다(high 최대 5 는 유지). 새 파일을 등록하는 목록·문서·시험처럼 '함께 고쳐야 할 곳'도 영향으로 본다. 최종 통과/실패 판정 금지 · 수정 지시 금지 · 확인할 경로만. 지도는 한국어로 작성하라.`;
 }
 function scoutLedgerNotes(lang) {
     return lang === "en"
@@ -180,6 +181,10 @@ function renderPackageMarkdown(p, lang) {
     const seedM = maskList(p.seeds);
     const seedLines = seedM.shown.map((s) => `- ${s}`).concat(seedM.hidden ? [`- ${HIDDEN(seedM.hidden)}`] : []);
     L.push(`\n## 1. ${p.historyless ? "변경으로 간주한 파일(이력 없음)" : "지금 바뀌는 파일(seed)"}\n${seedLines.length ? seedLines.join("\n") : "(변경 없음)"}${p.basisNote ? `\n(간주 기준: ${p.basisNote})` : ""}`);
+    // [§13 R-1] 기계 후보 목록 — 지도·관찰 일지·바뀐 이름 참조·새 파일 동반·과거 함께 변경을 점수로 합친 근거 있는 후보(정찰이 판정).
+    // 줄은 드라이버가 민감 범주를 가려 만든다 — 여기서 경로꼴 토큰을 한 번 더 가린다(이중 안전).
+    if (p.machine)
+        L.push(`\n## 1-1. 기계 후보 목록 — 근거 있는 후보(판정 대상 · 결정론 수집)\n${maskText(p.machine.text)}`);
     L.push(p.historyless
         ? `\n## 2. 최근 수정 파일 발췌 (전후 비교 불가 — 지금 내용의 앞부분만)\n\`\`\`\n${p.diff || "(없음)"}\n\`\`\``
         : `\n## 2. 변경 내용(diff)\n\`\`\`diff\n${p.diff || "(없음)"}\n\`\`\``);

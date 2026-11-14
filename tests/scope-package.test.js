@@ -157,5 +157,117 @@ ok(Array.isArray(live.seeds) && Array.isArray(live.tokenHits) && Array.isArray(l
 ok(live.blindSpots.length >= 5, "정직성 각주 5종 유지");
 ok(live.tests.some((t) => /npm test/.test(t)), "테스트 체인 발견");
 
+console.log("[§13 R-1·R-3] 기계 후보 목록 칸 · 지시 덧붙임 · 드라이버 고지");
+{
+  const mList = { text: "#1 src/b.ts — 바뀐 이름(fooBar)\n#2 .env.prod — 함께 변경(3회)", shown: 2, total: 2, overflow: 0, longOmitted: 0 };
+  const pm = buildPackage({ ...base, diffText: "d", recentFailures: [], machine: mList, notices: ["커밋 전 새 파일 3개 뺌 — 이진 2 · 체크섬 목록 1 (이름은 적지 않음)"] });
+  const mdM = renderPackageMarkdown(pm);
+  ok(/\n## 1-1\. 기계 후보 목록 — 근거 있는 후보\(판정 대상/.test(mdM) && mdM.indexOf("## 1-1.") > mdM.indexOf("## 1.") && mdM.indexOf("## 1-1.") < mdM.indexOf("## 2."), "1-1 칸이 1절(씨앗)과 2절(변경 내용) 사이");
+  ok(/#1 src\/b\.ts — 바뀐 이름\(fooBar\)/.test(mdM) && !/\.env\.prod/.test(mdM), "목록 줄을 싣되 민감 경로는 렌더에서 한 번 더 가림");
+  ok(pm.meta.machine && pm.meta.machine.shown === 2 && pm.meta.machine.total === 2, "메타에 기계 목록 수(뒤 묶음의 받은 자료 기록 재료)");
+  ok(pm.meta.truncations[0] === "커밋 전 새 파일 3개 뺌 — 이진 2 · 체크섬 목록 1 (이름은 적지 않음)" && /## 절단 고지[\s\S]*커밋 전 새 파일 3개 뺌/.test(mdM), "드라이버 고지가 절단 고지에 그대로");
+  const p0 = buildPackage({ ...base, diffText: "d", recentFailures: [], machine: { text: "", shown: 0, total: 0, overflow: 0, longOmitted: 0 } });
+  ok(p0.machine === null && !/## 1-1\./.test(renderPackageMarkdown(p0)) && !p0.meta.machine, "줄이 없으면 칸·메타 없음(빈 칸을 그리지 않음)");
+  ok(buildPackage({ ...base, diffText: "d", recentFailures: [] }).machine === null, "기계 목록을 안 주면(무이력 등) 칸 없음");
+  const dKo = renderPackageMarkdown(pm, "ko"), dEn = renderPackageMarkdown(pm, "en");
+  ok(/④문서\/설정\/UI·함께 고칠 목록/.test(dKo) && /\[1-1 기계 후보 목록\]이 있으면 그 항목마다 판정하라/.test(dKo) && /번호만 쓰고 경로를 빼지 마라/.test(dKo) && /\(목록 밖\)/.test(dKo) && /'전체 후보 최대 10'에 세지 않는다/.test(dKo), "지시 덧붙임(한글) — 판정 줄 형식·번호만 금지·목록 밖·상한 별도·함께 고칠 곳");
+  ok(/④docs\/config\/UI · lists to update together/.test(dEn) && /If a \[1-1 machine candidate list\] is present/.test(dEn) && /Never write the number without the path/.test(dEn) && /\(not in list\)/.test(dEn), "지시 덧붙임(영문)도 같은 계약");
+  ok(/high 최대 5·전체 후보 최대 10/.test(dKo) && /⑥MAP patch 후보/.test(dKo), "기존 지시(high 상한 · ⑥) 그대로");
+}
+
+console.log("[§9 D-1·D-2 · §13 R-2] 실제 git 임시 저장소 — 새 폴더 펼치기 · 산출물·지도 폴더 거르기 · 새 파일 동반 목록");
+{
+  const fs2 = require("fs"), cp2 = require("child_process");
+  const tmpG = fs2.mkdtempSync(path.join(os2.tmpdir(), "sp-git-"));
+  const g = (...a) => cp2.spawnSync("git", ["-c", "safe.directory=*", "-c", "user.email=t@t", "-c", "user.name=t", "-C", tmpG, ...a], { encoding: "utf8" });
+  g("init", "-q");
+  fs2.writeFileSync(path.join(tmpG, "index.js"), "module.exports = 1;\n");
+  fs2.mkdirSync(path.join(tmpG, "lib"));
+  fs2.writeFileSync(path.join(tmpG, "lib", "base.js"), "x\n");
+  g("add", "-A"); g("commit", "-q", "-m", "init");
+  for (let i = 1; i <= 4; i++) { // lib/ 에 새 파일이 생길 때마다 index.js(등록 목록)도 고침 — 새 파일 동반 재료
+    fs2.writeFileSync(path.join(tmpG, "lib", "m" + i + ".js"), "m" + i + "\n");
+    fs2.appendFileSync(path.join(tmpG, "index.js"), "require('./lib/m" + i + "');\n");
+    g("add", "-A"); g("commit", "-q", "-m", "add m" + i);
+  }
+  fs2.writeFileSync(path.join(tmpG, "lib", "m5.js"), "m5 new\n"); // 커밋 전 새 파일(목록 대상)
+  fs2.mkdirSync(path.join(tmpG, "newdir", "deep"), { recursive: true });
+  fs2.writeFileSync(path.join(tmpG, "newdir", "deep", "x.md"), "새 폴더 안 파일\n"); // -uall 없으면 'newdir/' 한 줄로 접혀 빠지던 것
+  fs2.writeFileSync(path.join(tmpG, "dist.zip"), Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0x01])); // 이진(설치 산출물 모양)
+  fs2.writeFileSync(path.join(tmpG, "SUMS.txt"), "a".repeat(64) + "  dist.zip\n" + "b".repeat(64) + " *other.vsix\n"); // 체크섬 목록(이름 아닌 내용 모양)
+  fs2.mkdirSync(path.join(tmpG, "project-map"));
+  fs2.writeFileSync(path.join(tmpG, "project-map", "topology.json"), JSON.stringify({ nodes: [], edges: [] })); // 하네스 지도 폴더
+  const pk = collectPackage(tmpG);
+  ok(pk.seeds.includes("lib/m5.js") && pk.seeds.includes("newdir/deep/x.md"), "새 폴더 안 파일까지 씨앗(-uall) · 커밋 전 새 글 파일은 그대로");
+  ok(!pk.seeds.includes("dist.zip") && !pk.seeds.includes("SUMS.txt") && !pk.seeds.some((s) => /^project-map\//.test(s)), "이진·체크섬 목록·하네스 지도 폴더는 씨앗에서 빠짐");
+  ok(pk.meta.truncations.some((t) => /커밋 전 새 파일 2개 뺌 — 이진 1 · 체크섬 목록 1 \(이름은 적지 않음\)/.test(t)) && pk.meta.truncations.some((t) => /하네스 지도 폴더\(project-map\/\) 변경 파일 1개 뺌/.test(t)), "뺀 것은 종류별 개수로 고지(이름 없음)");
+  const mdG = renderPackageMarkdown(pk);
+  ok(!/dist\.zip|SUMS\.txt/.test(mdG.slice(0, mdG.indexOf("## 절단 고지"))), "뺀 파일 이름은 꾸러미 어디에도 없음");
+  // lib/ 에 새 파일이 생긴 커밋 = 첫 커밋(lib/base.js) + m1~m4 = 5번 · index.js 는 첫 커밋에선 함께 새로 생긴 파일이라 동반 수정으로 안 셈 → 4번
+  ok(pk.machine && /index\.js — 새 파일 동반\(lib\/ 새 파일 커밋 5번 중 4번\)/.test(pk.machine.text) && /## 1-1\. 기계 후보 목록/.test(mdG), "새 파일이 생긴 폴더의 과거 동반 수정(index.js)이 기계 목록에 — git 이력에서 배움(파일 이름을 박지 않음)");
+  // 하네스 지도 폴더가 추적 중인 저장소 — 그 변경은 씨앗·변경 내용에서 빠짐
+  g("add", "project-map"); g("commit", "-q", "-m", "map");
+  fs2.writeFileSync(path.join(tmpG, "project-map", "topology.json"), JSON.stringify({ nodes: [], edges: [], rev: 2 }));
+  const pk2 = collectPackage(tmpG);
+  ok(!pk2.seeds.some((s) => /^project-map\//.test(s)) && !/project-map\/topology\.json/.test(pk2.diff), "추적 중인 지도 폴더 변경도 씨앗·변경 내용에서 빠짐");
+  // 거르기 비용 상한 — 아주 많은 새 파일
+  const big = path.join(tmpG, "gen"); fs2.mkdirSync(big);
+  for (let i = 0; i < 2010; i++) fs2.writeFileSync(path.join(big, "f" + i + ".txt"), "t" + i);
+  const pk3 = collectPackage(tmpG);
+  ok(pk3.meta.truncations.some((t) => /커밋 전 새 파일이 너무 많아 \d+개는 거르지도 싣지도 않음\(앞 2000개만 봄\)/.test(t)) && pk3.meta.truncations.some((t) => /커밋 전 새 파일 이름 \d+개 중 60개만 실음/.test(t)) && pk3.seeds.filter((s) => /^gen\//.test(s)).length <= 60, "새 파일이 아주 많으면 거르기는 앞 2,000개 · 이름은 60개까지 · 둘 다 고지");
+  try { fs2.rmSync(tmpG, { recursive: true, force: true }); } catch { /* 무해 */ }
+}
+
+console.log("[구현 검증 4회차 반례] 뺀 파일이 다른 칸으로 재유입되지 않음 · 파일 목록 판독 실패면 기계 목록 칸 없음");
+{
+  const fs2 = require("fs"), cp2 = require("child_process");
+  const tmpR = fs2.mkdtempSync(path.join(os2.tmpdir(), "sp-reflow-"));
+  const g = (...a) => cp2.spawnSync("git", ["-c", "safe.directory=*", "-c", "user.email=t@t", "-c", "user.name=t", "-C", tmpR, ...a], { encoding: "utf8" });
+  g("init", "-q");
+  fs2.mkdirSync(path.join(tmpR, "src")); fs2.mkdirSync(path.join(tmpR, "project-map")); fs2.mkdirSync(path.join(tmpR, "tests"));
+  fs2.writeFileSync(path.join(tmpR, "src", "main.js"), "function runTask() {}\n");
+  fs2.writeFileSync(path.join(tmpR, "src", "other.js"), "runTask();\n");
+  fs2.writeFileSync(path.join(tmpR, "project-map", "topology.json"), JSON.stringify({ nodes: [], edges: [], note: "runTask" }));
+  g("add", "-A"); g("commit", "-q", "-m", "init");
+  for (let i = 0; i < 3; i++) { // 함께 변경 이력 — main.js 와 지도 파일이 같이 바뀌어 온 저장소(지도 폴더를 추적하는 저장소)
+    fs2.appendFileSync(path.join(tmpR, "src", "main.js"), "// " + i + "\n");
+    fs2.writeFileSync(path.join(tmpR, "project-map", "topology.json"), JSON.stringify({ nodes: [], edges: [], note: "runTask", i }));
+    g("add", "-A"); g("commit", "-q", "-m", "c" + i);
+  }
+  fs2.writeFileSync(path.join(tmpR, "src", "main.js"), "function runTask() { return 2; }\n");
+  fs2.writeFileSync(path.join(tmpR, "project-map", "topology.json"), JSON.stringify({ nodes: [], edges: [], note: "runTask v2" }));
+  fs2.writeFileSync(path.join(tmpR, "tests", "artifact.test.zip"), Buffer.from([0x50, 0x4b, 0x00, 0x01])); // 시험 폴더의 이진 새 파일
+  const pr = collectPackage(tmpR);
+  const mdR = renderPackageMarkdown(pr);
+  ok(pr.seeds.join() === "src/main.js", "씨앗은 src/main.js 만(지도 폴더·이진 새 파일 빠짐)");
+  ok(!pr.tokenHits.some((h) => h.files.some((f) => /^project-map\//.test(f))) && pr.tokenHits.some((h) => h.token === "runTask" && h.files.includes("src/other.js")), "★바뀐 이름 참조에 지도 폴더 파일이 다시 들어오지 않음(다른 파일 참조는 그대로)");
+  ok(!(pr.coChange && pr.coChange.candidates || []).some((c) => /^project-map\//.test(c.file)), "★과거 함께 변경 후보에도 지도 폴더 없음");
+  ok(!pr.machine || !/project-map\//.test(pr.machine.text), "★기계 목록에도 지도 폴더 없음");
+  ok(!pr.tests.some((t) => /artifact\.test\.zip/.test(t)) && !/artifact\.test\.zip/.test(mdR), "★거르기에서 뺀 시험 폴더 이진 파일이 테스트 목록·꾸러미 어디에도 없음");
+  // 구현 검증 5회차 반례 — pytest 전용 탐지 줄(conftest.py · pytest.ini)도 거르기에서 뺀 새 파일이면 싣지 않음
+  fs2.writeFileSync(path.join(tmpR, "tests", "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n"); // 도구 캐시 표식 → tests/ 아래 새 파일은 도구 캐시로 빠짐
+  fs2.writeFileSync(path.join(tmpR, "tests", "conftest.py"), "import pytest\n");
+  fs2.writeFileSync(path.join(tmpR, "pytest.ini"), Buffer.from([0x5b, 0x00, 0x5d])); // 이진으로 판정되는 새 pytest.ini
+  const pr2 = collectPackage(tmpR);
+  const mdR2 = renderPackageMarkdown(pr2);
+  ok(!pr2.tests.some((t) => /conftest\.py 실재|pytest\.ini 실재/.test(t)) && !/conftest\.py 실재|pytest\.ini 실재/.test(mdR2), "★거르기에서 뺀 conftest.py(도구 캐시)·pytest.ini(이진)는 pytest 전용 탐지 줄에도 없음");
+  ok(pr2.meta.truncations.some((t) => /커밋 전 새 파일 \d+개 뺌 — 이진 \d+ · 도구 캐시 \d+/.test(t)), "뺀 것은 고지에 종류별 개수로");
+  try { fs2.rmSync(tmpR, { recursive: true, force: true }); } catch { /* 무해 */ }
+  // 정상 경로 — 거르지 않은 conftest.py·pytest.ini 는 지금처럼 실재 표기
+  const tmpOk = fs2.mkdtempSync(path.join(os2.tmpdir(), "sp-pyok-"));
+  cp2.spawnSync("git", ["-C", tmpOk, "init", "-q"]);
+  fs2.mkdirSync(path.join(tmpOk, "tests")); fs2.writeFileSync(path.join(tmpOk, "tests", "conftest.py"), "x = 1\n"); fs2.writeFileSync(path.join(tmpOk, "pytest.ini"), "[pytest]\n");
+  const pOk = collectPackage(tmpOk);
+  ok(pOk.tests.some((t) => /tests\/conftest\.py 실재/.test(t)) && pOk.tests.some((t) => /pytest\.ini 실재/.test(t)), "정상: 거르지 않은 새 conftest.py·pytest.ini 는 지금처럼 실재 표기");
+  try { fs2.rmSync(tmpOk, { recursive: true, force: true }); } catch { /* 무해 */ }
+  // 파일 목록(ls-files) 판독 실패 — 존재 확인 없이 지워진 옛 경로가 실리지 않게 칸 없음
+  const SPI = require(path.join(__dirname, "..", "bridge", "scope-package.js"))._internal;
+  const fakeGit = (args) => (args[0] === "ls-files" ? null : "");
+  const ml = SPI.machineListFor(path.join(os2.tmpdir(), "no-such-repo"), fakeGit, { seeds: ["src/a.js"], tokenHits: [], coChange: { sparse: false, candidates: [{ file: "deleted.js", n: 4 }] }, ledger: null, newFiles: [], untrackedKept: [] });
+  ok(ml === null, "★파일 목록을 못 읽으면 기계 목록 칸 없음(지워진 옛 경로 deleted.js 를 싣지 않음)");
+  const ml2 = SPI.machineListFor(path.join(os2.tmpdir(), "no-such-repo"), (args) => (args[0] === "ls-files" ? "src/a.js\0kept.js\0" : ""), { seeds: ["src/a.js"], tokenHits: [], coChange: { sparse: false, candidates: [{ file: "deleted.js", n: 4 }, { file: "kept.js", n: 3 }] }, ledger: null, newFiles: [], untrackedKept: [] });
+  ok(ml2 && /#1 kept\.js — 함께 변경\(3회\)/.test(ml2.text) && !/deleted\.js/.test(ml2.text), "파일 목록을 읽으면 지금 있는 파일만(지워진 옛 경로 제외)");
+}
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);
