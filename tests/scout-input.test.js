@@ -296,6 +296,7 @@ console.log("[12] 정찰 판정 세기(§13-7 judgeMachineList) — 목록 경�
   const j = SI.judgeMachineList(map, { list, seeds, exists });
   ok(j && j.listed === 5 && j.confirmed === 3 && j.dropped === 1 && j.unjudged === 1, "확인 3(경로 · 경로 · 폴더 없는 이름이 목록 안에서 하나로 풀림) · 뺌 1(⑤ 에만) · 판정 없음 1(⑥ 에만 나온 목록 경로는 판정 아님) — " + JSON.stringify(j));
   ok(j.outOfList === 3, "목록 밖 3 = contract-lib.js · codex-stop-guard.test.js · PRIVACY.md (씨앗·없는 파일 제외)");
+  ok(JSON.stringify(j.droppedPaths) === JSON.stringify(["package.json"]), "[§13-9] 뺀 목록 경로를 경로로도 돌려줌(⑤ 에만 나온 것 — ①~④ 에도 나온 src/hook-setup.ts 는 아님) — " + JSON.stringify(j.droppedPaths));
   ok(SI.judgeMachineList(map, { list: [], seeds, exists }) === null && SI.judgeMachineList(map, {}) === null, "목록이 없으면 null(카드 줄·요약 없음)");
   // 경계: 앞부분만 같은 다른 경로 · 저장소 밖 언급 줄 · 대소문자
   const m2 = "① 직접\n- install.js.map [high] 다른 파일\n- C:\\outside\\src\\hook-setup.ts [high] 바깥 경로 줄은 줄째 뺌\n- SRC/Hook-Setup.ts? 아니고 src/HOOK-setup.ts [low] 대소문자\n⑤ 범위 밖\n- 없음";

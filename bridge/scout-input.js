@@ -477,7 +477,8 @@ function judgeMachineList(mapText, opts) {
   const uniqueByBase = (p) => { const b = key(p).split("/").pop(); const s = byBase.get(b); return s && s.size === 1 ? [...s][0] : ""; };
   const said = (text, p) => mentions(text, p) || (key(p).includes("/") && uniqueByBase(p) === key(p) && mentions(text, key(p).split("/").pop()));
   let confirmed = 0, dropped = 0;
-  for (const p of list) { if (said(main, p)) confirmed++; else if (said(five, p)) dropped++; }
+  const droppedPaths = []; // [§13-9] 턴 끝 전달의 '기계 후보 상위' 묶음에서 덜어 낼 경로(목록 표기 그대로)
+  for (const p of list) { if (said(main, p)) confirmed++; else if (said(five, p)) { dropped++; droppedPaths.push(p); } }
   const out = new Set();
   for (const m of main.match(/[A-Za-z0-9_.\-/\\:~가-힣]+\.[A-Za-z0-9]{1,8}/g) || []) {
     if (m.includes(":") || /^[\/\\~]/.test(m) || /(^|[\/\\])\.\.([\/\\]|$)/.test(m)) continue;
@@ -487,7 +488,7 @@ function judgeMachineList(mapText, opts) {
     let ok = false; try { ok = !!exists(c); } catch { ok = false; }
     if (ok) out.add(k);
   }
-  return { listed: list.length, confirmed, dropped, unjudged: list.length - confirmed - dropped, outOfList: out.size };
+  return { listed: list.length, confirmed, dropped, unjudged: list.length - confirmed - dropped, outOfList: out.size, droppedPaths };
 }
 
 module.exports = { parseGitLogStatus, newFileCoChange, machineCandidates, judgeMachineList, stripOutside, OUTSIDE_MARK, MACHINE_CAP, MACHINE_LINE_MAX, NEWCO_TOP, GENERATED_RE, splitSections, cutText, buildSelected, namesInChunks, isNameLike, fillEvenly, knownLinks, ledgerPairsOf, isChecksumList, unquoteGitPath, MARK_MAX, MIN_BODY, HUNK_MAX, DIGEST_MAX, NOTICE_MAX, KNOWN_LINES_MAX, KNOWN_CHARS_MAX, KNOWN_PARTNERS_MAX, _internal: { nameIndex, classify, markText, sectionPath } };

@@ -198,6 +198,8 @@ function runScout(repo, providerId, opts) {
   }
   const pkg = collectPackage(repo);
   if (!pkg) return { ok: false, provider: providerId, error: { key: "not-git", detail: "" } };
+  // [§13-9] 꾸러미를 모은 직후 — 실행기가 기계 후보 목록을 작업 기록에 먼저 남겨, 정찰이 시간 초과·끊김으로 끝나도 대신 전달에 쓴다(실패해도 실행은 그대로)
+  if (typeof o.onPackage === "function") { try { o.onPackage(pkg); } catch { /* 기록 실패=대신 전달이 그 자리에서 다시 모음 */ } }
   const lang = CL.loadLang(); // 지도 '원문' 언어 — 전역 언어(§6-8 후속(c) 계약 유지)
   // 신선도 기준선은 수집기가 seed 확정 직후 캡처한 것을 '전달만'(러너 재조사 금지 — Codex 반례 2026-07-10 계약 유지)
   const baseline = pkg.meta && typeof pkg.meta.basisTs === "string"
@@ -264,6 +266,9 @@ function runScout(repo, providerId, opts) {
       judge = SI.judgeMachineList(exSrc, { list: listPaths, seeds: Array.isArray(pkg.seeds) ? pkg.seeds : [], exists: isFileIn });
     }
   } catch { judge = null; }
+  // [§13-9] 정찰이 ⑤ 에만 적어 뺀 목록 경로 — 턴 끝 전달의 '기계 후보 상위' 묶음에서 덜어 냄(지도 메타의 judge 에는 수만 남김)
+  const listDropped = judge && Array.isArray(judge.droppedPaths) ? judge.droppedPaths.slice() : null;
+  if (judge) { const { droppedPaths, ...counts } = judge; judge = counts; }
   let savedNote = "", saveErr = "";
   try {
     const meta = { ...(input ? { input } : {}), ...(judge ? { judge } : {}), ...(usage ? { usageIn: usage.in, usageOut: usage.out, model: usage.model } : {}), ...CL.scoutPromptSignature(lang), highlights: CL.extractMapHighlights(exSrc), mapPatches: CL.extractMapPatches(exSrc), basis: pkg.basisNote || (pkg.historyless ? "" : "git-status"), seedFiles: pkg.seeds, ...baseline, head: (pkg.meta && pkg.meta.head) || "", ...(pkg.meta && pkg.meta.seedRange && typeof pkg.meta.seedRange === "object" ? { seedRange: pkg.meta.seedRange } : {}) }; // [묶음 4 · E8] 씨앗 범위(직전 지도 이후 커밋 포함 여부·폴백 사유)
@@ -283,7 +288,8 @@ function runScout(repo, providerId, opts) {
     ? { basisTs: pkg.meta.basisTs, head: String(pkg.meta.head || ""), seeds: Array.isArray(pkg.seeds) ? pkg.seeds.map(String) : [], seedHashes: pkg.meta.seedHashes && typeof pkg.meta.seedHashes === "object" ? pkg.meta.seedHashes : {}, seedMissing: Array.isArray(pkg.meta.seedMissing) ? pkg.meta.seedMissing : [], diffFiles: pkg.meta.diffFiles }
     : null;
   return { ok: true, provider: providerId, map, usage, pkgChars: (preface + md).length, mapChars: exSrc.length, savedNote, saveErr, ledgerNote, stderrPass: sp, rawStdout: call.rawStdout != null ? call.rawStdout : null, basis,
-    listPaths: input && input.machine && Array.isArray(input.machine.paths) ? input.machine.paths.slice() : null, listSeeds: Array.isArray(pkg.seeds) ? pkg.seeds.map(String) : null, judge }; // [§13-7] 턴 끝 전달의 목록 대조 꼬리표(씨앗은 꼬리표 없음)·판정 요약
+    listPaths: input && input.machine && Array.isArray(input.machine.paths) ? input.machine.paths.slice() : null, listSeeds: Array.isArray(pkg.seeds) ? pkg.seeds.map(String) : null, judge, // [§13-7] 턴 끝 전달의 목록 대조 꼬리표(씨앗은 꼬리표 없음)·판정 요약
+    listLines: input && input.machine && Array.isArray(input.machine.lines) ? input.machine.lines.slice() : null, listDropped }; // [§13-9] '기계 후보 상위' 묶음 재료
 }
 
 module.exports = { PROVIDERS, runScout, SELF_DENY };

@@ -238,11 +238,21 @@ function startJob(turn, arm, deps) {
 function runJobFile(file, deps) {
   const j = readJson(file);
   if (!j || j.schema !== "scout-auto-job-v1" || j.state !== "queued") return false;
-  CL.atomicWrite(file, JSON.stringify({ ...j, state: "running", pid: process.pid, startedAt: nowIso() }));
+  const startedAt = nowIso();
+  CL.atomicWrite(file, JSON.stringify({ ...j, state: "running", pid: process.pid, startedAt }));
+  // [§13-9] 꾸러미를 모은 직후 기계 후보 목록(경로·줄)을 작업 기록에 먼저 남긴다 — 정찰이 시간 초과·끊김으로 끝나도 대신 전달이 쓴다
+  let pre = null;
+  const onPackage = (pkg) => {
+    const m = pkg && pkg.meta && pkg.meta.input && pkg.meta.input.machine;
+    const lines = m ? cleanListLines(m.paths, m.lines) : null;
+    if (!lines) return;
+    pre = { listPaths: m.paths.slice(0, 50).map(String), listLines: lines.slice(0, 50) };
+    CL.atomicWrite(file, JSON.stringify({ ...j, state: "running", pid: process.pid, startedAt, pre }));
+  };
   let res;
-  try { res = (deps && deps.runScout ? deps.runScout : require(path.join(__dirname, "scout-providers.js")).runScout)(j.target, j.arm, {}); }
+  try { res = (deps && deps.runScout ? deps.runScout : require(path.join(__dirname, "scout-providers.js")).runScout)(j.target, j.arm, { onPackage }); }
   catch (e) { res = { ok: false, error: { key: "call-failed", detail: "threw: " + String((e && e.message) || e) } }; }
-  const base = { ...j, state: "running", pid: process.pid };
+  const base = { ...j, state: "running", pid: process.pid, ...(pre ? { pre } : {}) };
   if (res && res.ok === true) {
     let hl = []; try { hl = CL.extractMapHighlights(res.rawStdout != null ? res.rawStdout : res.map, 30) || []; } catch { hl = []; }
     const items = hl.filter((x) => x && typeof x.path === "string").slice(0, 12).map((x) => ({ path: String(x.path), note: String(x.note || "").slice(0, 240) }));
@@ -256,7 +266,10 @@ function runJobFile(file, deps) {
     const seeds0 = listPaths && Array.isArray(res.listSeeds) ? res.listSeeds : null;
     const listSeeds = seeds0 ? seeds0.slice(0, LIST_SEEDS_MAX).map(String) : null;
     const judge = validJudge(res.judge);
-    CL.atomicWrite(file, JSON.stringify({ ...base, state: "succeeded", finishedAt: nowIso(), result: { highCount: hl.length, items, savedNote: String(res.savedNote || ""), pkgChars: Number(res.pkgChars) || 0, mapChars: Number(res.mapChars) || 0, basis, ...(listPaths && listSeeds ? { listPaths, listSeeds, ...(seeds0.length > LIST_SEEDS_MAX ? { listSeedsCut: true } : {}) } : {}), ...(judge ? { judge } : {}) } }));
+    // [§13-9] '기계 후보 상위' 묶음 재료 — 목록 줄(경로와 같은 수·순서일 때만)과 정찰이 ⑤ 에만 적어 뺀 목록 경로
+    const listLines = listPaths && listSeeds ? cleanListLines(listPaths, Array.isArray(res.listLines) ? res.listLines.slice(0, 50) : null) : null;
+    const listDropped = listLines && Array.isArray(res.listDropped) ? res.listDropped.map(String).filter((p) => listPaths.includes(p)) : null;
+    CL.atomicWrite(file, JSON.stringify({ ...base, state: "succeeded", finishedAt: nowIso(), result: { highCount: hl.length, items, savedNote: String(res.savedNote || ""), pkgChars: Number(res.pkgChars) || 0, mapChars: Number(res.mapChars) || 0, basis, ...(listPaths && listSeeds ? { listPaths, listSeeds, ...(seeds0.length > LIST_SEEDS_MAX ? { listSeedsCut: true } : {}) } : {}), ...(listLines ? { listLines } : {}), ...(listDropped ? { listDropped } : {}), ...(judge ? { judge } : {}) } }));
     return true;
   }
   const er = res && res.error ? res.error : { key: "call-failed", detail: "" };
@@ -305,6 +318,12 @@ function afterWord(where) { return where === "ask-start" ? T("다시 검증을 �
  *  - hold: 그 자리에서 멈추고 text 를 구현 담당에게 보여 준다(정찰 시작·진행 중·결과 대기).
  *  - pass + note: 결과 없이 정찰 단계를 끝냈거나(준비 안 됨·실패·상한) 건너뛴 턴 — 검증 요청에 실을 한 줄.
  */
+// [§13-9] 턴 끝(Stop)에서 대신 전달이 생기면 한 번 막아 보여 준다 — 턴 끝 훅은 '막기'일 때만 글을 구현 담당에게 전하므로(구현 검증 3회차: 안내만 돌려주면
+// 글은 버려지는데 기록은 '전달함'이 됨). 정찰 단계는 이미 이 호출이 닫았으므로 다음 턴 끝에서는 다시 막지 않는다(한 번뿐). 검증 시작(ask-start)은 안내를 화면에 찍으므로 그대로.
+function fbOut(where, cl, fb, o) {
+  if (where !== "stop" || !(cl && cl.ok) || !fb) return o;
+  return { ...o, action: "hold", fallbackHold: true, text: o.notice + "\n" + T("(정찰 단계는 끝났습니다 — 위 기계 후보를 참고해 확인한 뒤 검증을 요청하거나(검증이 켜져 있으면) 답을 끝내세요. 이 안내로 다시 막지 않습니다.)", "(The scout stage is closed — check the machine candidates above, then request verification (if it is on) or finish the reply. This notice will not block again.)") };
+}
 function gate(ws, ctx, where, deps) {
   const n = needScout(ws, ctx, deps && deps.contract);
   if (!n.need) {
@@ -317,22 +336,25 @@ function gate(ws, ctx, where, deps) {
   const arm = rd.eff || "self";
   if (!rd.ready) {
     const why = rd.reason === "no-key" ? T("키 없음", "no key") : T("명령줄 없음", "CLI not found");
-    const cl = closeStage(ctx, "not-ready", { arm, reason: why });
+    const fb = fallbackNote(turn.target, null, "not-ready", why, deps); // [§13-9] 대신 전달(정찰 단계를 이 자리에서 처음 마감할 때만 글에 붙음)
+    const cl = closeStage(ctx, "not-ready", { arm, reason: why, ...(fb ? fb.rec : {}) });
     const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "not-ready", reason: why, arm } };
-    return { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰 담당(" + armLabel(ws, c, arm) + ")이 준비되지 않아(" + why + ") 이번 턴은 정찰하지 못했습니다 — 대시보드에서 담당을 바꾸거나 준비해 주세요. '결과 없음' 1번으로 셉니다.", "[No scout result] The scout (" + armLabel(ws, c, arm) + ") is not ready (" + why + "), so this turn was not scouted — switch or prepare it on the dashboard. Counted as one 'no result'.") };
+    return fbOut(where, cl, fb, { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰 담당(" + armLabel(ws, c, arm) + ")이 준비되지 않아(" + why + ") 이번 턴은 정찰하지 못했습니다 — 대시보드에서 담당을 바꾸거나 준비해 주세요. '결과 없음' 1번으로 셉니다.", "[No scout result] The scout (" + armLabel(ws, c, arm) + ") is not ready (" + why + "), so this turn was not scouted — switch or prepare it on the dashboard. Counted as one 'no result'.") + (cl.ok && fb ? "\n" + fb.text : "") });
   }
   let job = turn.jobId ? jobView(readJob(turn.jobId)) : null;
   if (n.started && !job) job = { id: String(turn.jobId), arm, state: "failed", error: { key: "job-record-missing" } }; // 시작한 작업 기록이 사라짐 — 새로 띄우지 않고 실패로 마감
   if (job && job.state === "failed") {
     const why = String((job.error && job.error.key) || "failed");
-    const cl = closeStage(ctx, "failed", { arm: job.arm, reason: why, jobId: job.id });
+    const fb = fallbackNote(turn.target, job, "failed", why, deps); // [§13-9] 대신 전달
+    const cl = closeStage(ctx, "failed", { arm: job.arm, reason: why, jobId: job.id, ...(fb ? fb.rec : {}) });
     const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "failed", reason: why, arm: job.arm } };
-    return { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰(" + job.id + ")이 실패했습니다(" + why + ") — 이번 턴은 정찰 없이 이어갑니다. '결과 없음' 1번으로 셉니다.", "[No scout result] The scout (" + job.id + ") failed (" + why + ") — continuing this turn without it. Counted as one 'no result'.") };
+    return fbOut(where, cl, fb, { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰(" + job.id + ")이 실패했습니다(" + why + ") — 이번 턴은 정찰 없이 이어갑니다. '결과 없음' 1번으로 셉니다.", "[No scout result] The scout (" + job.id + ") failed (" + why + ") — continuing this turn without it. Counted as one 'no result'.") + (cl.ok && fb ? "\n" + fb.text : "") });
   }
   if ((Number(turn.holds) || 0) >= HOLD_CAP) {
-    const cl = closeStage(ctx, "cap", { arm, reason: "not-received", ...(job ? { jobId: job.id } : {}) });
+    const fb = fallbackNote(turn.target, job, "cap", "", deps); // [§13-9] 대신 전달(실행 중인 작업이면 실행기가 먼저 남긴 목록)
+    const cl = closeStage(ctx, "cap", { arm, reason: "not-received", ...(job ? { jobId: job.id } : {}), ...(fb ? fb.rec : {}) });
     const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "cap", reason: "not-received", arm } };
-    return { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 못 받음] 이번 턴 정찰 안내 상한(" + HOLD_CAP + "번)에 닿아 정찰 결과 없이 통과합니다 — '결과 없음' 1번으로 셉니다.", "[Scout result not received] This turn reached the scout notice limit (" + HOLD_CAP + "), so it passes without the result — counted as one 'no result'.") };
+    return fbOut(where, cl, fb, { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 못 받음] 이번 턴 정찰 안내 상한(" + HOLD_CAP + "번)에 닿아 정찰 결과 없이 통과합니다 — '결과 없음' 1번으로 셉니다.", "[Scout result not received] This turn reached the scout notice limit (" + HOLD_CAP + "), so it passes without the result — counted as one 'no result'.") + (cl.ok && fb ? "\n" + fb.text : "") });
   }
   let j2 = job;
   if (!j2) j2 = startJob(turn, arm, deps);
@@ -519,15 +541,98 @@ function listTagger(job) {
     try { return fs.statSync(path.join(repo, rel)).isFile() ? T("(목록 밖)", "(not in list)") : ""; } catch { return ""; }
   };
 }
+// ── [§13-9] 기계 후보 목록 줄 — 턴 끝 전달의 '기계 후보 상위' 묶음 · 정찰 실패·건너뜀 때 대신 전달 ──
+const MACHINE_SEND = 10; // 사용자 결정(목업 9판): 정상 턴의 덜어 낸 상위 10 · 실패·건너뜀 때 상위 10
+// 목록 줄은 목록 경로와 같은 수·같은 순서일 때만 쓴다(어긋나면 없음 — 다른 후보의 근거를 붙이지 않게)
+function cleanListLines(paths, lines) {
+  if (!Array.isArray(paths) || !Array.isArray(lines) || !paths.length || lines.length !== paths.length) return null;
+  const out = lines.map((l) => String(l == null ? "" : l).slice(0, 400));
+  // 번호뿐 아니라 줄에 보인 경로가 그 순번의 목록 경로(민감 경로는 '(가림)')인지까지 — 다른 후보의 근거가 붙지 않게(실제 정찰이 짚은 곳 · 2026-11-15)
+  const fits = (l, i) => { const h = "#" + (i + 1) + " "; if (!l.startsWith(h)) return false; const rest = l.slice(h.length), p = String(paths[i]);
+    const at = (s) => rest.startsWith(s) && (rest.length === s.length || rest.startsWith(s + " — ")); return at(p) || at("(가림)"); };
+  return out.every(fits) ? out : null;
+}
+// 꾸러미 렌더(scope-package-core renderPackageMarkdown 의 maskText)와 같은 가림 — 경로처럼 생긴 3글자 이상 조각이 민감 범주면 이름을 생략한다
+// (목록 줄은 렌더 전 원문이라 근거 글의 바뀐 이름 등에 민감 범주 이름이 남을 수 있음 — 구현 검증 3회차). 판정 모듈이 없으면 근거 글을 싣지 않는다(fail-closed).
+function maskLike(s) {
+  let isSens = null; try { isSens = require(path.join(__dirname, "scope-package-core.js")).isSensitivePath; } catch { isSens = null; }
+  if (typeof isSens !== "function") return null;
+  return String(s || "").replace(/[A-Za-z0-9_.\\/-]{3,}/g, (t) => (isSens(t) ? "[민감 범주 — 이름 생략]" : t));
+}
+// '#n 경로 — 근거' → '- 경로 (기계 후보 #n) 근거' (경로 칸은 목록 줄에 보인 그대로 — 민감 경로는 '(가림)' · 줄 전체에 꾸러미와 같은 가림)
+function machineLineOf(listPath, line, i) {
+  const n = i + 1, rest = String(line).slice(("#" + n + " ").length);
+  const shown = rest.startsWith(String(listPath)) ? String(listPath) : rest.startsWith("(가림)") ? "(가림)" : (rest.split(" — ")[0] || rest);
+  const why = rest.slice(shown.length).replace(/^ — /, "").trim();
+  const tag = T("(기계 후보 #" + n + ")", "(machine candidate #" + n + ")");
+  const masked = maskLike(shown + " " + tag + (why ? " " + why : ""));
+  return "- " + (masked !== null ? masked : (maskLike(shown) || "(가림)") + " " + tag);
+}
+const lkey = (p) => String(p || "").replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+// 정상 턴: 목록 순서에서 정찰이 ⑤ 에만 적어 뺀 것을 덜고 → 상위 10 → 위 영향 높음 항목(전달된 것)과 같은 경로는 뺀다
+// (영향 높음 항목의 폴더 없는 이름은 목록·씨앗 안에서 하나로 풀릴 때 그 경로 — 씨앗이 잘렸으면 풀지 않음 · listTagger 와 같은 규칙)
+function machineSection(r, items) {
+  const L = Array.isArray(r.listPaths) ? r.listPaths : null, lines = L ? cleanListLines(L, r.listLines) : null;
+  if (!lines) return [];
+  const drop = new Set((Array.isArray(r.listDropped) ? r.listDropped : []).map(lkey));
+  const seeds = Array.isArray(r.listSeeds) ? r.listSeeds : [];
+  const byBase = new Map();
+  for (const p of [...L, ...seeds]) { const k = lkey(p), b = k.split("/").pop(); if (!byBase.has(b)) byBase.set(b, new Set()); byBase.get(b).add(k); }
+  const hi = new Set();
+  for (const x of Array.isArray(items) ? items : []) { let k = lkey(x && x.path); if (!k.includes("/") && r.listSeedsCut !== true) { const s = byBase.get(k); if (s && s.size === 1) k = [...s][0]; } hi.add(k); }
+  const out = []; let taken = 0;
+  for (let i = 0; i < L.length && taken < MACHINE_SEND; i++) {
+    if (drop.has(lkey(L[i]))) continue;
+    taken++;
+    if (hi.has(lkey(L[i]))) continue;
+    out.push(machineLineOf(L[i], lines[i], i));
+  }
+  return out;
+}
+// 정찰 실패·건너뜀 때 대신 보낼 목록 — 실행기가 남긴 목록(pre) → 끝난 작업 결과의 목록 → 없으면 그 자리에서 꾸러미를 모아 목록만(관찰 일지에 '동봉됨'을 적지 않음)
+function fallbackList(target, job, deps) {
+  const from = (o) => { const lines = o ? cleanListLines(o.listPaths, o.listLines) : null; return lines ? { paths: o.listPaths, lines } : null; };
+  let fl = job ? (from(job.pre) || from(job.result)) : null;
+  if (!fl && target) {
+    try {
+      const collect = deps && typeof deps.collectPackage === "function" ? deps.collectPackage : require(path.join(__dirname, "scope-package.js")).collectPackage;
+      const pkg = collect(target, { noAttach: true });
+      const m = pkg && pkg.meta && pkg.meta.input && pkg.meta.input.machine;
+      if (m) fl = from({ listPaths: m.paths, listLines: m.lines });
+    } catch { fl = null; }
+  }
+  return fl;
+}
+const FB_WHY = { timeout: ["시간 초과", "timed out"], "runner-gone": ["실행이 도중에 끊김", "the run stopped midway"], "runner-not-started": ["실행이 시작되지 않음", "the run never started"],
+  "spawn-failed": ["실행을 띄우지 못함", "the run could not be launched"], "call-failed": ["정찰 담당 호출 실패", "the call to the scout failed"], "job-record-missing": ["작업 기록이 사라짐", "the job record went missing"],
+  "provider-unavailable": ["정찰 담당을 쓸 수 없음", "the scout is unavailable"], "not-git": ["변경 기록(git)이 없는 폴더", "the folder has no change history (git)"] };
+// 대신 전달 글과 마감 기록 칸 — 목록이 없으면 null(지금처럼 아무것도 안 붙음)
+function fallbackNote(target, job, kind, reason, deps) {
+  const fl = fallbackList(target, job, deps);
+  if (!fl) return null;
+  const n = Math.min(MACHINE_SEND, fl.lines.length), rest = fl.lines.length - n;
+  const w = Object.prototype.hasOwnProperty.call(FB_WHY, String(reason || "")) ? FB_WHY[reason] : null;
+  const whyKo = kind === "not-ready" ? "정찰 담당 준비 안 됨" + (reason ? " — " + reason : "") : kind === "cap" ? "결과를 받지 않은 채 안내 상한에 닿음" : w ? w[0] : String(reason || "실패");
+  const whyEn = kind === "not-ready" ? "the scout is not ready" + (reason ? " — " + reason : "") : kind === "cap" ? "the notice limit was reached without receiving the result" : w ? w[1] : String(reason || "failed");
+  const head = kind === "skip"
+    ? T("[기계 후보 · 참고용] 정찰을 건너뛰어 근거로 뽑은 후보 상위 " + n + "개를 판정 없이 보냅니다", "[Machine candidates · advisory] The scout was skipped, so here are the top " + n + " evidence-based candidates, unjudged")
+    : T("[기계 후보 · 참고용] 정찰 결과를 받지 못해(" + whyKo + ") 근거로 뽑은 후보 상위 " + n + "개를 판정 없이 보냅니다", "[Machine candidates · advisory] The scout result was not received (" + whyEn + "), so here are the top " + n + " evidence-based candidates, unjudged");
+  const body = fl.lines.slice(0, n).map((l, i) => machineLineOf(fl.paths[i], l, i));
+  const tail = (rest > 0 ? T("나머지 " + rest + "개는 이번 전달에 싣지 않았습니다. ", "The other " + rest + " are not included in this delivery. ") : "") + T("이 목록의 내용으로는 아무것도 막지 않습니다.", "Nothing is blocked by this list's content.");
+  return { text: head + "\n" + body.join("\n") + "\n" + tail, rec: { fallback: { sent: n, total: fl.lines.length } } };
+}
 function resultText(job, closedNow) {
   const r = job.result || {};
   const items = Array.isArray(r.items) ? r.items : [];
   const lines = formatHighItems(items, listTagger(job));
+  // [§13-9 · 목업 9판 ④] 영향 높음 줄 아래 '기계 후보 상위' 묶음 — 목록 줄 기록이 없는 작업(옛 작업)은 없음
+  const ms = machineSection(r, items);
+  const mBlock = ms.length ? T("기계 후보 상위 — 정찰이 '필요 없음'으로 뺀 것을 덜고 위에 나온 파일은 뺌(근거는 기계 목록 그대로):", "Top machine candidates — minus those the scout marked not needed and files already listed above (reasons as in the machine list):") + "\n" + ms.join("\n") + "\n" : "";
   const label = (() => { try { const c = CL.loadContract(job.ws); return armLabel(job.ws, c, job.arm); } catch { return String(job.arm); } })();
   const more = (Number(r.highCount) || 0) > items.length ? T("(그 밖 " + (r.highCount - items.length) + "건은 전체 보고서에)", "(" + (r.highCount - items.length) + " more in the full report)") : "";
   const js = judgeSummary(r.judge); // [§13-7 · 목업 8판 ④] 판정 요약 — 판정 기록이 없으면 빈 글(지금 그대로)
-  return T("[정찰 결과 · 참고용] " + label + " · 영향 높음 " + (Number(r.highCount) || 0) + "건" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + "함께 확인할 시험·문서·지도 연결 제안은 대시보드 영향지도의 최신 지도에 있습니다" + (r.savedNote ? "(파일: " + r.savedNote + ")" : "") + ". 이 결과의 내용으로는 아무것도 막지 않습니다." + (closedNow ? "\n이번 턴의 정찰 단계가 끝났습니다 — 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝낼 수 있습니다." : ""),
-    "[Scout result · advisory] " + label + " · " + (Number(r.highCount) || 0) + " high-impact item(s)" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + "Tests, docs and map-link suggestions to check are in the latest map on the dashboard's impact map" + (r.savedNote ? " (file: " + r.savedNote + ")" : "") + ". Nothing is blocked by this result's content." + (closedNow ? "\nThis turn's scout stage is closed — you can now request verification (if it is on) or finish the reply." : ""));
+  return T("[정찰 결과 · 참고용] " + label + " · 영향 높음 " + (Number(r.highCount) || 0) + "건" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + mBlock + "함께 확인할 시험·문서·지도 연결 제안은 대시보드 영향지도의 최신 지도에 있습니다" + (r.savedNote ? "(파일: " + r.savedNote + ")" : "") + ". 이 결과의 내용으로는 아무것도 막지 않습니다." + (closedNow ? "\n이번 턴의 정찰 단계가 끝났습니다 — 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝낼 수 있습니다." : ""),
+    "[Scout result · advisory] " + label + " · " + (Number(r.highCount) || 0) + " high-impact item(s)" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + mBlock + "Tests, docs and map-link suggestions to check are in the latest map on the dashboard's impact map" + (r.savedNote ? " (file: " + r.savedNote + ")" : "") + ". Nothing is blocked by this result's content." + (closedNow ? "\nThis turn's scout stage is closed — you can now request verification (if it is on) or finish the reply." : ""));
 }
 function cmdWait(id) {
   let j = jobView(readJob(id));
@@ -552,9 +657,12 @@ function cmdWait(id) {
   }
   if (j.state === "failed") {
     const why = String((j.error && j.error.key) || "failed");
-    closeStage(ctx, "failed", { arm: j.arm, reason: why, jobId: j.id });
+    // [§13-9] 정찰 단계가 아직 열려 있을 때만 대신 전달을 만든다(이미 닫혔으면 닫은 자리에서 보냈음 — 두 번 보내지 않고 수집도 하지 않음)
+    const t0 = readTurn(ctx);
+    const fb = t0 && !t0.stage ? fallbackNote(j.target, j, "failed", why) : null;
+    const cl = closeStage(ctx, "failed", { arm: j.arm, reason: why, jobId: j.id, ...(fb ? fb.rec : {}) });
     return { code: 1, out: T("[정찰 결과 없음] 정찰(" + j.id + ")이 실패했습니다(" + why + (j.error && j.error.detail ? " — " + String(j.error.detail).slice(0, 160) : "") + "). 이번 턴은 정찰 없이 이어갑니다 — '결과 없음' 1번으로 셉니다.",
-      "[No scout result] The scout (" + j.id + ") failed (" + why + (j.error && j.error.detail ? " — " + String(j.error.detail).slice(0, 160) : "") + "). Continuing this turn without it — counted as one 'no result'.") };
+      "[No scout result] The scout (" + j.id + ") failed (" + why + (j.error && j.error.detail ? " — " + String(j.error.detail).slice(0, 160) : "") + "). Continuing this turn without it — counted as one 'no result'.") + (cl.ok && fb ? "\n" + fb.text : "") };
   }
   return { code: 0, out: JSON.stringify({ jobId: j.id, state: j.state, next: cmd("scout wait " + j.id) }, null, 2) };
 }
@@ -574,13 +682,15 @@ function cmdSkip(reason) {
   // 실행 이력이 있는 정찰은 건너뛰기로 바꿀 수 없다 — 실패했으면 실패로 마감(결과 없음 1번 · 구현 검증 1회차 blocker ④)
   if (job && job.state === "failed") {
     const why = String((job.error && job.error.key) || "failed");
-    closeStage(ctx, "failed", { arm: job.arm, reason: why, jobId: job.id });
-    return { code: 3, out: T("이번 턴의 정찰(" + job.id + ")은 이미 실행됐다가 실패했습니다(" + why + ") — 건너뛰기 대신 실패로 마감했습니다('결과 없음' 1번).", "This turn's scout (" + job.id + ") already ran and failed (" + why + ") — closed as a failure instead of a skip (one 'no result').") };
+    const fb = fallbackNote(t.target, job, "failed", why); // [§13-9] 대신 전달(위에서 단계가 열려 있음을 확인함)
+    const cl = closeStage(ctx, "failed", { arm: job.arm, reason: why, jobId: job.id, ...(fb ? fb.rec : {}) });
+    return { code: 3, out: T("이번 턴의 정찰(" + job.id + ")은 이미 실행됐다가 실패했습니다(" + why + ") — 건너뛰기 대신 실패로 마감했습니다('결과 없음' 1번).", "This turn's scout (" + job.id + ") already ran and failed (" + why + ") — closed as a failure instead of a skip (one 'no result').") + (cl.ok && fb ? "\n" + fb.text : "") };
   }
   if (job) return { code: 3, out: T("이미 정찰(" + job.id + ")이 시작됐습니다 — " + cmd("scout wait " + job.id) + " 로 결과를 받아 주세요(시작된 정찰은 건너뛸 수 없습니다).", "A scout (" + job.id + ") has already started — get its result with " + cmd("scout wait " + job.id) + " (a started scout cannot be skipped).") };
-  const cl = closeStage(ctx, "skip", { reason: rs });
+  const fb = fallbackNote(t.target, null, "skip", rs); // [§13-9] 건너뛴 턴에도 기계 후보 상위 10 을 판정 없이(그 자리에서 목록만 모음 — 관찰 일지 '동봉됨' 없음)
+  const cl = closeStage(ctx, "skip", { reason: rs, ...(fb ? fb.rec : {}) });
   if (!cl.ok) return { code: 1, out: T("건너뛰기를 기록하지 못했습니다(잠금·디스크) — 다시 시도하세요.", "Could not record the skip (lock/disk) — retry.") };
-  return { code: 0, out: T("[정찰 건너뜀] 기록했습니다 — 사유 \"" + rs + "\"는 정찰 카드와 다음 검증 요청에 실립니다(결과 없음 횟수에는 넣지 않음).", "[Scout skipped] Recorded — the reason \"" + rs + "\" goes on the scout card and into the next verification request (not counted as 'no result').") };
+  return { code: 0, out: T("[정찰 건너뜀] 기록했습니다 — 사유 \"" + rs + "\"는 정찰 카드와 다음 검증 요청에 실립니다(결과 없음 횟수에는 넣지 않음).", "[Scout skipped] Recorded — the reason \"" + rs + "\" goes on the scout card and into the next verification request (not counted as 'no result').") + (fb ? "\n" + fb.text : "") };
 }
 function cmdStatus() {
   const ctx = currentCtx();
@@ -599,7 +709,7 @@ function cli(rest) {
   process.exitCode = r.code;
 }
 
-module.exports = { DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, cleanNote, pathIn, tagNote, formatHighItems, validJudge, judgeSummary, listTagger, resultText, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
+module.exports = { DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, cleanNote, pathIn, tagNote, formatHighItems, validJudge, judgeSummary, listTagger, resultText, MACHINE_SEND, cleanListLines, machineLineOf, machineSection, fallbackList, fallbackNote, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
 
 if (require.main === module && process.argv[2] === "--run-job") {
   try { runJobFile(process.argv[3] || ""); } catch { /* 실행기 실패=작업 기록이 시간 상한으로 실패 판정 */ }

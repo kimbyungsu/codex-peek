@@ -8437,6 +8437,42 @@
    [
     " · 판정 없음 ",
     null
+   ],
+   [
+    "정찰 판정",
+    "Scout judgment"
+   ],
+   [
+    "정찰 건너뜀",
+    "Scout skipped"
+   ],
+   [
+    "정찰 결과 못 받음(",
+    "Scout result not received ("
+   ],
+   [
+    "실행 실패",
+    "run failed"
+   ],
+   [
+    "정찰 담당 준비 안 됨",
+    "scout not ready"
+   ],
+   [
+    "결과를 받지 않음",
+    "result not received"
+   ],
+   [
+    " — 기계 후보 ",
+    null
+   ],
+   [
+    "개를 판정 없이 상위 ",
+    null
+   ],
+   [
+    "개만 전달함",
+    " — sent the top "
    ]
   ]
  }

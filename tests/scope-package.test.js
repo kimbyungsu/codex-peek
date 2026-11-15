@@ -250,6 +250,20 @@ console.log("[§13-7 D-3·D-5] 커밋 전 새 파일 앞부분 · 받은 자료 
   ok(inp && inp.newFiles.kept === 4 && inp.newFiles.listed === 4 && inp.newFiles.withBody === 1 && inp.excluded.sensitive === 1 && inp.excluded.binary === 0 && inp.excluded.harnessMap === 0, "받은 자료 기록: 새 파일 4 · 앞부분 1 · 민감 1 — " + JSON.stringify(inp && inp.newFiles) + " " + JSON.stringify(inp && inp.excluded));
   ok(inp.sentChars === d.length && inp.diffChars >= inp.sentChars && inp.cut === (inp.diffChars > inp.sentChars), "보낸 글자 수 = 꾸러미 변경 내용 칸 · 자르기 전 글자 수 · 잘림 여부");
   ok(inp.machine === null || (Array.isArray(inp.machine.paths) && inp.machine.paths.length === inp.machine.shown), "기계 목록 경로는 목록 줄 수만큼(없으면 null)");
+  ok(inp.machine && Array.isArray(inp.machine.lines) && inp.machine.lines.length === inp.machine.paths.length && inp.machine.lines.every((l, i) => l.startsWith("#" + (i + 1) + " ")), "[§13-9] 받은 자료 기록에 목록 줄(근거 글 포함 · 경로와 같은 순서)");
+  // [§13-9] 대신 전달용 수집(noAttach) — 관찰 일지에 '동봉됨'을 적지 않음 · 일반 수집은 적음
+  {
+    const CLx = require(path.join(__dirname, "..", "bridge", "contract-lib.js"));
+    const TXT = "src/new.js 의 sharedHelperName ↔ lib/use.js 호출부";
+    CLx.appendLedgerEvent(tmpN, { ts: "2026-11-01T00:00:00.000Z", type: "proposed", sig: CLx.ledgerSig(TXT), text: TXT, from: "self 지도 T" });
+    const attachedN = () => (CLx.readLedgerEventsText(tmpN).match(/"type":"attached"/g) || []).length;
+    const a0 = attachedN();
+    const pkNA = collectPackage(tmpN, { noAttach: true });
+    const a1 = attachedN();
+    collectPackage(tmpN);
+    const a2 = attachedN();
+    ok(pkNA && pkNA.ledger && a1 === a0 && a2 > a1, "noAttach 수집은 관찰 일지 선별은 하되 '동봉됨'을 적지 않음(" + a0 + "→" + a1 + ") · 일반 수집은 적음(→" + a2 + ")");
+  }
   const mdN = renderPackageMarkdown(pk);
   ok(!/secrets\.json/.test(mdN.split("## 절단 고지")[0]), "민감 범주 새 파일 이름은 꾸러미 본문에서 가림(기존 렌더 가리기)");
   ok(inp.newFiles.bodyBuilt === 1 && inp.newFiles.withBody === 1, "만든 앞부분 1 · 실제로 보낸 앞부분 1(자르기 안에 들어감)");

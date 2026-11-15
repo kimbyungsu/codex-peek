@@ -31,6 +31,7 @@
 //   정찰 '받을 때 바뀐 파일'·시간 초과 실패 이유와 안내의 새 글자를 목록에 넣음(1,724→1,748 · 마크업 326 그대로).
 // - 2026-11-15 정찰 역할 나누기 2차 묶음 2-가(docs/AUTO-LIVENESS-SCOUT-2026-11-08.md §13-7 · 승인 목업 8판 https://claude.ai/artifact/Yc4ik6E8vYHuAjcvZ4z9vt ③):
 //   사라진 글자 없음. 정찰 카드 '받은 자료'·'정찰 판정' 두 줄의 새 글자를 원래 목록 순서 뒤에 붙임(1,748→1,774 · 마크업 326 그대로).
+// - 2026-11-15 2차 묶음 2-나(§13-9 · 승인 목업 9판 ③): 사라진 글자 없음. 정찰 실패·건너뜀 때 '정찰 판정' 줄(대신 전달 수)의 새 글자를 붙임(1,774→1,783 · 마크업 326 그대로).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -91,7 +92,7 @@ console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
   ok(markupAll.length === 326, `마크업 목록은 326개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1774, `화면 코드 목록은 1774개(지금 ${fixed.code.texts.length})`);
+  ok(fixed.code.texts.length === 1783, `화면 코드 목록은 1783개(지금 ${fixed.code.texts.length})`);
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "다섯 화면 모두 목록에 있음");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;

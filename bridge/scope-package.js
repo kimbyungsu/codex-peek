@@ -19,11 +19,13 @@ const { readLedgerEventsText, appendLedgerEvent, loadLang, INTEGRITY_FILE, CONTR
 // 장부가 없거나 읽기 실패면 null(주입 0) — 장부 문제가 꾸러미 생성을 막지 않는다.
 // 동봉된 항목은 'attached' 이벤트로 적재 — 이후 지도/검증이 이 항목을 되읊어도 '주입분 메아리'를
 // 강화 신호에서 제외할 수 있게(자기강화 순환 차단의 재료 — 판정은 확인 신호 배선 단계에서).
-function ledgerForPackage(repo, seeds) {
+// record=false: 선별만 하고 '동봉됨'(attached)을 적지 않는다 — 꾸러미가 정찰에게 가지 않는 수집(정찰 실패·건너뜀 때 기계 후보 목록만 쓰는 대신 전달 · §13-9)
+function ledgerForPackage(repo, seeds, record) {
   try {
     const raw = readLedgerEventsText(repo);
     if (!raw.trim()) return null;
     const sel = selectForPackage(deriveLedger(parseEventsJsonl(raw).events), seeds || []);
+    if (record === false) return sel;
     try {
       const now = new Date().toISOString();
       for (const e of [].concat(sel.trusted, sel.reference, sel.disputed)) appendLedgerEvent(repo, { ts: now, type: "attached", sig: e.sig, from: "package" });
@@ -33,7 +35,9 @@ function ledgerForPackage(repo, seeds) {
 }
 
 // 수집 본체 — self/DeepSeek 팔 러너가 require해서 재사용(Phase 2). CLI 실행은 하단 main 가드.
-function collectPackage(repo) {
+// opts.noAttach: 관찰 일지에 '동봉됨'을 적지 않음(꾸러미를 정찰에게 보내지 않고 기계 후보 목록만 쓸 때 — §13-9 대신 전달)
+function collectPackage(repo, opts) {
+  const noAttach = !!(opts && opts.noAttach);
   // safe.directory: 저장소 소유자가 실행 계정과 다른 환경(검증 샌드박스·CI·공유 폴더)에서 git이 'dubious ownership'으로
   // 거부하면 수집기 전체가 죽는다(Codex 실패 재현) → 이 저장소에 한해 신뢰 지시(전역 설정은 안 건드림).
   const safe = "safe.directory=" + String(repo).replace(/\\/g, "/");
@@ -113,7 +117,7 @@ const coChange0 = logOut ? suggest(parseGitLog(logOut), seeds) : null;
 const coChange = coChange0 && Array.isArray(coChange0.candidates) ? { ...coChange0, candidates: coChange0.candidates.filter((c) => !(c && isHarnessMapPath(c.file))) } : coChange0;
 
   // 관측 장부 선별은 한 번만(선별이 'attached' 이벤트를 적재하므로 두 번 부르면 두 번 쌓임) — 꾸러미 칸과 기계 후보의 아는 연결이 같은 선별분을 쓴다
-  const ledger = ledgerForPackage(repo, seeds);
+  const ledger = ledgerForPackage(repo, seeds, !noAttach);
   // [§13 R-1·R-2] 기계 후보 목록 — 판정 모듈이 없거나(부분 배포) 실패하면 칸 없이 지금 꾸러미 그대로
   const newForCo = [...screenNew.kept, ...stagedNew, ...range.committedNew];
   const machine = machineListFor(repo, git, { seeds, tokenHits, coChange, ledger, newFiles: newForCo, untrackedKept: screenNew.kept });
@@ -137,7 +141,8 @@ const coChange = coChange0 && Array.isArray(coChange0.candidates) ? { ...coChang
       diffChars: diffText.length, sentChars: String(pkg.diff || "").length, cut: String(pkg.diff || "").length < diffText.length,
       newFiles: { kept: screenNew.kept.length, listed: screenNew.listed.length, withBody: sentHeads, bodyBuilt: newHeads.withBody, overflow: screenNew.overflow, unscreened: screenNew.unscreened },
       excluded: { binary: c.binary || 0, checksum: c.checksum || 0, ignored: c.ignored || 0, toolCache: c.toolCache || 0, harnessMap: harnessMapN, sensitive: sensitiveExcluded.length + newHeads.sensitive },
-      machine: machine ? { shown: machine.shown, total: machine.total, paths: Array.isArray(machine.paths) ? machine.paths.slice() : [] } : null,
+      // lines = 꾸러미 1-1 칸에 실린 목록 줄 그대로(민감 경로는 '(가림)' · 근거 글 포함) — 턴 끝 전달의 '기계 후보 상위' 묶음·대신 전달의 줄 재료(§13-9)
+      machine: machine ? { shown: machine.shown, total: machine.total, paths: Array.isArray(machine.paths) ? machine.paths.slice() : [], lines: Array.isArray(machine.lines) ? machine.lines.slice() : [] } : null,
     };
   }
   if (pkg && pkg.meta && range.base && committedDiff === null) { pkg.meta.truncations.push("직전 지도 이후 커밋된 변경의 diff 를 읽지 못함 — 작업트리 diff·씨앗 목록만"); pkg.meta.seedRange.committedDiff = "unreadable"; }
@@ -259,7 +264,7 @@ function machineListFor(repo, git, o) {
     if (ls === null) return null;
     const fileList = ls.split("\0").filter(Boolean).filter((f) => !isHarnessMapPath(f)).concat(o.untrackedKept || []);
     const mc = SI.machineCandidates({ seeds: o.seeds, knownPartners: K.partners, tokenHits: o.tokenHits || [], newFileCo: newCo, coChange: o.coChange, fileList, isSensitive: isSensitivePath });
-    return mc && mc.shown > 0 ? { text: mc.text, shown: mc.shown, total: mc.total, overflow: mc.overflow, longOmitted: mc.longOmitted, paths: Array.isArray(mc.listed) ? mc.listed.slice() : [] } : null;
+    return mc && mc.shown > 0 ? { text: mc.text, shown: mc.shown, total: mc.total, overflow: mc.overflow, longOmitted: mc.longOmitted, paths: Array.isArray(mc.listed) ? mc.listed.slice() : [], lines: Array.isArray(mc.lines) ? mc.lines.slice() : [] } : null;
   } catch { return null; }
 }
 

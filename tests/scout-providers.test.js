@@ -269,6 +269,14 @@ console.log("[12] [§13-7 D-5] 받은 자료 기록·정찰 판정 — 지도 �
   const mj = JSON.parse(fs.readFileSync(rr.savedNote.replace(/\.md$/, ".json"), "utf8"));
   ok(mj.input && mj.input.newFiles.withBody === 1 && mj.input.machine && JSON.stringify(mj.input.machine.paths) === JSON.stringify(["b.js"]) && typeof mj.input.diffChars === "number" && mj.input.sentChars <= mj.input.diffChars, "지도 메타에 받은 자료(input) — " + JSON.stringify(mj.input));
   ok(JSON.stringify(mj.judge) === JSON.stringify(rr.judge), "지도 메타에 정찰 판정(judge) — 카드 '정찰 판정' 줄 재료");
+  ok(!("droppedPaths" in rr.judge) && !("droppedPaths" in mj.judge) && JSON.stringify(rr.listDropped) === JSON.stringify([]) && Array.isArray(rr.listLines) && rr.listLines.length === 1 && /^#1 b\.js — /.test(rr.listLines[0]), "[§13-9] 결과에 목록 줄·뺀 목록 경로(지도 메타 judge 는 수만) — " + JSON.stringify(rr.listLines));
+  // 꾸러미를 모은 직후 부르는 자리(onPackage) — 실행기가 목록을 먼저 남기는 데 씀 · 던져도 정찰은 그대로
+  let seen = null;
+  const rp = SP.runScout(rj, "mockp", { onPackage: (pkg) => { seen = pkg.meta.input.machine.paths.slice(); throw new Error("기록 실패 흉내"); }, _providers: { mockp: { id: "mockp", available: () => true, probe: () => ({ ok: true }), invoke: () => ({ ok: true, map: MJ, usage: null }) } } });
+  ok(JSON.stringify(seen) === JSON.stringify(["b.js"]) && rp.ok === true, "onPackage 는 꾸러미를 모은 직후 불리고, 던져도 정찰 결과는 그대로");
+  const MJ5 = ["① 직접 영향 후보", "- c.js [low] 새로 찾음", "⑤ 범위 밖", "- #1 b.js — 불필요"].join("\n");
+  const r5 = SP.runScout(rj, "mock5", { _providers: { mock5: { id: "mock5", available: () => true, probe: () => ({ ok: true }), invoke: () => ({ ok: true, map: MJ5, usage: null }) } } });
+  ok(JSON.stringify(r5.listDropped) === JSON.stringify(["b.js"]) && r5.judge.dropped === 1, "⑤ 에만 적힌 목록 경로가 listDropped 로");
   // 목록이 없는 저장소(위 기본 픽스처) — 판정 칸 없음 · 받은 자료는 남음
   const r0 = SP.runScout(repo, "mock0", { _providers: { mock0: { id: "mock0", available: () => true, probe: () => ({ ok: true }), invoke: () => ({ ok: true, map: MJ, usage: null }) } } });
   const m0 = JSON.parse(fs.readFileSync(r0.savedNote.replace(/\.md$/, ".json"), "utf8"));

@@ -66,7 +66,8 @@ ok(/📖 정찰 구조 자세히 보기/.test(ext) && !/gb\.className="secondary
 ok(/className="rsec"/.test(ext), "영향지도 게시판 섹션 카드화(간격·구획 — 지적 4)");
 
 console.log("[전체 배선도(2026-07-09 지적 1 · 2026-09-21 재배선)] 새탭 가이드에 개입·생성 지점 SVG — '무엇이 무엇을 만들고 사람은 어디서 개입하나' 인지 우선");
-ok(/viewBox="0 0 960 500"/.test(ext) && /marker id="ah"/.test(ext), "배선도 SVG 골격(960×500 + 화살촉 마커)");
+// 2026-11-15 §13-9(승인 목업 9판 ⑥): 위쪽에 턴 끝 전달 화살표 자리를 두려고 viewBox 를 위로 30 늘림(960×530 · y −30 부터)
+ok(/viewBox="0 -30 960 530"/.test(ext) && /marker id="ah"/.test(ext), "배선도 SVG 골격(960×530 · 위 30 은 턴 끝 전달 화살표 자리 + 화살촉 마커)");
 ok(/📦 증거 꾸러미/.test(ext) && /Evidence pack/.test(ext) && /⚡ ② 정찰 AI/.test(ext) && /Scout AI/.test(ext), "생성 지점 노드: 꾸러미·정찰 AI(한/영 쌍)");
 ok(/기본=모드별\(Claude\/Codex\)/.test(ext) && /default: per mode/.test(ext) && !/기본=Claude · 키 시 DeepSeek/.test(ext) && !/default=Claude · DeepSeek w\/ key/.test(ext), "② 정찰 AI 문구=모드 기본(Claude↔Codex=Claude · Codex↔Codex=Codex) — 옛 '기본=Claude' 단정 0(문구 감사 2026-09-21)");
 ok(/📔 ③ 관찰 일지/.test(ext) && /Field journal — auto memory/.test(ext) && /📕 ④ 확정 교범/.test(ext) && /Field manual/.test(ext), "기억 지점 노드: 일지·교범(한/영 쌍)");
@@ -76,12 +77,31 @@ ok(/🗣 당신의 정정/.test(ext) && /Your correction/.test(ext) && /버튼·
 ok(/1회 도장·저절로 안 쌓임·수칙서와 별개/.test(ext) && /never piles up · ≠ rulebook/.test(ext) && !/자동 주입 없음", "shared via repo · never auto-injected/.test(ext), "④ 확정 교범 문구: '도장은 사람이 1회·저절로 안 쌓임·수칙서와 별개' — 옛 '자동 주입 없음'(같은 그림의 교범→꾸러미 점선과 모순) 0");
 ok(!/기본 꺼짐·관측만/.test(ext) && !/opt-in, off/.test(ext) && !/선택·기본 꺼짐/.test(ext) && !/Advisory — blocks\/forces nothing/.test(ext) && !/아무것도 막거나 강제하지 않고/.test(ext.replace(/그 외에는 아무것도 막거나 강제하지 않고/g, "")), "옛 '기본 꺼짐·무조건 안 막음' 정책 문구 잔재 0 — 승격 후 사용자 표면(새탭 SVG·툴팁·설치 모달·장부 한계문)이 실제 동작과 일치(게이트 예외를 단서로 단 문장만 허용 — Codex 반례 잠금)");
 ok(/✚ 제안\(지도가 발견\) ▶ 동봉\(자료에 실림\) ✔ 확인\(검증이 인정\) ✖ 반박\(틀림 판명\)/.test(ext), "일지 이벤트 4종(✚▶✔✖)을 기술용어 없이 평문 설명");
-ok((ext.match(/class="ln fb"/g) || []).length === 3 && /검증된 일지·확정 교범 → 다음 꾸러미/.test(ext) && /verified journal · manual → next pack/.test(ext), "점선 피드백 경로 3개(게이트→작업 재요청 · 일지+교범 합류 간선→꾸러미 · 일지 합류 stub) — '다음 정찰이 똑똑해지는 길' 명시");
+// 2026-11-15 §13-9: 점선 5개 = 게이트→작업 재요청 · 일지+교범 합류 간선(지도 조각 화살표가 지나는 자리에서 두 토막 — 건너뛰기 틈) · 일지 합류 stub · 🗺 지도의 '아는 연결'
+ok((ext.match(/class="ln fb"/g) || []).length === 5 && /검증된 일지·확정 교범 → 다음 꾸러미/.test(ext) && /verified journal · manual → next pack/.test(ext), "점선 피드백 경로 5개(게이트→작업 재요청 · 합류 간선 두 토막 · 일지 합류 stub · 지도의 아는 연결) — '다음 정찰이 똑똑해지는 길' 명시");
+console.log("[전체 배선도 — 역할 나누기(§13-9 · 승인 목업 9판 ⑥)] 기계 후보 목록 · 프로젝트 지도 · 턴 끝 전달 · 동봉 갈래");
+ok(/🤖 기계 후보 목록/.test(ext) && /🤖 Machine candidates/.test(ext) && /후보 20줄 · 정찰이 판정/.test(ext) && /20 lines · judged by scout/.test(ext), "🤖 기계 후보 목록 상자(꾸러미 안 · 정찰이 판정 · 한/영)");
+ok(/🗺 프로젝트 지도 ⚡/.test(ext) && /🗺 Project map ⚡/.test(ext) && /지도 조각 동봉/.test(ext) && /map slice attach/.test(ext) && /→ 아는 연결은 기계 후보 목록의 재료/.test(ext) && /known links feed the machine candidate list/.test(ext), "🗺 프로젝트 지도 상자 → 검증(지도 조각 동봉) · 꾸러미(아는 연결 — 기계 후보 재료) · 한/영");
+// 구현 검증 3회차: 영문 'known links' 한 줄(약 49px)이 x=336 점선과 겹침 → 두 줄(known · links — 각각 30px 안쪽)로 화살표(290~334) 아래에
+ok(/tE\('<text class="lb" x="292" y="348">아는 연결<\/text>', '<text class="lb" x="292" y="345">known<\/text><text class="lb" x="292" y="356">links<\/text>'\)/.test(ext) && !/>known links</.test(ext), "아는 연결 표시: 한글 한 줄 · 영문은 두 줄(점선 x=336 앞에서 끝남)");
+ok(/동봉\(지도 없는 저장소\)/.test(ext) && /attach \(no map\)/.test(ext) && /바뀐 내용·새 파일 앞부분/.test(ext) && /diff · new-file heads/.test(ext) && /\+ name refs · history · map/.test(ext), "영향지도 동봉은 지도 없는 저장소로 · 꾸러미 설명에 새 파일 앞부분(한/영 · 영문은 상자·이웃 상자 테두리 안에 들도록 짧게)");
+// 구현 검증 4회차: '지도 조각 동봉' 글자를 자기 곡선이 관통 → 곡선이 시작하는 지도 상자 오른쪽 위 모서리의 왼쪽으로(오른쪽 끝 맞춤 x=286 · 곡선은 x≥290)
+ok(/<text class="lb" text-anchor="end" x="286" y="294">\$\{tE\("지도 조각 동봉", "map slice attach"\)\}<\/text>/.test(ext), "지도 조각 동봉 글자는 곡선(x≥290) 왼쪽에 오른쪽 끝 맞춤 — 곡선·점선과 닿지 않음");
+ok(/턴 끝 전달 — 정찰 결과\(영향 높음 \+ 판정 요약 \+ 덜어 낸 기계 후보 상위 10\) · 실패 때 기계 후보 상위 10/.test(ext) && /turn-end delivery — scout result \(high \+ judgment summary \+ top 10 kept machine candidates\) · on failure: top 10 machine candidates/.test(ext) && /d="M 788 30 L 788 -14 L 74 -14 L 74 26"/.test(ext), "턴 끝 전달 화살표(영향지도 → 작업 · 위쪽 여백 · 한/영)");
+ok(/정찰이 덜어 낸 기계 후보 상위 10개를 함께 · 정찰이 실패하면 기계 후보 상위 10개를 판정 없이/.test(ext) && /together with the top 10 machine candidates the scout kept · if the scout fails, the top 10 machine candidates unjudged/.test(ext) && /한눈 요약: 기계가 근거 있는 후보를 모으고 → 정찰\(⚡ 1회\)이 그 목록을 판정하고 목록 밖의 발견을 내고/.test(ext), "아래 설명 문단·한눈 요약이 역할 나누기 흐름과 같음(한/영)");
+// 건너뛰기 틈: 지도 조각 화살표(베지어)가 x=336 을 지나는 높이가 합류 간선의 두 토막 사이 틈(250~265) 안에 있어야 선끼리 닿지 않는다
+{
+  const P = [[290, 310], [330, 290], [345, 232], [364, 202]];
+  const B = (t) => { const a = (1 - t) ** 3, b = 3 * (1 - t) ** 2 * t, c = 3 * (1 - t) * t * t, d = t ** 3; return [a * P[0][0] + b * P[1][0] + c * P[2][0] + d * P[3][0], a * P[0][1] + b * P[1][1] + c * P[2][1] + d * P[3][1]]; };
+  let lo = 0, hi = 1; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (B(m)[0] < 336) lo = m; else hi = m; }
+  const yx = B(lo)[1];
+  ok(/d="M 290 310 C 330 290 345 232 364 202"/.test(ext) && /d="M 728 450 L 336 450 L 336 265"/.test(ext) && /d="M 336 250 L 336 104 L 380 104 L 380 96"/.test(ext) && yx > 252 && yx < 263, "건너뛰기 틈: 지도 조각 화살표가 합류 간선을 지나는 높이 " + yx.toFixed(1) + " 이 틈(250~265) 안 — 선끼리 닿지 않음");
+}
 ok(/수칙 동봉/.test(ext) && /답에서 후보 회수/.test(ext) && /harvest candidates/.test(ext), "⑤↔검증 양방향(승인 수칙 동봉 · 검증 답에서 후보 회수) 명시");
 // 기하 검사(2026-09-21 재배선 원인): 선이 상자를 관통하거나 선끼리 교차하면 그림이 오독된다(외부 AI 가 게이트→꾸러미 점선으로 오독한 실사고).
 // 상자(rect.bx)·선(line/path .ln) 을 소스에서 뽑아 (1) 표본점이 출발·도착 상자 외의 상자 안에 없고 (2) 서로 다른 선의 선분이 교차하지 않음을 확인.
 {
-  const m = ext.match(/<svg viewBox="0 0 960 500"[^]*?<\/svg>/);
+  const m = ext.match(/<svg viewBox="0 -30 960 530"[^]*?<\/svg>/);
   ok(!!m, "(전제) 배선도 SVG 추출");
   const svg = m ? m[0] : "";
   const rects = []; { const re = /<rect class="bx" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g; let r; while ((r = re.exec(svg))) rects.push({ x: +r[1], y: +r[2], w: +r[3], h: +r[4] }); }
@@ -98,7 +118,7 @@ ok(/수칙 동봉/.test(ext) && /답에서 후보 회수/.test(ext) && /harvest 
   const cross = (a, b, c, d) => { const cr = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); const d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d); return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)); };
   const xs = [];
   for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) { const A = lines[i].pts, B = lines[j].pts; let found = false; for (let a = 0; a + 1 < A.length && !found; a++) for (let b = 0; b + 1 < B.length; b++) if (cross(A[a], A[a + 1], B[b], B[b + 1])) { found = true; break; } if (found) xs.push(lines[i].src + " × " + lines[j].src); }
-  ok(rects.length === 12 && lines.length === 16, "(전제) 상자 12·선 16 추출(작업·감지·꾸러미·정찰AI·지도·게시판·게이트·검증·수칙서·정정·일지·교범)");
+  ok(rects.length === 14 && lines.length === 22, "(전제) 상자 14·선 22 추출(작업·감지·꾸러미·정찰AI·영향지도·게시판·게이트·검증·수칙서·정정·일지·교범 + §13-9 프로젝트 지도·기계 후보 목록)");
   ok(hits.length === 0, "선이 출발·도착 외의 상자를 관통하지 않음(선분 내부 표본 포함)" + (hits.length ? " — " + hits.join(" | ") : ""));
   // 검출력 자기 검증(4판 [보완] 반례 재현): 지도→일지 경로의 수직 구간 x=952 를 x=820 으로 바꾸면 ⑤ 수칙서 상자를 관통해야 잡힌다
   { const bad = svg.replace('d="M 840 82 L 840 100 L 952 100 L 952 344 L 764 344"', 'd="M 840 82 L 840 100 L 820 100 L 820 344 L 764 344"'); ok(bad !== svg, "(전제) 반례 SVG 생성");

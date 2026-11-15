@@ -390,6 +390,98 @@ console.log("[4b] [§13-7] 판정 요약 줄 · 목록 경로 대조 꼬리표(�
   ok(/row\(T\("받은 자료","Material received"\)/.test(ext) && /row\(T\("정찰 판정","Scout judgment"\)/.test(ext) && /input = scoutInputView\(m0\.input\); judge = scoutJudgeView\(m0\.judge\)/.test(ext), "정찰 카드: '받은 자료'·'정찰 판정' 줄(지도 메타 input·judge 를 모양 확인 뒤)");
 }
 
+console.log("[4c] [§13-9 · 목업 9판] 턴 끝 '기계 후보 상위' 묶음 · 정찰 실패·건너뜀 때 대신 전달");
+{
+  const P = Array.from({ length: 12 }, (_, i) => "src/f" + (i + 1) + ".js");
+  const Ls = P.map((p, i) => "#" + (i + 1) + " " + p + " — 근거" + (i + 1));
+  ok(JSON.stringify(SA.cleanListLines(P, Ls)) === JSON.stringify(Ls) && SA.cleanListLines(P, Ls.slice(1)) === null && SA.cleanListLines(P, Ls.map((l, i) => i === 3 ? l.replace("#4 ", "#9 ") : l)) === null && SA.cleanListLines([], []) === null, "목록 줄은 경로와 같은 수·같은 번호 순서일 때만(어긋나면 없음)");
+  ok(SA.cleanListLines(P, Ls.map((l, i) => i === 2 ? "#3 src/f9.js — 근거9" : l)) === null && SA.cleanListLines(P, Ls.map((l, i) => i === 2 ? "#3 src/f3.jsx — 근거3" : l)) === null && !!SA.cleanListLines(P, Ls.map((l, i) => i === 2 ? "#3 (가림) — 근거3" : l)) && !!SA.cleanListLines(["x y.js"], ["#1 x y.js"]), "★줄에 보인 경로가 그 순번의 목록 경로가 아니면 없음(앞부분만 같은 경로도) · '(가림)'·공백 든 경로·근거 없는 줄은 맞음");
+  // 덜기(#2) → 상위 10(#1·#3~#11) → 영향 높음과 같은 경로 빼기(#3 · 폴더 없는 이름 f5.js → src/f5.js)
+  const r9 = { listPaths: P, listLines: Ls, listDropped: ["src/f2.js"], listSeeds: ["a.js"] };
+  const ms = SA.machineSection(r9, [{ path: "src/f3.js" }, { path: "f5.js" }]);
+  ok(JSON.stringify(ms) === JSON.stringify(["#1", "#4", "#6", "#7", "#8", "#9", "#10", "#11"].map((h) => { const n = +h.slice(1); return "- src/f" + n + ".js (기계 후보 #" + n + ") 근거" + n; })), "덜어 낸 상위 10 에서 영향 높음과 같은 경로를 뺌(이름만 적힌 f5.js 도 풀어서) — " + JSON.stringify(ms));
+  ok(SA.machineSection({ ...r9, listSeedsCut: true }, [{ path: "f5.js" }]).some((l) => /src\/f5\.js/.test(l)), "씨앗이 잘린 작업은 이름만으로 풀지 않음(f5.js 는 빼지 않음)");
+  ok(SA.machineSection({ listPaths: P }, []).length === 0 && SA.machineSection({ ...r9, listLines: Ls.slice(2) }, []).length === 0, "목록 줄 기록이 없거나 어긋난 작업(옛 작업)은 묶음 없음");
+  ok(SA.machineLineOf("secrets/key.json", "#4 (가림) — 아는 연결(a.js)", 3) === "- (가림) (기계 후보 #4) 아는 연결(a.js)" && SA.machineLineOf("x y.js", "#2 x y.js", 1) === "- x y.js (기계 후보 #2)", "줄 모양: 민감 경로는 목록처럼 '(가림)' · 공백 든 경로 · 근거 없는 줄");
+  const job9 = { id: "scout-m9", ws: os.tmpdir(), target: os.tmpdir(), arm: "self", result: { highCount: 1, items: [{ path: "src/f3.js", note: "src/f3.js [high] 확인" }], savedNote: "", ...r9 } };
+  const rt = SA.resultText(job9, false);
+  ok(/\n- src\/f3\.js .*확인\n기계 후보 상위 — 정찰이 '필요 없음'으로 뺀 것을 덜고 위에 나온 파일은 뺌\(근거는 기계 목록 그대로\):\n- src\/f1\.js \(기계 후보 #1\) 근거1\n/.test(rt) && /- src\/f11\.js \(기계 후보 #11\) 근거11\n함께 확인할/.test(rt) && !/src\/f12\.js|src\/f2\.js \(/.test(rt), "전달 글: 영향 높음 줄 아래 묶음 머리줄과 줄들 · 뺀 #2 와 상위 10 밖 #12 없음");
+  ok(!/기계 후보 상위/.test(SA.resultText({ ...job9, result: { ...job9.result, listLines: undefined } }, false)), "옛 작업(목록 줄 없음)은 지금 글 그대로");
+  // 대신 전달 — 목록 출처 셋 · 사유 글 · 나머지 수 · 기록 칸
+  const pre = { listPaths: P, listLines: Ls };
+  const fa = SA.fallbackNote("x", { pre }, "failed", "timeout");
+  ok(fa && fa.text.split("\n")[0] === "[기계 후보 · 참고용] 정찰 결과를 받지 못해(시간 초과) 근거로 뽑은 후보 상위 10개를 판정 없이 보냅니다" && fa.text.split("\n").length === 12 && /\n나머지 2개는 이번 전달에 싣지 않았습니다\. 이 목록의 내용으로는 아무것도 막지 않습니다\.$/.test(fa.text) && JSON.stringify(fa.rec) === JSON.stringify({ fallback: { sent: 10, total: 12 } }), "실행기가 남긴 목록(pre)으로 상위 10 · 나머지 수 · 기록 칸");
+  ok(SA.fallbackNote("x", { result: pre }, "cap", "").text.startsWith("[기계 후보 · 참고용] 정찰 결과를 받지 못해(결과를 받지 않은 채 안내 상한에 닿음)") && SA.fallbackNote("x", { pre }, "not-ready", "키 없음").text.startsWith("[기계 후보 · 참고용] 정찰 결과를 받지 못해(정찰 담당 준비 안 됨 — 키 없음)") && SA.fallbackNote("x", { pre }, "skip", "사유").text.startsWith("[기계 후보 · 참고용] 정찰을 건너뛰어 근거로 뽑은 후보 상위 10개"), "끝난 작업 결과의 목록 · 사유 글(상한·준비 안 됨·건너뜀)");
+  let calls = [];
+  const collect = (t, o) => { calls.push([t, o]); return { meta: { input: { machine: { paths: P.slice(0, 3), lines: Ls.slice(0, 3) } } } }; };
+  const fc = SA.fallbackNote("repoX", null, "skip", "사유", { collectPackage: collect });
+  ok(fc && calls.length === 1 && calls[0][0] === "repoX" && calls[0][1].noAttach === true && fc.rec.fallback.sent === 3 && !/나머지/.test(fc.text), "목록 기록이 없으면 그 자리에서 모음(관찰 일지 '동봉됨' 없이 · noAttach) · 3개뿐이면 나머지 줄 없음");
+  ok(SA.fallbackNote("repoX", null, "skip", "사유", { collectPackage: () => null }) === null && SA.fallbackNote("repoX", null, "skip", "사유", { collectPackage: () => { throw new Error("x"); } }) === null, "모을 수 없거나 목록이 없으면 대신 전달 없음(지금처럼)");
+  // 관문: 준비 안 됨 — 처음 마감할 때만 글에 붙고 기록에 fallback
+  const rN = mkRepo(); writeContract(rN, { scoutMode: "on", scoutArm: "codex" });
+  const cN = newCtx("sess-fb1"); SA.markTurnStart(rN, cN); fs.writeFileSync(path.join(rN, "a.js"), "module.exports = 81;\n");
+  const gN = SA.gate(rN, cN, "stop", { spawnJob: () => {}, readiness: { ready: false, reason: "cli-missing", eff: "codex" }, collectPackage: collect });
+  ok(/\[정찰 결과 없음\][^\n]*\n\[기계 후보 · 참고용\] 정찰 결과를 받지 못해\(정찰 담당 준비 안 됨 — 명령줄 없음\)/.test(gN.notice) && JSON.stringify(SA.readStats(rN).recent[0].fallback) === JSON.stringify({ sent: 3, total: 3 }) && SA.readTurn(cN).stage.fallback.sent === 3, "준비 안 됨 → 안내 아래 대신 전달 · 기록에 fallback");
+  // 구현 검증 3회차 반례 — 턴 끝 훅은 '막기'일 때만 글을 전하므로, 턴 끝에서 대신 전달이 생기면 한 번 막아 보여 준다
+  ok(gN.action === "hold" && gN.fallbackHold === true && gN.text.startsWith(gN.notice) && /이 안내로 다시 막지 않습니다/.test(gN.text), "★턴 끝(stop)의 대신 전달은 한 번 막아 글을 보여 줌(안내+목록+다시 안 막는다는 말)");
+  const gN2 = SA.gate(rN, cN, "ask-start", { spawnJob: () => {}, readiness: { ready: false, reason: "cli-missing", eff: "codex" }, collectPackage: collect });
+  ok(!/기계 후보 · 참고용/.test(String(gN2.notice || "")) && gN2.action === "pass" && SA.gate(rN, cN, "stop", { spawnJob: () => {}, readiness: { ready: false, reason: "cli-missing", eff: "codex" }, collectPackage: collect }).action === "pass", "이미 마감된 턴에는 다시 붙지 않고 턴 끝도 다시 막지 않음");
+  // 검증 시작(ask-start)에서 생긴 대신 전달은 막지 않고 안내로(검증 시작은 안내를 화면에 찍음)
+  const rA = mkRepo(); writeContract(rA, { scoutMode: "on", scoutArm: "codex" });
+  const cA = newCtx("sess-fb1a"); SA.markTurnStart(rA, cA); fs.writeFileSync(path.join(rA, "a.js"), "module.exports = 811;\n");
+  const gA = SA.gate(rA, cA, "ask-start", { spawnJob: () => {}, readiness: { ready: false, reason: "cli-missing", eff: "codex" }, collectPackage: collect });
+  ok(gA.action === "pass" && /\[기계 후보 · 참고용\]/.test(gA.notice) && !gA.fallbackHold, "검증 시작의 대신 전달은 막지 않고 안내로");
+  // 가림 — 목록 줄의 근거 글에 민감 범주 이름이 있으면 꾸러미처럼 생략(구현 검증 3회차 반례 token_CANARY)
+  ok(SA.machineLineOf("src/a.js", "#1 src/a.js — 바뀐 이름(token_CANARY, okName)", 0) === "- src/a.js (기계 후보 #1) 바뀐 이름([민감 범주 — 이름 생략], okName)", "★전달 줄도 꾸러미와 같은 가림(근거 글의 민감 범주 이름 생략)");
+  const fM = SA.fallbackNote("x", { pre: { listPaths: ["src/a.js"], listLines: ["#1 src/a.js — 바뀐 이름(token_CANARY)"] } }, "failed", "timeout");
+  ok(fM && !/token_CANARY/.test(fM.text) && /\[민감 범주 — 이름 생략\]/.test(fM.text), "대신 전달 글도 같은 가림");
+  const rtM = SA.resultText({ ...job9, result: { ...job9.result, listPaths: ["src/a.js"], listLines: ["#1 src/a.js — 바뀐 이름(token_CANARY)"], listDropped: [], items: [] } }, false);
+  ok(!/token_CANARY/.test(rtM) && /- src\/a\.js \(기계 후보 #1\) 바뀐 이름\(\[민감 범주 — 이름 생략\]\)/.test(rtM), "턴 끝 묶음도 같은 가림");
+  // 관문: 실패 — 실행기가 남긴 목록으로
+  const rF = mkRepo(); writeContract(rF, { scoutMode: "on" });
+  const cF = newCtx("sess-fb2"); SA.markTurnStart(rF, cF); fs.writeFileSync(path.join(rF, "a.js"), "module.exports = 82;\n");
+  const g0 = SA.gate(rF, cF, "stop", noSpawn); const jfF = SA.jobFileFor(g0.jobId); const jF = JSON.parse(fs.readFileSync(jfF, "utf8"));
+  fs.writeFileSync(jfF, JSON.stringify({ ...jF, state: "failed", finishedAt: new Date().toISOString(), error: { key: "timeout", detail: "" }, pre }));
+  const gF = SA.gate(rF, cF, "stop", { ...noSpawn, collectPackage: () => { throw new Error("부르면 안 됨"); } });
+  ok(/\n\[기계 후보 · 참고용\] 정찰 결과를 받지 못해\(시간 초과\) 근거로 뽑은 후보 상위 10개/.test(gF.notice) && SA.readStats(rF).recent[0].kind === "failed" && SA.readStats(rF).recent[0].fallback.sent === 10, "실패 → 실행기가 남긴 목록으로 대신 전달(그 자리 수집 없음)");
+  // 결과 받기의 실패 — 단계가 열려 있을 때만
+  const rW = mkRepo(); writeContract(rW, { scoutMode: "on" });
+  const cW = newCtx("sess-fb3"); SA.markTurnStart(rW, cW); fs.writeFileSync(path.join(rW, "a.js"), "module.exports = 83;\n");
+  const gW = SA.gate(rW, cW, "stop", noSpawn); const jfW = SA.jobFileFor(gW.jobId); const jW = JSON.parse(fs.readFileSync(jfW, "utf8"));
+  fs.writeFileSync(jfW, JSON.stringify({ ...jW, state: "failed", finishedAt: new Date().toISOString(), error: { key: "call-failed", detail: "" }, pre }));
+  const w1 = SA.cmdWait(gW.jobId), w2 = SA.cmdWait(gW.jobId);
+  ok(w1.code === 1 && /\n\[기계 후보 · 참고용\] 정찰 결과를 받지 못해\(정찰 담당 호출 실패\)/.test(w1.out) && !/기계 후보 · 참고용/.test(w2.out), "결과 받기의 실패 → 처음 마감할 때만 대신 전달(두 번째는 없음)");
+  // 실행기: 꾸러미를 모은 직후 목록을 먼저 남기고(실행 중) · 실패해도 남김 · 성공이면 목록 줄·뺀 경로
+  const rR = mkRepo(); writeContract(rR, { scoutMode: "on" });
+  const cR = newCtx("sess-fb4"); SA.markTurnStart(rR, cR); fs.writeFileSync(path.join(rR, "a.js"), "module.exports = 84;\n");
+  const gR = SA.gate(rR, cR, "stop", noSpawn); const jfR = SA.jobFileFor(gR.jobId);
+  let mid = null;
+  SA.runJobFile(jfR, { runScout: (t, a, o) => { o.onPackage({ meta: { input: { machine: { paths: P, lines: Ls } } } }); mid = JSON.parse(fs.readFileSync(jfR, "utf8")); return { ok: false, error: { key: "call-failed", detail: "x" } }; } });
+  const endR = JSON.parse(fs.readFileSync(jfR, "utf8"));
+  ok(mid && mid.state === "running" && mid.pre && mid.pre.listPaths.length === 12 && endR.state === "failed" && endR.pre && endR.pre.listLines.length === 12, "실행기: 꾸러미 직후 목록(pre)을 먼저 기록 · 실패로 끝나도 남음");
+  const cR2 = newCtx("sess-fb5"); SA.markTurnStart(rR, cR2); fs.writeFileSync(path.join(rR, "a.js"), "module.exports = 85;\n");
+  const gR2 = SA.gate(rR, cR2, "stop", noSpawn); const jfR2 = SA.jobFileFor(gR2.jobId);
+  SA.runJobFile(jfR2, { runScout: () => ({ ok: true, provider: "self", map: "① 직접\n- src/f3.js [high] 확인", rawStdout: "① 직접\n- src/f3.js [high] 확인", savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: P, listSeeds: ["a.js"], listLines: Ls, listDropped: ["src/f2.js", "not/in/list.js"], judge: { listed: 12, confirmed: 1, dropped: 1, unjudged: 10, outOfList: 0 } }) });
+  const okR = JSON.parse(fs.readFileSync(jfR2, "utf8")).result;
+  ok(okR.listLines.length === 12 && JSON.stringify(okR.listDropped) === JSON.stringify(["src/f2.js"]), "성공 결과에 목록 줄·뺀 경로(목록에 없는 경로는 버림)");
+  ok(!("listLines" in (SA.runJobFile.length >= 0 ? (() => { const cR3 = newCtx("sess-fb6"); SA.markTurnStart(rR, cR3); fs.writeFileSync(path.join(rR, "a.js"), "module.exports = 86;\n"); const g3 = SA.gate(rR, cR3, "stop", noSpawn); const f3 = SA.jobFileFor(g3.jobId); SA.runJobFile(f3, { runScout: () => ({ ok: true, provider: "self", map: "x", rawStdout: "x", savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: P, listSeeds: ["a.js"], listLines: Ls.slice(1), listDropped: [], judge: null }) }); return JSON.parse(fs.readFileSync(f3, "utf8")).result; })() : {})), "목록 줄이 경로와 어긋나면 기록하지 않음");
+  // 건너뛰기 — 실제 저장소에서 그 자리 수집(바뀐 이름을 쓰는 b.js 가 기계 후보 #1)
+  const rS = mkRepo(); writeContract(rS, { scoutMode: "on" });
+  fs.writeFileSync(path.join(rS, "b.js"), "const v = require('./a').skipTokenName;\n"); git(rS, ["add", "-A"]); git(rS, ["commit", "-q", "-m", "b"]);
+  const sidS = "sess-fbskip", ancS = "ancfbs" + (++seq);
+  process.env.CLAUDE_CODE_SESSION_ID = sidS;
+  fs.mkdirSync(path.join(tmpHome, "active"), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, "active", sidS + ".json"), JSON.stringify({ claudeSession: sidS, ts: new Date().toISOString(), constraintAnchor: ancS, constraintSourceHash: "h1", workspace: rS }));
+  const cS = { provider: "claude", sessionId: sidS, turnAnchor: ancS };
+  SA.markTurnStart(rS, cS);
+  fs.writeFileSync(path.join(rS, "a.js"), "module.exports.skipTokenName = 1;\n");
+  const skS = SA.cmdSkip("이름 하나만 바꿈");
+  delete process.env.CLAUDE_CODE_SESSION_ID;
+  ok(skS.code === 0 && /^\[정찰 건너뜀\][^\n]*\n\[기계 후보 · 참고용\] 정찰을 건너뛰어 근거로 뽑은 후보 상위 1개를 판정 없이 보냅니다\n- b\.js \(기계 후보 #1\) 바뀐 이름\(skipTokenName\)/.test(skS.out) && SA.readStats(rS).recent[0].fallback.sent === 1, "건너뛰기 → 실제 저장소에서 그 자리 수집으로 대신 전달 · 기록 — " + skS.out.split("\n").slice(1, 3).join(" / "));
+  const extS = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
+  ok(/fbT9=fb9\?Date\.parse\(fb9\.ts\):NaN, fbNew9=!!\(fb9&&fb9\.kind!=="delivered"&&fb9\.fallback&&Number\.isFinite\(fbT9\)&&\(!lt\|\|fbT9>Date\.parse\(lt\.ts\)\)\)/.test(extS) && /T\(" — 기계 후보 "\+fb9\.fallback\.total\+"개를 판정 없이 상위 "\+fb9\.fallback\.sent\+"개만 전달함"/.test(extS) && /if\(jd && !fbNew9\)/.test(extS), "카드: 가장 최근 정찰 턴이 대신 전달이고 마지막 지도보다 새것이면 '정찰 판정' 줄을 그 사실로(목업 9판 ③)");
+}
+
 console.log("[5] 건너뛰기");
 {
   const r = mkRepo(); writeContract(r, { scoutMode: "on" });
@@ -520,6 +612,31 @@ console.log("[8] Stop 훅 실제 실행(verify-guard)");
   SA.closeStage(ctx, "delivered", { arm: "self", jobId: jid, highCount: 0 });
   v = runVG();
   ok(!/"decision"\s*:\s*"block"/.test(v.stdout || ""), "정찰 단계가 끝난 턴(검증 꺼짐) → 통과");
+}
+
+console.log("[8a] [§13-9] Stop 훅 실제 실행 — 실패한 정찰의 대신 전달이 '막기'로 구현 담당에게 감(구현 검증 3회차 반례)");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on", verifyMode: "off" });
+  const sid = "sess-vgfb", anc = "ancvgfb" + (++seq);
+  fs.mkdirSync(path.join(tmpHome, "active"), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, "active", sid + ".json"), JSON.stringify({ claudeSession: sid, ts: new Date().toISOString(), constraintAnchor: anc, constraintSourceHash: "h", workspace: r }));
+  const ctx = { provider: "claude", sessionId: sid, turnAnchor: anc };
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 66;\n");
+  // 실행기가 꾸러미 직후 목록을 남긴 뒤 시간 초과로 실패한 작업
+  const jid = "scout-vgfb-0000bbbb";
+  fs.mkdirSync(SA.JOBS_DIR, { recursive: true });
+  fs.writeFileSync(SA.jobFileFor(jid), JSON.stringify({ schema: "scout-auto-job-v1", id: jid, ws: r, target: r, arm: "self", turn: ctx, state: "failed", createdAt: new Date().toISOString(), finishedAt: new Date().toISOString(), error: { key: "timeout", detail: "" }, pre: { listPaths: ["lib/one.js"], listLines: ["#1 lib/one.js — 바뀐 이름(alphaName)"] } }));
+  const tf = SA.turnFileFor("claude", sid); const t0 = JSON.parse(fs.readFileSync(tf, "utf8")); fs.writeFileSync(tf, JSON.stringify({ ...t0, jobId: jid }));
+  const tx = path.join(tmpHome, "txfb.jsonl");
+  fs.writeFileSync(tx, JSON.stringify({ type: "user", message: { role: "user", content: "고쳐 줘" }, timestamp: new Date(Date.now() - 1000).toISOString(), sessionId: sid }) + "\n");
+  const env = { ...process.env, CODEX_BRIDGE_HOME: tmpHome, CLAUDE_PROJECT_DIR: r, CLAUDE_CODE_SESSION_ID: sid };
+  const runVG = () => cp.spawnSync(process.execPath, [path.join(ROOT, "bridge", "verify-guard.js")], { input: JSON.stringify({ session_id: sid, transcript_path: tx, cwd: r }), encoding: "utf8", env, windowsHide: true, timeout: 60000 });
+  let v = runVG(); let out = null; try { out = JSON.parse(v.stdout); } catch { out = null; }
+  ok(out && out.decision === "block" && /^\[정찰 결과 없음\]/.test(out.reason) && /\n\[기계 후보 · 참고용\] 정찰 결과를 받지 못해\(시간 초과\) 근거로 뽑은 후보 상위 1개를 판정 없이 보냅니다\n- lib\/one\.js \(기계 후보 #1\) 바뀐 이름\(alphaName\)/.test(out.reason), "★실제 Claude 턴 끝 훅: 대신 전달 글이 막기 이유로 구현 담당에게 감");
+  ok(SA.readStats(r).recent[0].fallback && SA.readStats(r).recent[0].fallback.sent === 1, "기록의 '전달함'과 실제 전달이 같음");
+  v = runVG();
+  ok(!/"decision"\s*:\s*"block"/.test(v.stdout || ""), "다음 턴 끝은 다시 막지 않음(단계 마감됨 · 검증 꺼짐)");
 }
 
 console.log("[8b] Stop 훅 실제 실행 — 정찰 단계 마감 전에 시작한 검증은 통과 증명으로 인정하지 않음(§5-2)");
