@@ -1,9 +1,6 @@
 {
  "markup": {
   "verifySetup": {
-   "name": "검증 설정",
-   "from": "id=\"tab-setup\"",
-   "to": "id=\"tab-sessions\"",
    "texts": [
     [
      "검증 설정",
@@ -720,13 +717,14 @@
     [
      "· 위 Claude 규칙 · Codex 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 켜고 끄는 즉시 저장)",
      "· saves the Claude rules, Codex rules and verify mode together (checklist enforcement saves instantly on toggle)"
+    ],
+    [
+     "정찰 기록 — 정찰 탭에서 보기 →",
+     "Scout records — open the Scout tab →"
     ]
    ]
   },
   "sessions": {
-   "name": "세션·연결",
-   "from": "id=\"tab-sessions\"",
-   "to": "id=\"tab-map\"",
    "texts": [
     [
      "Codex 세션 연결",
@@ -743,9 +741,6 @@
    ]
   },
   "map": {
-   "name": "프로젝트 지도",
-   "from": "id=\"tab-map\"",
-   "to": "id=\"tab-stats\"",
    "texts": [
     [
      "프로젝트 지도",
@@ -854,7 +849,11 @@
     [
      "화면은 최근 28일, 원장은 60일 보존합니다. 로컬에서 기록에 성공한 사건만 보여주며 서비스 청구서와 다를 수 있습니다. 토큰 합은 실제 토큰을 확인할 수 있었던 호출만 포함합니다.",
      "The screen covers the last 28 days and the logs are kept for 60 days. Only events successfully recorded locally are shown, so this can differ from a service bill. Token totals include only calls whose real token counts were available."
-    ],
+    ]
+   ]
+  },
+  "scout": {
+   "texts": [
     [
      "3트랙 기여 — 정찰이 검증에 실제로 보탠 것 (관찰 신호 · 누적)",
      "3-track contribution — what recon actually fed into verification (observed signals · cumulative)"
@@ -878,13 +877,38 @@
     [
      "ⓘ 정직 고지: 이건 '2트랙이었다면 놓쳤을 것'의 증명이 아니라, 정찰→검증→기억 루프가 실제로 돌았는지의 관찰 신호예요. '검증 지적이 동봉 지도를 짚었는지' 대조와 '게이트 차단→플랜 수정' 추적은 기록을 새로 심어야 해서 후속입니다.",
      "ⓘ Honest note: this doesn't prove 'what 2-track would have missed' — it observes whether the recon→verify→memory loop actually ran. Matching verify findings against attached maps, and gate-block→plan-change tracking, need new recording and come later."
+    ],
+    [
+     "정찰",
+     "Scout"
+    ],
+    [
+     "코드·설정 파일이 바뀐 턴에 정찰 결과가 최신이 아니면 하네스가 정찰을 돌려, 이번 변경이 영향을 줄 곳을 구현 담당에게 전달해요. 저장소의 알려진 연결을 쌓아 두는 프로젝트 지도와는 다른 일이에요.",
+     "When a turn changes code/config files and the scout result is not current, the harness runs the scout and hands the places this change may affect to the implementer. It is a different job from the Project Map, which keeps the repository's known links."
+    ],
+    [
+     "정찰이 꺼져 있어요(2트랙)",
+     "The scout is off (2-track)"
+    ],
+    [
+     "지금은 구현 ↔ 검증만 돌아요. 정찰을 켜면 코드·설정 파일이 바뀐 턴에 하네스가 정찰을 돌려, 이번 변경이 영향을 줄 곳을 구현 담당에게 전달해요.",
+     "Only implement ↔ verify runs now. Turn the scout on and the harness runs it on turns that change code/config files, handing the places this change may affect to the implementer."
+    ],
+    [
+     "검증 설정에서 켜기 →",
+     "Turn on in Verify Setup →"
+    ],
+    [
+     "📖 정찰 구조 안내",
+     "📖 Scout structure guide"
+    ],
+    [
+     "ⓘ 정찰 흐름 4단계 · 담당·키 안내",
+     "ⓘ The scout's 4-step flow · scout & key notes"
     ]
    ]
   },
   "stats": {
-   "name": "검증 통계",
-   "from": "id=\"tab-stats\"",
-   "to": "id=\"tab-adv\"",
    "texts": [
     [
      "검증 통계",
@@ -989,9 +1013,6 @@
    ]
   },
   "settings": {
-   "name": "설정",
-   "from": "id=\"tab-adv\"",
-   "to": "</main>",
    "texts": [
     [
      "설정",
@@ -5295,10 +5316,6 @@
     "stamped items → repo doc"
    ],
    [
-    "확실해진 지식에 도장을 찍어 저장소 문서로 박제 — 팀·다른 PC와 공유되고, 다음 정찰이 확정 사실로 참고. 자동 주입 아님(누른 항목만 1회). 상세는 아래 관찰 일지 카드의 📕 설명",
-    "Stamp settled knowledge into a repo doc — shared with teammates/other PCs and treated as fact by future recon. Not auto-injection (only what you click, once). See 📕 in the journal card"
-   ],
-   [
     "신설",
     "new"
    ],
@@ -5943,14 +5960,6 @@
     "📕 What is the 'field manual'? — only stamped knowledge becomes a doc"
    ],
    [
-    "일지(위 목록)는 이 컴퓨터에만 있는 자동 기억이에요. 그중 '이건 확실하다' 싶은 항목에 [교범에 기록] 도장을 찍으면 저장소 문서(",
-    null
-   ],
-   [
-    ")에 한 줄로 박제됩니다.",
-    "The journal above is auto-memory on this PC only. Stamp an entry with [Export] and it gets engraved as one line in a repo doc ("
-   ],
-   [
     "차이점: 일지=이 PC 전용·자동으로 변함 / 교범=저장소와 함께 이동(팀원·다른 PC 공유)·당신이 지우기 전엔 안 변함. 정찰 AI는 다음 지도를 그릴 때 교범을 '확정 사실'로 참고해요.",
     "Difference: journal = this PC only, changes automatically / manual = travels with the repo (teammates, other PCs), never changes unless you edit it. The scout AI treats the manual as settled facts when drawing the next map."
    ],
@@ -6244,10 +6253,6 @@
    ],
    [
     "(지금은 준비 안 됨 — ",
-    null
-   ],
-   [
-    "정찰 카드의 사유 참조",
     null
    ],
    [
@@ -7253,10 +7258,6 @@
    [
     "지도 준비 멈춤 — 펼쳐서 다시 시도 · ",
     "map preparation stopped — expand to retry · "
-   ],
-   [
-    "탐색 담당 · 의미 보강 · 자동 보강 다시 시도",
-    "scout · enrichment · auto-enrich retry"
    ],
    [
     "3트랙일 때만 써요",
@@ -8473,6 +8474,54 @@
    [
     "개만 전달함",
     " — sent the top "
+   ],
+   [
+    "3트랙 켜짐",
+    "3-track on"
+   ],
+   [
+    "담당: ",
+    "Scout: "
+   ],
+   [
+    "플랜 게이트 켜짐",
+    "plan gate on"
+   ],
+   [
+    "플랜 게이트 꺼짐",
+    "plan gate off"
+   ],
+   [
+    "⚙ 정찰 담당 바꾸기 → 검증 설정",
+    "⚙ Change the scout → Verify Setup"
+   ],
+   [
+    "확실해진 지식에 도장을 찍어 저장소 문서로 박제 — 팀·다른 PC와 공유되고, 다음 정찰이 확정 사실로 참고. 자동 주입 아님(누른 항목만 1회). 상세는 프로젝트 지도 탭 확정층의 📕 설명",
+    "Stamp settled knowledge into a repo doc — shared with teammates/other PCs and treated as fact by future recon. Not auto-injection (only what you click, once). See 📕 in the stable layer on the Project Map tab"
+   ],
+   [
+    "최근 정찰",
+    "Recent scout"
+   ],
+   [
+    "정찰 탭의 관찰 일지는 이 컴퓨터에만 있는 자동 기억이에요. 그중 '이건 확실하다' 싶은 항목에 [교범에 기록] 도장을 찍으면 저장소 문서(",
+    null
+   ],
+   [
+    ")에 한 줄로 박제됩니다.",
+    "The field journal on the Scout tab is auto-memory on this PC only. Stamp an entry with [Export] and it gets engraved as one line in a repo doc ("
+   ],
+   [
+    "확정층 — 확정 교범 · 프로젝트 지도 전환",
+    "Stable layer — field manual · Project Map cutover"
+   ],
+   [
+    "검증 설정 '정찰도 함께 돌릴까요' 줄의 사유 참조",
+    null
+   ],
+   [
+    "의미 보강 · 자동 보강 다시 시도",
+    "enrichment · auto-enrich retry"
    ]
   ]
  }

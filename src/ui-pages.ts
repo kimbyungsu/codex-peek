@@ -11,6 +11,17 @@ export function uiPagesCss(): string {
   .pghead{margin:4px 0 20px}
   .pghead h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em;color:var(--u-fg)}
   .pghead .pgsub{margin:6px 0 0;color:var(--u-fg2);overflow-wrap:anywhere}
+  /* ── 정찰 탭(2026-11-15 · docs/UI-REDESIGN-2026-11-07.md §6) — 결과 칸이 먼저, 흐름 설명은 접어서 ── */
+  .schead{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
+  .schead .scbtns{flex:1 1 100%}
+  .scbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .scoff{padding:12px 14px;border:1px dashed var(--u-line);border-radius:7px;color:var(--u-fg2);overflow-wrap:anywhere}
+  .scoff b{color:var(--u-fg)}
+  #tab-scout > #scoutBox{margin-top:0;border-top:0;padding-top:0}
+  #tab-scout > #scoutSignals{margin:4px 0 12px}
+  .scfold{margin:12px 0 4px;border:1px solid var(--u-line);border-radius:7px;padding:8px 12px}
+  .scfold > summary{cursor:pointer;color:var(--u-fg2)}
+  .mapstable .sbhead{margin-bottom:6px}
   `;
 }
 

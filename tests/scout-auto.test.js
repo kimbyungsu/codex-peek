@@ -748,7 +748,7 @@ console.log("[12] 배선(소스 계약)");
   ok(/function readScoutAutoExt\(ws: string \| null\): ScoutAutoView \| null/.test(ext) && /scoutAuto: readScoutAutoExt\(ws\),/.test(ext), "확장: 정찰 자동 실행 기록 판독 → 화면 자료");
   ok(/wrap\.id="scoutAutoBox"/.test(ext) && /T\("자동 정찰","Auto scout"\)/.test(ext) && /T\("마지막 정찰","Last scout"\)/.test(ext) && /T\("그 뒤 바뀐 것","Changed since"\)/.test(ext) && /T\("최근 정찰 턴","Recent scout turns"\)/.test(ext) && /T\("결과 없음","No result"\)/.test(ext), "정찰 카드: 목업의 다섯 줄(자동 정찰·마지막 정찰·그 뒤 바뀐 것·최근 정찰 턴·결과 없음)");
   ok(/sa\.consecutiveMiss>=2/.test(ext) && /정찰 결과가 "\+sa\.consecutiveMiss\+"번 연속 나오지 않았어요/.test(ext) && /T\("정찰 담당 설정 열기","Open scout settings"\)/.test(ext), "2번 연속 결과 없음: 노란 경고 상자 + 정찰 담당 설정 열기");
-  ok(/d\.scoutAuto&&d\.scoutAuto\.consecutiveMiss>=2\) acts9\.push\(\{n:1, tab:"setup", el:"#scoutMissWarn", elAlt:"#vsMapFold"/.test(ext), "개요 '지금 할 일'에 같은 사실(정찰 카드의 경고 상자로 이동)");
+  ok(/d\.scoutAuto&&d\.scoutAuto\.consecutiveMiss>=2\) acts9\.push\(\{n:1, tab:"scout", el:"#scoutMissWarn", elAlt:"#scWarnSlot"/.test(ext), "개요 '지금 할 일'에 같은 사실(정찰 탭 맨 위 경고 상자로 이동 — UI-REDESIGN §6-1)");
   ok(/const missSb = scoutMiss \?/.test(ext) && /pendSb \+ missSb;/.test(ext) && /\(file && !scoutMiss\) \? undefined/.test(ext), "상태바에도 '정찰 결과 없음 N번'(노랑)");
   ok(!/3트랙 자동 지시를 받은 "\+impl9\+"가/.test(ext) && /정찰 결과가 최신이 아닌 턴에 하네스가\(검증 요청 직전이나 턴 끝/.test(ext), "열람 전용 안내의 '누가 실행' 문장=하네스(§5-9)");
   const priv = rd("PRIVACY.md");
@@ -770,7 +770,7 @@ console.log("[13] 목업 대조 고침(2026-11-09) — 실패 사유를 말로 �
   ok(!!table && Object.values(table).every((v) => Array.isArray(v) && v.length === 2 && /[가-힣]/.test(v[0]) && !/[가-힣]/.test(v[1])), "설명은 [한글, 영문] 쌍");
   ok(!/결과 없음\(실행 실패"\+\(r\.reason/.test(ext) && /const w9=failWhy\(r\.reason\)/.test(ext) && /return v\?T\(v\[0\],v\[1\]\):"";/.test(ext), "실패 줄은 열쇠값을 그대로 붙이지 않음(모르는 값은 설명 없이 '실행 실패'만)");
   // ② 경고 상자 위치 — 카드 제목 바로 아래(목업의 맨 위 띠) · 개요 이동도 그 상자로
-  ok(/const scoutHead9=add\(T\("영향지도\(정찰 보고\)/.test(ext) && /w\.id="scoutMissWarn";/.test(ext) && /sec\.insertBefore\(w, scoutHead9\.nextSibling\);/.test(ext) && !/^\s*wrap\.appendChild\(w\);/m.test(ext), "2번 연속 결과 없음 경고가 카드 제목 바로 아래");
+  ok(/const scoutHead9=add\(T\("영향지도\(정찰 보고\)/.test(ext) && /w\.id="scoutMissWarn";/.test(ext) && /if\(warnSlot9\) warnSlot9\.appendChild\(w\); else sec\.insertBefore\(w, scoutHead9\.nextSibling\);/.test(ext) && /<div id="scWarnSlot"><\/div>/.test(ext) && ext.indexOf('id="scWarnSlot"') > ext.indexOf('id="scHead"') && ext.indexOf('id="scWarnSlot"') < ext.indexOf('id="scRecent"') && !/^\s*wrap\.appendChild\(w\);/m.test(ext), "2번 연속 결과 없음 경고가 정찰 탭 맨 위(머리 바로 아래 · 최근 정찰 칸 위 — UI-REDESIGN §6-1)");
   // ③ '그 뒤 바뀐 것' 종류별 표기 — 자료 칸 · 0인 종류 빼기 · '작업트리' 용어 없음
   ok(/scoutMapStaleParts: staleParts,/.test(ext) && /const staleParts = computeScoutMapStaleParts\(ws, scope, scoutMaps\);/.test(ext) && /scoutMapStale: staleParts \? staleParts\.total : null,/.test(ext), "상태 자료: 합계와 종류별 건수를 한 번 계산으로");
   ok(/"지도가 본 파일 "/.test(ext) && /"새 커밋 "/.test(ext) && /"작업 중인 파일 "/.test(ext) && /\.filter\(x=>x\[0\]>0\)/.test(ext) && !/변경 신호 "\+d\.scoutMapStale\+"건\(파일 변경·새 커밋·작업트리\) — 다음에/.test(ext), "카드 줄: 종류별 건수(0인 종류 뺌) · '작업트리' 묶음 표기 없어짐");

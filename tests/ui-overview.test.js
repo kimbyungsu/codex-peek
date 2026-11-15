@@ -140,7 +140,7 @@ function stage(lang) {
   ["ovStrip", "ovStripSum", "ovRecent", "ovMapRow", "ovMap", "ovRulesSum", "ovMemSum", "ovBacklogSum", "movedRulesSum", "movedRulesList", "ovMemory", "ovRecentAll", "ovBacklogRow"].forEach((id) => mk(id, "div", ov));
   const bar = mk("ovMapBar", "span", ov); bar.appendChild(mkEl("i"));
   mk("movedRulesFold", "details", ov);
-  ["ovNavBadge", "vNavBadge", "tbWs", "ovMode", "tbChipTrack", "tbChipVm", "tbChip"].forEach((id) => mk(id, "span", main));
+  ["ovNavBadge", "vNavBadge", "scNavBadge", "tbWs", "ovMode", "tbChipTrack", "tbChipVm", "tbChip"].forEach((id) => mk(id, "span", main));
   const T = (ko, en) => (lang === "en" ? en : ko);
   const b3 = outExt.indexOf("function decideActs(d){"), e3 = outExt.indexOf("function renderOverview(d){", b3);
   const decideActs = new Function("T", outExt.slice(b3, e3) + "\nreturn decideActs;")(T);
@@ -369,6 +369,24 @@ console.log("[9] 실제 장부 → 상태 자료(가짜 VS Code 위에서 확장
   ok(rv.rows.length === 2 && rv.rows[0].verdict === "fail" && rv.rows[0].title === "실제 장부의 막는 지적" && rv.rows[0].blockers === 1 && rv.rows[1].verdict === "pass", "실제 파일 두 개를 묶어 이 폴더 것만(다른 폴더 제외) " + JSON.stringify(rv.rows.map((r) => r.verdict + ":" + r.title)));
   ok(/class="tabbtn active" data-tab="overview"><span class="sb-ico"><svg class="ic"/.test(html) && html.includes('id="tbChip"') && html.includes("function renderOverviewV2(d)"), "실제 화면 HTML 에 새 메뉴·상단 칩·개요 함수");
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
+}
+
+console.log("[정찰 탭] 메뉴 점 · 개요 '정할 것' 이동 — 정찰 결과 연속 없음(docs/UI-REDESIGN-2026-11-07.md §6-1 · 실제 실행)");
+{
+  const on = { harnessMode: "claude-codex", verifyMode: "always", verifyBudget: 5, scoutMode: "on" };
+  let s = stage("ko");
+  US.renderOverviewV2(base({ contract: on, scoutAuto: { consecutiveMiss: 1, recent: [] } }));
+  ok(s.byId.scNavBadge.style.display === "none", "연속 1번이면 메뉴 점 없음");
+  s = stage("ko");
+  US.renderOverviewV2(base({ contract: on, scoutAuto: { consecutiveMiss: 2, recent: [] } }));
+  ok(s.byId.scNavBadge.style.display === "" && s.byId.scNavBadge.textContent === "2", "연속 2번이면 메뉴 '정찰'에 2");
+  s = stage("ko");
+  US.renderOverviewV2(base({ contract: Object.assign({}, on, { scoutMode: "off" }), scoutAuto: { consecutiveMiss: 3, recent: [] } }));
+  ok(s.byId.scNavBadge.style.display === "none", "3트랙이 꺼져 있으면 지난 연속 없음이 남아 있어도 점 없음");
+  s = stage("ko");
+  const acts = decideActs(base({ contract: on, scoutAuto: { consecutiveMiss: 2, recent: [] } }));
+  const sc = acts.filter((a) => a.el === "#scoutMissWarn");
+  ok(sc.length === 1 && sc[0].tab === "scout" && sc[0].elAlt === "#scWarnSlot" && /정찰 결과 2번 연속 없음/.test(sc[0].label), "개요 정할 것 → 정찰 탭 맨 위 경고 상자 " + JSON.stringify(sc));
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

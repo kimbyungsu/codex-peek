@@ -120,7 +120,7 @@ console.log("[2] 규칙과 수칙 줄 요약 — 접힌 채로 보이는 한 줄
   SU.renderSetupV2(D());
   ok(txt(s.byId.vsImplSum) === "4줄 · 답마다 준수 표시 · 항상 넣음", "구현 규칙=빈 줄 빼고 4줄 · 준수 표시 · 넣는 시점 " + txt(s.byId.vsImplSum));
   ok(txt(s.byId.vsCodexSum) === "비어 있음 · 기본 검증 원칙만 붙어요", "Codex 규칙 비었을 때");
-  ok(txt(s.byId.vsRbSum) === "항상 적용 19 · 관련될 때 2 · 제안 대기 1" && txt(s.byId.vsMapSum) === "탐색 담당 · 의미 보강 · 자동 보강 다시 시도", "수칙서 수 · 지도 담당(3트랙)");
+  ok(txt(s.byId.vsRbSum) === "항상 적용 19 · 관련될 때 2 · 제안 대기 1" && txt(s.byId.vsMapSum) === "의미 보강 · 자동 보강 다시 시도", "수칙서 수 · 지도 담당(3트랙 — 정찰 담당은 '정찰도 함께' 줄로 옮겨 요약에서 빠짐 · UI-REDESIGN §6-1)");
   s = stage("ko", { c1: "", k1: false, im: "plan", c2: "가\n나", k2: true, sm: "off" });
   SU.renderSetupV2(D({ rulesFlow: { core: { st: "none" }, proposals: { pending: 2 } } }));
   ok(txt(s.byId.vsImplSum) === "비어 있음 · 준수 표시 안 함 · 플랜 모드 때만" && txt(s.byId.vsCodexSum) === "2줄 · 검증 답에 준수 표시 · 검증 때마다 붙어요" && txt(s.byId.vsRbSum) === "승인된 수칙서 없음 · 제안 대기 2" && txt(s.byId.vsMapSum) === "3트랙일 때만 써요", "빈 규칙 · Codex 2줄 · 수칙서 없음 · 2트랙");
@@ -187,11 +187,17 @@ console.log("[6] 화면 배치 — 목업 순서 · 옛 칸·설명 그대로");
 {
   const a = src.indexOf('<div id="tab-setup" class="tab-panel">'), b = src.indexOf("</div><!-- /tab-setup -->", a);
   const v = src.slice(a, b);
-  const order = ["modeClaude", "modeCodex", "cardHold", "segVerify", "segProfile", "vbPresets", "vBudget", "vBudgetNote", "vsCapPrev", "segScout", "slotNote", "vsImplFold", "implRulesTitle", "cClaude", "ckClaude", "segInject", "vsCodexFold", "cCodex", "ckCodex", "vsRulebookFold", "envCard", "uwCard", "vsMapFold", "scoutApiLine", "scoutArmRow", "mapModeRow", "intentBox", "scoutBox", "vsGlanceFold", "stageBox", "fmSection", "rulesMap", "scoutFlow", "dirtyHint", "vsSaveBar", "revertC", "saveC", "savedAt"];
+  const order = ["modeClaude", "modeCodex", "cardHold", "segVerify", "segProfile", "vbPresets", "vBudget", "vBudgetNote", "vsCapPrev", "segScout", "scoutApiLine", "scoutArmRow", "scoutTabLink", "slotNote", "vsImplFold", "implRulesTitle", "cClaude", "ckClaude", "segInject", "vsCodexFold", "cCodex", "ckCodex", "vsRulebookFold", "envCard", "uwCard", "vsMapFold", "mapPrepLine", "mapModeRow", "intentBox", "vsGlanceFold", "stageBox", "fmSection", "rulesMap", "scoutFlow", "dirtyHint", "vsSaveBar", "revertC", "saveC", "savedAt"];
   const pos = order.map((id) => v.indexOf('id="' + id + '"'));
   ok(pos.every((p) => p > 0) && pos.every((p, i) => i === 0 || p > pos[i - 1]), "순서=제목·운용 → 검증 방식 4줄 → 규칙과 수칙 5줄 → 저장 띠 " + order.filter((id, i) => pos[i] < 0 || (i && pos[i] < pos[i - 1])).join(","));
   const inFold = (fold, id) => { const i = v.indexOf('<details id="' + fold + '">'), j = v.indexOf("    </details>\n", i); const p = v.indexOf('id="' + id + '"'); return i > 0 && p > i && p < j; };
-  ok(["cClaude", "segInject", "movedRulesFold", "implRulesTo", "implRulesDesc", "planModeHelp"].every((id) => inFold("vsImplFold", id)) && inFold("vsCodexFold", "cCodex") && ["envCard", "uwCard"].every((id) => inFold("vsRulebookFold", id)) && ["scoutArmRow", "mapModeRow", "intentBox", "scoutBox"].every((id) => inFold("vsMapFold", id)) && ["stageBox", "fmSection", "dirtyHint"].every((id) => inFold("vsGlanceFold", id)), "규칙·수칙서·지도 담당·한눈에 보기는 줄을 눌러 펼침");
+  ok(["cClaude", "segInject", "movedRulesFold", "implRulesTo", "implRulesDesc", "planModeHelp"].every((id) => inFold("vsImplFold", id)) && inFold("vsCodexFold", "cCodex") && ["envCard", "uwCard"].every((id) => inFold("vsRulebookFold", id)) && ["mapPrepLine", "mapModeRow", "intentBox"].every((id) => inFold("vsMapFold", id)) && ["stageBox", "fmSection", "dirtyHint"].every((id) => inFold("vsGlanceFold", id)), "규칙·수칙서·지도 담당·한눈에 보기는 줄을 눌러 펼침");
+  // [정찰 탭 2026-11-15 · docs/UI-REDESIGN-2026-11-07.md §6-1] 지도 담당 칸은 프로젝트 지도 것만 — 정찰 담당은 '정찰도 함께 돌릴까요' 줄 안, 정찰 기록(scoutBox)은 정찰 탭
+  {
+    const rowA = v.indexOf('id="segScout"'), rowB = v.indexOf('<section class="vsrules"', rowA);
+    const inScoutRow = (id) => { const p = v.indexOf('id="' + id + '"'); return rowA > 0 && p > rowA && p < rowB; };
+    ok(["scoutApiLine", "scoutArmRow", "scoutTabLink"].every(inScoutRow) && !["scoutApiLine", "scoutArmRow", "scoutBox"].some((id) => inFold("vsMapFold", id)) && !v.includes('id="scoutBox"'), "정찰 담당·DeepSeek 줄·정찰 탭 이동은 '정찰도 함께' 줄 안 · 지도 담당 칸과 검증 설정에 정찰 기록 없음");
+  }
   for (const t of ["관련 호출부·경합·회귀·문서까지 넓게 탐색", "핵심의 비차단 지적 세 갈래", "ⓘ 전환하면 언제부터 적용되나", "ⓘ 상한에 걸리면 어떻게 되나", "클릭=자동 입력 — 직접 숫자를 적어도 돼요", "정찰(3트랙) = 4단계 흐름", "마지막 회차", "검증 모드 — <b>언제</b>", "검증 왕복 상한 — 한 번의 지시", "트랙 — 구현·검증 흐름에"]) ok(v.includes(t), "옛 설명 보존 — " + t);
   ok(/id="verifyDesc"/.test(v) && /id="planConfirmHelp"/.test(v), "검증 설명·플랜 확정 도움말(자세히 안)");
   ok(v.includes("각 단계에 들어가는 문구는 설정 화면의 '단계별 기본 원칙'에서 편집해요") && !v.includes("아래 '단계별 기본 원칙'에서 편집해요"), "단계별 기본 원칙 안내=실제 자리(설정 화면)");

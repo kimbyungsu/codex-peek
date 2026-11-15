@@ -32,6 +32,13 @@
 // - 2026-11-15 정찰 역할 나누기 2차 묶음 2-가(docs/AUTO-LIVENESS-SCOUT-2026-11-08.md §13-7 · 승인 목업 8판 https://claude.ai/artifact/Yc4ik6E8vYHuAjcvZ4z9vt ③):
 //   사라진 글자 없음. 정찰 카드 '받은 자료'·'정찰 판정' 두 줄의 새 글자를 원래 목록 순서 뒤에 붙임(1,748→1,774 · 마크업 326 그대로).
 // - 2026-11-15 2차 묶음 2-나(§13-9 · 승인 목업 9판 ③): 사라진 글자 없음. 정찰 실패·건너뜀 때 '정찰 판정' 줄(대신 전달 수)의 새 글자를 붙임(1,774→1,783 · 마크업 326 그대로).
+// - 2026-11-15 정찰 탭 '가(자리)'(docs/UI-REDESIGN-2026-11-07.md §6 · 승인 목업 https://claude.ai/artifact/UBBVsenJkScCPDAFxz4ppW): 화면 구획에 '정찰'
+//   (tab-scout — 프로젝트 지도와 검증 통계 사이)을 더해 여섯 화면. 3트랙 기여 카드 마크업 6짝은 프로젝트 지도 → 정찰 화면으로 옮겨 감(사라짐 아님) ·
+//   정찰 탭 머리·꺼짐 안내·흐름 접기 7짝과 검증 설정 '정찰 기록 — 정찰 탭에서 보기' 1짝을 더함(마크업 326→334). 자리가 바뀌어 위치를 말하던
+//   화면 코드 5짝을 바꿈 — 확정 교범 설명 '일지(위 목록)…'(두 조각 · '정찰 탭의 관찰 일지'로) · 흐름 그림 도움말 '…아래 관찰 일지 카드의 📕 설명'
+//   ('프로젝트 지도 탭 확정층의 📕 설명'으로) · 설정 키 상태 '정찰 카드의 사유 참조'('검증 설정 정찰도 함께 줄의 사유 참조'로) · 지도 담당 요약
+//   '탐색 담당 · 의미 보강 · 자동 보강 다시 시도'('의미 보강 · 자동 보강 다시 시도'로 — 정찰 담당은 '정찰도 함께' 줄로 옮김). 사라진 것은 이 다섯
+//   짝뿐임을 이 시험이 확인. 같이 정찰 탭 칩·단추·'최근 정찰'·확정층 제목의 새 글자를 넣음(1,783→1,790).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -91,9 +98,9 @@ const codeNow = SRCS.flatMap((s) => L.codeTexts(s.text).map((x) => x.pair));
 console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
-  ok(markupAll.length === 326, `마크업 목록은 326개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1783, `화면 코드 목록은 1783개(지금 ${fixed.code.texts.length})`);
-  ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "다섯 화면 모두 목록에 있음");
+  ok(markupAll.length === 334, `마크업 목록은 334개(지금 ${markupAll.length})`);
+  ok(fixed.code.texts.length === 1790, `화면 코드 목록은 1790개(지금 ${fixed.code.texts.length})`);
+  ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "여섯 화면 모두 목록에 있음(정찰 탭 포함)");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;
   ok(en >= 1500, `영문 짝까지 고정한 항목 ${en}개(1500개 이상)`);

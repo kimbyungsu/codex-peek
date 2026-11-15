@@ -113,7 +113,7 @@ export function sRules(d: any): void {
   const sm = sOn("segScout", "data-sm");
   const stop = !!(d && d.mapPrep); // 지도 준비 멈춤 — 접혀 있어도 요약 줄에서 보이게(할 일 색)
   put("vsMapSum", (stop ? T("지도 준비 멈춤 — 펼쳐서 다시 시도 · ", "map preparation stopped — expand to retry · ") : "")
-    + (sm === "on" ? T("탐색 담당 · 의미 보강 · 자동 보강 다시 시도", "scout · enrichment · auto-enrich retry") : T("3트랙일 때만 써요", "used in 3-track only")));
+    + (sm === "on" ? T("의미 보강 · 자동 보강 다시 시도", "enrichment · auto-enrich retry") : T("3트랙일 때만 써요", "used in 3-track only"))); // [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 정찰 담당은 '정찰도 함께 돌릴까요' 줄 아래로 옮김
   const ms = $("vsMapSum"); if (ms && ms.classList) ms.classList.toggle("act", stop);
 }
 
@@ -217,6 +217,7 @@ export function uiSetupCss(): string {
   .vsmore > summary::-webkit-details-marker{display:none}
   .vsmore > summary::before{content:none}
   .vsmore[open] > summary{margin-bottom:6px}
+  .vsscout{flex:1 1 100%;min-width:0;margin:-4px 0 0}
   .vsprev{flex:1 1 100%;padding:10px 12px;border:1px solid var(--u-line);border-radius:7px;background:var(--u-bg)}
   .vsprevh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;margin-bottom:8px;font-size:12px;color:var(--u-fg3)}
   .vsbadge{padding:0 6px;border-radius:9px;background:var(--u-prog-bg);border:1px solid var(--u-prog-line);color:var(--u-prog);font-size:12px}

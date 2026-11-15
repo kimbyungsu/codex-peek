@@ -26,6 +26,7 @@ export const UI_ICONS: Record<string, string> = {
   verify: icon('<path d="M1.5 8h3l2-5 3 10 2-5h3"></path>'),
   sessions: icon('<path d="M6.6 9.4a2.5 2.5 0 0 0 3.6 0l2.3-2.3a2.5 2.5 0 0 0-3.6-3.6L7.8 4.6M9.4 6.6a2.5 2.5 0 0 0-3.6 0L3.5 8.9a2.5 2.5 0 0 0 3.6 3.6l1.1-1.1"></path>'),
   map: icon('<path d="M1.5 3.5 5.5 2l5 2 4-1.5v10l-4 1.5-5-2-4 1.5zM5.5 2v10M10.5 4v10"></path>'),
+  scout: icon('<circle cx="8" cy="8" r="5.5"></circle><circle cx="8" cy="8" r="1.5"></circle><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15"></path>'), // [정찰 탭 2026-11-15 · UI-REDESIGN §6] 과녁 — 이번 변경이 닿는 곳
   stats: icon('<path d="M2.5 13.5h11M4.5 11V8M8 11V4M11.5 11V6.5"></path>'),
   setup: icon('<path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"></path><circle cx="10" cy="4.5" r="1.5"></circle><circle cx="6" cy="11.5" r="1.5"></circle>'),
   adv: icon('<circle cx="8" cy="8" r="2.5"></circle><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"></path>'),
@@ -91,6 +92,8 @@ export function renderOverviewV2(d: any): void {
   const nb = $("ovNavBadge"); if (nb) { nb.textContent = String(tot + obLeft); nb.style.display = tot + obLeft ? "" : "none"; } // 메뉴 숫자=정할 것+남은 처음 설정(다른 화면에서도 보임)
   // 검증 배지: '회차 N/상한' — 상한은 계약의 실효 숫자(0=무제한이면 분모 생략) · 끝난 검증에는 붙이지 않는다
   const vb = $("vNavBadge"); if (vb) { if (live) { vb.textContent = live.round > 0 ? T("회차 ", "rd ") + String(live.round) + (Number.isFinite(cap) && cap >= 1 ? "/" + cap : "") : (live.key === "selecting" ? T("선별", "sel") : T("준비", "prep")); vb.style.display = ""; } else vb.style.display = "none"; }
+  // [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 정찰 결과 2번 연속 없음 — 정찰 탭 경고 상자와 같은 사실(3트랙일 때만 · 사유를 남긴 건너뛰기는 실행기가 세지 않음)
+  const sb = $("scNavBadge"); if (sb) { const sm = d && d.contract && d.contract.scoutMode === "on" && d.scoutAuto ? Number(d.scoutAuto.consecutiveMiss) || 0 : 0; sb.textContent = String(sm); sb.style.display = sm >= 2 ? "" : "none"; }
   ovHeadline(d, vm, cap, live, tot, obLeft);
   ovCards(d, acts);
   ovRecentRows(d);

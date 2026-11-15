@@ -6005,7 +6005,7 @@ class Dashboard {
             const wsK = dashboardWorkspace();
             const armK = wsK ? scoutArmViewExt(wsK) : null;
             const effK: "self" | "deepseek" | "codex" = armK ? armK.eff : "self"; // 실제로 정찰을 맡을 담당(DeepSeek 을 골랐어도 키가 없으면 모드 기본)
-            const nrKo = armK && armK.ready === false ? "(지금은 준비 안 됨 — 정찰 카드의 사유 참조)" : "", nrEn = armK && armK.ready === false ? " (not ready right now — see the reason on the recon card)" : "";
+            const nrKo = armK && armK.ready === false ? "(지금은 준비 안 됨 — 검증 설정 '정찰도 함께 돌릴까요' 줄의 사유 참조)" : "", nrEn = armK && armK.ready === false ? " (not ready right now — see the reason under Verify Setup › Run recon too)" : "";
             const dsNoKey = !!(armK && armK.raw === "deepseek" && !armK.hasKey); // DeepSeek 을 골라 뒀는데 키가 없는 경우만 키 안내
             const goK = tE("등록하러 가기", "Register key");
             void vscode.window.showInformationMessage(tE(
@@ -6941,6 +6941,7 @@ class Dashboard {
   <button type="button" class="tabbtn" data-tab="verify"><span class="sb-ico">${UI_ICONS.verify}</span><span class="sb-label">${t("실시간 검증", "Live Verify")}</span><span class="nav-badge" id="vNavBadge" style="display:none" title="${t("진행 중 검증의 왕복 회차/상한 — 근거 재확인(인용 되묻기) 왕복은 세지 않아요", "current verification round/cap — evidence-recheck exchanges are not counted")}"></span></button>
   <button type="button" class="tabbtn" data-tab="sessions"><span class="sb-ico">${UI_ICONS.sessions}</span><span class="sb-label">${t("세션·연결", "Sessions")}</span></button>
   <button type="button" class="tabbtn" data-tab="map"><span class="sb-ico">${UI_ICONS.map}</span><span class="sb-label">${t("프로젝트 지도", "Project Map")}</span></button>
+  <button type="button" class="tabbtn" data-tab="scout"><span class="sb-ico">${UI_ICONS.scout}</span><span class="sb-label">${t("정찰", "Scout")}</span><span class="nav-badge" id="scNavBadge" style="display:none" title="${t("정찰 결과가 연속으로 나오지 않은 횟수 — 2번부터 보여요", "scout runs in a row without a result — shown from 2")}"></span></button><!-- [정찰 탭 2026-11-15 · docs/UI-REDESIGN-2026-11-07.md §6] -->
   <button type="button" class="tabbtn" data-tab="stats"><span class="sb-ico">${UI_ICONS.stats}</span><span class="sb-label">${t("검증 통계", "Verify Stats")}</span></button>
   <div class="sb-div" role="separator"></div>
   <button type="button" class="tabbtn" data-tab="setup"><span class="sb-ico">${UI_ICONS.setup}</span><span class="sb-label">${t("검증 설정", "Verify Setup")}</span></button>
@@ -7185,6 +7186,11 @@ class Dashboard {
         <button type="button" data-sm="off">${t("2트랙<small>구현↔검증 (기본)</small>", "2-track<small>implement↔verify (default)</small>")}</button><button type="button" data-sm="on">${t("3트랙<small>+정찰 (관찰)</small>", "3-track<small>+recon (advisory)</small>")}</button>
       </span>
       </div>
+      <div class="vsscout"><!-- [정찰 탭 2026-11-15 · docs/UI-REDESIGN-2026-11-07.md §6-1] 정찰 담당은 '정찰을 켜는 줄' 바로 아래(3트랙일 때만 — 칸마다 스크립트가 숨김/보임) · 정찰 기록은 정찰 탭 -->
+      <div id="scoutApiLine" class="muted" style="display:none;font-size:12px;margin:4px 0 0 2px"></div>
+      <div id="scoutArmRow" style="display:none;font-size:12px;margin:6px 0 0 2px"></div>
+      <div id="scoutTabLink" style="display:none;margin:8px 0 0 2px"><button type="button" class="secondary" id="scoutTabGo">${t("정찰 기록 — 정찰 탭에서 보기 →", "Scout records — open the Scout tab →")}</button></div>
+      </div>
       <details class="vsmore"><summary>${t("자세히", "Details")}</summary>
       <div class="hint">${t("트랙 — 구현·검증 흐름에 <b>정찰(영향 미리보기·관찰 일지)</b>을 더할지", "Track — add <b>recon (impact preview · field journal)</b> to the implement·verify flow")}</div>
       <div class="hint"><span class="ic" title="${t("정찰(3트랙) = 4단계 흐름 — ①변경 감지(기계·AI 없음): 지금 고치는 파일+예전에 같이 바뀌던 파일 힌트 ②영향지도(정찰 AI 호출): 이 변경이 어디까지 번질지 미리보기 ③관찰 일지(자동·추가 LLM 없음): 검증을 지나며 맞은 것/틀린 것이 저절로 쌓임 ④확정 교범(👤 선택): 원할 때만 도장 찍어 저장소 문서로 — 안 써도 ①~③은 자동. 관찰(advisory) 중심 — 단 하나의 예외는 플랜 게이트(3트랙 기본 켜짐): 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청(세션당 2회까지·이후 통과·언제든 끌 수 있음), 그 외에는 아무것도 막거나 강제하지 않음. 외부로 나가는 경로는 네 갈래 — Codex 검증 시(요청문+자동 동봉이 쓰시던 codex CLI 경유) / DeepSeek 키 등록 시(②의 꾸러미+연결 점검 1회, 키 등록=동의) / Claude 정찰 실행 시(같은 꾸러미가 쓰시던 Claude CLI 경유 — 별도 결제 없음 · 클로드-코덱스 모드의 기본 담당) / Codex 정찰 선택·실행 시(같은 꾸러미가 쓰시던 codex CLI 경유 — 검증과 분리된 독립 실행·계정 사용량 범위). 이 설정은 프로젝트별 저장.", "Recon (3-track) = a 4-step flow — ① change sensing (machine, no AI): files you're editing + hints of files that changed together before ② impact map (scout AI call): preview how far this change reaches ③ field journal (auto, no extra LLM): right/wrong accrues by itself through verification ④ field manual (👤 optional): stamp items into repo docs only when you want — ①–③ run without it. Advisory-centred — the one exception is the plan gate (on by default in 3-track): if the map is missing/stale it asks for a map before plan confirmation (up to 2×/session, then passes · can be turned off anytime); everything else blocks/forces nothing. Data leaves via four routes — whenever a Codex verification is sent (the request plus automatic attachments through your existing codex CLI) / with a DeepSeek key (②'s package plus one connection check; key registration = consent) / when the Claude scout runs (the same package via your existing Claude CLI — no separate billing · the default in Claude↔Codex mode) / when the Codex scout is selected and runs (the same package via your existing codex CLI — one independent run separate from verification, within your account usage). Saved per project.")}">ⓘ ${t("정찰이란? (4단계 흐름)", "What is recon? (the 4-step flow)")}</span></div>
@@ -7240,11 +7246,8 @@ class Dashboard {
       <summary><span class="vrt9">${t("지도 담당", "Map roles")}</span><span class="sub2" id="vsMapSum"></span><span class="chev">${UI_ICONS.chev}</span></summary>
       <div class="card">
       <div id="mapPrepLine" class="mpline" style="display:none"></div><!-- [지도 준비 멈춤 2026-11-08] 자동 지도 준비가 멈추면 설명+다시 시도(src/ui-setup.ts sMapPrep) -->
-      <div id="scoutApiLine" class="muted" style="display:none;font-size:12px;margin:4px 0 0 2px"></div>
-    <div id="scoutArmRow" style="display:none;font-size:12px;margin:6px 0 0 2px"></div>
     <div id="mapModeRow" style="display:none;font-size:12px;margin:6px 0 0 2px"></div>
-    <div id="intentBox" class="stagebox" style="display:none"></div>
-    <div id="scoutBox" class="stagebox" style="display:none"></div>
+    <div id="intentBox" class="stagebox" style="display:none"></div><!-- [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 이 칸은 프로젝트 지도 것만(정찰 담당은 '정찰도 함께' 줄 아래 · 정찰 기록은 정찰 탭) -->
       </div>
     </details>
     <details id="vsGlanceFold">
@@ -7347,6 +7350,7 @@ class Dashboard {
               <div class="stat-card s-purple"><div class="stat-num" id="mcUnknown">–</div><div class="stat-lbl">${t("현재 확인할 자료 부족", "not enough evidence to check now")}</div></div>
               <div class="stat-card s-orange"><div class="stat-num" id="mcDegraded">–</div><div class="stat-lbl">${t("검증 근거가 맞지 않아 임시 제외", "temporarily excluded because verification evidence does not match")}</div></div>
             </div>
+            <div id="mapStableBox" class="mapstable" style="display:none"></div><!-- [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 확정층 — 확정 교범 설명·확정 장부·지도 전환 카드·리로드 안내·동결 감시·판독 불가(관찰 일지 끝에서 옮김 · 표시 조건 그대로) -->
           </div>
           <div class="map-ops-card">
             <h4>${t("2. 최근 자동 의미 보강", "2. Recent automatic semantic enrichment")}</h4>
@@ -7379,7 +7383,18 @@ class Dashboard {
             <p class="muted">${t("화면은 최근 28일, 원장은 60일 보존합니다. 로컬에서 기록에 성공한 사건만 보여주며 서비스 청구서와 다를 수 있습니다. 토큰 합은 실제 토큰을 확인할 수 있었던 호출만 포함합니다.", "The screen covers the last 28 days and the logs are kept for 60 days. Only events successfully recorded locally are shown, so this can differ from a service bill. Token totals include only calls whose real token counts were available.")}</p>
           </div>
         </div>
-        <div id="scoutSignals">
+      </div>
+  </section>
+
+  <section id="tab-scout" class="tab-panel"><!-- [정찰 탭 2026-11-15 · docs/UI-REDESIGN-2026-11-07.md §6 · 승인 목업 https://claude.ai/artifact/UBBVsenJkScCPDAFxz4ppW] 정찰은 프로젝트 지도와 다른 일 — 결과가 먼저, 설명은 접어서 -->
+  <div class="pghead"><h1>${t("정찰", "Scout")}</h1><p class="pgsub">${t("코드·설정 파일이 바뀐 턴에 정찰 결과가 최신이 아니면 하네스가 정찰을 돌려, 이번 변경이 영향을 줄 곳을 구현 담당에게 전달해요. 저장소의 알려진 연결을 쌓아 두는 프로젝트 지도와는 다른 일이에요.", "When a turn changes code/config files and the scout result is not current, the harness runs the scout and hands the places this change may affect to the implementer. It is a different job from the Project Map, which keeps the repository's known links.")}</p></div>
+  <div id="scHead" class="schead" style="display:none"></div>
+  <div id="scOff" class="scoff" style="display:none"><b>${t("정찰이 꺼져 있어요(2트랙)", "The scout is off (2-track)")}</b> — ${t("지금은 구현 ↔ 검증만 돌아요. 정찰을 켜면 코드·설정 파일이 바뀐 턴에 하네스가 정찰을 돌려, 이번 변경이 영향을 줄 곳을 구현 담당에게 전달해요.", "Only implement ↔ verify runs now. Turn the scout on and the harness runs it on turns that change code/config files, handing the places this change may affect to the implementer.")}
+    <div class="scbtns"><button type="button" id="scTurnOn">${t("검증 설정에서 켜기 →", "Turn on in Verify Setup →")}</button><button type="button" class="secondary" id="scGuideOff">${t("📖 정찰 구조 안내", "📖 Scout structure guide")}</button></div></div>
+  <div id="scWarnSlot"></div><!-- 정찰 결과 2번 연속 없음 경고 상자(있을 때만 · 탭 맨 위) -->
+  <div id="scRecent" class="rsec" style="display:none"></div>
+  <div id="scoutBox" class="stagebox" style="display:none"></div><!-- 정찰 결과 게시판(옛 '지도 담당' 칸 맨 아래에서 옮김) -->
+        <div id="scoutSignals"><!-- 3트랙 기여(옛 프로젝트 지도 탭에서 옮김) -->
           <h3 class="chart-h" style="margin-top:12px">${t("3트랙 기여 — 정찰이 검증에 실제로 보탠 것 (관찰 신호 · 누적)", "3-track contribution — what recon actually fed into verification (observed signals · cumulative)")}</h3>
           <div class="stat-cards">
             <div class="stat-card s-blue"><div class="stat-num" id="siProposed">–</div><div class="stat-lbl">${t("지도가 발견해 기억에 올린 결합", "couplings maps discovered & remembered")}</div></div>
@@ -7389,7 +7404,9 @@ class Dashboard {
           </div>
           <div class="muted" style="font-size:12px">${t("ⓘ 정직 고지: 이건 '2트랙이었다면 놓쳤을 것'의 증명이 아니라, 정찰→검증→기억 루프가 실제로 돌았는지의 관찰 신호예요. '검증 지적이 동봉 지도를 짚었는지' 대조와 '게이트 차단→플랜 수정' 추적은 기록을 새로 심어야 해서 후속입니다.", "ⓘ Honest note: this doesn't prove 'what 2-track would have missed' — it observes whether the recon→verify→memory loop actually ran. Matching verify findings against attached maps, and gate-block→plan-change tracking, need new recording and come later.")}</div>
         </div>
-      </div>
+  <div id="scJournal" style="display:none"></div>
+  <div id="scSense" class="rsec" style="display:none"></div>
+  <details id="scFlowFold" class="scfold" style="display:none"><summary>${t("ⓘ 정찰 흐름 4단계 · 담당·키 안내", "ⓘ The scout's 4-step flow · scout & key notes")}</summary><div id="scFlowBody"></div></details>
   </section>
 
   <section id="tab-stats" class="tab-panel">
@@ -8297,6 +8314,12 @@ class Dashboard {
       document.querySelectorAll(".tab-panel").forEach(function(p){ p.classList.toggle("active", p.id===("tab-"+t)); });
     });
   });
+  // [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 고정 단추 — 꺼짐 안내의 [검증 설정에서 켜기]·[정찰 구조 안내] · 검증 설정의 [정찰 기록 — 정찰 탭에서 보기]
+  (function(){
+    var on9=$("scTurnOn"); if(on9) on9.addEventListener("click", function(){ var s9=$("segScout"); if(s9){ gotoEl(s9); flashNode(s9); } });
+    var g9=$("scGuideOff"); if(g9) g9.addEventListener("click", function(){ vscode.postMessage({type:"openReconGuide"}); });
+    var tg9=$("scoutTabGo"); if(tg9) tg9.addEventListener("click", function(){ var b9=document.querySelector('.tabbtn[data-tab="scout"]'); if(b9) b9.click(); });
+  })();
   // [UI 개편 2차] 개요 패널 — 전부 기존 상태값 재조립(새 계산·새 메시지 없음). 표시는 textContent만(innerHTML 금지).
   // '사용자 결정 필요'는 사람 판단이 필요한 것만 합산: 미확인 경보·보관함 [주의]·근거 재확인 열린 경고·MAP 대기 선택·수칙서 승인 대기·사람 조치 보강 보류.
   // 합산 구성은 순수 함수 decideActs로 분리 — 테스트가 컴파일 산출물에서 추출해 '합계'까지 실행으로 잠근다(R11 blocker③).
@@ -8428,7 +8451,7 @@ class Dashboard {
     // [묶음 C §8-2] 실행 멈춤 감시 항목(띄웠거나 쉬는 중이라 미룬 것) — 지도 카드의 그 상자로
     if(d.enrich&&d.enrich.stall) stallItems(d.enrich.stall).forEach(function(it){ acts9.push({n:1, tab:"setup", el:"#enrichStall-"+it.kind, elAlt:"#vsMapFold", attn:true, label:it.todo+(it.due?T(" (쉬는 중 — 알림 보류)"," (resting — alert deferred)"):"")}); });
     // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음(실행 실패·준비 안 됨·결과 못 받음 — 사유를 남긴 건너뛰기는 세지 않음) — 정찰 카드의 경고 상자로 보낸다
-    if(d.scoutAuto&&d.scoutAuto.consecutiveMiss>=2) acts9.push({n:1, tab:"setup", el:"#scoutMissWarn", elAlt:"#vsMapFold", attn:true, label:T("정찰 결과 "+d.scoutAuto.consecutiveMiss+"번 연속 없음 — 정찰 담당 상태 확인","no scout result "+d.scoutAuto.consecutiveMiss+" times in a row — check the scout")});
+    if(d.scoutAuto&&d.scoutAuto.consecutiveMiss>=2) acts9.push({n:1, tab:"scout", el:"#scoutMissWarn", elAlt:"#scWarnSlot", attn:true, label:T("정찰 결과 "+d.scoutAuto.consecutiveMiss+"번 연속 없음 — 정찰 담당 상태 확인","no scout result "+d.scoutAuto.consecutiveMiss+" times in a row — check the scout")}); // [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 정찰 탭 맨 위 경고 상자
     if(d.envelope&&d.envelope.btn) acts9.push({n:1, tab:"setup", el:"#envCard", label:T("검증 경계(수칙서) 승인 대기","verify-envelope approval pending")}); // el=수칙서 카드 실위치(2026-08-22 실보고 — 탭 상단 오착지 봉합·보관함 두 줄과 동일 계보)
     // [초인종 2026-08-20 사용자 실보고] 수칙서 후보(판단 대기)가 검증 설정 탭 안에만 있어 존재를 알 길이
     // 없었음 — 개요 합산에 편입+해당 위치로 이동(el=교차 패널 스크롤은 gotoEl 경유 규칙).
@@ -10012,10 +10035,33 @@ class Dashboard {
           ib.appendChild(rec);
         }
       })();
-      if(!on){ box.style.display="none"; return; }
+      // [정찰 탭 2026-11-15 · docs/UI-REDESIGN-2026-11-07.md §6-1] 정찰 탭의 칸들 — 3트랙이 꺼지면 안내 상자 하나만(지난 기록 칸은 숨김)
+      { const off9=$("scOff"); if(off9) off9.style.display=on?"none":""; const tl9=$("scoutTabLink"); if(tl9) tl9.style.display=on?"":"none"; }
+      if(!on){ box.style.display="none"; ["scHead","scRecent","scJournal","scSense","scFlowFold"].forEach(function(id){ const e=$(id); if(e) e.style.display="none"; }); { const ws9=$("scWarnSlot"); if(ws9) ws9.replaceChildren(); } return; }
       box.style.display="";
       while(box.firstChild) box.removeChild(box.firstChild);
-      const add=(txt,cls)=>{const el=document.createElement("div"); el.className=cls||"sbrow"; el.textContent=txt; box.appendChild(el); return el;};
+      const flowB=$("scFlowBody"), senseB=$("scSense"), headB=$("scHead"), flowF=$("scFlowFold");
+      [flowB, senseB, headB].forEach(function(e){ if(e) e.replaceChildren(); });
+      [senseB, headB, flowF].forEach(function(e){ if(e) e.style.display=""; });
+      const add=(txt,cls)=>{const el=document.createElement("div"); el.className=cls||"sbrow"; el.textContent=txt; senseB.appendChild(el); return el;}; // 변경 감지 칸
+      const addF=(txt,cls)=>{const el=document.createElement("div"); el.className=cls||"sbrow"; el.textContent=txt; flowB.appendChild(el); return el;}; // 흐름 설명 접기 칸
+      // 탭 머리 — 3트랙 · 담당 · 플랜 게이트 칩과 [정찰 구조 안내] · [정찰 담당 바꾸기 → 검증 설정](목업 1판 3쇄 ②)
+      safe(function(){
+        const chip=(txt,cls)=>{ const c=document.createElement("span"); c.className="pfm"+(cls?" "+cls:""); c.textContent=txt; headB.appendChild(c); return c; };
+        chip(T("3트랙 켜짐","3-track on"),"okc");
+        chip(T("담당: ","Scout: ")+armName((d.scoutArm&&d.scoutArm.eff)||"self"));
+        const g9=d.scoutGate; if(g9) chip(g9.eff==="plan"?T("플랜 게이트 켜짐","plan gate on"):T("플랜 게이트 꺼짐","plan gate off"), g9.eff==="plan"?"":"z");
+        const bx=document.createElement("div"); bx.className="scbtns"; headB.appendChild(bx);
+        // 자세히 보기 — 주 버튼(경고 모달·키 안내 상자가 이 버튼을 참조 — 탭 머리에서 눈에 띄게)
+        const gb=document.createElement("button"); gb.type="button"; gb.style.cssText="font-weight:700";
+        gb.textContent=T("📖 정찰 구조 자세히 보기 (새탭)","📖 Recon structure in detail (new tab)");
+        gb.addEventListener("click", function(){ vscode.postMessage({type:"openReconGuide"}); });
+        bx.appendChild(gb);
+        const ab=document.createElement("button"); ab.type="button"; ab.className="secondary";
+        ab.textContent=T("⚙ 정찰 담당 바꾸기 → 검증 설정","⚙ Change the scout → Verify Setup");
+        ab.addEventListener("click", function(){ const t9=$("scoutArmRow"); if(t9){ gotoEl(t9); flashNode(t9); } });
+        bx.appendChild(ab);
+      });
       // ── 정찰 한눈 도해(항상 노출 — 2026-07-08 사용자 지적: 좋은 시각물이 접혀 있고 텍스트 벽이 첫 화면을 점령) ──
       // 위쪽 검증 파이프라인 도해와 같은 시각 문법: 색 박스+화살표. 텍스트 상세는 전부 아래 접힘으로 강등.
       safe(function(){
@@ -10033,8 +10079,8 @@ class Dashboard {
         arw(T("검증을 지나며","through verify"));
         node("⚙",T("관찰 일지","Journal"),T("자동 누적","auto-accrues"),(c&&(c.trusted+c.reference+c.disputed)>0?T("신뢰 "+c.trusted+"·미검증 "+c.reference+"·틀림 "+c.disputed,"✔"+c.trusted+"·?"+c.reference+"·✖"+c.disputed):T("맞은 예측이 지식으로","right predictions become knowledge")));
         arw(T("원할 때만","when you want"));
-        node("👤",T("확정 교범","Manual"),T("선택","optional"),(ml&&ml.mapExists?T("도장 "+(ml.mapApproved||0)+"건","stamped: "+(ml.mapApproved||0)):T("도장 찍은 것만 문서로","stamped items → repo doc")),T("확실해진 지식에 도장을 찍어 저장소 문서로 박제 — 팀·다른 PC와 공유되고, 다음 정찰이 확정 사실로 참고. 자동 주입 아님(누른 항목만 1회). 상세는 아래 관찰 일지 카드의 📕 설명","Stamp settled knowledge into a repo doc — shared with teammates/other PCs and treated as fact by future recon. Not auto-injection (only what you click, once). See 📕 in the journal card"));
-        box.appendChild(flow);
+        node("👤",T("확정 교범","Manual"),T("선택","optional"),(ml&&ml.mapExists?T("도장 "+(ml.mapApproved||0)+"건","stamped: "+(ml.mapApproved||0)):T("도장 찍은 것만 문서로","stamped items → repo doc")),T("확실해진 지식에 도장을 찍어 저장소 문서로 박제 — 팀·다른 PC와 공유되고, 다음 정찰이 확정 사실로 참고. 자동 주입 아님(누른 항목만 1회). 상세는 프로젝트 지도 탭 확정층의 📕 설명","Stamp settled knowledge into a repo doc — shared with teammates/other PCs and treated as fact by future recon. Not auto-injection (only what you click, once). See 📕 in the stable layer on the Project Map tab"));
+        flowB.appendChild(flow);
         // 수명주기 한 줄 — 지식이 언제 신설/승격/교체/폐기되는지(커뮤니티 질문 1: '언제 뭘 반영하나')
         const life=document.createElement("div"); life.className="rlife";
         [["✚",T("신설","new"),T("정찰이 발견하면","scout finds it")],["✔",T("승격","promote"),T("검증이 맞다고 확인하면","verify confirms it")],["↷",T("교체","replace"),T("새 발견이 옛것을 대신하면","newer finding supersedes")],["✖",T("폐기","retire"),T("틀렸다고 판명/차단하면","disputed or banned")]].forEach(function(p){
@@ -10043,7 +10089,7 @@ class Dashboard {
         });
         const lt=document.createElement("span"); lt.className="muted"; lt.style.fontSize = "12px";
         lt.textContent=T("— 전부 자동 · 사람 개입(고정/차단/도장)은 선택","— all automatic · human touch (pin/ban/stamp) optional");
-        life.appendChild(lt); box.appendChild(life);
+        life.appendChild(lt); flowB.appendChild(life);
         // API 한눈 비교(커뮤니티 질문 2: 'DeepSeek 없인 못 쓰나?') — 두 박스, 답이 첫 줄에.
         const api=document.createElement("div"); api.className="rapi";
         const apiBox=(head,lines)=>{const bx=document.createElement("div"); bx.className="rapibox";
@@ -10058,7 +10104,7 @@ class Dashboard {
           T("DeepSeek 키를 넣으면(선택) = DeepSeek 을 담당으로 고를 수 있음","Add a DeepSeek key (optional) = DeepSeek becomes selectable"),
           [T("탐색 담당·의미 보강 담당을 DeepSeek 에 맡겨 "+armName(noKeyArm9(d.scoutArm))+" 사용량 절약(키 과금)","hand the scout or enrichment to DeepSeek · saves "+armName(noKeyArm9(d.scoutArm))+" usage (billed to the key)"),
            d.deepseek&&d.deepseek.hasKey?T("현재: 등록됨 — 담당으로 고를 수 있어요","now: registered — selectable as a provider"):T("실측(2026-07)에선 "+armName("self")+"이 더 정확했어요 — 필수 아님","in our 2026-07 test the "+armName("self")+" was more accurate — not required")]);
-        box.appendChild(api);
+        flowB.appendChild(api);
       });
       // (2026-07-09 사용자 지시) '정찰 흐름 펼쳐보기' 접힘 그룹 폐기 — 위 한눈 도해와 내용 중복.
       // 살릴 것만 밖으로: ①환경 안내 1줄(옛 '성격 프로필'을 사람 말로 재작성) ②LLM 필수성 정직 고지(짧게)
@@ -10071,14 +10117,10 @@ class Dashboard {
         else if(sc && typeof sc.logCount==="number" && sc.logCount>=100) envLine=T("🏠 이 폴더는 변경 기록이 풍부해요 — 정찰이 제 성능을 낼 수 있는 환경입니다.","🏠 This folder has a rich change history — recon can perform at full strength here.");
         else envLine=T("🏠 이 폴더는 기록이 아직 얕아요 — 과거 힌트는 조용할 수 있고, 지도부터 가치가 나옵니다.","🏠 This folder's history is still shallow — past hints may stay quiet; maps deliver value first.");
         if(d.hasTestsDir===false) envLine += T(" (tests 폴더가 안 보여서 지도의 '확인할 테스트' 칸은 비어 나올 수 있어요.)"," (No tests/ folder found, so the map's 'tests to check' section may come back empty.)");
-        const env=add(envLine,"muted"); env.style.margin="0 0 6px";
+        const env=addF(envLine,"muted"); env.style.margin="8px 0 6px";
         // LLM 필수성 — 한 줄로 압축(정직 고지 유지)
-        add(T("⚡ 실질 효과는 '정찰 실행'에서 나와요 — 한 번도 안 돌리면 지도·일지·교범은 비어 있습니다.","⚡ Real value comes from recon actually running — if it never runs, maps/journal/manual stay empty."),"muted");
-        // 자세히 보기 — 주 버튼 승격(경고 모달·API 박스가 이 버튼을 참조)
-        const gb=document.createElement("button"); gb.style.cssText="margin:8px 0 10px;font-weight:700;padding:7px 16px";
-        gb.textContent=T("📖 정찰 구조 자세히 보기 (새탭)","📖 Recon structure in detail (new tab)");
-        gb.addEventListener("click", function(){ vscode.postMessage({type:"openReconGuide"}); });
-        box.appendChild(gb);
+        addF(T("⚡ 실질 효과는 '정찰 실행'에서 나와요 — 한 번도 안 돌리면 지도·일지·교범은 비어 있습니다.","⚡ Real value comes from recon actually running — if it never runs, maps/journal/manual stay empty."),"muted");
+        // [정찰 탭] '정찰 구조 자세히 보기' 주 버튼은 탭 머리로 옮김(위 머리 칸)
       });
       (function(){ const h=add(T("변경 감지 ⚙ 자동·AI 호출 없음 — 지금 고치는 파일 + 예전에 같이 바뀌곤 했던 파일 힌트","Change sensing ⚙ auto · no AI calls — files you're editing + hints that used to change with them"),"sbhead"); })();
       // 탐색 상태 요약 1줄(사용자 지적: 침묵을 상태로 번역) — 지금 무엇이 돌고/안 돌고 있고, 다음 행동이 뭔지.
@@ -10102,7 +10144,7 @@ class Dashboard {
           const nx9=document.createElement("span"); nx9.className="muted"; nx9.style.fontSize = "12px";
           nx9.textContent=T("지도는 직접 실행 또는 하네스 자동 실행 대기","maps await a direct run or the harness's automatic run");
           el9.appendChild(nx9);
-          box.appendChild(el9);
+          senseB.appendChild(el9);
           return;
         }
         const el=add(line,"muted"); el.style.fontWeight="600";
@@ -10131,13 +10173,17 @@ class Dashboard {
           }
         }
         addD(T("⚠ 이 장부가 못 보는 것: 처음 생기는 결합·실행해봐야 아는 동작·의미적 연쇄 — 후보가 없다고 영향이 없는 게 아니에요. (이 힌트 자체는 관찰 전용: 막지 않음 — 막는 건 플랜 게이트뿐[영향지도 칸 참조] · 전부 로컬 git, 외부 전송 없음)","⚠ What this ledger cannot see: first-time couplings, behaviors only running reveals, semantic chains — no candidates ≠ no impact. (These hints are advisory: they block nothing — only the plan gate blocks [see the impact-map section] · all local git, nothing sent anywhere)"),"muted");
-        box.appendChild(det);
+        senseB.appendChild(det);
       });
     });
     // ⑤-2 영향지도 게시판(3트랙 LLM 탐색 결과) — 러너가 보관한 지도를 읽기 전용으로 게시(사용자 결정 2026-07-06:
     // AI 역할의 시각적 확인). 확장은 지도를 생성·전송하지 않는다 — 빈 게시판엔 생성 명령을 정직하게 안내.
     safe(function(){
       const box=$("scoutBox"); if(!box || box.style.display==="none") return; // 3트랙 카드가 보일 때만 이어붙임
+      // [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 탭 맨 위 경고 자리 · '최근 정찰' 칸은 매번 새로(자료가 없으면 숨김)
+      const warnSlot9=$("scWarnSlot"), recent9=$("scRecent");
+      if(warnSlot9) warnSlot9.replaceChildren();
+      if(recent9){ recent9.replaceChildren(); recent9.style.display="none"; }
       const sec=document.createElement("div"); sec.className="rsec"; box.appendChild(sec); // 섹션 카드(디자인 분리 — 2026-07-09 지적 4)
       const add=(txt,cls)=>{const el=document.createElement("div"); el.className=cls||"sbrow"; el.textContent=txt; sec.appendChild(el); return el;};
       const scoutHead9=add(T("영향지도(정찰 보고) ⚡ AI 호출 — 정찰 AI가 보낸 최근 지도","Impact maps (recon reports) ⚡ AI call — recent maps from the scout AI"),"sbhead"); // 결과 없음 경고 상자가 이 제목 바로 아래로 들어간다(목업 대조)
@@ -10163,7 +10209,8 @@ class Dashboard {
       // 지도가 0장이어도 보여야 하므로 아래 조기 return 보다 앞. 결과 없음 2번 연속=노란 경고(사유를 남긴 건너뛰기는 세지 않음 — L-4).
       safe(function(){
         const sa=d.scoutAuto; if(!sa) return;
-        const wrap=document.createElement("div"); wrap.id="scoutAutoBox"; sec.appendChild(wrap);
+        const wrap=document.createElement("div"); wrap.id="scoutAutoBox";
+        if(recent9){ const rh9=document.createElement("div"); rh9.className="sbhead"; rh9.textContent=T("최근 정찰","Recent scout"); recent9.appendChild(rh9); recent9.appendChild(wrap); recent9.style.display=""; } else sec.appendChild(wrap); // [정찰 탭] 탭의 '최근 정찰' 칸(목업 1판 3쇄 ② — 결과가 먼저)
         const fmt=(iso)=>{ const t=new Date(iso||""); return isNaN(t.getTime())?"?":(t.getMonth()+1)+"/"+t.getDate()+" "+String(t.getHours()).padStart(2,"0")+":"+String(t.getMinutes()).padStart(2,"0"); };
         // 실행 실패 사유는 실행기의 내부 열쇠값(timeout 등)으로 기록된다 — 화면에는 말로 옮겨 보이고, 모르는 값은 열쇠값을 드러내지 않는다(목업: '실행 실패(정찰 시간 초과)')
         const FAIL_WHY={"timeout":["정찰 시간 초과","the scout timed out"],"runner-gone":["정찰 실행이 도중에 끊김","the scout run stopped midway"],"runner-not-started":["정찰 실행이 시작되지 않음","the scout run never started"],
@@ -10186,7 +10233,7 @@ class Dashboard {
           const b=document.createElement("button"); b.type="button"; b.textContent=T("정찰 담당 설정 열기","Open scout settings");
           b.addEventListener("click",()=>{ const t9=$("scoutArmRow"); if(t9){ gotoEl(t9); flashNode(t9); } }); w.appendChild(b);
           if(sa.lastDelivered){ const l=document.createElement("div"); l.className="mperr"; l.textContent=T("마지막으로 결과를 받은 정찰: "+fmt(sa.lastDelivered.ts),"Last scout whose result was received: "+fmt(sa.lastDelivered.ts)); w.appendChild(l); }
-          sec.insertBefore(w, scoutHead9.nextSibling); // 목업 대조: 경고는 카드 제목 바로 아래(설명 접기·플랜 게이트 줄보다 먼저 보이게)
+          if(warnSlot9) warnSlot9.appendChild(w); else sec.insertBefore(w, scoutHead9.nextSibling); // [정찰 탭] 경고는 탭 맨 위(머리 바로 아래 — 목업 1판 3쇄 ② · 메뉴 점·개요 '정할 것'도 여기로)
         }
         const eff9=(d.scoutArm&&d.scoutArm.eff)||"self";
         row(T("자동 정찰","Auto scout"), T("코드·설정 파일이 바뀌었는데 정찰 결과가 최신이 아니면 하네스가 돌려요(검증 요청 직전 또는 턴 끝) · 담당: ","When code/config files change and the scout result is not current, the harness runs it (right before verification or at turn end) · scout: ")+armName(eff9));
@@ -10257,8 +10304,13 @@ class Dashboard {
     // 무엇을 봤고(제안)·반영했고(동봉/확인)·정정했는지(반박/차단)를 신분·타임라인으로 보여주고,
     // 사람 개입(고정/차단/내보내기)은 선택. 버튼은 서명(sig)을 그대로 보냄 — 번호 밀림류 오작동 원천 차단.
     safe(function(){
+      // [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 일지 카드는 정찰 탭 일지 칸에, 끝의 확정층(확정 교범·지도 전환·동결 감시)은 프로젝트 지도 탭 '현재 지도 상태' 안 상자에 — 표시 조건은 그대로
+      const jb9=$("scJournal"), stb9=$("mapStableBox");
+      if(jb9){ jb9.replaceChildren(); jb9.style.display="none"; }
+      if(stb9){ stb9.replaceChildren(); stb9.style.display="none"; }
       const box=$("scoutBox"); if(!box || box.style.display==="none") return;
       const ml=d.mapLedger; if(!ml) return;
+      const stab=document.createElement("div"); // 확정층 조각을 모았다가 지도 탭 상자로
       const card=document.createElement("div");
       card.className="mled"+(ml.counts.disputed?"":" calm"); // 틀림판명이 쌓이면 주황(살펴볼 것), 평시 초록
       const h=document.createElement("div"); h.className="sbhead";
@@ -10379,12 +10431,12 @@ class Dashboard {
       safe(function(){
         const det=keyedDetails("manualInfo", T("📕 '확정 교범'이 뭐예요? — 도장 찍은 지식만 문서로","📕 What is the 'field manual'? — only stamped knowledge becomes a doc"));
         const lines=[
-          T("일지(위 목록)는 이 컴퓨터에만 있는 자동 기억이에요. 그중 '이건 확실하다' 싶은 항목에 [교범에 기록] 도장을 찍으면 저장소 문서("+ml.mapRel+")에 한 줄로 박제됩니다.","The journal above is auto-memory on this PC only. Stamp an entry with [Export] and it gets engraved as one line in a repo doc ("+ml.mapRel+")."),
+          T("정찰 탭의 관찰 일지는 이 컴퓨터에만 있는 자동 기억이에요. 그중 '이건 확실하다' 싶은 항목에 [교범에 기록] 도장을 찍으면 저장소 문서("+ml.mapRel+")에 한 줄로 박제됩니다.","The field journal on the Scout tab is auto-memory on this PC only. Stamp an entry with [Export] and it gets engraved as one line in a repo doc ("+ml.mapRel+")."),
           T("차이점: 일지=이 PC 전용·자동으로 변함 / 교범=저장소와 함께 이동(팀원·다른 PC 공유)·당신이 지우기 전엔 안 변함. 정찰 AI는 다음 지도를 그릴 때 교범을 '확정 사실'로 참고해요.","Difference: journal = this PC only, changes automatically / manual = travels with the repo (teammates, other PCs), never changes unless you edit it. The scout AI treats the manual as settled facts when drawing the next map."),
           T("자동 주입 아니에요: 버튼을 누른 그 항목만, 누른 그 순간 1회 기록됩니다 — 뭔가가 계속 무단으로 쌓이지 않아요. 안 써도 나머지 단계는 그대로 동작합니다.","Not auto-injection: only the entry you click, once, at that moment — nothing keeps piling up on its own. Skip it entirely and everything else still works."),
         ];
         lines.forEach(function(tx){const p=document.createElement("div"); p.className="muted"; p.style.margin="4px 0"; p.textContent=tx; det.appendChild(p);});
-        card.appendChild(det);
+        stab.appendChild(det); // [정찰 탭] 확정층으로
       });
       if(!ml.entries.length){
         const e=document.createElement("div"); e.className="muted";
@@ -10438,18 +10490,18 @@ class Dashboard {
         const b9=document.createElement("button"); b9.style.cssText="margin-top:6px;font-weight:700";
         b9.textContent=T("확인하고 전환","Confirm & switch");
         b9.addEventListener("click", function(){ vscode.postMessage({type:"cutoverConfirm", n: cc.n, repo: cc.repo}); }); // 대상 결속(2차 blocker④)
-        box9.appendChild(b9); card.appendChild(box9);
+        box9.appendChild(b9); stab.appendChild(box9);
       }
       if(ml.mapSource==="v2" && ml.mapAutoCutoverDone){ // C-7: 자동 전환됨 — 필수 리로드 고지(quiescence 생략의 사후 조치)
         const rl=document.createElement("div"); rl.style.cssText="font-size:12px;color:var(--vscode-editorWarning-foreground,#d9a441);font-weight:600";
         rl.textContent=ml.mapAutoCutoverLedger==="absent"
           ? T("프로젝트 지도 전환 완료 — 전환 당시 옛 장부 파일 없음 · 반영하려면 창을 리로드하세요","Project Map cutover complete — no legacy ledger existed · reload the window to apply")
           : T("프로젝트 지도 자동 전환됨 — 모든 VS Code 창을 리로드하세요","Project Map switched automatically — reload every VS Code window");
-        card.appendChild(rl);
+        stab.appendChild(rl);
         const rb9=document.createElement("button"); rb9.style.cssText="margin-top:5px;font-weight:700"; // 안내에 실행 동작을 연결(훅 안내·브릿지 배너와 같은 수준)
         rb9.textContent=T("지금 리로드","Reload now");
         rb9.addEventListener("click", function(){ rb9.disabled=true; vscode.postMessage({type:"reloadWindow"}); });
-        card.appendChild(rb9);
+        stab.appendChild(rb9);
       }
       if(ml.mapSource==="v2" && ml.mapFrozenProbe){ // P3b B-1 — 동결 감시(경보 축=지문·정보 배지=미이관)
         const pr=ml.mapFrozenProbe;
@@ -10457,13 +10509,13 @@ class Dashboard {
         if(pr.state==="violated"){ ln.className="integrity"; ln.textContent=T("🚨 동결 위반: 이관 소스(구 확정 교범)가 전환 후 변경됨 — 리로드 전 창·구세대 도구의 쓰기로 의심. 변경분은 프로젝트 지도 경로로 다시 승인해야 반영돼요.","🚨 Freeze violation: the migration source (old ledger) changed after cutover — likely a pre-reload window or old tooling. Re-approve changes through Project Map."); }
         else if(pr.state==="baseline-unknown"){ ln.style.cssText="font-size:12px;color:var(--vscode-editorWarning-foreground,#d9a441)"; ln.textContent=T("⚠ 동결 기준선 불명 — 감시 판정 불가(위장 없이 표시)","⚠ Freeze baseline unknown — probe cannot judge (shown honestly)"); } // 1차 [보완]: 경고 수준 표시(muted 강등 금지)
         else if(pr.state==="ok"){ ln.className="muted"; ln.textContent=T("동결 감시: 정상(이관 소스 무변경)","Freeze probe: ok (migration source unchanged)"); }
-        if(ln.textContent){ if(typeof pr.unmigratedTotal==="number" && pr.unmigratedTotal>0) ln.textContent+=T(" · 미표현 "+pr.unmigratedTotal+"행(정보 — v2 뷰 밖·증거층 보존)"," · "+pr.unmigratedTotal+" unmigrated row(s) (info — outside v2 view, kept in evidence layer)"); card.appendChild(ln); }
+        if(ln.textContent){ if(typeof pr.unmigratedTotal==="number" && pr.unmigratedTotal>0) ln.textContent+=T(" · 미표현 "+pr.unmigratedTotal+"행(정보 — v2 뷰 밖·증거층 보존)"," · "+pr.unmigratedTotal+" unmigrated row(s) (info — outside v2 view, kept in evidence layer)"); stab.appendChild(ln); }
       }
       if(ml.mapSource==="blocked"){
         // P3b B-1: blocked=원문 숨김+사유만(빈 정상·'없음'으로 위장 금지)
         const wB=document.createElement("div"); wB.style.cssText="font-size:12px;color:var(--vscode-editorWarning-foreground,#d9a441);margin-top:4px";
         wB.textContent=T("⚠ 확정층 판독 불가: ","⚠ Stable layer unreadable: ")+(ml.mapBlockedReason||"");
-        card.appendChild(wB);
+        stab.appendChild(wB);
       } else if(ml.mapExists){
         const srcTag=ml.mapSource==="v2"?T(" · 출처 프로젝트 지도"," · via Project Map"):"";
         const staleTag=ml.mapSource==="v2"&&(ml.mapStale||ml.mapRetired)?T(" · 낡음 "+ml.mapStale+"·퇴역 "+ml.mapRetired," · stale "+ml.mapStale+" · retired "+ml.mapRetired):"";
@@ -10473,9 +10525,14 @@ class Dashboard {
         const frozenTag=ml.mapSource==="v2"?T("[동결(이관 소스) — 신규 승인은 프로젝트 지도 경로]\\n","[frozen migration source — new approvals go through Project Map]\\n"):"";
         pre.textContent=frozenTag+ml.mapText+(ml.mapTruncated?T("\\n… (길어서 접힘 — 전문은 파일)","\\n… (truncated — full text in the file)"):""); // ★백슬래시 두 겹 — 웹뷰 JS 개행 지뢰(webview-syntax.test.js 검출)
         keepInnerScroll(pre, "ledgerPre:"+(ml.mapRel||"?")); // 내부 스크롤 보존(장부 파일 단위 키)
-        det.appendChild(pre); card.appendChild(det);
+        det.appendChild(pre); stab.appendChild(det);
       }
-      box.appendChild(card);
+      if(jb9){ jb9.appendChild(card); jb9.style.display=""; } else box.appendChild(card);
+      if(stb9 && stab.childNodes.length){ // [정찰 탭] 프로젝트 지도 탭 '1. 현재 지도 상태' 안 확정층
+        const sh9=document.createElement("div"); sh9.className="sbhead"; sh9.style.marginTop="12px";
+        sh9.textContent=T("확정층 — 확정 교범 · 프로젝트 지도 전환","Stable layer — field manual · Project Map cutover");
+        stb9.appendChild(sh9); stb9.appendChild(stab); stb9.style.display="";
+      }
     });
     // ⑥ 고급설정 탭 — DeepSeek 키 상태(마스킹만 수신·원문 없음). 저장 직후엔 saveResult 플래시가 먼저 보이고,
     // 다음 상태 푸시(post)가 이 최신 상태 문구로 자연 교체한다(둘 다 같은 노드 — 경합 무해).
@@ -10483,7 +10540,7 @@ class Dashboard {
       const st=$("dsState"); if(!st) return;
       st.textContent = d.deepseek && d.deepseek.hasKey
         ? T("등록됨: ","Registered: ") + d.deepseek.masked + T(" · 모델: "," · model: ") + d.deepseek.model
-        : T("등록된 키 없음 — 탐색 담당·의미 보강 담당에서 DeepSeek 을 고를 수 없을 뿐이에요. "+((d.contract&&d.contract.scoutMode==="on")?"":"3트랙을 켜면 ")+"변경 감지·지도는 키 없이 동작하며 지도는 "+armText(noKeyArm9(d.scoutArm))+"이 맡아요"+(noKeyReady9(d.scoutArm)?"":"(지금은 준비 안 됨 — "+((d.contract&&d.contract.scoutMode==="on")?"정찰 카드의 사유 참조":"명령줄 설치 필요")+")")+".","No key registered — DeepSeek just can not be picked as the scout or enrichment provider. "+((d.contract&&d.contract.scoutMode==="on")?"":"With 3-track on, ")+"change sensing and maps work without it; maps are made by "+armText(noKeyArm9(d.scoutArm))+(noKeyReady9(d.scoutArm)?"":" (not ready now — "+((d.contract&&d.contract.scoutMode==="on")?"see the recon card":"its CLI is missing")+")")+"."); // 키 없을 때 실행될 담당+그 담당의 준비 상태 — 정찰 off 면 상시 상태(scoutNames)로 같은 판정·'3트랙을 켜면' 조건부(도장 검증 1판 blocker)
+        : T("등록된 키 없음 — 탐색 담당·의미 보강 담당에서 DeepSeek 을 고를 수 없을 뿐이에요. "+((d.contract&&d.contract.scoutMode==="on")?"":"3트랙을 켜면 ")+"변경 감지·지도는 키 없이 동작하며 지도는 "+armText(noKeyArm9(d.scoutArm))+"이 맡아요"+(noKeyReady9(d.scoutArm)?"":"(지금은 준비 안 됨 — "+((d.contract&&d.contract.scoutMode==="on")?"검증 설정 '정찰도 함께 돌릴까요' 줄의 사유 참조":"명령줄 설치 필요")+")")+".","No key registered — DeepSeek just can not be picked as the scout or enrichment provider. "+((d.contract&&d.contract.scoutMode==="on")?"":"With 3-track on, ")+"change sensing and maps work without it; maps are made by "+armText(noKeyArm9(d.scoutArm))+(noKeyReady9(d.scoutArm)?"":" (not ready now — "+((d.contract&&d.contract.scoutMode==="on")?"see the reason under Verify Setup › Run recon too":"its CLI is missing")+")")+"."); // 키 없을 때 실행될 담당+그 담당의 준비 상태 — 정찰 off 면 상시 상태(scoutNames)로 같은 판정·'3트랙을 켜면' 조건부(도장 검증 1판 blocker)
     });
     // ⑥-b 고급설정 탭 — Codex 정찰 두뇌 설정(P6b·선택형 개편 2026-07-23): 검증 카드와 같은 계정 캐시로
     // <select>+강도 버튼 재구성. 선충전 WYSIWYG(ab-2)·편집 보존(scDirty — select replaceChildren 리셋 보정
@@ -11735,7 +11792,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음 — 상태바에도 노랑(대시보드 정찰 카드 경고 상자·개요 '지금 할 일'과 같은 사실 · 사유 있는 건너뛰기는 세지 않음)
     const scoutMiss = (() => { if (!ws || (mode !== "linked" && mode !== "unlinked")) return 0; try { const v = readScoutAutoExt(ws); return v && v.consecutiveMiss >= 2 ? v.consecutiveMiss : 0; } catch { return 0; } })();
     const missSb = scoutMiss ? " $(warning) " + tE("정찰 결과 없음 " + scoutMiss + "번", "no scout result ×" + scoutMiss) : "";
-    const missLine = scoutMiss ? tE("⚠ 정찰 결과가 " + scoutMiss + "번 연속 나오지 않았어요 — 대시보드 검증 설정 › 지도 담당의 정찰 카드에서 확인", "⚠ No scout result " + scoutMiss + " times in a row — check the scout card under Verify settings › Map roles") : "";
+    const missLine = scoutMiss ? tE("⚠ 정찰 결과가 " + scoutMiss + "번 연속 나오지 않았어요 — 대시보드 정찰 탭에서 확인", "⚠ No scout result " + scoutMiss + " times in a row — check the Scout tab in the dashboard") : "";
     // 두뇌 '실제 답' 정보 줄(연결/미연결 툴팁 공용) — 앱 UI 표기가 서로 어긋나도 믿을 정본(대화 기록 실측).
     const ba = (mode === "linked" || mode === "unlinked") ? brainActualTexts(ws) : { cc: "", cx: "", sig: "" };
     let implActual = ba.cc;

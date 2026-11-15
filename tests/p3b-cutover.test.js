@@ -618,16 +618,17 @@ console.log("[안 1 실행형] 알림기·카드 조각을 메모리에서 실�
     ok(runNotify(led, undefined).shown[0].btn === "지금 리로드", "버튼 제시(" + led + ")");
   }
 
-  // 카드 조각(웹뷰 소스에서 추출)
+  // 카드 조각(웹뷰 소스에서 추출) — 2026-11-15 정찰 탭(docs/UI-REDESIGN-2026-11-07.md §6-1): 이 안내는 관찰 일지 카드(card)가 아니라
+  // 프로젝트 지도 탭 확정층 묶음(stab)에 붙는다 — 끝 표시와 넘기는 상자 이름만 바뀜(문구·버튼 동작은 그대로)
   const extLines = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8").split(/\r?\n/);
   const a2 = extLines.findIndex((l) => l.includes('if(ml.mapSource==="v2" && ml.mapAutoCutoverDone){'));
-  const b2 = extLines.findIndex((l, i) => i > a2 && l.trim() === "}" && extLines[i - 1].includes("card.appendChild(rb9);"));
+  const b2 = extLines.findIndex((l, i) => i > a2 && l.trim() === "}" && extLines[i - 1].includes("stab.appendChild(rb9);"));
   ok(a2 > 0 && b2 > a2, "(전제) 카드 조각 추출 " + a2 + "-" + b2);
   const mkEl = (tag) => ({ tag, children: [], style: {}, _h: {}, textContent: "", disabled: false, appendChild(c) { this.children.push(c); return c; }, addEventListener(t, f) { (this._h[t] = this._h[t] || []).push(f); }, fire(t) { (this._h[t] || []).forEach((f) => f()); } });
   const runCard = (ml) => {
     const posted = [];
     const card = mkEl("div");
-    new Function("document", "T", "vscode", "return function(ml, card){ " + extLines.slice(a2, b2 + 1).join("\n") + " };")(
+    new Function("document", "T", "vscode", "return function(ml, stab){ " + extLines.slice(a2, b2 + 1).join("\n") + " };")(
       { createElement: mkEl }, (ko) => ko, { postMessage: (m) => posted.push(m) })(ml, card);
     return { card, posted };
   };

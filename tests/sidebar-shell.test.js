@@ -11,9 +11,9 @@ const src = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "
 let pass = 0, fail = 0;
 const ok = (c, n) => { (c ? pass++ : fail++); console.log((c ? "  ✅ " : "  ❌ ") + n); };
 
-console.log("[1] 세로 레일 — 탭 이음새 유지(2차: 패널 7개)");
+console.log("[1] 세로 레일 — 탭 이음새 유지(2차: 패널 7개 · 2026-11-15 정찰 탭을 더해 8개 — docs/UI-REDESIGN-2026-11-07.md §6)");
 ok(src.includes('<aside class="sidebar">'), "사이드바 컨테이너 존재");
-const TABS = ["overview", "verify", "setup", "sessions", "map", "stats", "adv"];
+const TABS = ["overview", "verify", "setup", "sessions", "map", "scout", "stats", "adv"];
 for (const tab of TABS) {
   const re = new RegExp('class="tabbtn[^"]*" data-tab="' + tab + '"');
   ok(re.test(src), `data-tab="${tab}" 버튼 존재(전환 로직·호스트 switchTab 무접촉)`);
@@ -22,13 +22,13 @@ for (const tab of TABS) {
 ok(!/data-tab="main"/.test(src) && !src.includes('id="tab-main"'), "구 main 탭 잔재 없음(참조 끊김 방지)");
 {
   const aside = src.slice(src.indexOf('<aside class="sidebar">'), src.indexOf("</aside>"));
-  ok((aside.match(/class="tabbtn/g) || []).length === 7, "탭 버튼 7종이 전부 사이드바 안에 있다");
+  ok((aside.match(/class="tabbtn/g) || []).length === 8, "탭 버튼 8종이 전부 사이드바 안에 있다(정찰 탭 포함)");
   ok(!/class="navgroup"/.test(aside) && (aside.match(/class="sb-div"/g) || []).length === 1, "그룹 라벨 대신 구분선 하나(목업 Main — 위 다섯 · 아래 검증 설정·설정)");
-  ok(["overview", "verify", "sessions", "map", "stats", "setup", "adv"].map((tb) => aside.indexOf('data-tab="' + tb + '"')).every((v, i, a) => v > 0 && (i === 0 || v > a[i - 1])) && aside.indexOf('class="sb-div"') > aside.indexOf('data-tab="stats"') && aside.indexOf('class="sb-div"') < aside.indexOf('data-tab="setup"'), "메뉴 순서=목업(개요·실시간 검증·세션·지도·통계 | 검증 설정·설정)");
+  ok(["overview", "verify", "sessions", "map", "scout", "stats", "setup", "adv"].map((tb) => aside.indexOf('data-tab="' + tb + '"')).every((v, i, a) => v > 0 && (i === 0 || v > a[i - 1])) && aside.indexOf('class="sb-div"') > aside.indexOf('data-tab="stats"') && aside.indexOf('class="sb-div"') < aside.indexOf('data-tab="setup"'), "메뉴 순서=목업(개요·실시간 검증·세션·지도·정찰·통계 | 검증 설정·설정 — 정찰은 프로젝트 지도 다음)");
   ok(aside.includes('t("프로젝트 지도", "Project Map")') && aside.includes('t("설정", "Settings")') && !/Project MAP|고급설정/.test(aside), "메뉴 이름 바뀜(한글·영문 둘 다 — 사용자 결정)");
-  ok((aside.match(/\$\{UI_ICONS\.[a-z]+\}/g) || []).length === 7 && !/🏠|🔍|🎛️|🔗|🗺️|📊|⚙️/.test(aside), "그림 문자 대신 줄 그림 아이콘 7개");
+  ok((aside.match(/\$\{UI_ICONS\.[a-z]+\}/g) || []).length === 8 && !/🏠|🔍|🎛️|🔗|🗺️|📊|⚙️/.test(aside), "그림 문자 대신 줄 그림 아이콘 8개");
   ok(aside.includes('id="sbToggle"'), "접기 버튼");
-  ok(aside.includes('id="ovNavBadge"') && aside.includes('id="vNavBadge"'), "개요 결정 수·검증 회차 배지 자리");
+  ok(aside.includes('id="ovNavBadge"') && aside.includes('id="vNavBadge"') && aside.includes('id="scNavBadge"'), "개요 결정 수·검증 회차·정찰 결과 연속 없음 배지 자리");
 }
 {
   // 전역부 계약 — 경보 배너는 어느 패널이 활성이어도 보인다(패널 뒤로 숨는 사고 방지)

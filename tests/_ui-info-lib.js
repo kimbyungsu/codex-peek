@@ -90,7 +90,8 @@ function shortfall(fixedPairs, nowPairs) {
 const SCREENS = [
   ["verifySetup", "검증 설정", 'id="tab-setup"', 'id="tab-sessions"'],
   ["sessions", "세션·연결", 'id="tab-sessions"', 'id="tab-map"'],
-  ["map", "프로젝트 지도", 'id="tab-map"', 'id="tab-stats"'],
+  ["map", "프로젝트 지도", 'id="tab-map"', 'id="tab-scout"'],
+  ["scout", "정찰", 'id="tab-scout"', 'id="tab-stats"'], // 2026-11-15 정찰 탭(docs/UI-REDESIGN-2026-11-07.md §6)
   ["stats", "검증 통계", 'id="tab-stats"', 'id="tab-adv"'],
   ["settings", "설정", 'id="tab-adv"', "</main>"],
 ];
