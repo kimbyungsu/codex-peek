@@ -74,6 +74,7 @@ const BRIDGE_SCRIPTS = [
   "enrich-stall.js", // [묶음 C §8-2] 자동 보강 실행 멈춤 감시(시작했는데 안 끝남·끝나지 못한 실행 연속·기다리는 중 실행 끊김)·쉬는 중 알림 미룸 — map-enrich·확장·질문 훅이 씀
   "scout-basis.js", // [묶음 C §8-4] 정찰 결과의 기준 상태(수집기 기준과 지금 비교 · 변경 내용의 파일 이름) — scope-package·scout-auto 가 씀
   "scout-input.js", // [AUTO-LIVENESS §13 역할 나누기] 정찰 입력 순수 판정(기계 후보 목록 · 새 파일 동반 · 체크섬 목록 판정) — scope-package 가 씀(없으면 칸 없이 지금 꾸러미)
+  "scout-effect.js", // [AUTO-LIVENESS §10 묶음 E] 정찰 효과 통계(장부 쓰기·관측·고침 판정·집계·지난 기록 채우기) — scout-auto 결과 받기 · codex-bridge 검증 답 처리 · 확장 정찰 탭이 require
   "enrich-excerpt-cfg.js", // 묶음 3: 발췌 범위 옵션(프리셋·기본값·정규화·계약 뷰) — 실행기·프롬프트·확장 카드가 require
   "evidence-challenge.js", // 근거 재확인(증분 4): codex-bridge가 발송·판정에 require — 누락 시 설치본 로드 불능
   "citation-check.js", // [HARNESS-STRUCTURE-2026-09-11 §B1] 인용 대조(순수 계층) — codex-bridge flagEvidence·evidenceInfoLine이 require(try/catch라 누락 시 조용히 비활성 — 배포 편입 필수)

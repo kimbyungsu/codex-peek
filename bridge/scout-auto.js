@@ -269,7 +269,11 @@ function runJobFile(file, deps) {
     // [§13-9] '기계 후보 상위' 묶음 재료 — 목록 줄(경로와 같은 수·순서일 때만)과 정찰이 ⑤ 에만 적어 뺀 목록 경로
     const listLines = listPaths && listSeeds ? cleanListLines(listPaths, Array.isArray(res.listLines) ? res.listLines.slice(0, 50) : null) : null;
     const listDropped = listLines && Array.isArray(res.listDropped) ? res.listDropped.map(String).filter((p) => listPaths.includes(p)) : null;
-    CL.atomicWrite(file, JSON.stringify({ ...base, state: "succeeded", finishedAt: nowIso(), result: { highCount: hl.length, items, savedNote: String(res.savedNote || ""), pkgChars: Number(res.pkgChars) || 0, mapChars: Number(res.mapChars) || 0, basis, ...(listPaths && listSeeds ? { listPaths, listSeeds, ...(seeds0.length > LIST_SEEDS_MAX ? { listSeedsCut: true } : {}) } : {}), ...(listLines ? { listLines } : {}), ...(listDropped ? { listDropped } : {}), ...(judge ? { judge } : {}) } }));
+    // [§10 묶음 E] 효과 통계 재료 — 씨앗(바뀐 파일 안/밖)과 꾸러미를 모은 순간의 이미 아는 상대 파일(없으면 칸 없음 → '확인 불가') · 받은 자료 요약
+    const seedsAll = Array.isArray(res.listSeeds) ? res.listSeeds : null;
+    const effect = seedsAll ? { seeds: seedsAll.slice(0, LIST_SEEDS_MAX).map(String), ...(seedsAll.length > LIST_SEEDS_MAX ? { seedsCut: true } : {}), ...(Array.isArray(res.knownPartners) ? { known: res.knownPartners.slice(0, 500).map(String), ...(res.knownTruncated ? { knownTruncated: true } : {}) } : {}) } : null;
+    const inputSummary = res.inputSummary && typeof res.inputSummary === "object" ? res.inputSummary : null;
+    CL.atomicWrite(file, JSON.stringify({ ...base, state: "succeeded", finishedAt: nowIso(), result: { highCount: hl.length, items, savedNote: String(res.savedNote || ""), pkgChars: Number(res.pkgChars) || 0, mapChars: Number(res.mapChars) || 0, basis, ...(listPaths && listSeeds ? { listPaths, listSeeds, ...(seeds0.length > LIST_SEEDS_MAX ? { listSeedsCut: true } : {}) } : {}), ...(listLines ? { listLines } : {}), ...(listDropped ? { listDropped } : {}), ...(judge ? { judge } : {}), ...(effect ? { effect } : {}), ...(inputSummary ? { input: inputSummary } : {}) } }));
     return true;
   }
   const er = res && res.error ? res.error : { key: "call-failed", detail: "" };
@@ -631,8 +635,8 @@ function resultText(job, closedNow) {
   const label = (() => { try { const c = CL.loadContract(job.ws); return armLabel(job.ws, c, job.arm); } catch { return String(job.arm); } })();
   const more = (Number(r.highCount) || 0) > items.length ? T("(그 밖 " + (r.highCount - items.length) + "건은 전체 보고서에)", "(" + (r.highCount - items.length) + " more in the full report)") : "";
   const js = judgeSummary(r.judge); // [§13-7 · 목업 8판 ④] 판정 요약 — 판정 기록이 없으면 빈 글(지금 그대로)
-  return T("[정찰 결과 · 참고용] " + label + " · 영향 높음 " + (Number(r.highCount) || 0) + "건" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + mBlock + "함께 확인할 시험·문서·지도 연결 제안은 대시보드 영향지도의 최신 지도에 있습니다" + (r.savedNote ? "(파일: " + r.savedNote + ")" : "") + ". 이 결과의 내용으로는 아무것도 막지 않습니다." + (closedNow ? "\n이번 턴의 정찰 단계가 끝났습니다 — 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝낼 수 있습니다." : ""),
-    "[Scout result · advisory] " + label + " · " + (Number(r.highCount) || 0) + " high-impact item(s)" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + mBlock + "Tests, docs and map-link suggestions to check are in the latest map on the dashboard's impact map" + (r.savedNote ? " (file: " + r.savedNote + ")" : "") + ". Nothing is blocked by this result's content." + (closedNow ? "\nThis turn's scout stage is closed — you can now request verification (if it is on) or finish the reply." : ""));
+  return T("[정찰 결과 · 참고용] " + label + " · 영향 높음 " + (Number(r.highCount) || 0) + "건" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + mBlock + "함께 확인할 시험·문서·지도 연결 제안은 대시보드 정찰 탭의 최신 정찰 결과에 있습니다" + (r.savedNote ? "(파일: " + r.savedNote + ")" : "") + ". 이 결과의 내용으로는 아무것도 막지 않습니다." + (closedNow ? "\n이번 턴의 정찰 단계가 끝났습니다 — 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝낼 수 있습니다." : ""),
+    "[Scout result · advisory] " + label + " · " + (Number(r.highCount) || 0) + " high-impact item(s)" + js + "\n" + (lines.length ? lines.join("\n") + "\n" : "") + more + (more ? "\n" : "") + mBlock + "Tests, docs and map-link suggestions to check are in the latest scout result on the dashboard's Scout tab" + (r.savedNote ? " (file: " + r.savedNote + ")" : "") + ". Nothing is blocked by this result's content." + (closedNow ? "\nThis turn's scout stage is closed — you can now request verification (if it is on) or finish the reply." : ""));
 }
 function cmdWait(id) {
   let j = jobView(readJob(id));
@@ -651,7 +655,10 @@ function cmdWait(id) {
     const late = !cl.ok && !(cl.turn && cl.turn.stage && cl.turn.stage.by === "delivered" && cl.turn.stage.jobId === j.id);
     const bd = basisDrift(j); // [묶음 C §8-4] 받을 때 — 자료를 모으기 시작한 뒤 손댄 코드·설정 파일(표시만)
     const bdRec = bd.st === "ok" ? { basisChanged: bd.files.length } : bd.st === "unknown" ? { basisUnknown: true } : {};
-    try { recordDelivered(j.target, { ts: nowIso(), kind: "delivered", arm: j.arm, jobId: j.id, highCount: hc, ...bdRec, ...(late ? { late: true } : {}) }); } catch { /* 기록 실패=다시 받으면 같은 자리에서 다시 셈 */ }
+    let rd = "fail";
+    try { rd = recordDelivered(j.target, { ts: nowIso(), kind: "delivered", arm: j.arm, jobId: j.id, highCount: hc, ...bdRec, ...(late ? { late: true } : {}) }); } catch { /* 기록 실패=다시 받으면 같은 자리에서 다시 셈 */ }
+    // [§10 묶음 E] 정찰 효과 표본 — 처음 받을 때 한 번(그 전에 열린 표본 관측·닫기 · 지난 기록 채우기 첫 시작). 실패는 결과 전달을 막지 않음.
+    if (rd === "ok") { try { require(path.join(__dirname, "scout-effect.js")).recordDelivered(j.target, j); } catch { /* 효과 통계는 덤 */ } }
     const bl = basisLine(bd, "result");
     return { code: 0, out: (bl ? bl + "\n" : "") + resultText(j, cl.ok) };
   }

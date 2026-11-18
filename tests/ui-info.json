@@ -275,8 +275,8 @@
      "Track — add <b>recon (impact preview · field journal)</b> to the implement·verify flow"
     ],
     [
-     "정찰(3트랙) = 4단계 흐름 — ①변경 감지(기계·AI 없음): 지금 고치는 파일+예전에 같이 바뀌던 파일 힌트 ②영향지도(정찰 AI 호출): 이 변경이 어디까지 번질지 미리보기 ③관찰 일지(자동·추가 LLM 없음): 검증을 지나며 맞은 것/틀린 것이 저절로 쌓임 ④확정 교범(👤 선택): 원할 때만 도장 찍어 저장소 문서로 — 안 써도 ①~③은 자동. 관찰(advisory) 중심 — 단 하나의 예외는 플랜 게이트(3트랙 기본 켜짐): 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청(세션당 2회까지·이후 통과·언제든 끌 수 있음), 그 외에는 아무것도 막거나 강제하지 않음. 외부로 나가는 경로는 네 갈래 — Codex 검증 시(요청문+자동 동봉이 쓰시던 codex CLI 경유) / DeepSeek 키 등록 시(②의 꾸러미+연결 점검 1회, 키 등록=동의) / Claude 정찰 실행 시(같은 꾸러미가 쓰시던 Claude CLI 경유 — 별도 결제 없음 · 클로드-코덱스 모드의 기본 담당) / Codex 정찰 선택·실행 시(같은 꾸러미가 쓰시던 codex CLI 경유 — 검증과 분리된 독립 실행·계정 사용량 범위). 이 설정은 프로젝트별 저장.",
-     "Recon (3-track) = a 4-step flow — ① change sensing (machine, no AI): files you're editing + hints of files that changed together before ② impact map (scout AI call): preview how far this change reaches ③ field journal (auto, no extra LLM): right/wrong accrues by itself through verification ④ field manual (👤 optional): stamp items into repo docs only when you want — ①–③ run without it. Advisory-centred — the one exception is the plan gate (on by default in 3-track): if the map is missing/stale it asks for a map before plan confirmation (up to 2×/session, then passes · can be turned off anytime); everything else blocks/forces nothing. Data leaves via four routes — whenever a Codex verification is sent (the request plus automatic attachments through your existing codex CLI) / with a DeepSeek key (②'s package plus one connection check; key registration = consent) / when the Claude scout runs (the same package via your existing Claude CLI — no separate billing · the default in Claude↔Codex mode) / when the Codex scout is selected and runs (the same package via your existing codex CLI — one independent run separate from verification, within your account usage). Saved per project."
+     "정찰(3트랙) = 4단계 흐름 — ①변경 감지(기계·AI 없음): 지금 고치는 파일+예전에 같이 바뀌던 파일 힌트 ②정찰(정찰 AI 호출): 이 변경이 어디까지 번질지 미리보기 ③관찰 일지(자동·추가 LLM 없음): 검증을 지나며 맞은 것/틀린 것이 저절로 쌓임 ④확정 교범(👤 선택): 원할 때만 도장 찍어 저장소 문서로 — 안 써도 ①~③은 자동. 관찰(advisory) 중심 — 단 하나의 예외는 플랜 게이트(3트랙 기본 켜짐): 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청(세션당 2회까지·이후 통과·언제든 끌 수 있음), 그 외에는 아무것도 막거나 강제하지 않음. 외부로 나가는 경로는 네 갈래 — Codex 검증 시(요청문+자동 동봉이 쓰시던 codex CLI 경유) / DeepSeek 키 등록 시(②의 꾸러미+연결 점검 1회, 키 등록=동의) / Claude 정찰 실행 시(같은 꾸러미가 쓰시던 Claude CLI 경유 — 별도 결제 없음 · 클로드-코덱스 모드의 기본 담당) / Codex 정찰 선택·실행 시(같은 꾸러미가 쓰시던 codex CLI 경유 — 검증과 분리된 독립 실행·계정 사용량 범위). 이 설정은 프로젝트별 저장.",
+     "Recon (3-track) = a 4-step flow — ① change sensing (machine, no AI): files you're editing + hints of files that changed together before ② scouting (scout AI call): preview how far this change reaches ③ field journal (auto, no extra LLM): right/wrong accrues by itself through verification ④ field manual (👤 optional): stamp items into repo docs only when you want — ①–③ run without it. Advisory-centred — the one exception is the plan gate (on by default in 3-track): if the scout result is missing/stale it asks for a scout run before plan confirmation (up to 2×/session, then passes · can be turned off anytime); everything else blocks/forces nothing. Data leaves via four routes — whenever a Codex verification is sent (the request plus automatic attachments through your existing codex CLI) / with a DeepSeek key (②'s package plus one connection check; key registration = consent) / when the Claude scout runs (the same package via your existing Claude CLI — no separate billing · the default in Claude↔Codex mode) / when the Codex scout is selected and runs (the same package via your existing codex CLI — one independent run separate from verification, within your account usage). Saved per project."
     ],
     [
      "정찰이란? (4단계 흐름)",
@@ -415,8 +415,8 @@
      "Rulebook"
     ],
     [
-     "지도 담당",
-     "Map roles"
+     "프로젝트 지도 담당",
+     "Project map roles"
     ],
     [
      "한눈에 보기",
@@ -467,8 +467,8 @@
      "· re-judgment principles"
     ],
     [
-     "④ 정찰이 지도를 그릴 때",
-     "④ When the scout draws a map"
+     "④ 정찰이 결과를 낼 때",
+     "④ When the scout produces a result"
     ],
     [
      "· 정찰 기본 원칙 (3트랙)",
@@ -679,20 +679,20 @@
      "Scout"
     ],
     [
-     "영향지도 ⚡LLM",
-     "impact map ⚡LLM"
+     "정찰 결과 ⚡LLM",
+     "scout result ⚡LLM"
     ],
     [
-     "지도 반환",
-     "returns map"
+     "결과 반환",
+     "returns result"
     ],
     [
      "게시판+Claude",
      "board + Claude"
     ],
     [
-     "영향지도<br>게시판",
-     "impact-map<br>board"
+     "정찰 결과<br>게시판",
+     "scout-result<br>board"
     ],
     [
      "● 토글을 바꿨어요 — <b>저장</b>해야 실제로 적용됩니다",
@@ -859,12 +859,12 @@
      "3-track contribution — what recon actually fed into verification (observed signals · cumulative)"
     ],
     [
-     "지도가 발견해 기억에 올린 결합",
-     "couplings maps discovered & remembered"
+     "정찰이 발견해 기억에 올린 결합",
+     "couplings the scout discovered & remembered"
     ],
     [
-     "다음 지도 자료에 실려 재사용된 횟수",
-     "times re-fed into the next map's material"
+     "다음 정찰 자료에 실려 재사용된 횟수",
+     "times re-fed into the next scout's material"
     ],
     [
      "검증·사용자가 실제 확인(신뢰 승격 재료)",
@@ -875,8 +875,8 @@
      "judged wrong (mistake guard) · rehabilitated"
     ],
     [
-     "ⓘ 정직 고지: 이건 '2트랙이었다면 놓쳤을 것'의 증명이 아니라, 정찰→검증→기억 루프가 실제로 돌았는지의 관찰 신호예요. '검증 지적이 동봉 지도를 짚었는지' 대조와 '게이트 차단→플랜 수정' 추적은 기록을 새로 심어야 해서 후속입니다.",
-     "ⓘ Honest note: this doesn't prove 'what 2-track would have missed' — it observes whether the recon→verify→memory loop actually ran. Matching verify findings against attached maps, and gate-block→plan-change tracking, need new recording and come later."
+     "ⓘ 정직 고지: 이건 '2트랙이었다면 놓쳤을 것'의 증명이 아니라, 정찰→검증→기억 루프가 실제로 돌았는지의 관찰 신호예요. 검증 지적이 정찰이 짚은 곳과 이어졌는지는 위 '정찰 효과' 상자가 세요. '게이트 차단→플랜 수정' 추적은 기록을 새로 심어야 해서 후속입니다.",
+     "ⓘ Honest note: this doesn't prove 'what 2-track would have missed' — it observes whether the recon→verify→memory loop actually ran. Whether verify findings matched the places the scout pointed to is counted in the 'Scout effect' box above. Gate-block→plan-change tracking needs new recording and comes later."
     ],
     [
      "정찰",
@@ -905,6 +905,34 @@
     [
      "ⓘ 정찰 흐름 4단계 · 담당·키 안내",
      "ⓘ The scout's 4-step flow · scout & key notes"
+    ],
+    [
+     "정찰 효과 — 최근 30일",
+     "Scout effect — last 30 days"
+    ],
+    [
+     "정찰 결과 전달",
+     "scout results delivered"
+    ],
+    [
+     "짚은 파일 중 바뀐 파일 밖",
+     "pointed files outside the changed files"
+    ],
+    [
+     "짚은 곳이 뒤에 고침·검증 지적으로 이어짐",
+     "pointed places later fixed or flagged by verification"
+    ],
+    [
+     "검증 지적 중 정찰이 먼저 짚은 것",
+     "verification findings the scout pointed to first"
+    ],
+    [
+     "새로 찾은 곳 — 이미 아는 연결에 없던 짚은 파일",
+     "newly found — pointed files not in already-known links"
+    ],
+    [
+     "ⓘ 정찰이 도움 됐다는 증명이 아니라, 짚은 곳이 실제 작업·검증으로 이어졌는지의 관찰 신호예요. 바뀐 파일 안의 고침은 정찰과 무관하게 이어 고친 것일 수 있어요. '새로 찾은 곳'은 지도·기억이 이미 알던 연결을 뺀, 정찰만의 몫이에요.",
+     "ⓘ This is not proof that the scout helped — it observes whether the places it pointed to actually led to work and verification. Fixes inside the changed files may have happened regardless of the scout. 'Newly found' is the scout's own share, excluding links the map and memory already knew."
     ]
    ]
   },
@@ -1183,12 +1211,12 @@
      "DeepSeek API key"
     ],
     [
-     "· 3트랙에서 탐색 담당·의미 보강 담당을 DeepSeek 으로 고를 때만 필요(3트랙에서는 정리 담당도 탐색 담당을 따름 · 2트랙에서는 쓰이지 않음) — 키 없이도 변경 감지와 모드 기본 담당(클로드-코덱스=Claude 정찰·별도 과금 없음 / 코덱스-코덱스=Codex 정찰)의 영향지도는 동작해요",
-     "· only needed when you pick DeepSeek as the scout or the enrichment provider in 3-track (in 3-track the curator follows the scout too · never used in 2-track) — change sensing and impact maps by the mode's default scout (Claude↔Codex = Claude scout, no separate billing / Codex↔Codex = Codex scout) work without it"
+     "· 3트랙에서 정찰 담당·의미 보강 담당을 DeepSeek 으로 고를 때만 필요(3트랙에서는 정리 담당도 정찰 담당을 따름 · 2트랙에서는 쓰이지 않음) — 키 없이도 변경 감지와 모드 기본 담당(클로드-코덱스=Claude 정찰·별도 과금 없음 / 코덱스-코덱스=Codex 정찰)의 정찰은 동작해요",
+     "· only needed when you pick DeepSeek as the scout or the enrichment provider in 3-track (in 3-track the curator follows the scout too · never used in 2-track) — change sensing and scouting by the mode's default scout (Claude↔Codex = Claude scout, no separate billing / Codex↔Codex = Codex scout) work without it"
     ],
     [
-     "키는 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/deepseek.json</code>)에만 저장되고 저장소(GitHub)에는 절대 들어가지 않아요. 자료 꾸러미 전송은 <b>지도 생성이 실행될 때만</b> 일어나요 — 당신이 직접 실행하거나, <b>키 등록=동의 모델</b>에 따라 탐색 담당을 DeepSeek 으로 고른 3트랙에서 하네스가 자동 실행(조건: 코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴 — 검증 요청 직전이나 턴 끝에 백그라운드 실행기가 보냄 · 대시보드를 보는 것만으로는 전송 없음). <b>연결 점검</b>(꾸러미 아님 — 접속 확인용 요청 1회)은 탐색 담당을 DeepSeek 으로 새로 고를 때만 보내요. 의미 보강·정리 담당을 DeepSeek 이 맡을 때 보내는 것은 PRIVACY 에 따로 적혀 있어요. 대시보드를 보는 것만으로는 전송 없음. 발동 조건과 전송·제외 내용은 PRIVACY에 명시돼 있어요.",
-     "The key is stored only in this machine's bridge home (<code>~/.codex-bridge/deepseek.json</code>) and never enters the repo (GitHub). The evidence package is sent <b>only when map generation runs</b> — you run it directly, or under the <b>key-registration=consent model</b> the harness runs it automatically in 3-track when DeepSeek is the chosen scout (on a turn that changes code/config files while the scout result is not current — a background runner sends it right before verification or at turn end · viewing the dashboard sends nothing). The <b>connection check</b> (not a package — a single reachability request) is sent only when you newly pick DeepSeek as the scout. What is sent when DeepSeek handles enrichment or curation is listed separately in PRIVACY. Viewing the dashboard sends nothing. Trigger conditions and what is sent/excluded are documented in PRIVACY."
+     "키는 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/deepseek.json</code>)에만 저장되고 저장소(GitHub)에는 절대 들어가지 않아요. 자료 꾸러미 전송은 <b>정찰이 실행될 때만</b> 일어나요 — 당신이 직접 실행하거나, <b>키 등록=동의 모델</b>에 따라 정찰 담당을 DeepSeek 으로 고른 3트랙에서 하네스가 자동 실행(조건: 코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴 — 검증 요청 직전이나 턴 끝에 백그라운드 실행기가 보냄 · 대시보드를 보는 것만으로는 전송 없음). <b>연결 점검</b>(꾸러미 아님 — 접속 확인용 요청 1회)은 정찰 담당을 DeepSeek 으로 새로 고를 때만 보내요. 의미 보강·정리 담당을 DeepSeek 이 맡을 때 보내는 것은 PRIVACY 에 따로 적혀 있어요. 대시보드를 보는 것만으로는 전송 없음. 발동 조건과 전송·제외 내용은 PRIVACY에 명시돼 있어요.",
+     "The key is stored only in this machine's bridge home (<code>~/.codex-bridge/deepseek.json</code>) and never enters the repo (GitHub). The evidence package is sent <b>only when a scout run happens</b> — you run it directly, or under the <b>key-registration=consent model</b> the harness runs it automatically in 3-track when DeepSeek is the chosen scout (on a turn that changes code/config files while the scout result is not current — a background runner sends it right before verification or at turn end · viewing the dashboard sends nothing). The <b>connection check</b> (not a package — a single reachability request) is sent only when you newly pick DeepSeek as the scout. What is sent when DeepSeek handles enrichment or curation is listed separately in PRIVACY. Viewing the dashboard sends nothing. Trigger conditions and what is sent/excluded are documented in PRIVACY."
     ],
     [
      "저장",
@@ -1203,7 +1231,7 @@
      "Codex scout model · reasoning effort"
     ],
     [
-     "· Codex 가 맡는 별도 1회 실행 전부에 함께 적용 — 수칙 쪽(2·3트랙): Codex 대화에서 나온 말의 분류 · Codex 차례의 서고 선별 · 정리 담당(코덱스-코덱스 모드의 2트랙, 또는 3트랙에서 탐색 담당=Codex) / 3트랙 쪽: 정찰(탐색 담당=Codex) · 의미 보강(정밀형·자동형의 Codex 쪽 — 판정 단계와 준비 점검 포함 · 기본형·경제형이어도 결과가 부딪치거나 판정이 필요한 항목은 Codex 가 해소 판정). 따로 나뉜 설정은 없어요. 검증 대화의 두뇌 설정과는 별개예요(도우미는 싸게, 검증은 강하게 조합 가능 · 단 여기를 낮추면 위 Codex 도우미가 모두 같이 낮아져요)",
+     "· Codex 가 맡는 별도 1회 실행 전부에 함께 적용 — 수칙 쪽(2·3트랙): Codex 대화에서 나온 말의 분류 · Codex 차례의 서고 선별 · 정리 담당(코덱스-코덱스 모드의 2트랙, 또는 3트랙에서 정찰 담당=Codex) / 3트랙 쪽: 정찰(정찰 담당=Codex) · 의미 보강(정밀형·자동형의 Codex 쪽 — 판정 단계와 준비 점검 포함 · 기본형·경제형이어도 결과가 부딪치거나 판정이 필요한 항목은 Codex 가 해소 판정). 따로 나뉜 설정은 없어요. 검증 대화의 두뇌 설정과는 별개예요(도우미는 싸게, 검증은 강하게 조합 가능 · 단 여기를 낮추면 위 Codex 도우미가 모두 같이 낮아져요)",
      "· shared by every separate one-off run Codex does — rules side (2- and 3-track): classifying words from a Codex chat · rule selection on a Codex turn · the curator (2-track in Codex↔Codex mode, or 3-track with scout = Codex) / 3-track side: scouting (scout = Codex) · enrichment (Precision and the Codex side of Auto — incl. the adjudication step and readiness check · even in Default/Economy, Codex adjudicates conflicting results or items needing a ruling). There are no separate settings. Separate from the verifier chat's brain settings (cheap helpers + strong verifier is a valid combo — but lowering this lowers every Codex helper above)"
     ],
     [
@@ -1279,12 +1307,12 @@
      "④ Scout baseline"
     ],
     [
-     "→ 정찰 AI에게 · 지도를 그리기 직전 · 3트랙일 때만 (Claude 정찰·DeepSeek 정찰·Codex 정찰 공통)",
-     "→ to the scout AI · right before drawing a map · 3-track only (all scouts)"
+     "→ 정찰 AI에게 · 정찰 결과를 내기 직전 · 3트랙일 때만 (Claude 정찰·DeepSeek 정찰·Codex 정찰 공통)",
+     "→ to the scout AI · right before producing a result · 3-track only (all scouts)"
     ],
     [
-     "수정하면 이후 지도 기록에 '기본 프롬프트 아님' 서명이 남아요 — 나중에 명중률을 잴 때 기본 프롬프트 지도와 섞이지 않게 구분하는 표시입니다(자동으로 뭘 빼거나 막지는 않아요).",
-     "Editing marks later map records as 'non-default prompt' — a marker so future hit-rate measurements can keep them apart from default-prompt maps (nothing is auto-excluded or blocked)."
+     "수정하면 이후 정찰 결과 기록에 '기본 프롬프트 아님' 서명이 남아요 — 나중에 명중률을 잴 때 기본 프롬프트 결과와 섞이지 않게 구분하는 표시입니다(자동으로 뭘 빼거나 막지는 않아요).",
+     "Editing marks later scout-result records as 'non-default prompt' — a marker so future hit-rate measurements can keep them apart from default-prompt results (nothing is auto-excluded or blocked)."
     ],
     [
      "④-형식 계약",
@@ -1295,8 +1323,8 @@
      "locked"
     ],
     [
-     "· 지도의 ①~⑥ 구획·high 표기는 기계가 그대로 읽는 배선이라 수정 불가 — 내용은 공개",
-     "· the map's ①~⑥ sections and 'high' tags are machine-read wiring — not editable, shown for transparency"
+     "· 정찰 결과의 ①~⑥ 구획·high 표기는 기계가 그대로 읽는 배선이라 수정 불가 — 내용은 공개",
+     "· the scout result's ①~⑥ sections and 'high' tags are machine-read wiring — not editable, shown for transparency"
     ],
     [
      "단계별 기본 원칙 저장",
@@ -1816,8 +1844,8 @@
     "every turn"
    ],
    [
-    "켜짐 · 지도는 직접/하네스 자동 실행",
-    "on · maps run directly or automatically by the harness"
+    "켜짐 · 정찰은 직접/하네스 자동 실행",
+    "on · scouting runs directly or automatically by the harness"
    ],
    [
     "꺼짐",
@@ -1908,7 +1936,7 @@
     "could not read which company handles it (reload the window)"
    ],
    [
-    "3트랙의 탐색 담당 선택을 따름",
+    "3트랙의 정찰 담당 선택을 따름",
     "follows the 3-track scout choice"
    ],
    [
@@ -2036,12 +2064,12 @@
     "curator"
    ],
    [
-    "정찰(영향지도)",
-    "recon (impact map)"
+    "정찰",
+    "recon"
    ],
    [
-    "정찰(영향지도)",
-    "recon (impact map)"
+    "정찰",
+    "recon"
    ],
    [
     "의미 보강",
@@ -2268,12 +2296,12 @@
     "auto-enrichment stalled — only human action resumes it (e.g. retry · a re-call uses quota)"
    ],
    [
-    "지도 준비 멈춤 — 자동 보강이 돌지 못하고 있어요(지도 담당에서 다시 시도)",
-    "map preparation stopped — auto-enrichment cannot run (retry under Map roles)"
+    "지도 준비 멈춤 — 자동 보강이 돌지 못하고 있어요(프로젝트 지도 담당에서 다시 시도)",
+    "map preparation stopped — auto-enrichment cannot run (retry under Project map roles)"
    ],
    [
-    "자동 보강 결과 없음 1시간+ — 실행이 '대기표 기다림'에서 끝나는 중(지도 담당에서 확인)",
-    "auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Map roles)"
+    "자동 보강 결과 없음 1시간+ — 실행이 '대기표 기다림'에서 끝나는 중(프로젝트 지도 담당에서 확인)",
+    "auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Project map roles)"
    ],
    [
     "정찰 결과 ",
@@ -2692,15 +2720,15 @@
     "Auto-enrichment state could not be read."
    ],
    [
-    "지도 준비가 멈춰 자동 보강이 새 지도를 받지 못해요 — 검증 설정의 '지도 담당'에서 '지도 준비 다시 시도'를 눌러 주세요.",
-    "Map preparation is stopped, so auto-enrichment gets no new map — press 'Retry map preparation' under Map roles in Verify setup."
+    "지도 준비가 멈춰 자동 보강이 새 지도를 받지 못해요 — 검증 설정의 '프로젝트 지도 담당'에서 '지도 준비 다시 시도'를 눌러 주세요.",
+    "Map preparation is stopped, so auto-enrichment gets no new map — press 'Retry map preparation' under Project map roles in Verify setup."
    ],
    [
     "자동 보강이 1시간 넘게 결과 없이 '대기표 기다림'에서 끝나고 있어요(실행 ",
     null
    ],
    [
-    "번) — 지도 담당 줄에서 지도 준비 상태를 확인해 주세요.",
+    "번) — 프로젝트 지도 담당 칸에서 지도 준비 상태를 확인해 주세요.",
     "Auto-enrichment has ended without results for over an hour while waiting for a fresh queue ("
    ],
    [
@@ -2772,8 +2800,8 @@
     "The external-call log could not be read."
    ],
    [
-    "영향지도 생성",
-    "Impact-map generation"
+    "정찰",
+    "Scout"
    ],
    [
     "전역 준비 점검 (현재 프로젝트 비용과 분리)",
@@ -4528,16 +4556,16 @@
     "recon by "
    ],
    [
-    "ⓘ 비-git 폴더 — '같이 바뀌던 파일' 힌트만 불가·지도는 최근 수정 기준",
-    "ⓘ non-git folder — only 'changed-together' hints unavailable · maps use recent edits"
+    "ⓘ 비-git 폴더 — '같이 바뀌던 파일' 힌트만 불가·정찰은 최근 수정 기준",
+    "ⓘ non-git folder — only 'changed-together' hints unavailable · scouting uses recent edits"
    ],
    [
-    "이 폴더는 변경 기록(버전 관리)이 없어요. 통계 힌트만 제한되고 지도 생성은 정상 동작해요.",
-    "This folder has no version-control history. Only the stats hint is limited — map creation works normally."
+    "이 폴더는 변경 기록(버전 관리)이 없어요. 통계 힌트만 제한되고 정찰은 정상 동작해요.",
+    "This folder has no version-control history. Only the stats hint is limited — scouting works normally."
    ],
    [
-    "탐색 담당(영향지도)",
-    "Scout assignment (impact map)"
+    "정찰 담당",
+    "Scout"
    ],
    [
     "이미 선택돼 있어요 ✓",
@@ -4568,7 +4596,7 @@
     "own session"
    ],
    [
-    "Codex가 탐색을 맡아요 — 검증 세션과 분리된 독립 실행 1회(쓰시는 Codex 계정 사용량 범위). 하네스의 자동 정찰도 이 담당으로 돌아요.",
+    "Codex가 정찰을 맡아요 — 검증 세션과 분리된 독립 실행 1회(쓰시는 Codex 계정 사용량 범위). 하네스의 자동 정찰도 이 담당으로 돌아요.",
     "Codex handles scouting — one independent run, separate from the verification session (uses your existing Codex account). The harness's automatic scout also uses this scout."
    ],
    [
@@ -4612,8 +4640,8 @@
     "Scout not ready — the "
    ],
    [
-    "의미 보강 담당(프로젝트 지도) — 영향지도 탐색 담당과 별개 · 자동 보강 실행 담당",
-    "Semantic-enrichment provider (Project Map) — separate from the impact-map scout · runs automatic enrichment"
+    "의미 보강 담당(프로젝트 지도) — 정찰 담당과 별개 · 자동 보강 실행 담당",
+    "Semantic-enrichment provider (Project Map) — separate from the scout · runs automatic enrichment"
    ],
    [
     "이 창의 판독기가 이전 판이라 준비 상태를 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인",
@@ -5244,20 +5272,20 @@
     "files change"
    ],
    [
-    "영향지도",
-    "Impact map"
+    "정찰",
+    "Scout"
    ],
    [
     "AI 1회",
     "1 AI call"
    ],
    [
-    "지도 ",
+    "결과 ",
     null
    ],
    [
     "장",
-    "maps: "
+    "results: "
    ],
    [
     "어디까지 번질지 보고서",
@@ -5368,15 +5396,15 @@
     null
    ],
    [
-    "지도·일지·교범·자동 승격 전부 이 상태로 됩니다",
-    "maps, journal, manual, auto-promotion — all included"
+    "정찰 결과·일지·교범·자동 승격 전부 이 상태로 됩니다",
+    "scout results, journal, manual, auto-promotion — all included"
    ],
    [
     "DeepSeek 키를 넣으면(선택) = DeepSeek 을 담당으로 고를 수 있음",
     "Add a DeepSeek key (optional) = DeepSeek becomes selectable"
    ],
    [
-    "탐색 담당·의미 보강 담당을 DeepSeek 에 맡겨 ",
+    "정찰 담당·의미 보강 담당을 DeepSeek 에 맡겨 ",
     null
    ],
    [
@@ -5396,24 +5424,24 @@
     "in our 2026-07 test the "
    ],
    [
-    "🏠 이 폴더는 과거 변경 기록이 없어요 — '예전에 같이 바뀌던 파일' 힌트는 못 쓰지만, 지도와 일지는 최근 수정 기준으로 잘 돌아가요.",
-    "🏠 This folder has no change history — 'changed-together' hints are unavailable, but maps & the journal work fine from recent edits."
+    "🏠 이 폴더는 과거 변경 기록이 없어요 — '예전에 같이 바뀌던 파일' 힌트는 못 쓰지만, 정찰과 일지는 최근 수정 기준으로 잘 돌아가요.",
+    "🏠 This folder has no change history — 'changed-together' hints are unavailable, but scouting & the journal work fine from recent edits."
    ],
    [
     "🏠 이 폴더는 변경 기록이 풍부해요 — 정찰이 제 성능을 낼 수 있는 환경입니다.",
     "🏠 This folder has a rich change history — recon can perform at full strength here."
    ],
    [
-    "🏠 이 폴더는 기록이 아직 얕아요 — 과거 힌트는 조용할 수 있고, 지도부터 가치가 나옵니다.",
-    "🏠 This folder's history is still shallow — past hints may stay quiet; maps deliver value first."
+    "🏠 이 폴더는 기록이 아직 얕아요 — 과거 힌트는 조용할 수 있고, 정찰부터 가치가 나옵니다.",
+    "🏠 This folder's history is still shallow — past hints may stay quiet; scouting delivers value first."
    ],
    [
-    " (tests 폴더가 안 보여서 지도의 '확인할 테스트' 칸은 비어 나올 수 있어요.)",
-    " (No tests/ folder found, so the map's 'tests to check' section may come back empty.)"
+    " (tests 폴더가 안 보여서 정찰 결과의 '확인할 테스트' 칸은 비어 나올 수 있어요.)",
+    " (No tests/ folder found, so the scout result's 'tests to check' section may come back empty.)"
    ],
    [
-    "⚡ 실질 효과는 '정찰 실행'에서 나와요 — 한 번도 안 돌리면 지도·일지·교범은 비어 있습니다.",
-    "⚡ Real value comes from recon actually running — if it never runs, maps/journal/manual stay empty."
+    "⚡ 실질 효과는 '정찰 실행'에서 나와요 — 한 번도 안 돌리면 정찰 결과·일지·교범은 비어 있습니다.",
+    "⚡ Real value comes from recon actually running — if it never runs, scout results/journal/manual stay empty."
    ],
    [
     "📖 정찰 구조 자세히 보기 (새탭)",
@@ -5424,28 +5452,28 @@
     "Change sensing ⚙ auto · no AI calls — files you're editing + hints that used to change with them"
    ],
    [
-    "지금: 지도 생성 중… (",
+    "지금: 정찰 중… (",
     null
    ],
    [
     " — 끝나면 아래 게시판에 도착)",
-    "Now: generating a map… ("
+    "Now: scouting… ("
    ],
    [
     "지금: 계산 대기 — 3트랙 저장 직후 자동 시작돼요.",
     "Now: pending — starts right after saving 3-track."
    ],
    [
-    "지금: 이 폴더엔 변경 기록(버전 관리)이 없어요 — '같이 바뀌던 파일' 힌트는 계산 불가 · 지도는 최근 수정 파일 기준으로 직접 실행할 때 생성돼요(변경 기록이 없어 자동 정찰은 돌지 않아요).",
-    "Now: this folder has no change history (version control) — 'changed-together' hints can't be computed · maps are generated from recent edits when you run one directly (no automatic scout without change history)."
+    "지금: 이 폴더엔 변경 기록(버전 관리)이 없어요 — '같이 바뀌던 파일' 힌트는 계산 불가 · 정찰은 최근 수정 파일 기준으로 직접 실행할 때 돌아요(변경 기록이 없어 자동 정찰은 돌지 않아요).",
+    "Now: this folder has no change history (version control) — 'changed-together' hints can't be computed · scouting runs from recent edits when you run it directly (no automatic scout without change history)."
    ],
    [
     "지금: 변경 기록을 읽지 못했어요 — 잠시 후 자동 재시도돼요.",
     "Now: couldn't read the change history — retries shortly."
    ],
    [
-    "지금: 대기 — 작업트리에 변경이 없어요. 파일이 바뀌면 변경 감지가 자동으로 후보를 찾고, 지도는 직접 실행하거나, 코드·설정 파일이 바뀐 턴에 하네스가 자동으로 만들어요.",
-    "Now: idle — no working-tree changes. Change sensing finds candidates automatically once files change; maps are made when you run one directly, or automatically by the harness on a turn that changes code/config files."
+    "지금: 대기 — 작업트리에 변경이 없어요. 파일이 바뀌면 변경 감지가 자동으로 후보를 찾고, 정찰은 직접 실행하거나, 코드·설정 파일이 바뀐 턴에 하네스가 자동으로 돌려요.",
+    "Now: idle — no working-tree changes. Change sensing finds candidates automatically once files change; scouting runs when you run it directly, or automatically by the harness on a turn that changes code/config files."
    ],
    [
     "● 변경 감지 동작 중",
@@ -5464,15 +5492,15 @@
     "candidates"
    ],
    [
-    "지도는 직접 실행 또는 하네스 자동 실행 대기",
-    "maps await a direct run or the harness's automatic run"
+    "정찰은 직접 실행 또는 하네스 자동 실행 대기",
+    "scouting awaits a direct run or the harness's automatic run"
    ],
    [
     "자세히 — 후보 목록·키 안내·한계",
     "Details — candidates · key note · limits"
    ],
    [
-    "ⓘ 키 없이도 변경 감지 + 지도 생성까지 가능해요(지도는 ",
+    "ⓘ 키 없이도 변경 감지 + 정찰까지 가능해요(정찰은 ",
     null
    ],
    [
@@ -5484,8 +5512,8 @@
     null
    ],
    [
-    ") — DeepSeek API 키는 탐색 담당·의미 보강 담당에서 DeepSeek 을 고를 수 있게 할 뿐이에요(⚙️ 설정 탭).",
-    "ⓘ Without any key you get change sensing plus map generation (maps by "
+    ") — DeepSeek API 키는 정찰 담당·의미 보강 담당에서 DeepSeek 을 고를 수 있게 할 뿐이에요(⚙️ 설정 탭).",
+    "ⓘ Without any key you get change sensing plus scouting (scouting by "
    ],
    [
     "계산 대기 — 3트랙 저장 후 자동 갱신됩니다.",
@@ -5528,36 +5556,36 @@
     "×"
    ],
    [
-    "⚠ 이 장부가 못 보는 것: 처음 생기는 결합·실행해봐야 아는 동작·의미적 연쇄 — 후보가 없다고 영향이 없는 게 아니에요. (이 힌트 자체는 관찰 전용: 막지 않음 — 막는 건 플랜 게이트뿐[영향지도 칸 참조] · 전부 로컬 git, 외부 전송 없음)",
-    "⚠ What this ledger cannot see: first-time couplings, behaviors only running reveals, semantic chains — no candidates ≠ no impact. (These hints are advisory: they block nothing — only the plan gate blocks [see the impact-map section] · all local git, nothing sent anywhere)"
+    "⚠ 이 장부가 못 보는 것: 처음 생기는 결합·실행해봐야 아는 동작·의미적 연쇄 — 후보가 없다고 영향이 없는 게 아니에요. (이 힌트 자체는 관찰 전용: 막지 않음 — 막는 건 플랜 게이트뿐[정찰 결과 칸 참조] · 전부 로컬 git, 외부 전송 없음)",
+    "⚠ What this ledger cannot see: first-time couplings, behaviors only running reveals, semantic chains — no candidates ≠ no impact. (These hints are advisory: they block nothing — only the plan gate blocks [see the scout results section] · all local git, nothing sent anywhere)"
    ],
    [
-    "영향지도(정찰 보고) ⚡ AI 호출 — 정찰 AI가 보낸 최근 지도",
-    "Impact maps (recon reports) ⚡ AI call — recent maps from the scout AI"
+    "정찰 결과 — 최근 30장 ⚡ AI 호출 — 정찰 AI가 보낸 최근 결과",
+    "Scout results — last 30 ⚡ AI call — recent results from the scout AI"
    ],
    [
-    "ⓘ 영향지도가 뭐예요?",
-    "ⓘ What is an impact map?"
+    "ⓘ 정찰 결과가 뭐예요?",
+    "ⓘ What is a scout result?"
    ],
    [
-    "ⓘ 영향지도 = 지금 바꾸는 것이 어디까지 영향을 주는지 탐색 AI가 정리한 확인 목록(직접·간접 영향 후보, 확인할 테스트, 범위 밖으로 봐도 되는 것). 생성되면 이 게시판에 도착해요.",
-    "ⓘ Impact map = a checklist from the scout AI of how far your current change reaches (direct/indirect impact candidates, tests to check, safely out-of-scope). New maps land on this board."
+    "ⓘ 정찰 결과 = 지금 바꾸는 것이 어디까지 영향을 주는지 정찰 AI가 정리한 확인 목록(직접·간접 영향 후보, 확인할 테스트, 범위 밖으로 봐도 되는 것). 생성되면 이 게시판에 도착해요.",
+    "ⓘ Scout result = a checklist from the scout AI of how far your current change reaches (direct/indirect impact candidates, tests to check, safely out-of-scope). New maps land on this board."
    ],
    [
-    "🚧 플랜 게이트: 켜짐(직접 설정) — 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청해요(세션당 2회까지·이후 통과) · 끄기: ",
+    "🚧 플랜 게이트: 켜짐(직접 설정) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과) · 끄기: ",
     null
    ],
    [
     " <이 폴더> off",
-    "🚧 Plan gate: on (set by you) — if the map is missing/stale, a map is requested before plan confirmation (up to 2×/session, then passes) · turn off: "
+    "🚧 Plan gate: on (set by you) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes) · turn off: "
    ],
    [
-    "🚧 플랜 게이트: 켜짐(3트랙 기본) — 지도가 없거나 낡으면 플랜 확정 전에 먼저 지도를 요청해요(세션당 2회까지·이후 통과 · 안내에는 이 프로젝트의 관찰 신호가 함께 실림) · 끄기: ",
+    "🚧 플랜 게이트: 켜짐(3트랙 기본) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과 · 안내에는 이 프로젝트의 관찰 신호가 함께 실림) · 끄기: ",
     null
    ],
    [
     " <이 폴더> off",
-    "🚧 Plan gate: on (3-track default) — if the map is missing/stale, a map is requested before plan confirmation (up to 2×/session, then passes · the notice carries this project's observation signal) · turn off: "
+    "🚧 Plan gate: on (3-track default) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes · the notice carries this project's observation signal) · turn off: "
    ],
    [
     "플랜 게이트: 꺼짐(직접 끄심) — 켜기: ",
@@ -5668,15 +5696,15 @@
     null
    ],
    [
-    "AI 정찰 보고서(영향지도)가 아직 없어요 — 변경 기록이 없는 폴더는 '최근 수정 파일 기준'(전후 비교 없음)으로 지도를 만들어요. 생성은 터미널에서: ",
+    "AI 정찰 결과가 아직 없어요 — 변경 기록이 없는 폴더는 '최근 수정 파일 기준'(전후 비교 없음)으로 정찰해요. 생성은 터미널에서: ",
     null
    ],
    [
     " <이 폴더 경로>. 생성되면 몇 초 뒤 여기 자동으로 떠요.",
-    "No AI recon report (impact map) yet — folders without change history build maps from recently modified files (no before/after diff). Generate from a terminal: "
+    "No AI scout result yet — folders without change history are scouted from recently modified files (no before/after diff). Generate from a terminal: "
    ],
    [
-    "AI 정찰 보고서(영향지도)가 아직 없어요 — 생성은 터미널에서: ",
+    "AI 정찰 결과가 아직 없어요 — 생성은 터미널에서: ",
     null
    ],
    [
@@ -5689,14 +5717,14 @@
    ],
    [
     "). 마켓 설치본에도 이 실행 파일이 함께 들어 있어요. 생성되면 몇 초 뒤 여기 자동으로 떠요.",
-    "No AI recon report (impact map) yet — generate from a terminal: "
+    "No AI scout result yet — generate from a terminal: "
    ],
    [
-    "⏳ 최신 지도 이후 변경 신호 ",
+    "⏳ 최신 정찰 결과 이후 변경 신호 ",
     null
    ],
    [
-    "건(파일 변경·새 커밋·작업트리) — 지도가 지금 상태보다 낡았을 수 있어요(재생성은 아래 명령 그대로).",
+    "건(파일 변경·새 커밋·작업트리) — 정찰 결과가 지금 상태보다 낡았을 수 있어요(다시 만들기는 아래 명령 그대로).",
     "⏳ "
    ],
    [
@@ -5712,7 +5740,7 @@
     " tokens"
    ],
    [
-    "최신 지도 펼쳐보기 (",
+    "최신 결과 펼쳐보기 (",
     null
    ],
    [
@@ -5720,16 +5748,16 @@
     "\\\\n… (truncated — full text in the bridge home scouts folder)"
    ],
    [
-    "ⓘ 이 게시판은 열람 전용(보는 것만으로는 아무것도 전송 안 됨) — 지도 생성·전송은 정찰이 실행될 때만: 당신이 직접, 또는 코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴에 하네스가(검증 요청 직전이나 턴 끝 · 고르신 정찰 담당으로). 대형·장기 프로젝트를 위해 프로젝트별 최근 30장을 보관.",
-    "ⓘ Read-only board (viewing sends nothing) — maps are generated/sent only when a scout runs: by you directly, or by the harness on a turn that changes code/config files while the scout result is not current (right before verification or at turn end · with the scout you picked). The latest 30 are kept per project for large, long-running work."
+    "ⓘ 이 게시판은 열람 전용(보는 것만으로는 아무것도 전송 안 됨) — 정찰 결과 생성·전송은 정찰이 실행될 때만: 당신이 직접, 또는 코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴에 하네스가(검증 요청 직전이나 턴 끝 · 고르신 정찰 담당으로). 대형·장기 프로젝트를 위해 프로젝트별 최근 30장을 보관.",
+    "ⓘ Read-only board (viewing sends nothing) — scout results are generated/sent only when a scout runs: by you directly, or by the harness on a turn that changes code/config files while the scout result is not current (right before verification or at turn end · with the scout you picked). The latest 30 are kept per project for large, long-running work."
    ],
    [
     "관찰 일지(자동 기억) ⚙ 추가 LLM 없음 — 개입은 선택",
     "Field journal (auto memory) ⚙ no extra LLM — intervention optional"
    ],
    [
-    "영향지도의 발견은 자동으로 쌓입니다. 검증자가 일지의 결합을 명시적으로 골라 정확한 근거 파일까지 다룬 강한 확인은 1회, 결합을 고르지 않은 공동 인용은 서로 다른 검증 2회가 모이면 '검증됨'으로 승격되어 다음 정찰 자료에 우선 동봉됩니다. 반박되면 스스로 강등됩니다 — 코드나 프로젝트 지도에 자동 적용됐다는 뜻은 아닙니다. 클릭 없이 굴러가며, 직접 맞음/틀림을 아는 경우의 확인·정정과 고정·차단·교범 기록만 선택 개입입니다.",
-    "Impact-map findings accumulate automatically. One strong confirmation—where the verifier explicitly selects a journal coupling and handles its exact evidence paths—or two separate incidental co-citations promote it to 'verified' and prioritize it in future scout packages. A dispute demotes it. This does not mean code or Project Map was automatically changed. It runs without clicks; confirm/correct, pin/ban, and manual export are optional exceptions when you know better."
+    "정찰 결과의 발견은 자동으로 쌓입니다. 검증자가 일지의 결합을 명시적으로 골라 정확한 근거 파일까지 다룬 강한 확인은 1회, 결합을 고르지 않은 공동 인용은 서로 다른 검증 2회가 모이면 '검증됨'으로 승격되어 다음 정찰 자료에 우선 동봉됩니다. 반박되면 스스로 강등됩니다 — 코드나 프로젝트 지도에 자동 적용됐다는 뜻은 아닙니다. 클릭 없이 굴러가며, 직접 맞음/틀림을 아는 경우의 확인·정정과 고정·차단·교범 기록만 선택 개입입니다.",
+    "Scout-result findings accumulate automatically. One strong confirmation—where the verifier explicitly selects a journal coupling and handles its exact evidence paths—or two separate incidental co-citations promote it to 'verified' and prioritize it in future scout packages. A dispute demotes it. This does not mean code or Project Map was automatically changed. It runs without clicks; confirm/correct, pin/ban, and manual export are optional exceptions when you know better."
    ],
    [
     "⚠ 계약에 지정된 정찰 대상 폴더를 찾을 수 없어 이 폴더 기준으로 동작 중 — ",
@@ -5752,8 +5780,8 @@
     null
    ],
    [
-    "정찰 대상: (미지정 — 이 폴더 기준) 실제 개발이 다른 폴더에서 이뤄지면 지도·일지가 그걸 못 봅니다. 어긋남이 감지되면 아래에 설정 카드가 떠요.",
-    "Scout target: (not set — this folder) If development actually happens in another folder, maps & journal won't see it. A setup card appears below when a mismatch is detected."
+    "정찰 대상: (미지정 — 이 폴더 기준) 실제 개발이 다른 폴더에서 이뤄지면 정찰·일지가 그걸 못 봅니다. 어긋남이 감지되면 아래에 설정 카드가 떠요.",
+    "Scout target: (not set — this folder) If development actually happens in another folder, scouting & journal won't see it. A setup card appears below when a mismatch is detected."
    ],
    [
     "ⓘ 이 일지는 '정찰 대상' 서랍입니다 — 이전(이 폴더) 서랍에 ",
@@ -5960,16 +5988,16 @@
     "📕 What is the 'field manual'? — only stamped knowledge becomes a doc"
    ],
    [
-    "차이점: 일지=이 PC 전용·자동으로 변함 / 교범=저장소와 함께 이동(팀원·다른 PC 공유)·당신이 지우기 전엔 안 변함. 정찰 AI는 다음 지도를 그릴 때 교범을 '확정 사실'로 참고해요.",
-    "Difference: journal = this PC only, changes automatically / manual = travels with the repo (teammates, other PCs), never changes unless you edit it. The scout AI treats the manual as settled facts when drawing the next map."
+    "차이점: 일지=이 PC 전용·자동으로 변함 / 교범=저장소와 함께 이동(팀원·다른 PC 공유)·당신이 지우기 전엔 안 변함. 정찰 AI는 다음 정찰 때 교범을 '확정 사실'로 참고해요.",
+    "Difference: journal = this PC only, changes automatically / manual = travels with the repo (teammates, other PCs), never changes unless you edit it. The scout AI treats the manual as settled facts on the next scout run."
    ],
    [
     "자동 주입 아니에요: 버튼을 누른 그 항목만, 누른 그 순간 1회 기록됩니다 — 뭔가가 계속 무단으로 쌓이지 않아요. 안 써도 나머지 단계는 그대로 동작합니다.",
     "Not auto-injection: only the entry you click, once, at that moment — nothing keeps piling up on its own. Skip it entirely and everything else still works."
    ],
    [
-    "장부가 비어 있어요 — 정찰 지도가 '기억할 결합'(⑥)을 제안하면 자동으로 쌓입니다.",
-    "The ledger is empty — it fills automatically when scout maps propose section-⑥ couplings."
+    "장부가 비어 있어요 — 정찰 결과가 '기억할 결합'(⑥)을 제안하면 자동으로 쌓입니다.",
+    "The ledger is empty — it fills automatically when scout results propose section-⑥ couplings."
    ],
    [
     "추정",
@@ -6236,7 +6264,7 @@
     " · model: "
    ],
    [
-    "등록된 키 없음 — 탐색 담당·의미 보강 담당에서 DeepSeek 을 고를 수 없을 뿐이에요. ",
+    "등록된 키 없음 — 정찰 담당·의미 보강 담당에서 DeepSeek 을 고를 수 없을 뿐이에요. ",
     null
    ],
    [
@@ -6316,12 +6344,12 @@
     "· (defaults)"
    ],
    [
-    "3트랙 켜짐 → 지도 그릴 때 적용(검증 모드와 무관)",
-    "3-track on → applied when maps are drawn (independent of verify mode)"
+    "3트랙 켜짐 → 정찰할 때 적용(검증 모드와 무관)",
+    "3-track on → applied when scouting (independent of verify mode)"
    ],
    [
-    "· (수정됨 — 이후 지도는 실측과 비교 불가 표시)",
-    "· (modified — later maps marked incomparable to the measurement)"
+    "· (수정됨 — 이후 정찰 결과는 실측과 비교 불가 표시)",
+    "· (modified — later scout results marked incomparable to the measurement)"
    ],
    [
     "· (기본값)",
@@ -6880,12 +6908,12 @@
     "The map cannot be read"
    ],
    [
-    "지도 담당 줄에서 상태와 다시 시도를 봐요",
-    "see the status and retry under Map roles"
+    "프로젝트 지도 담당 칸에서 상태와 다시 시도를 봐요",
+    "see the status and retry under Project map roles"
    ],
    [
-    "지도 담당 ›",
-    "Map roles ›"
+    "프로젝트 지도 담당 ›",
+    "Project map roles ›"
    ],
    [
     "프로젝트 지도",
@@ -6932,11 +6960,11 @@
     "Create now"
    ],
    [
-    "탐색 담당",
+    "정찰 담당",
     "Scout"
    ],
    [
-    "탐색 담당",
+    "정찰 담당",
     "Scout"
    ],
    [
@@ -6960,11 +6988,11 @@
     "Add key ›"
    ],
    [
-    "지도 담당 ›",
-    "Map roles ›"
+    "정찰 담당 ›",
+    "Scout ›"
    ],
    [
-    "탐색 담당",
+    "정찰 담당",
     "Scout"
    ],
    [
@@ -6972,11 +7000,11 @@
     null
    ],
    [
-    "지도 담당 ›",
-    "Map roles ›"
+    "정찰 담당 ›",
+    "Scout ›"
    ],
    [
-    "탐색 담당",
+    "정찰 담당",
     "Scout"
    ],
    [
@@ -7024,8 +7052,8 @@
     "agree and the map follows the code automatically"
    ],
    [
-    "지도 담당 ›",
-    "Map roles ›"
+    "프로젝트 지도 담당 ›",
+    "Project map roles ›"
    ],
    [
     "준비 끝 ✓",
@@ -7120,8 +7148,8 @@
     "Looks narrowly and quickly at the stated requirements and direct impact. Out-of-scope risk may remain."
    ],
    [
-    "구현·검증에 정찰을 더해 영향 지도를 만들어요. 운용 방식과 상관없이 같은 값이에요.",
-    "Adds recon to implement·verify and builds an impact map. Same value in both modes."
+    "구현·검증에 정찰을 더해 이번 변경이 영향을 줄 곳을 찾아요. 운용 방식과 상관없이 같은 값이에요.",
+    "Adds recon to implement·verify to find where this change has impact. Same value in both modes."
    ],
    [
     "구현과 검증만 돌아요. 프로젝트 지도는 쓰지 않아요. 운용 방식과 상관없이 같은 값이에요.",
@@ -8148,7 +8176,7 @@
     null
    ],
    [
-    " 시작)",
+    " 시작",
     " · map preparation is running (started "
    ],
    [
@@ -8522,6 +8550,154 @@
    [
     "의미 보강 · 자동 보강 다시 시도",
     "enrichment · auto-enrich retry"
+   ],
+   [
+    "건",
+    null
+   ],
+   [
+    "분",
+    null
+   ],
+   [
+    "초",
+    null
+   ],
+   [
+    "초",
+    null
+   ],
+   [
+    "번",
+    null
+   ],
+   [
+    "평균 ",
+    null
+   ],
+   [
+    "표본 부족(",
+    null
+   ],
+   [
+    "번)",
+    "too few samples ("
+   ],
+   [
+    " · 불확실 ",
+    null
+   ],
+   [
+    "짚은 파일 ",
+    null
+   ],
+   [
+    "개 중 ",
+    null
+   ],
+   [
+    "개 중 ",
+    null
+   ],
+   [
+    "개",
+    null
+   ],
+   [
+    "개",
+    null
+   ],
+   [
+    "개 · 밖 ",
+    null
+   ],
+   [
+    " · 안 ",
+    null
+   ],
+   [
+    " · 확인 불가 ",
+    null
+   ],
+   [
+    " · 확인 불가 ",
+    null
+   ],
+   [
+    " · 판정 대기 ",
+    null
+   ],
+   [
+    "번",
+    " · awaiting "
+   ],
+   [
+    "지적 ",
+    null
+   ],
+   [
+    "건 중 ",
+    null
+   ],
+   [
+    "개 중 이어진 것 ",
+    null
+   ],
+   [
+    " 지난 기록 포함(커밋 기준).",
+    " Includes past records (commit-based)."
+   ],
+   [
+    "짚은 파일 없음",
+    "no pointed files"
+   ],
+   [
+    "고침 판정이 끝난 표본 없음",
+    "no samples judged yet"
+   ],
+   [
+    "정찰 뒤 구간에 시작한 검증의 파일 지적 없음",
+    "no file findings from verifications started after a scout"
+   ],
+   [
+    "셀 수 있는 파일 없음",
+    "nothing countable"
+   ],
+   [
+    "이미 아는 연결 밖을 짚은 파일 없음",
+    "no pointed files outside known links"
+   ],
+   [
+    "대화 훅",
+    "chat hook"
+   ],
+   [
+    "확장 창",
+    "extension window"
+   ],
+   [
+    " · 하네스가 깨움 — ",
+    null
+   ],
+   [
+    " · 단추로 다시 시도",
+    " · retried from the button"
+   ],
+   [
+    " · 직접 실행",
+    " · run directly"
+   ],
+   [
+    " · 기다림 뒤 하네스가 지도 준비를 깨웠어요(",
+    null
+   ],
+   [
+    " · 기다림 뒤 지도 준비를 단추로 다시 시도했어요(",
+    null
+   ],
+   [
+    " · 기다림 뒤 지도 준비를 직접 실행했어요(",
+    null
    ]
   ]
  }

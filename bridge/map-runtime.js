@@ -458,7 +458,8 @@ function runCli(repoArg, cmdArg, extraArgs, opts) {
     // 명시 실행 자체가 동의(1-23) — 영속 표식 기록으로 이후 자동 경로도 열린다.
     const MB = require(path.join(__dirname, "map-bootstrap.js"));
     MB.grantConsent(repo, "manual-cli");
-    const code = MB.runChild(repo, true);
+    // [AUTO-LIVENESS §8-0 C-5] 시작 주체 — 대시보드 '지도 준비 다시 시도' 단추가 띄운 실행이면 환경 표시(CODEX_PEEK_BOOTSTRAP_BY=button) · 아니면 직접 실행
+    const code = MB.runChild(repo, true, process.env.CODEX_PEEK_BOOTSTRAP_BY === "button" ? "button" : "cli");
     const st = MB.bootstrapStatusFor(repo);
     console.log(tB("bootstrap 결과: ", "bootstrap result: ") + st.state + (st.rs && st.rs.error ? " — " + st.rs.error : ""));
     if (code === 3) {

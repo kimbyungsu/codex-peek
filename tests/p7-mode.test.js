@@ -232,7 +232,7 @@ console.log("[6] UI·배선 소스 계약 — 별개 축·조용한 전환 금�
 const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
 ok(/mapModeRow/.test(ext) && /setMapMode/.test(ext) && /runMapProbe/.test(ext), "모드 행·저장·준비 점검 배선");
 ok(ext.includes('MAP_MODES_EXT = ["self", "economy", "precision", "auto"]'), "확장 화이트리스트=contract-lib MAP_MODES 동일");
-ok(ext.includes("의미 보강 담당(프로젝트 지도) — 영향지도 탐색 담당과 별개") && ext.includes("separate from the impact-map scout"), "별개 축 라벨 ko/en(1-26 부기 — scoutArm과 통합 금지)");
+ok(ext.includes("의미 보강 담당(프로젝트 지도) — 정찰 담당과 별개") && ext.includes("Semantic-enrichment provider (Project Map) — separate from the scout"), "별개 축 라벨 ko/en(1-26 부기 — scoutArm과 통합 금지)");
 ok(ext.includes("자동 보강 실행 담당") && ext.includes("runs automatic enrichment") && !ext.includes("routing applies from P8"), "실적용 문구(P8 증분 4 — 구 'P8부터' 배지 ko/en 모두 제거·발동 배선 완료)");
 // 계약 개정(2026-08-04 확인 검증 blocker): auto만 비활성이라 '고르면 그 자리에서 점검' 흐름에 도달할
 // 수 없었다(경제형·정밀형은 미준비여도 선택 가능) → 셋을 같은 규칙으로 통일. autoReady=AND 판정 자체는

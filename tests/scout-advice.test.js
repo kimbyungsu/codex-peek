@@ -139,8 +139,8 @@ ok(/runScout\(repo, "self"/.test(selfSrc) && /runScout\(repo, "deepseek"/.test(d
 console.log("[확장·훅 배선] 상태바 생성중 라벨·카드 반영·훅 주입(소스 계약)");
 const ext = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
 ok(/readScoutLive/.test(ext) && /SCOUT_LIVE_TTL_MS = 10 \* 60 \* 1000/.test(ext) && /러너 자체 타임아웃/.test(ext), "생성중 판독 + TTL(러너 상한에서 유도 — 맹목 상수 아님 주석)");
-ok(/지도 생성중… \(/.test(ext) && /generating map… \(/.test(ext) && /탐색중", "scouting"/.test(ext), "상태바: 생성 도는 동안만 '탐색중' 라벨(평시 아이콘만 — 거짓 신호 방지) 양언어");
-ok(/지금: 지도 생성 중…/.test(ext) && /Now: generating a map…/.test(ext), "카드 '지금:' 줄에도 생성중 최우선 반영");
+ok(/정찰 중… \(/.test(ext) && /scouting… \(/.test(ext) && /정찰 중", "scouting"/.test(ext) && !/tE\("탐색중"/.test(ext), "상태바: 생성 도는 동안만 '탐색중' 라벨(평시 아이콘만 — 거짓 신호 방지) 양언어");
+ok(/지금: 정찰 중…/.test(ext) && /Now: scouting…/.test(ext), "카드 '지금:' 줄에도 생성중 최우선 반영");
 const inj = fs.readFileSync(path.join(__dirname, "..", "bridge", "contract-inject.js"), "utf8");
 ok(/buildScoutDirective\(ws, c\)/.test(inj) && /scout-auto\.js"\)\.markTurnStart\(ws/.test(inj), "훅이 자동 안내를 주입(계약 재사용) + 턴 시작 지문 기록(§5-1)");
 const privacy = fs.readFileSync(path.join(__dirname, "..", "PRIVACY.md"), "utf8");

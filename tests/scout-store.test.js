@@ -58,8 +58,8 @@ console.log("[확장 배선] 게시판·상태바 줄(양언어)·읽기 전용 
 const ext = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
 ok(/const scoutMaps = readScoutMaps\(ws\)/.test(ext) && /^\s*scoutMaps,/m.test(ext), "상태 payload에 게시판 데이터(3트랙에서만 — 낡음 계산과 공유)");
 ok(/scoutMode !== "on"\) return null; \/\/ 2트랙 — 게시판/.test(ext), "2트랙이면 게시판 계산 자체를 안 함(무회귀)");
-ok(/영향지도\(정찰 보고\) ⚡ AI 호출/.test(ext) && /Impact maps \(recon reports\) ⚡ AI call/.test(ext), "게시판 카드 양언어(정찰 보고·AI 배지 — 번호는 접힘 요약·가이드에만)");
-ok(/AI 정찰 보고서\(영향지도\)가 아직 없어요/.test(ext) && /No AI recon report \(impact map\) yet/.test(ext) && /변경 기록이 없는 폴더는 '최근 수정 파일 기준'/.test(ext), "빈 게시판·비-git 정직 안내(양언어 — '없음'의 대상 명명·사람 언어)");
+ok(/정찰 결과 — 최근 30장 ⚡ AI 호출/.test(ext) && /Scout results — last 30 ⚡ AI call/.test(ext), "게시판 카드 양언어(정찰 보고·AI 배지 — 번호는 접힘 요약·가이드에만)");
+ok(/AI 정찰 결과가 아직 없어요/.test(ext) && /No AI scout result yet/.test(ext) && /변경 기록이 없는 폴더는 '최근 수정 파일 기준'/.test(ext), "빈 게시판·비-git 정직 안내(양언어 — '없음'의 대상 명명·사람 언어)");
 ok(/정찰\(3트랙\): /.test(ext) && /recon \(3-track\): /.test(ext) && !/탐색\(3트랙\): /.test(ext), "상태바 툴팁 정찰 줄 양언어(live·평시 접두 통일 — 옛 접두 잔재 없음)");
 ok(/scout: scoutSb \|\| null/.test(ext), "탐색 상태가 상태바 갱신 키에 포함(낡은 지도 수 잔존 방지)");
 ok(!/scoutMaps[^\n]*\.text[^\n]*innerHTML|innerHTML[^\n]*scoutMaps/.test(ext), "지도 본문은 textContent로만(HTML 주입 없음)");
@@ -86,20 +86,20 @@ ok(/basis: pkg\.basisNote/.test(provSrc) && /seedFiles: pkg\.seeds/.test(provSrc
 
 console.log("[한눈에 보기·복원] 탐색 둘째 줄(검증과 별개 축) + 히어로 카드 + 리로드 복원 탭 되살리기(소스 계약)");
 ok(/id="scoutFlow" style="display:none/.test(ext) && /id="heroScout" style="display:none"/.test(ext), "탐색 줄·히어로 카드는 기본 숨김(2트랙=기존 모습 그대로)");
-ok(/증거 봉투 꾸림", "packs evidence"/.test(ext) && /지도 반환", "returns map"/.test(ext) && /영향지도<br>게시판/.test(ext), "둘째 줄 배선=Claude→탐색자→게시판(검증 후 탐색으로 오독되던 일렬 제거 — 사용자 지적 반영)");
+ok(/증거 봉투 꾸림", "packs evidence"/.test(ext) && /결과 반환", "returns result"/.test(ext) && /정찰 결과<br>게시판/.test(ext), "둘째 줄 배선=Claude→탐색자→게시판(검증 후 탐색으로 오독되던 일렬 제거 — 사용자 지적 반영)");
 ok(!/Codex<small>\$\{t\("검증", "verify"\)\}<\/small>\s*<\/div>\s*<div class="farrow off" id="faScout"/.test(ext), "Codex 뒤 일렬 탐색자 배선이 남아있지 않음");
-ok(/"정찰자", "Scout"/.test(ext) && /"영향지도 ⚡LLM", "impact map ⚡LLM"/.test(ext) && /켜짐 · 지도는 직접\/하네스 자동 실행","on · maps run directly or automatically by the harness"/.test(ext), "정찰자 표기 양언어(LLM 배지) + 실행 경로 정직 표기(직접/하네스 자동 실행 — '수동만' 거짓 제거 · 2026-11-09 §5-5 실행 주체=하네스)");
+ok(/"정찰자", "Scout"/.test(ext) && /"정찰 결과 ⚡LLM", "scout result ⚡LLM"/.test(ext) && /켜짐 · 정찰은 직접\/하네스 자동 실행","on · scouting runs directly or automatically by the harness"/.test(ext), "정찰자 표기 양언어(LLM 배지) + 실행 경로 정직 표기(직접/하네스 자동 실행 — '수동만' 거짓 제거 · 2026-11-09 §5-5 실행 주체=하네스)");
 ok(/shownSM===appSM/.test(ext) && /appSM==="on"/.test(ext), "탐색 토글이 지도 렌더 가드에 포함(저장 반영 시 갱신)");
-ok(/const staleParts = computeScoutMapStaleParts\(ws, scope, scoutMaps\);/.test(ext) && /scoutMapStale: staleParts \? staleParts\.total : null,/.test(ext) &&/최신 지도 이후 변경 신호 /.test(ext) && /change signal\(s\) since the latest map/.test(ext), "낡은 지도 배지(신선도) — 계산+게시판 표기 양언어");
+ok(/const staleParts = computeScoutMapStaleParts\(ws, scope, scoutMaps\);/.test(ext) && /scoutMapStale: staleParts \? staleParts\.total : null,/.test(ext) &&/최신 정찰 결과 이후 변경 신호 /.test(ext) && /change signal\(s\) since the latest scout result/.test(ext), "낡은 지도 배지(신선도) — 계산+게시판 표기 양언어");
 ok(/키 없이도 변경 감지/.test(ext) && /별도 과금 없음/.test(ext) && !/무료 self/.test(ext) && !/free self/.test(ext) && !/기초 탐색/.test(ext) && !/basic scouting/.test(ext), "무키 문구 — '무료' 단독·'기초 탐색' 잔재 0(별도 과금 없음·쓰던 Claude 사용량 범위로 정직화)");
 
 console.log("[탐색 가시성] 상태 요약 줄·세그먼트 연결 표시·상태바 신호(침묵을 상태로 번역 — 사용자 지적)");
 ok(/checkedAt: string; logCount: number/.test(ext) && /변경 감지 동작 중/.test(ext) && /change sensing active/.test(ext) && /마지막 확인/.test(ext) && /last check/.test(ext), "탐색 상태 요약 — 상태 칩+수치 칩 양언어(2026-07-20 문장 나열→칩 구조 개정·'채굴' 용어 제거 유지)");
 ok(/지금: 이 폴더엔 변경 기록\(버전 관리\)이 없어요 — '같이 바뀌던 파일' 힌트는 계산 불가/.test(ext) && /지금: 대기 — 작업트리에 변경이 없어요/.test(ext), "대기 상태도 사유와 다음 행동을 명시(비-git=사람 언어로·변경 없음)");
-ok(/최근 수정 파일 기준으로 직접 실행할 때 생성돼요\(변경 기록이 없어 자동 정찰은 돌지 않아요\)/.test(ext) && /from recent edits/.test(ext) && !/무이력 모드\(수동\)/.test(ext) && !/historyless mode \(manual\)/.test(ext), "게시판·상태바·연결 줄 — '비-git=지도 불가'도 '수동만'도 말하지 않음(직접/자동 지시·사람 언어)");
+ok(/최근 수정 파일 기준으로 직접 실행할 때 돌아요\(변경 기록이 없어 자동 정찰은 돌지 않아요\)/.test(ext) && /from recent edits/.test(ext) && !/무이력 모드\(수동\)/.test(ext) && !/historyless mode \(manual\)/.test(ext), "게시판·상태바·연결 줄 — '비-git=지도 불가'도 '수동만'도 말하지 않음(직접/자동 지시·사람 언어)");
 ok(/id="scoutApiLine"/.test(ext) && /x\.arm==="deepseek"/.test(ext) && /마지막 통신 /.test(ext) && /last call /.test(ext) && /DeepSeek 키 등록됨/.test(ext) && /DeepSeek key registered/.test(ext), "세그먼트 아래 DeepSeek 연결 상태 — 배지+메타 칩 구조(2026-07-20 개정)·키 상태+마지막 통신 증거(deepseek 팔만 필터)");
-ok(/ⓘ 영향지도 = /.test(ext) && /Impact map = a checklist/.test(ext), "'영향지도란?' 설명 양언어(게시판 상단)");
-ok(/\$\(telescope\)/.test(ext) && /변경 감지 동작 중 — 후보 /.test(ext) && /지도 낡음/.test(ext) && /map stale/.test(ext), "상태바: 3트랙 아이콘 신호 + 툴팁에 흐름 요약(변경 감지·지도 수·낡음)");
+ok(/ⓘ 정찰 결과 = /.test(ext) && /Scout result = a checklist/.test(ext), "'정찰 결과란?' 설명 양언어(게시판 상단)");
+ok(/\$\(telescope\)/.test(ext) && /변경 감지 동작 중 — 후보 /.test(ext) && /결과 낡음/.test(ext) && /result stale/.test(ext), "상태바: 3트랙 아이콘 신호 + 툴팁에 흐름 요약(변경 감지·지도 수·낡음)");
 const bridgeSrc = fs.readFileSync(path.join(__dirname, "..", "bridge", "deepseek-bridge.js"), "utf8");
 ok(/잠기는 건 'DeepSeek 비교 팔'뿐/.test(bridgeSrc) && !/LLM 지도 단계만 잠김/.test(bridgeSrc), "CLI 무키 안내도 정정(5번째 지점 — Codex 지적)");
 ok(/registerWebviewPanelSerializer\("codexBridge"/.test(ext) && /dashboard\.show\(col\)/.test(ext), "리로드 복원 처리 등록 — 복원 탭은 닫고 검증된 새 생성 경로로(입양 폐기, 양 감사 합의 2026-07-10)");

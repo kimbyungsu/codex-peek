@@ -307,6 +307,13 @@ console.log("[5] 정기 처리와 화면 계산 나누기 — 컴파일 산출�
     "const c = globalThis.__perfCO || (globalThis.__perfCO = { mode: null, runCode: 0, stayLegacy: false, pending: false, ledger: 'absent', assess: 0, run: 0, ack: 0 });",
     "module.exports = Object.assign({}, real, { approvedViewFor: (repo) => (c.mode === null ? real.approvedViewFor(repo) : c.mode === 'v2' ? { source: 'v2', approved: [], totalItems: 0 } : { source: 'legacy', approved: [{ text: 'old' }], totalItems: 1 }) });",
   ].join("\n"));
+  // [AUTO-LIVENESS §10 묶음 E · 3회차 보완] 정찰 효과 집계 — 화면이 부르는 view 호출 수를 세는 가짜(mode=null 이면 진짜 그대로)
+  fs.renameSync(path.join(T_HOME, "scout-effect.js"), path.join(T_HOME, "scout-effect-real.js"));
+  fs.writeFileSync(path.join(T_HOME, "scout-effect.js"), [
+    "const real = require('./scout-effect-real.js');",
+    "const c = globalThis.__perfSE || (globalThis.__perfSE = { mode: null, n: 0, ret: null, file: '' });",
+    "module.exports = Object.assign({}, real, { view: (t, o) => { c.n++; return c.mode === null ? real.view(t, o) : c.ret; }, ledgerFileFor: (t) => (c.mode === null ? real.ledgerFileFor(t) : c.file) });",
+  ].join("\n"));
   const infos = []; // 확장이 띄운 정보 알림(리로드 고지 포함)
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), "perfup_ws_"));
   fs.writeFileSync(CL.contractFileFor(ws, "ko"), JSON.stringify({ scoutMode: "on" }));
@@ -329,7 +336,7 @@ console.log("[5] 정기 처리와 화면 계산 나누기 — 컴파일 산출�
   let X = null;
   try {
     const file = path.join(ROOT, "out", "extension.js");
-    const src = origRead(file, "utf8") + "\nmodule.exports.__up = runStateUpkeep; module.exports.__cs = computeState; module.exports.__D = Dashboard; module.exports.__lang = loadLangExt; module.exports.__bump = () => { mapLedgerBump++; };\n";
+    const src = origRead(file, "utf8") + "\nmodule.exports.__up = runStateUpkeep; module.exports.__cs = computeState; module.exports.__D = Dashboard; module.exports.__lang = loadLangExt; module.exports.__bump = () => { mapLedgerBump++; }; module.exports.__rse = readScoutEffect;\n";
     const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file));
     m._compile(src, file);
     X = m.exports;
@@ -435,6 +442,23 @@ console.log("[5] 정기 처리와 화면 계산 나누기 — 컴파일 산출�
       else ok(posted.length === p0, tag + "=화면 전송 0");
     }
   }
+  if (X && typeof X.__rse === "function") {
+    // 정찰 효과 상자(화면 계산 안) — 같은 파일 한 번만(규칙 ①) · 못 읽은 결과는 기억하지 않음(3회차 보완)
+    const S = globalThis.__perfSE || (globalThis.__perfSE = { mode: null, n: 0, ret: null, file: "" });
+    const lf = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "perfup_se_")), "ledger.jsonl");
+    fs.writeFileSync(lf, "{}\n");
+    Object.assign(S, { mode: "fake", n: 0, ret: null, file: lf });
+    const a1 = X.__rse(ws), a2 = X.__rse(ws);
+    ok(a1 === null && a2 === null && S.n === 2, "장부 내용을 못 읽어 null 이면 기억하지 않고 다음 화면 계산에서 다시 읽음(view " + S.n + "번 — 반례: 1번·10분 동안 null)");
+    S.ret = { samples: 1 };
+    const a3 = X.__rse(ws), a4 = X.__rse(ws);
+    ok(a3 && a3.samples === 1 && a4 === a3 && S.n === 3, "읽히면 그 집계를 기억 — 장부가 그대로면 다시 세지 않음(view " + S.n + "번)");
+    fs.appendFileSync(lf, "{}\n");
+    S.ret = { samples: 2 };
+    const a5 = X.__rse(ws);
+    ok(a5 && a5.samples === 2 && S.n === 4, "장부가 바뀌면(크기·수정 시각) 다시 셈(view " + S.n + "번)");
+    Object.assign(S, { mode: null });
+  } else ok(false, "정찰 효과 집계 함수를 컴파일 산출물에서 찾지 못함");
   Module._load = origLoad; cp.spawn = origSpawn;
   const ext = origRead(path.join(ROOT, "src", "extension.ts"), "utf8");
   const csBody = ext.slice(ext.indexOf("function computeState("), ext.indexOf("\nfunction ", ext.indexOf("function computeState(") + 20));

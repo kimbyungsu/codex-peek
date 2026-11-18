@@ -75,7 +75,7 @@ console.log("[1] 검증 방식 카드 — 고른 값 설명 · 상한 미리보�
 {
   let s = stage("ko");
   SU.renderSetupV2(D());
-  ok(txt(s.byId.vsVmNote) === "모든 응답에서 보고 전 검증을 받아요." && /좁고 빠르게/.test(txt(s.byId.vsVpNote)) && /영향 지도를 만들어요/.test(txt(s.byId.vsTrackNote)), "고른 값마다 한 줄 설명(모든 턴 · 핵심 · 3트랙)");
+  ok(txt(s.byId.vsVmNote) === "모든 응답에서 보고 전 검증을 받아요." && /좁고 빠르게/.test(txt(s.byId.vsVpNote)) && /이번 변경이 영향을 줄 곳을 찾아요/.test(txt(s.byId.vsTrackNote)), "고른 값마다 한 줄 설명(모든 턴 · 핵심 · 3트랙)");
   ok(txt(s.byId.vsCapNote) === "지금은 한 지시에 5회까지 돌고, 넘으면 더 돌지 않아요." && txt(s.byId.vsCapBadge) === "회차 1/5", "상한 5 설명 · 배지");
   const cells = s.byId.vsCapCells.children;
   ok(cells.length === 5 && txt(cells[4]) === "5회차마지막" && cells[4].children[1].className === "vscl last" && cells[0].children[1].className === "vscl" && txt(cells[0]) === "1회차—" && s.byId.vsCapCells.style.gridTemplateColumns === "repeat(5,minmax(0,1fr))", "미리보기=상한만큼 칸 · 마지막 칸 강조(예시 판정 없음)");

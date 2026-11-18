@@ -15,7 +15,7 @@ ok(/keyedDetails\("map:"\+\(sm\.latest\.ts\|\|"\?"\)/.test(ext), "최신 지도 
 ok(/이 폴더는 변경 기록이 풍부해요/.test(ext) && /기록이 아직 얕아요/.test(ext) && /과거 변경 기록이 없어요/.test(ext) && !/이 프로젝트 성격: /.test(ext), "옛 '성격 프로필'을 환경 안내 1문장으로 재작성(전문용어·괄호 겹침 제거 — 사용자 지적 2)");
 ok(/tests 폴더가 안 보여서/.test(ext) && /hasTestsDir/.test(ext), "테스트 각주 유지 — 사람 말로('안 보여서'·없음 단정 금지)");
 ok(/확정 교범'이 뭐예요\?/.test(ext) && /자동 주입 아니에요/.test(ext) && /팀원·다른 PC 공유/.test(ext), "확정 교범 평문 설명(왜 도장을 찍나·일지와의 차이·자동 주입 아님 — 2026-07-09 지적 5)");
-ok(/AI 정찰 보고서\(영향지도\)가 아직 없어요/.test(ext), "②의 '없음'도 대상 명명(게시판 빈 상태 문구)");
+ok(/AI 정찰 결과가 아직 없어요/.test(ext) && !/AI 정찰 보고서\(영향지도\)/.test(ext), "②의 '없음'도 대상 명명(게시판 빈 상태 문구 · 정찰 탭 '나' 새 이름)");
 ok(/실질 효과는 '정찰 실행'에서 나와요/.test(ext) && /별도 과금 없음/.test(ext), "LLM 필수성 정직 고지 — 1문장 압축(도해 아래 상시 노출)");
 ok(!/addStep=\(color,name,state\)/.test(ext), "옛 단계 행(addStep) 폐기 — 역할은 항상 노출 도해(rflow 노드+실데이터)가 대체");
 ok(!/사람 승인/.test(ext) && !/human approval/.test(ext), "'사람 승인/human approval' 잔재 0 — 세그먼트 힌트 포함 전거(Codex 반례 잠금)");
@@ -27,26 +27,26 @@ ok(!/det\.firstChild\.title=T\("변경 감지\(⚙자동\)/.test(ext), "옛 접�
 
 console.log("[카드 개명] 번호 없는 이름+배지 — 번호 이중 순환 제거(사용자 지적 5·6)");
 ok(/변경 감지 ⚙ 자동·AI 호출 없음 — 지금 고치는 파일/.test(ext) && !/① 변경 감지\(LLM 없음\) — /.test(ext), "카드: '변경 감지'(번호 없음·사람 언어)");
-ok(/영향지도\(정찰 보고\) ⚡ AI 호출 — /.test(ext), "카드: '영향지도(정찰 보고)'(번호 없음)");
+ok(/정찰 결과 — 최근 30장 ⚡ AI 호출 — /.test(ext) && !/영향지도\(정찰 보고\) ⚡/.test(ext), "카드: '정찰 결과 — 최근 30장'(번호 없음 · 목업 1판 3쇄 ⑥ 이름)");
 ok(/관찰 일지\(자동 기억\) ⚙ 추가 LLM 없음 — 개입은 선택/.test(ext), "카드: '관찰 일지'(번호 없음·현 UI 유지·분리)");
 ok(!/아래 ② 카드/.test(ext), "본문 속 번호 참조 잔재 없음(Codex 보완)");
 
 console.log("[상태바 LLM 상시 줄] 대시보드 안 열어도 호출 여부 판단(사용자 요청)");
 ok(/지금 실행 중인 LLM 호출 없음 — 변경 감지는 LLM 없이 자동 · 관찰 일지는 추가 LLM 없이 자동 누적/.test(ext), "평시: '실행 중' 한정 + 관찰 일지는 '추가 LLM 없음'으로 정확히(씨앗은 ② LLM 산물 — Codex 재보완)");
-ok(/⚡ LLM 호출 중: 정찰 지도 생성\(/.test(ext), "정찰 러너 도는 동안: 팔 이름과 함께 표시");
+ok(/⚡ LLM 호출 중: 정찰\(/.test(ext) && !/정찰 지도 생성/.test(ext), "정찰 러너 도는 동안: 팔 이름과 함께 표시");
 ok(/⚡ LLM 호출 중: Codex 검증/.test(ext), "검증 흐름 3박스 툴팁에도 LLM 명시(flow 모드는 linked 툴팁을 안 타므로 — Codex 보완)");
 ok(/llm: scoutLiveNow \? scoutLiveNow\.arm : "none"/.test(ext), "멱등 키에 LLM 상태 포함(켜짐/꺼짐 전환 즉시 갱신·경과시간 미포함 원칙 유지)");
 
 console.log("[용어 통일] 정찰 계열로 — 단 기존 잠금 라벨('탐색중' 스핀·Scout)은 유지(전면 치환 아님)");
 ok(/정찰\(3트랙\): /.test(ext) && /정찰\(영향 미리보기·관찰 일지\)/.test(ext), "상태바 접두·세그먼트 라벨");
 ok(/정찰이란\? \(4단계 흐름\)/.test(ext), "세그먼트 힌트가 4단계 흐름 설명");
-ok(/탐색중", "scouting"/.test(ext), "기존 '탐색중' 스핀 라벨 유지(회귀 방지)");
+ok(/정찰 중", "scouting"/.test(ext) && !/tE\("탐색중"/.test(ext), "기존 스핀 라벨 유지(회귀 방지) — 이름은 '정찰 중'(정찰 탭 '나' — 같은 일을 '탐색'과 '정찰' 두 말로 부르지 않음)");
 const readme = fs.readFileSync(path.join(__dirname, "..", "README.md"), "utf8");
 const readmeEn = fs.readFileSync(path.join(__dirname, "..", "docs", "README.en.md"), "utf8");
 ok(/정찰\(3트랙\) 용어 한눈에/.test(readme) && /① 변경 감지/.test(readme) && /옛 표기 '범위 장부'/.test(readme), "README ko: 용어표+옛 표기 별칭");
 ok(/Recon \(3-track\) at a glance/.test(readmeEn) && /formerly "scope ledger"/.test(readmeEn), "README en: 대응 절");
 const privacy = fs.readFileSync(path.join(__dirname, "..", "PRIVACY.md"), "utf8");
-ok(/'② 영향지도'.*옛 표기 '영향지도 게시판'/.test(privacy) && /'③ 관찰 일지'.*옛 표기 '관측 장부/.test(privacy), "PRIVACY: 새 표기·옛 표기 별칭(혼선 방지 — Codex 보완)");
+ok(/'정찰 결과'.*옛 표기 '② 영향지도'·'영향지도 게시판'/.test(privacy) && /'③ 관찰 일지'.*옛 표기 '관측 장부/.test(privacy), "PRIVACY: 새 표기·옛 표기 별칭(혼선 방지 — Codex 보완)");
 
 console.log("[한눈 도해(2026-07-08 2차 — 커뮤니티 피드백: 구조가 안 읽힘·API 필요 여부 불명)] 항상 노출 그림 + 텍스트 벽 강등");
 ok(/className="rflow"/.test(ext) && /className="rnode"/.test(ext) && /className="rarw"/.test(ext), "정찰 4단계 도해(색 박스+화살표 — 검증 파이프라인과 같은 시각 문법) 항상 노출");
@@ -72,11 +72,11 @@ ok(/📦 증거 꾸러미/.test(ext) && /Evidence pack/.test(ext) && /⚡ ② �
 ok(/기본=모드별\(Claude\/Codex\)/.test(ext) && /default: per mode/.test(ext) && !/기본=Claude · 키 시 DeepSeek/.test(ext) && !/default=Claude · DeepSeek w\/ key/.test(ext), "② 정찰 AI 문구=모드 기본(Claude↔Codex=Claude · Codex↔Codex=Codex) — 옛 '기본=Claude' 단정 0(문구 감사 2026-09-21)");
 ok(/📔 ③ 관찰 일지/.test(ext) && /Field journal — auto memory/.test(ext) && /📕 ④ 확정 교범/.test(ext) && /Field manual/.test(ext), "기억 지점 노드: 일지·교범(한/영 쌍)");
 ok(/📜 ⑤ 수칙서\(검증 경계\) 👤/.test(ext) && /Rulebook \(verify bounds\)/.test(ext) && /코어=항상 · 서고=관련분만 → 검증에 동봉/.test(ext) && /후보: 정정 원문·검증 답·직접 입력·정리 담당/.test(ext), "⑤ 수칙서 노드(사용자 결정 2026-09-21): 여러 경로의 후보 → 병합 초안 → 👤 승인 → 코어 항상·서고 관련분만 검증에 동봉(한/영 쌍)");
-ok(/🚧 플랜 게이트/.test(ext) && /플랜 확정 전 지도 신선도 확인\(3트랙 기본 켜짐\)/.test(ext) && /미준비면 통과/.test(ext) && /passes if scout not ready/.test(ext) && /낡음 → 정찰 재요청/.test(ext) && /stale → re-run recon/.test(ext), "개입 지점 노드: 게이트(3트랙 기본 켜짐·담당 미준비면 통과 정직 표기)+낡음→정찰 재요청 점선(한/영 쌍)");
+ok(/🚧 플랜 게이트/.test(ext) && /플랜 확정 전 정찰 결과 신선도 확인\(3트랙 기본 켜짐\)/.test(ext) && /미준비면 통과/.test(ext) && /passes if scout not ready/.test(ext) && /낡음 → 정찰 재요청/.test(ext) && /stale → re-run recon/.test(ext), "개입 지점 노드: 게이트(3트랙 기본 켜짐·담당 미준비면 통과 정직 표기)+낡음→정찰 재요청 점선(한/영 쌍)");
 ok(/🗣 당신의 정정/.test(ext) && /Your correction/.test(ext) && /버튼·대행 기록 → 일지/.test(ext) && /정정 원문 → 수칙서 후보/.test(ext) && !/🗣 당신의 말/.test(ext) && !/'그건 아니야' =/.test(ext), "사용자 정정 노드: 일지엔 버튼·대행 기록, 수칙서엔 원문 상신 후보 — 옛 \"'그건 아니야'=정정 근거로 기록\" 과장 0");
 ok(/1회 도장·저절로 안 쌓임·수칙서와 별개/.test(ext) && /never piles up · ≠ rulebook/.test(ext) && !/자동 주입 없음", "shared via repo · never auto-injected/.test(ext), "④ 확정 교범 문구: '도장은 사람이 1회·저절로 안 쌓임·수칙서와 별개' — 옛 '자동 주입 없음'(같은 그림의 교범→꾸러미 점선과 모순) 0");
 ok(!/기본 꺼짐·관측만/.test(ext) && !/opt-in, off/.test(ext) && !/선택·기본 꺼짐/.test(ext) && !/Advisory — blocks\/forces nothing/.test(ext) && !/아무것도 막거나 강제하지 않고/.test(ext.replace(/그 외에는 아무것도 막거나 강제하지 않고/g, "")), "옛 '기본 꺼짐·무조건 안 막음' 정책 문구 잔재 0 — 승격 후 사용자 표면(새탭 SVG·툴팁·설치 모달·장부 한계문)이 실제 동작과 일치(게이트 예외를 단서로 단 문장만 허용 — Codex 반례 잠금)");
-ok(/✚ 제안\(지도가 발견\) ▶ 동봉\(자료에 실림\) ✔ 확인\(검증이 인정\) ✖ 반박\(틀림 판명\)/.test(ext), "일지 이벤트 4종(✚▶✔✖)을 기술용어 없이 평문 설명");
+ok(/✚ 제안\(정찰이 발견\) ▶ 동봉\(자료에 실림\) ✔ 확인\(검증이 인정\) ✖ 반박\(틀림 판명\)/.test(ext), "일지 이벤트 4종(✚▶✔✖)을 기술용어 없이 평문 설명");
 // 2026-11-15 §13-9: 점선 5개 = 게이트→작업 재요청 · 일지+교범 합류 간선(지도 조각 화살표가 지나는 자리에서 두 토막 — 건너뛰기 틈) · 일지 합류 stub · 🗺 지도의 '아는 연결'
 ok((ext.match(/class="ln fb"/g) || []).length === 5 && /검증된 일지·확정 교범 → 다음 꾸러미/.test(ext) && /verified journal · manual → next pack/.test(ext), "점선 피드백 경로 5개(게이트→작업 재요청 · 합류 간선 두 토막 · 일지 합류 stub · 지도의 아는 연결) — '다음 정찰이 똑똑해지는 길' 명시");
 console.log("[전체 배선도 — 역할 나누기(§13-9 · 승인 목업 9판 ⑥)] 기계 후보 목록 · 프로젝트 지도 · 턴 끝 전달 · 동봉 갈래");

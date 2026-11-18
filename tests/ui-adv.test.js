@@ -107,6 +107,22 @@ console.log("[5] 화면 배치 — 탭 다섯 · 칸은 옛 것 그대로 제자
   ok(src.includes("검증 설정의 <b>Claude·Codex 규칙</b>은") && src.includes("검증 설정의 <b>Codex 구현·검증 규칙</b>은") && !src.includes("위 <b>Claude·Codex 규칙</b>은"), "단계별 기본 원칙 경고=실제 자리(검증 설정)");
 }
 
+console.log("[5-2] 칸 안 제목 간격 — 맨 위 제목만 붙이고, 두 번째 제목('도우미 모델·키')은 구역 간격");
+{
+  const css = UA.uiAdvCss();
+  const rules = [...css.matchAll(/#tab-adv \.advpane > \.sec([^{]*)\{([^}]*)\}/g)].map((m) => ({ sel: m[1], body: m[2] }));
+  ok(rules.length === 1 && rules[0].sel === ":first-child" && /margin-top:4px/.test(rules[0].body), "좁은 위 여백은 칸의 첫 제목에만 " + JSON.stringify(rules));
+  // 모델 탭: 첫 자식=두뇌 제목 · 두뇌 카드 뒤 두 번째 제목=도우미 모델·키(첫 자식이 아니라 좁은 여백 규칙 밖)
+  const a = src.indexOf('<div class="advpane" data-pane="model"'), b = src.indexOf('<div class="advpane" data-pane="base"', a);
+  const mp = src.slice(a, b);
+  const body = mp.slice(mp.indexOf(">") + 1);
+  const firstTag = /^\s*<(\w+)[^>]*class="([^"]*)"/.exec(body);
+  const heads = [...mp.matchAll(/<h2 class="sec[^"]*">/g)].map((m) => m.index);
+  ok(!!firstTag && firstTag[1] === "h2" && /\bsec\b/.test(firstTag[2]) && /^\s*<h2[^>]*>\s*<span id="brainTitle">/.test(body), "모델 탭 첫 자식=두뇌 제목(좁은 여백)");
+  ok(heads.length === 2 && mp.slice(heads[1], heads[1] + 120).includes('t("도우미 모델·키"') && mp.indexOf('class="mcard"') < heads[1], "두 번째 제목=도우미 모델·키 · 두뇌 카드 뒤(구역 간격을 받음)");
+  ok(/h2\.sec,summary\.sec\{[^}]*margin:28px 0 10px/.test(fs.readFileSync(path.join(ROOT, "src", "ui-theme.ts"), "utf8")), "구역 제목 기본 간격(위 28px)이 살아 있음");
+}
+
 console.log("[6] 설정 안의 자리로 가는 길 — 점프·'등록하러 가기'·'설정 열기'");
 {
   const i = outExt.indexOf("  function gotoEl(t){"), j = outExt.indexOf("\n  }\n", i);

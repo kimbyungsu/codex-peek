@@ -289,7 +289,10 @@ function runScout(repo, providerId, opts) {
     : null;
   return { ok: true, provider: providerId, map, usage, pkgChars: (preface + md).length, mapChars: exSrc.length, savedNote, saveErr, ledgerNote, stderrPass: sp, rawStdout: call.rawStdout != null ? call.rawStdout : null, basis,
     listPaths: input && input.machine && Array.isArray(input.machine.paths) ? input.machine.paths.slice() : null, listSeeds: Array.isArray(pkg.seeds) ? pkg.seeds.map(String) : null, judge, // [§13-7] 턴 끝 전달의 목록 대조 꼬리표(씨앗은 꼬리표 없음)·판정 요약
-    listLines: input && input.machine && Array.isArray(input.machine.lines) ? input.machine.lines.slice() : null, listDropped }; // [§13-9] '기계 후보 상위' 묶음 재료
+    listLines: input && input.machine && Array.isArray(input.machine.lines) ? input.machine.lines.slice() : null, listDropped, // [§13-9] '기계 후보 상위' 묶음 재료
+    // [§10 묶음 E] 효과 통계 재료 — 꾸러미를 모은 순간의 이미 아는 상대 파일(없으면 null — '확인 불가')과 받은 자료 요약
+    knownPartners: input && Array.isArray(input.knownPartners) ? input.knownPartners.slice() : null, knownTruncated: !!(input && input.knownTruncated),
+    inputSummary: input ? { cut: !!input.cut, diffChars: input.diffChars ?? null, sentChars: input.sentChars ?? null } : null };
 }
 
 module.exports = { PROVIDERS, runScout, SELF_DENY };

@@ -283,7 +283,7 @@ console.log("[10] 화면·정기 점검 배선");
   const ext = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
   ok(ext.includes("carry: (() => { try { const v9 = typeof ME9.carryViewFor === \"function\"") && ext.includes("safeShowFile(p9)"), "상태 묶음에 미처리 수·예시(화면 표시 안전 규칙)");
   ok(ext.includes("칸이 모자라 아직 못 보낸 파일 ") && ext.includes("다음 정기 점검 때 이어서 보냅니다") && ext.includes("코드 변경이 오면 함께 보냅니다"), "보강 줄 문구(이어서 / 기다리는 중)");
-  ok(/cv9 && cv9\.pending > 0 && typeof MB9\.maybeSpawnBootstrap === "function"\) MB9\.maybeSpawnBootstrap\(ws, lang\)/.test(ext), "정기 점검: 미처리가 남아 있을 때만 지도 준비 갱신도 건다(실행기와 같은 언어 칸 — PERF §4-6)");
+  ok(/cv9 && cv9\.pending > 0 && typeof MB9\.maybeSpawnBootstrap === "function"\) MB9\.maybeSpawnBootstrap\(ws, lang, undefined, "window"\)/.test(ext), "정기 점검: 미처리가 남아 있을 때만 지도 준비 갱신도 건다(실행기와 같은 언어 칸 — PERF §4-6 · 시작 주체=확장 창 — C-5)");
   const priv = fs.readFileSync(path.join(__dirname, "..", "PRIVACY.md"), "utf8");
   ok(priv.includes("*.carry.json") && priv.includes("파일 원문은 저장하지 않음"), "PRIVACY: 보냄·미처리 기록(경로·지문만)");
 }

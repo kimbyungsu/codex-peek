@@ -50,7 +50,7 @@ console.log("[2] 3트랙 켜짐 — 프로젝트 지도 단계");
   const bld = step(OB.obModel({ ...base, mapCurrent: { source: "none" }, mapSetup: { ...base.mapSetup, building: true } }), "ob5");
   ok(!bld.done && bld.prog === true && !bld.act, "만드는 중 → 진행 중(끝으로 세지 않음 · 버튼 없음)");
   const blk = step(OB.obModel({ ...base, mapCurrent: { source: "blocked" } }), "ob5");
-  ok(!blk.done && blk.act && blk.act.go === "vsMapFold", "지도를 못 읽음 → 지도 담당으로");
+  ok(!blk.done && blk.act && blk.act.go === "vsMapFold" && blk.act.btn === "프로젝트 지도 담당 ›" && /프로젝트 지도 담당 칸에서/.test(blk.rest), "지도를 못 읽음 → 프로젝트 지도 담당으로(단추 이름도 — 정찰 탭 '나')");
   const leg = step(OB.obModel({ ...base, mapCurrent: { source: "legacy" } }), "ob5");
   ok(leg.done, "옛 형식 지도도 '있음'");
   const noSetup = step(OB.obModel({ ...base, mapCurrent: { source: "none" }, mapSetup: null }), "ob5");
@@ -63,9 +63,9 @@ console.log("[3] 3트랙 켜짐 — 탐색 담당 단계");
   const dk = step(OB.obModel({ ...base, scoutArm: { raw: "deepseek", eff: "self", hasKey: false, ready: true } }), "ob6");
   ok(!dk.done && dk.head === "DeepSeek 정찰 키가 없어요" && /기본 정찰\(Claude\)이 대신/.test(dk.rest) && dk.act.go === "dsKey", "DeepSeek 을 골랐는데 키 없음 → '키 등록'(설정 → 모델의 키 칸)");
   const cx = step(OB.obModel({ ...base, scoutArm: { raw: "codex", eff: "self", hasKey: false, ready: true } }), "ob6");
-  ok(!cx.done && /Codex 정찰 준비가 안 됐어요/.test(cx.head) && cx.act.go === "scoutArmRow", "고른 담당이 대신 맡겨짐(키 말고 다른 이유) → 지도 담당의 탐색 담당 줄");
+  ok(!cx.done && /Codex 정찰 준비가 안 됐어요/.test(cx.head) && cx.act.go === "scoutArmRow" && cx.act.btn === "정찰 담당 ›" && cx.label === "정찰 담당", "고른 담당이 대신 맡겨짐(키 말고 다른 이유) → 정찰 담당 줄(단추 '정찰 담당 ›' — 정찰 탭 '나'에서 '지도 담당 ›'과 나눔)");
   const nr = step(OB.obModel({ ...base, scoutArm: { raw: "codex", eff: "codex", hasKey: false, ready: false } }), "ob6");
-  ok(!nr.done && /준비 점검이 필요해요/.test(nr.head) && nr.act.go === "scoutArmRow", "준비 안 됨 → 준비 점검");
+  ok(!nr.done && /준비 점검이 필요해요/.test(nr.head) && nr.act.go === "scoutArmRow" && nr.act.btn === "정찰 담당 ›", "준비 안 됨 → 준비 점검(정찰 담당 줄)");
   const fine = step(OB.obModel({ ...base, scoutArm: { raw: "deepseek", eff: "deepseek", hasKey: true, ready: true } }), "ob6");
   ok(fine.done && fine.head === "DeepSeek 정찰", "고른 담당이 그대로 맡고 준비됨 → 끝남");
   delete global.scoutName;
@@ -74,7 +74,7 @@ console.log("[3] 3트랙 켜짐 — 탐색 담당 단계");
 console.log("[4] 3트랙 켜짐 — 의미 보강 담당(자동 실행 동의는 꼭 할 단계 · 동의 판정은 실행기와 같음)");
 {
   const noConsent = step(OB.obModel({ ...base, enrich: { consentSt: "ok", selfAuto: false, paidMode: null } }), "ob7");
-  ok(!noConsent.done && /정밀형\(Codex\) · 자동 실행 동의 없음/.test(noConsent.head) && noConsent.act.go === "mapModeRow", "정밀형 · 동의 없음 → 남은 설정(지도 담당)");
+  ok(!noConsent.done && /정밀형\(Codex\) · 자동 실행 동의 없음/.test(noConsent.head) && noConsent.act.go === "mapModeRow" && noConsent.act.btn === "프로젝트 지도 담당 ›", "정밀형 · 동의 없음 → 남은 설정(프로젝트 지도 담당)");
   const other = step(OB.obModel({ ...base, enrich: { consentSt: "ok", selfAuto: false, paidMode: "economy" } }), "ob7");
   ok(!other.done, "다른 방식에 대한 동의는 이 방식의 동의가 아님(실행기 판정 paidMode===mode)");
   const notReady = step(OB.obModel({ ...base, mapReadiness: { precision: { ok: false, reason: "not-probed" } } }), "ob7");
@@ -147,7 +147,7 @@ console.log("[7] 확장 연결 — 개요에만 · 버튼 처리 · 동의 창 �
   ok(/m\?\.type === "mapConsentAsk"\) \{ const wsC = boundCardWs\(m\.ws\); const lgC = wsC \? boundCardSlot\(m\.lang\) : null; if \(wsC && lgC\) startMapFromUi\(wsC, lgC, m\.repo\)/.test(src), "지도 버튼 메시지는 보이던 프로젝트·언어 칸으로만(지도 카드 공통 규칙)");
   const fn = src.slice(src.indexOf("async function startMapFromUi("), src.indexOf("// probe용 codex 실행 해석"));
   ok(fn.length > 200 && /trySpawnMapBootstrap\(ws, grant, slotLang, t9\.repo \|\| undefined\);/.test(fn), "지도 만들기는 보이던 언어 칸으로 · 확인한 저장소일 때만(expectRepo)");
-  ok(/function trySpawnMapBootstrap\(ws: string, grantRepos: string\[\], slot\?: Lang, expectRepo\?: string\): void \{/.test(src) && /mb\.parentSignals\(ws, slot\)/.test(src) && /const r9 = mb\.maybeSpawnBootstrap\(ws, slot, expectRepo\);\n    if \(r9 && r9\.reason === "target-changed"\) vscode\.window\.showWarningMessage/.test(src), "기동 함수가 언어 칸·확인한 저장소를 지도 준비 판정까지 넘기고, 대상이 바뀌었으면 알림(지도 준비 쪽 결속은 map-prep-stop [7])");
+  ok(/function trySpawnMapBootstrap\(ws: string, grantRepos: string\[\], slot\?: Lang, expectRepo\?: string\): void \{/.test(src) && /mb\.parentSignals\(ws, slot\)/.test(src) && /const r9 = mb\.maybeSpawnBootstrap\(ws, slot, expectRepo, "button"\);[^\n]*\n    if \(r9 && r9\.reason === "target-changed"\) vscode\.window\.showWarningMessage/.test(src), "기동 함수가 언어 칸·확인한 저장소(·시작 주체=단추 — C-5)를 지도 준비 판정까지 넘기고, 대상이 바뀌었으면 알림(지도 준비 쪽 결속은 map-prep-stop [7])");
   ok(/const lead = stage === "onboard" \? tE\("정찰 대상 저장소", "The scout target repository"\) : tE\("새로 고른 정찰 대상 저장소", "The newly chosen scout target repository"\);/.test(src), "시작 안내에서 띄우는 동의 창은 '새로 고른' 없이");
   ok(/mapSetup: \(\(\) => \{\n      if \(!ws\) return null;\n      try \{\n        if \(loadContract\(ws\)\.scoutMode !== "on"\) return null;\n        const t9 = mapConsentTargetExt\(ws\);/.test(src) && /pidState\(rsd9\.pid\) !== "dead"/.test(src), "자료 mapSetup — 3트랙에서만 · 3트랙 켤 때와 같은 동의 판독 · 만드는 중=살아 있는 지도 준비");
 }

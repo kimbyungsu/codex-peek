@@ -89,7 +89,7 @@ ok(!/정찰 카드의 '🧭 정찰에게 주는 지시'에서/.test(ext), "옛 �
 
 console.log("[6-1] 검증 통계 — 3트랙 기여(관찰 신호) 카드(사용자 지적 2)");
 ok(/scoutImpact/.test(ext) && /siProposed/.test(ext) && /siAttached/.test(ext) && /siConfirmed/.test(ext) && /siGuard/.test(ext), "기여 카드 4지표(발견·재동봉·확인·재실수방지/복권)");
-ok(/다음 지도 자료에 실려 재사용된 횟수/.test(ext) && !/검증 자료에 실려 간 횟수/.test(ext), "attached 라벨 — 실제 의미(다음 지도 자료 재동봉)로 표기, '검증 자료' 과장 0(Codex 반례 잠금)");
+ok(/다음 정찰 자료에 실려 재사용된 횟수/.test(ext) && !/검증 자료에 실려 간 횟수/.test(ext), "attached 라벨 — 실제 의미(다음 지도 자료 재동봉)로 표기, '검증 자료' 과장 0(Codex 반례 잠금)");
 ok(/자동으로 뭘 빼거나 막지는 않아요/.test(ext), "④ 편집 경고 — 서명은 '구분 표시'임을 명시(자동 제외처럼 읽히던 문구 정정)");
 ok(/isScout/.test(ext) && /검증 흐름\(전달·재판단\)과는 별개/.test(ext), "④ 첫 편집 경고 모달 — 정찰 전용 문구(2트랙 전달/재판단용 문구 재사용 금지 — Codex 반례 잠금)");
 ok(/3트랙 기여 — 정찰이 검증에 실제로 보탠 것/.test(ext) && /3-track contribution/.test(ext), "카드 제목 한/영");

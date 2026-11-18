@@ -5081,7 +5081,21 @@ async function cmdAsk(rest) {
     });
     flagLedgerConfirms(answer, ws, verifierSession, exec, { askId, attach: attCarrier });
     collectScoutTargetEvidence(answer, ws, exec);
-    const repoKeySnap9 = (() => { try { return repoKeyOf(resolveScoutRepo(ws, contractSnap).repo); } catch { return ""; } })(); // 검증 시작 스냅샷의 저장소(완료 시점 계약 아님)
+    // [AUTO-LIVENESS §10 묶음 E] 정찰 효과 통계 — 이 검증의 지적 파일(지적 목록 v2 file 칸 · 손상 판독이면 쓰지 않고 열린 표본 관측만)과 시작 시각.
+    // 번호는 내구 작업이면 작업 번호(지난 기록 채우기가 쓰는 번호와 같게 — 두 번 세지 않음) · 3트랙만 · 실패는 판정 전달을 막지 않는다.
+    try {
+      if (contractSnap && contractSnap.scoutMode === "on") {
+        const SE9 = require(path.join(__dirname, "scout-effect.js"));
+        const repoE9 = resolveScoutRepo(ws, contractSnap).repo;
+        let cjE9 = null;
+        if (process.env.CODEX_BRIDGE_JOB_PROMPT_FILE) { try { const r9 = readCanonicalEnvJob(ws || configWs()); cjE9 = r9 && r9.ok ? r9.job : null; } catch { cjE9 = null; } }
+        const startedE9 = cjE9 && typeof cjE9.createdAt === "string" ? cjE9.createdAt : process.env.CODEX_BRIDGE_JOB_PROMPT_FILE ? "" : (askStartedAtIso || "");
+        const pfE9 = parseFindingsBlock(answer);
+        if (pfE9 && pfE9.ok && startedE9) SE9.recordFindings(repoE9, { askId: (cjE9 && typeof cjE9.id === "string" && cjE9.id) || askId, startedAt: startedE9, files: (pfE9.findings || []).map((f) => f && f.file).filter(Boolean) });
+        else SE9.observeAndClose(repoE9);
+      }
+    } catch { /* 효과 통계는 덤 */ }
+    const repoKeySnap9 =(() => { try { return repoKeyOf(resolveScoutRepo(ws, contractSnap).repo); } catch { return ""; } })(); // 검증 시작 스냅샷의 저장소(완료 시점 계약 아님)
     const mfl = machineFindingsLayer(answer, ws, langSnap, profileSnap, harnessModeSnap, askId, campSnap, repoKeySnap9);
     applyPostflightHold(mfl, attCarrier, ws, askId, campSnap, langSnap, repoKeySnap9); // [§4-B ②] 판독 불가=보류+판단 관문 · 압축=상태 줄만(2026-09-11 압축 무반응)
     flagVerdict(answer, ws, verifierSession, modeSnap, mfl.machine, attempt, providerName, askId, attCarrier); // [기억 권위 C-2] askId·동봉 실물 결속

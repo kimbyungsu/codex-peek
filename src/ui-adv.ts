@@ -85,7 +85,7 @@ export function uiAdvCss(): string {
   .advprow .fakebtn{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:6px;background:var(--u-acc);color:var(--u-acc-fg);font-weight:600}
   .advprow .fakelink{color:var(--u-link);font-weight:600}
   .advprev .hint{margin-top:10px}
-  #tab-adv .advpane > .sec{margin-top:4px}
+  #tab-adv .advpane > .sec:first-child{margin-top:4px} /* 칸 맨 위 제목만 붙인다 — 칸 안 두 번째 제목(모델 탭 '도우미 모델·키')은 다른 구역 제목과 같은 간격(2026-11-16 사용자 지적: 바로 위 카드에 붙음) */
   #tab-adv .card > .chead{display:block} /* 제목과 긴 설명이 한 줄로 흐르게(옛 flex 는 제목을 한 글자 폭으로 꺾었다) */
   `;
 }

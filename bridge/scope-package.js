@@ -120,7 +120,8 @@ const coChange = coChange0 && Array.isArray(coChange0.candidates) ? { ...coChang
   const ledger = ledgerForPackage(repo, seeds, !noAttach);
   // [§13 R-1·R-2] 기계 후보 목록 — 판정 모듈이 없거나(부분 배포) 실패하면 칸 없이 지금 꾸러미 그대로
   const newForCo = [...screenNew.kept, ...stagedNew, ...range.committedNew];
-  const machine = machineListFor(repo, git, { seeds, tokenHits, coChange, ledger, newFiles: newForCo, untrackedKept: screenNew.kept });
+  const knownOut = {}; // [§10 묶음 E] 이미 아는 상대 파일(받은 자료 기록 · 로컬 전용 — 꾸러미 본문에는 안 실음)
+  const machine = machineListFor(repo, git, { seeds, tokenHits, coChange, ledger, newFiles: newForCo, untrackedKept: screenNew.kept, knownOut });
   const notices = [];
   if (screenNew.excludedTotal) notices.push("커밋 전 새 파일 " + screenNew.excludedTotal + "개 뺌 — " + screenNew.excludedParts.join(" · ") + " (이름은 적지 않음)");
   if (screenNew.overflow) notices.push("커밋 전 새 파일 이름 " + screenNew.kept.length + "개 중 " + screenNew.listed.length + "개만 실음(외 " + screenNew.overflow + "개)");
@@ -143,6 +144,9 @@ const coChange = coChange0 && Array.isArray(coChange0.candidates) ? { ...coChang
       excluded: { binary: c.binary || 0, checksum: c.checksum || 0, ignored: c.ignored || 0, toolCache: c.toolCache || 0, harnessMap: harnessMapN, sensitive: sensitiveExcluded.length + newHeads.sensitive },
       // lines = 꾸러미 1-1 칸에 실린 목록 줄 그대로(민감 경로는 '(가림)' · 근거 글 포함) — 턴 끝 전달의 '기계 후보 상위' 묶음·대신 전달의 줄 재료(§13-9)
       machine: machine ? { shown: machine.shown, total: machine.total, paths: Array.isArray(machine.paths) ? machine.paths.slice() : [], lines: Array.isArray(machine.lines) ? machine.lines.slice() : [] } : null,
+      // [§10 묶음 E · E-3] 꾸러미를 모은 순간 씨앗과 이어진 이미 아는 상대 파일(소문자 정규화 경로 · 최대 500 · 넘으면 knownTruncated — 목록 밖은 '확인 불가')
+      // 판정 모듈이 없거나 지도·일지를 못 읽어 계산하지 못했으면 칸 없음(효과 통계에서 '확인 불가')
+      ...(Array.isArray(knownOut.partners) ? { knownPartners: knownOut.partners, ...(knownOut.truncated ? { knownTruncated: true } : {}) } : {}),
     };
   }
   if (pkg && pkg.meta && range.base && committedDiff === null) { pkg.meta.truncations.push("직전 지도 이후 커밋된 변경의 diff 를 읽지 못함 — 작업트리 diff·씨앗 목록만"); pkg.meta.seedRange.committedDiff = "unreadable"; }
@@ -256,9 +260,13 @@ function machineListFor(repo, git, o) {
       const hist = SI.parseGitLogStatus(git(["-c", "core.quotepath=false", "log", "--no-merges", "--first-parent", "--pretty=format:%H|%ct|%s", "--name-status", "-n", "300"]) || "");
       newCo = SI.newFileCoChange(hist, newFiles, { exclude: o.seeds, isMechanical: isMechanicalCommit });
     }
-    let topo = null; try { topo = JSON.parse(fs.readFileSync(path.join(repo, "project-map", "topology.json"), "utf8")); } catch { topo = null; }
+    let topo = null, topoBad = false; // 지도 없음(파일 없음)과 지도 판독 막힘(있는데 못 읽음)을 가른다 — 막힘이면 이미 아는 연결을 남기지 않음('확인 불가' · §10-2 E-3)
+    try { topo = JSON.parse(fs.readFileSync(path.join(repo, "project-map", "topology.json"), "utf8")); } catch (e) { topo = null; topoBad = !(e && e.code === "ENOENT"); }
     const entries = o.ledger ? [].concat(o.ledger.trusted || [], o.ledger.reference || []) : [];
     const K = SI.knownLinks({ topology: topo, seeds: o.seeds, ledgerPairs: SI.ledgerPairsOf(entries, o.seeds) });
+    // [§10 묶음 E · E-3] 꾸러미를 모은 순간 씨앗과 이어진 '이미 아는 상대 파일' — 효과 통계 '새로 찾은 곳'의 판정 기준(전달 순간 다시 읽으면
+    // 이번 정찰이 처음 찾은 연결까지 '이미 앎'이 되므로 이 순간 것을 남긴다 · 설계 검증 1회차). 목록 칸이 없어도(후보 0) 남긴다.
+    if (o.knownOut && !topoBad) { const all = new Set(); for (const set of K.partners.values()) for (const k of set) all.add(k); o.knownOut.partners = [...all].slice(0, 500); o.knownOut.truncated = all.size > 500; }
     // 지금 저장소 파일 목록을 못 읽으면 칸을 빼고 지금 꾸러미로(목록 없이는 지워진 옛 경로를 걸러 낼 수 없음 — 구현 검증 4회차)
     const ls = git(["ls-files", "-z"]);
     if (ls === null) return null;

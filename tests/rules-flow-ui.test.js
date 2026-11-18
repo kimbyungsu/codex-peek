@@ -68,8 +68,8 @@ t("3트랙·클로드-코덱스·탐색 담당 DeepSeek·의미 보강 정밀형
   const { m, $ } = domWith(MAP_IDS); const api = rfApi($);
   api.renderRulesMap(baseD({ mode: "claude-codex", track: 3, impl: "self", curator: { arm: "deepseek", source: "scout", raw: "deepseek", degraded: null } }, { scoutArm: { eff: "deepseek" }, mapMode: { mode: "precision" } }));
   assert.strictEqual(m.rfmCurWho.textContent, "DeepSeek · deepseek-v4-flash");
-  assert.strictEqual(m.rfmCurSrc.textContent, "3트랙의 탐색 담당 선택을 따름");
-  assert.ok(/정리 담당 · 정찰\(영향지도\)$/.test(m.dsUse.textContent) && /의미 보강$/.test(m.scUse.textContent), m.dsUse.textContent + " / " + m.scUse.textContent);
+  assert.strictEqual(m.rfmCurSrc.textContent, "3트랙의 정찰 담당 선택을 따름");
+  assert.ok(/정리 담당 · 정찰$/.test(m.dsUse.textContent) && /의미 보강$/.test(m.scUse.textContent), m.dsUse.textContent + " / " + m.scUse.textContent);
 });
 
 t("3트랙·키 없는 DeepSeek 강등 — 출처 줄에 '키가 없어 모드 기본이 대신 맡음' · 2트랙에서 남은 탐색 담당 값은 쓰는 곳 계산에 안 들어감", () => {

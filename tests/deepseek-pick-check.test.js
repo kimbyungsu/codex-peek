@@ -117,8 +117,8 @@ t("문서·화면 어디에도 '3트랙을 켤 때 연결 점검' 옛 시점이 
   const code = SRC.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
   assert.ok(!OLD_KO.test(code) && !OLD_EN.test(code), "src 화면 문자열");
   const pv = fs.readFileSync(path.join(ROOT, "PRIVACY.md"), "utf8");
-  assert.ok(/탐색 담당을 DeepSeek 으로 새로 고를 때 연결 점검 요청 1회/.test(pv) && /탐색 담당을 DeepSeek 으로 새로 고를 때의 연결 점검\(ping\) 1회/.test(pv), "PRIVACY 요약·deepseek.json 행");
-  assert.ok(/은 탐색 담당을 DeepSeek 으로 새로 고를 때만 보내요/.test(code) && /is sent only when you newly pick DeepSeek as the scout/.test(code), "고급설정 키 칸 본문(한/영)");
+  assert.ok(/정찰 담당을 DeepSeek 으로 새로 고를 때 연결 점검 요청 1회/.test(pv) && /정찰 담당을 DeepSeek 으로 새로 고를 때의 연결 점검\(ping\) 1회/.test(pv), "PRIVACY 요약·deepseek.json 행");
+  assert.ok(/은 정찰 담당을 DeepSeek 으로 새로 고를 때만 보내요/.test(code) && /is sent only when you newly pick DeepSeek as the scout/.test(code), "고급설정 키 칸 본문(한/영)");
 });
 
 // ── 3트랙 켤 때: DeepSeek 호출 없음 · 담당·준비 안내만 ──
@@ -134,7 +134,7 @@ t("3트랙 저장 처리(켤 때 포함)에 DeepSeek 연결 점검·ping 호출�
 t("옛 '비교 정찰(두 번째 정찰자)' 문구가 화면 문자열에 남지 않음(경위 주석만 허용)", () => {
   const code = SRC.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
   for (const re of [/비교 정찰/, /두 번째 정찰/, /comparison scout/i, /second scout/i, /정찰만 분업/]) assert.ok(!re.test(code), String(re));
-  assert.ok(/3트랙에서 탐색 담당·의미 보강 담당을 DeepSeek 으로 고를 때만 필요/.test(code) && /2트랙에서는 쓰이지 않음/.test(code)); // 2026-10-18: 2트랙 정리 담당은 DeepSeek 을 안 씀
+  assert.ok(/3트랙에서 정찰 담당·의미 보강 담당을 DeepSeek 으로 고를 때만 필요/.test(code) && /2트랙에서는 쓰이지 않음/.test(code)); // 2026-10-18: 2트랙 정리 담당은 DeepSeek 을 안 씀
 });
 
 // ── 의미 보강 담당 줄: 고른 방식이 쓰는 모델 표시(실제 화면 조각 실행 · DOM 대역) ──
@@ -185,7 +185,7 @@ t("안내 새 탭 — 지금 설정 값으로 모델 출처를 보여 주고(이
 });
 t("Codex 정찰 설정 칸이 실제 적용 범위(정찰·의미 보강·정리 담당)를 말함 · 저장 알림도", () => {
   // 2026-10-18: 수칙 쪽 Codex 도우미(분류·서고 선별·정리 담당)까지 열거 — 실제 소비 경로(selector-runner codexScoutExecArgs)와 일치
-  assert.ok(/Codex 가 맡는 별도 1회 실행 전부에 함께 적용 — 수칙 쪽\(2·3트랙\): Codex 대화에서 나온 말의 분류 · Codex 차례의 서고 선별 · 정리 담당/.test(SRC) && /3트랙 쪽: 정찰\(탐색 담당=Codex\) · 의미 보강\(정밀형·자동형의 Codex 쪽/.test(SRC) && !/탐색 담당을 Codex로 선택했을 때의 정찰 실행에만 적용/.test(SRC));
+  assert.ok(/Codex 가 맡는 별도 1회 실행 전부에 함께 적용 — 수칙 쪽\(2·3트랙\): Codex 대화에서 나온 말의 분류 · Codex 차례의 서고 선별 · 정리 담당/.test(SRC) && /3트랙 쪽: 정찰\(정찰 담당=Codex\) · 의미 보강\(정밀형·자동형의 Codex 쪽/.test(SRC) && !/(탐색|정찰) 담당을 Codex로 선택했을 때의 정찰 실행에만 적용/.test(SRC));
   assert.ok(/저장됨 ✓ \(다음 Codex 도우미 실행부터 적용 — 분류·서고 선별·정리 담당·정찰·의미 보강 중 Codex 가 맡는 것\)/.test(SRC) && !/다음 Codex 정찰·의미 보강부터 적용/.test(SRC));
 });
 

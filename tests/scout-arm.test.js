@@ -260,13 +260,13 @@ console.log("[5b] P6 — 자동 지시·어긋남 분기의 codex 러너 반영"
   // 이분법 잔재를 못 잡는다). 지점이 늘면 여기에 개별 단언을 추가하는 것이 계약.
   const extSrc = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
   ok(extSrc.includes('const armLabel = scoutNameExt(ws, best.arm === "deepseek" ? "deepseek" : best.arm === "codex" ? "codex" : "self")'), "소비점① 최근 실행 요약(scoutActualText) 3값 — 이름 정본(scoutNameExt) 경유");
-  ok(extSrc.includes('line=T("지금: 지도 생성 중… ("+armName(d.scoutLive.arm)+'), "소비점② 실행중 카드(웹뷰 '지금:') 3값 — armName 경유");
+  ok(extSrc.includes('line=T("지금: 정찰 중… ("+armName(d.scoutLive.arm)+'), "소비점② 실행중 카드(웹뷰 '지금:') 3값 — armName 경유");
   ok(extSrc.includes('add("• ["+when+"] "+armName(it.arm)+'), "소비점③ 지도 목록 행 3값 — armName 경유");
-  ok(extSrc.includes('T("최신 지도 펼쳐보기 ("+armName(sm.latest.arm)+")"'), "소비점④ 최신 지도 펼침 라벨 3값 — armName 경유");
+  ok(extSrc.includes('T("최신 결과 펼쳐보기 ("+armName(sm.latest.arm)+")"'), "소비점④ 최신 지도 펼침 라벨 3값 — armName 경유");
   ok(extSrc.includes('const armN = scoutNameExt(ws, live.arm === "deepseek" ? "deepseek" : live.arm === "codex" ? "codex" : "self")'), "소비점⑤ 상태바 정찰 줄 3값 — 정본 경유");
   ok(extSrc.includes('scoutNameExt(ws, scoutLiveNow.arm === "deepseek" ? "deepseek" : scoutLiveNow.arm === "codex" ? "codex" : "self")') && (extSrc.match(/\$\{scoutLiveArmName\}/g) || []).length === 4, "소비점⑥⑦ LLM 호출 줄+flow 진행 툴팁 3값(정본 1회 계산 · ko/en 2곳×2)");
   ok((extSrc.match(/=== "codex" \? "·Codex"/g) || []).length === 3, "소비점⑧⑨⑩′ 상태바 '탐색중' 접미 3곳(연결 상태바+미연결 상태바+flow 화살표) — codex 무표기 잔재 소멸(2·3차 blocker①)");
-  ok(extSrc.includes('["codex","Codex"]') && extSrc.includes('addPurpose(T("영향지도 생성","Impact-map generation"),usage.byFlowProvider,"map-scout")'), "소비점⑩ P10 목적별 통계의 Codex 영향지도 행");
+  ok(extSrc.includes('["codex","Codex"]') && extSrc.includes('addPurpose(T("정찰","Scout"),usage.byFlowProvider,"map-scout")'), "소비점⑩ P10 목적별 통계의 Codex 정찰 행(정찰 탭 '나' 새 이름)");
   ok(clSrc.includes('const armLabel9 = scoutArmLabel(meta.arm === "deepseek" ? "deepseek" : meta.arm === "codex" ? "codex" : "self", defaultScoutArmFor(normHarnessMode(c)), en ? "en" : "ko")') && (clSrc.match(/\$\{armLabel9\}\$\{staleNote\}/g) || []).length === 2, "소비점⑪ 검증 프롬프트 동봉 머리(지도 attach) 3값 ko/en — 이름 정본(모드 기본 반영 · 4판 지적)");
   ok((extSrc.match(/scope-scout-codex\.js \("\+armName\("codex"\)\+"\)/g) || []).length === 2, "빈 게시판 안내에 codex 러너 포함(ko/en · 이름 정본)");
   ok(extSrc.includes('o.scoutArm === "codex"'), "확장 Contract 정규화(loadContract)·타입 합타입도 codex 허용(보완 수용)");

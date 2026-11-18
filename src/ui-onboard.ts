@@ -1,6 +1,6 @@
 // ── 처음 설정(시작 안내) — 사용자 승인 2026-11-08: 시안 A·B · 개요 맨 위에만 · 3트랙 의미 보강 자동 실행 동의는 꼭 할 단계(3트랙 기본 흐름) ──
 // 판정은 obModel 한 곳(순수 함수 · 시험 대상) — 상자 · 개요 제목 · 메뉴 숫자가 같은 판정을 쓴다.
-// 기본 묶음(①~④)의 조건과 문구는 옛 화면 코드에서 그대로 옮겼다(기존 시험이 문구를 확인). 3트랙 묶음은 새로 — 지도 · 탐색 담당 · 의미 보강 담당.
+// 기본 묶음(①~④)의 조건과 문구는 옛 화면 코드에서 그대로 옮겼다(기존 시험이 문구를 확인). 3트랙 묶음은 새로 — 지도 · 정찰 담당 · 의미 보강 담당.
 // 웹뷰 함수(fn.toString() 으로 주입) — 모듈 상수를 쓰지 않는다.
 declare function T(ko: string, en: string): string;
 declare function $(id: string): any;
@@ -53,21 +53,21 @@ export function obModel(d: any): any {
     const has = src === "v2" || src === "legacy";
     const mapAct = ms ? { msg: "mapConsentAsk", ws: ms.ws, lang: ms.slot, repo: ms.repo } : { go: "vsMapFold" };
     scout.push(has ? { id: "ob5", done: true, label: T("프로젝트 지도", "Project map"), head: T("있어요", "Ready"), act: null }
-      : src === "blocked" || src === "error" ? { id: "ob5", done: false, label: T("프로젝트 지도", "Project map"), head: T("지도를 읽지 못해요", "The map cannot be read"), rest: T("지도 담당 줄에서 상태와 다시 시도를 봐요", "see the status and retry under Map roles"), act: { go: "vsMapFold", btn: T("지도 담당 ›", "Map roles ›") } }
+      : src === "blocked" || src === "error" ? { id: "ob5", done: false, label: T("프로젝트 지도", "Project map"), head: T("지도를 읽지 못해요", "The map cannot be read"), rest: T("프로젝트 지도 담당 칸에서 상태와 다시 시도를 봐요", "see the status and retry under Project map roles"), act: { go: "vsMapFold", btn: T("프로젝트 지도 담당 ›", "Project map roles ›") } }
       : ms && ms.building ? { id: "ob5", done: false, prog: true, label: T("프로젝트 지도", "Project map"), head: T("만드는 중이에요", "Being created"), rest: T("이 PC 안에서 파일 구조를 훑어 만들어요 — 끝나면 스스로 바뀌어요", "built locally from the file structure — this updates by itself"), act: null }
       : ms && !ms.consented ? { id: "ob5", done: false, label: T("프로젝트 지도", "Project map"), head: T("아직 없어요", "Not created yet"), rest: T("지도 자동 생성에 동의하면 바로 만들어요(이 PC 안에서만 · 외부 전송 없음)", "agree to automatic map creation and it is built right away (on this PC only · nothing sent out)"), act: { ...mapAct, btn: T("동의하고 만들기", "Agree & create") } }
       : { id: "ob5", done: false, label: T("프로젝트 지도", "Project map"), head: T("아직 없어요", "Not created yet"), rest: T("지금 만들 수 있어요(이 PC 안에서만 · 외부 전송 없음)", "it can be created now (on this PC only · nothing sent out)"), act: { ...mapAct, btn: T("지금 만들기", "Create now") } });
     const nm = (k: string) => (typeof scoutName === "function" ? scoutName(k) : k);
     const sa = d.scoutArm || null;
-    if (!sa) scout.push({ id: "ob6", done: true, label: T("탐색 담당", "Scout"), head: nm("self"), act: null });
+    if (!sa) scout.push({ id: "ob6", done: true, label: T("정찰 담당", "Scout"), head: nm("self"), act: null });
     else if (sa.raw && sa.raw !== sa.eff) {
       const noKey = sa.raw === "deepseek" && !sa.hasKey;
-      scout.push({ id: "ob6", done: false, label: T("탐색 담당", "Scout"),
+      scout.push({ id: "ob6", done: false, label: T("정찰 담당", "Scout"),
         head: noKey ? T(nm("deepseek") + " 키가 없어요", nm("deepseek") + " has no key") : T(nm(sa.raw) + " 준비가 안 됐어요", nm(sa.raw) + " is not ready"),
         rest: T("지금은 " + nm(sa.eff) + "이 대신 맡고 있어요", "for now " + nm(sa.eff) + " stands in"),
-        act: noKey ? { go: "dsKey", btn: T("키 등록 ›", "Add key ›") } : { go: "scoutArmRow", btn: T("지도 담당 ›", "Map roles ›") } });
-    } else if (sa.ready === false) scout.push({ id: "ob6", done: false, label: T("탐색 담당", "Scout"), head: T(nm(sa.eff) + " 준비 점검이 필요해요", nm(sa.eff) + " needs a readiness check"), rest: "", act: { go: "scoutArmRow", btn: T("지도 담당 ›", "Map roles ›") } });
-    else scout.push({ id: "ob6", done: true, label: T("탐색 담당", "Scout"), head: nm(sa.eff), act: null });
+        act: noKey ? { go: "dsKey", btn: T("키 등록 ›", "Add key ›") } : { go: "scoutArmRow", btn: T("정찰 담당 ›", "Scout ›") } });
+    } else if (sa.ready === false) scout.push({ id: "ob6", done: false, label: T("정찰 담당", "Scout"), head: T(nm(sa.eff) + " 준비 점검이 필요해요", nm(sa.eff) + " needs a readiness check"), rest: "", act: { go: "scoutArmRow", btn: T("정찰 담당 ›", "Scout ›") } });
+    else scout.push({ id: "ob6", done: true, label: T("정찰 담당", "Scout"), head: nm(sa.eff), act: null });
     const mode = d.mapMode && d.mapMode.mode ? String(d.mapMode.mode) : "self";
     const mName = mode === "economy" ? T("경제형(DeepSeek)", "Economy (DeepSeek)") : mode === "precision" ? T("정밀형(Codex)", "Precision (Codex)") : mode === "auto" ? T("자동형(DeepSeek+Codex)", "Auto (DeepSeek+Codex)") : T("기본(Claude)", "Default (Claude)");
     const en = d.enrich || null;
@@ -78,7 +78,7 @@ export function obModel(d: any): any {
       : { id: "ob7", done: false, label: T("의미 보강 담당", "Enrichment"),
         head: mName + (consented ? T(" · 담당 준비 점검 전", " · readiness not checked") : T(" · 자동 실행 동의 없음", " · no consent to run automatically")),
         rest: consented ? T("담당 준비 점검을 통과하면 지도가 코드를 따라 보강돼요", "once the readiness check passes, the map follows the code") : T("동의하면 지도가 코드를 따라 자동으로 보강돼요", "agree and the map follows the code automatically"),
-        act: { go: "mapModeRow", btn: T("지도 담당 ›", "Map roles ›") } });
+        act: { go: "mapModeRow", btn: T("프로젝트 지도 담당 ›", "Project map roles ›") } });
   }
   const all = basic.concat(scout).filter((s) => !s.optional); // 참고 단계는 세지 않음
   const done = all.filter((s) => s.done).length;

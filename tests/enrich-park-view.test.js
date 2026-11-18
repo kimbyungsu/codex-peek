@@ -652,7 +652,7 @@ console.log("[6d] 확장 — 지도 카드 버튼의 대상 프로젝트 결속(
     const rEn = ME.runEnrich(wsS, base(wsS, { slot: "en" })), rKo = ME.runEnrich(wsS, base(wsS, { slot: "ko" }));
     ok(rEn.outcome === "noop" && rEn.reason === "two-track" && !(rKo.outcome === "noop" && rKo.reason === "two-track"), "★실행기 시작 관문: 받은 칸의 계약(영어 칸=2트랙 무동작 · 한국어 칸=3트랙 진행): " + JSON.stringify({ en: rEn, ko: rKo }));
     const me = fs.readFileSync(path.join(ROOT, "bridge", "map-enrich.js"), "utf8");
-    ok(me.includes("const mode = CL.mapModeView(ws, undefined, slot).mode;") && ext.includes("MB9.maybeSpawnBootstrap(ws, lang);"), "실행기 담당=받은 칸 · 확장의 지도 준비 보조 호출=확인한 칸");
+    ok(me.includes("const mode = CL.mapModeView(ws, undefined, slot).mode;") && ext.includes("MB9.maybeSpawnBootstrap(ws, lang, undefined, \"window\");"), "실행기 담당=받은 칸 · 확장의 지도 준비 보조 호출=확인한 칸");
   }
   // 브릿지 담당 보기 — 언어 칸 선택 인자(실제 함수 · 임시 폴더의 두 언어 계약)
   {

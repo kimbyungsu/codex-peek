@@ -19,6 +19,11 @@ export function uiPagesCss(): string {
   .scoff b{color:var(--u-fg)}
   #tab-scout > #scoutBox{margin-top:0;border-top:0;padding-top:0}
   #tab-scout > #scoutSignals{margin:4px 0 12px}
+  /* 정찰 효과 — 최근 30일(AUTO-LIVENESS §10-4 · 정찰 탭 목업 1판 3쇄 · 카드 다섯 — 좁으면 자동으로 줄바꿈) */
+  #tab-scout > #scEffect{margin:4px 0 12px}
+  #scEffect .stat-card.s-teal{--accent:#4ec9b0}
+  #scEffect .stat-sub{font-size:11px;color:var(--u-fg2);margin-top:3px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  #scEffect .stat-lbl{overflow-wrap:anywhere}
   .scfold{margin:12px 0 4px;border:1px solid var(--u-line);border-radius:7px;padding:8px 12px}
   .scfold > summary{cursor:pointer;color:var(--u-fg2)}
   .mapstable .sbhead{margin-bottom:6px}

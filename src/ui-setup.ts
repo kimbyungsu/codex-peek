@@ -62,7 +62,7 @@ export function sCard(d: any): void {
   put("vsVpNote", vp === "integrity" ? T("관련 호출부·겹침·되돌림·문서까지 넓게 찾아요. 빠뜨린 게 전혀 없다는 보증은 아니에요.", "Searches widely — call sites, overlaps, regressions, docs. Not a guarantee that nothing was missed.")
     : vp === "core" ? T("선언한 요구와 직접 영향 중심으로 좁고 빠르게 봐요. 범위 밖 위험은 남을 수 있어요.", "Looks narrowly and quickly at the stated requirements and direct impact. Out-of-scope risk may remain.") : "");
   const sm = sOn("segScout", "data-sm");
-  put("vsTrackNote", sm === "on" ? T("구현·검증에 정찰을 더해 영향 지도를 만들어요. 운용 방식과 상관없이 같은 값이에요.", "Adds recon to implement·verify and builds an impact map. Same value in both modes.")
+  put("vsTrackNote", sm === "on" ? T("구현·검증에 정찰을 더해 이번 변경이 영향을 줄 곳을 찾아요. 운용 방식과 상관없이 같은 값이에요.", "Adds recon to implement·verify to find where this change has impact. Same value in both modes.")
     : sm === "off" ? T("구현과 검증만 돌아요. 프로젝트 지도는 쓰지 않아요. 운용 방식과 상관없이 같은 값이에요.", "Only implement and verify run. No project map. Same value in both modes.") : "");
   const c = sCap(d);
   put("vsCapNote", c.inherit ? T("Claude ↔ Codex 값을 따라요. 지금은 " + (c.n ? "한 지시에 " + c.n + "회까지예요." : "횟수 제한이 없어요."), "Follows the Claude ↔ Codex value — currently " + (c.n ? "up to " + c.n + " per instruction." : "no limit."))

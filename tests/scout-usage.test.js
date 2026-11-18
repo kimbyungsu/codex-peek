@@ -184,7 +184,7 @@ console.log("[5] 상태바(소스 잠금) — 감사 B 반영: flow 병기·툴�
 ok(/const scoutOn = !!ws && \(\(\) => \{ try \{ return loadContract\(ws\)\.scoutMode === "on"; \}/.test(ext), "scoutMode 게이트 일원화 — 2트랙 잔존 live 파일이 정찰 문구 노출 못 함");
 ok(/mode === "linked" \|\| mode === "unlinked" \|\| mode === "flow"\) \? readScoutLive\(ws\) : null/.test(ext), "flow 모드에서도 정찰 라이브 읽음(자동 지시 주 경로 — 표시 전멸 해소)");
 ok(/const flowScout = scoutLiveNow/.test(ext) && /이 턴 안에서 실행/.test(ext) && /running inside this turn/.test(ext), "flow 3박스 툴팁에 정찰 지도 생성 병기(한/영)");
-ok(/scoutLiveNow \? " \$\(telescope\) " \+ tE\("탐색중","scouting"\)/.test(ext) && /·DeepSeek/.test(ext), "flow 화살표에 '탐색중(·DeepSeek)' 글자 라벨 — 아이콘·툴팁만으론 부족(2026-07-09 사용자 정정: 2트랙 작업중/검증중과 같은 시각 문법)");
+ok(/scoutLiveNow \? " \$\(telescope\) " \+ tE\("정찰 중","scouting"\)/.test(ext) && /·DeepSeek/.test(ext), "flow 화살표에 '정찰 중(·DeepSeek)' 글자 라벨(옛 '탐색중' — 정찰 탭 '나') — 아이콘·툴팁만으론 부족(2026-07-09 사용자 정정: 2트랙 작업중/검증중과 같은 시각 문법)");
 ok(/const flowLlm = toCodex/.test(ext) && /Claude가 검증 답을 반영 중/.test(ext) && !/fArrow\.tooltip = new vscode\.MarkdownString\(tE\(`\*\*검증 진행 — `,`\*\*verify progress — `\) \+ `\$\{live\.label\}\*\*` \+ `\$\{live\.round \? tE\(` \(라운드 \$\{live\.round\}\)`,` \(round \$\{live\.round\}\)`\) : ""\}` \+ tE\(`\\n\\n⚡ LLM 호출 중: Codex 검증`/.test(ext), "툴팁 LLM 문구 단계별 분기 — 전 단계 'Codex 검증' 단정 제거");
 ok(/tE\("지금 실행 중인 LLM 호출 없음", "no LLM call running now"\)/.test(ext), "2트랙 평시 줄 — 정찰 기능(변경 감지·일지) 설명 뗌(사실 아님)");
 ok(/fs\.watch\(liveDir, \(\) => scheduleRender\(\)\)/.test(ext), "scout-live 전용 워처 — 생성중 표시 등장·해제 15초 지연 해소");

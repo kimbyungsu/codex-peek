@@ -279,7 +279,7 @@ console.log("[9] 화면 — 예정 판정·카드·0회인 이유·할 일 (빌�
   ok(ext.includes("(en9.job.applied||0)>0?T(\"마지막 반영: \"+lfT9+\" · 적용 \"") && ext.includes("마지막 작업 끝: ") && ext.includes("(반영 0건)"), "반영 0건으로 끝난 작업 시각은 '마지막 반영'이 아니라 '마지막 작업 끝(반영 0건)'(구현 검증 1회차 f-168625ad) · 반영이 있으면 적용 건수도(목업)");
   ok(ext.includes("자동 보강이 지금 '대기표 기다림' 중이에요") && ext.includes("자동 보강 결과 없음 1시간+"), "0회인 이유 · 개요 할 일 항목");
   ok(ext.includes("결과 없이 끝난 실행") && ext.includes("입력을 확인하고 할 일이 없었던 실행") && !ext.includes("대기표가 교체됨"), "통계 줄 나눔 · '대기표가 교체됨' 표기 없어짐");
-  ok(ext.includes("enrichAliveTickExt(ws);") && ext.includes("sw9.waiting === true") && ext.includes("MB9.maybeSpawnBootstrap(ws, lang)"), "정기 처리의 기다림 시계·자동 깨우기 배선");
+  ok(ext.includes("enrichAliveTickExt(ws);") && ext.includes("sw9.waiting === true") && ext.includes("MB9.maybeSpawnBootstrap(ws, lang, undefined, \"window\")"), "정기 처리의 기다림 시계·자동 깨우기 배선(시작 주체=확장 창 — C-5)");
 }
 
 console.log("[9b] 목업 대조 고침(2026-11-09) — 기다림 줄을 제목+설명 줄로 · 기다림 뒤 지도 준비가 다시 돌았는지 · 원인 줄");
@@ -312,10 +312,41 @@ console.log("[9b] 목업 대조 고침(2026-11-09) — 기다림 줄을 제목+�
   fs.writeFileSync(rsF, JSON.stringify({ phase: "running", pid: 9999, startedAt: "2026-11-08T05:30:00.000Z" }));
   const c = prepOf("R", since);
   ok(c && c.running === false, "죽은 실행은 '돌고 있음'이 아님(시작은 했음)");
+  // [AUTO-LIVENESS §8-0 C-5] 시작 주체 — 상태 기록 by(정해진 네 값만 · 옛 기록·모르는 값은 null)
+  for (const by of ["hook", "window", "button", "cli"]) { fs.writeFileSync(rsF, JSON.stringify({ phase: "done", startedAt: "2026-11-08T05:25:00.000Z", by })); ok(prepOf("R", since).by === by, "시작 주체 " + by + " 를 그대로 넘김"); }
+  fs.writeFileSync(rsF, JSON.stringify({ phase: "done", startedAt: "2026-11-08T05:25:00.000Z", by: "evil<script>" }));
+  ok(prepOf("R", since).by === null, "모르는 시작 주체는 null(화면이 '누가'를 말하지 않음)");
+  fs.writeFileSync(rsF, JSON.stringify({ phase: "done", startedAt: "2026-11-08T05:25:00.000Z" }));
+  ok(prepOf("R", since).by === null, "옛 기록(시작 주체 없음)=null");
   ok(prepOf("R", "") === null && prepOf("R", "x") === null, "기다림 시작 시각을 못 읽으면 없음");
   fs.writeFileSync(rsF, "{깨짐");
   ok(prepOf("R", since) === null, "손상된 상태 파일=없음(화면 줄 생략)");
   try { fs.rmSync(br, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }
+  // [C-5] 화면 줄 — 누가 깨웠는지(그리기 코드를 실제로 실행)
+  {
+    const s1 = ext.indexOf("var byW9=");
+    const e1 = ext.indexOf("wl9.lines.push(why9);", s1);
+    ok(s1 > 0 && e1 > s1, "(전제) 기다림 설명 줄 그리기 코드를 찾음");
+    const line = (pr, lang) => new Function("pr9", "prT9", "T", "var why9='W';" + ext.slice(s1, e1) + "\nreturn why9;")(pr, pr ? "05:25" : "", (ko, en) => (lang === "en" ? en : ko));
+    ok(line({ by: "hook", running: false }) === "W · 기다림 뒤 하네스가 지도 준비를 깨웠어요(05:25 · 대화 훅)", "대화 훅이 깨움 — 목업 '하네스가 지도 준비를 깨웠어요(시각)'");
+    ok(line({ by: "window", running: false }) === "W · 기다림 뒤 하네스가 지도 준비를 깨웠어요(05:25 · 확장 창)", "확장 창의 자동 깨우기");
+    ok(line({ by: "button", running: false }) === "W · 기다림 뒤 지도 준비를 단추로 다시 시도했어요(05:25)" && line({ by: "cli", running: false }) === "W · 기다림 뒤 지도 준비를 직접 실행했어요(05:25)", "단추·직접 실행은 하네스가 깨웠다고 하지 않음");
+    ok(line({ by: null, running: false }) === "W · 기다림 뒤 지도 준비가 다시 돌았어요(05:25)", "시작 주체 기록이 없으면(옛 기록) 시각만 — 단정하지 않음");
+    ok(line({ by: "window", running: true }) === "W · 지도 준비가 돌고 있어요(05:25 시작 · 하네스가 깨움 — 확장 창)" && line({ by: null, running: true }) === "W · 지도 준비가 돌고 있어요(05:25 시작)", "돌고 있을 때도 누가 시작했는지");
+    ok(line({ by: "hook", running: false }, "en") === "W · the harness woke map preparation after the wait began (05:25 · chat hook)", "영문 짝");
+  }
+  // [C-5] 시작 주체를 넘기는 배선(지도 준비 모듈 · 직접 실행 · 단추)
+  {
+    const mb = fs.readFileSync(path.join(ROOT, "bridge", "map-bootstrap.js"), "utf8").replace(/\r\n?/g, "\n");
+    const MB = require(path.join(ROOT, "bridge", "map-bootstrap.js"));
+    ok(JSON.stringify(MB.BY_KINDS) === JSON.stringify(["hook", "window", "button", "cli"]), "시작 주체는 네 값");
+    ok(/\[__filename, "run", sig\.repo, \.\.\.\(byOf\(by\) \? \["--by", by\] : \[\]\)\]/.test(mb) && /const r = maybeSpawnBootstrap\(ws, undefined, undefined, "hook"\);/.test(mb), "훅 진입=hook · 떨어진 실행에 --by 로 넘김");
+    ok(/attempts: 1, \.\.\.\(byOf\(by\) \? \{ by \} : \{\}\) \};/.test(mb) && /const bi = process\.argv\.indexOf\("--by"\); process\.exit\(runChild\(repo, false, bi > 0 \? process\.argv\[bi \+ 1\] : null\)\);/.test(mb), "상태 기록 by 칸 · 명령줄 --by 판독(모르는 값은 byOf 가 버림)");
+    const rt = fs.readFileSync(path.join(ROOT, "bridge", "map-runtime.js"), "utf8");
+    ok(rt.includes("MB.runChild(repo, true, process.env.CODEX_PEEK_BOOTSTRAP_BY === \"button\" ? \"button\" : \"cli\")"), "직접 실행=cli · 단추가 띄운 실행=button");
+    const extS = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
+    ok((extS.split("MB9.maybeSpawnBootstrap(ws, lang, undefined, \"window\")").length - 1) === 2 && extS.includes("mb.maybeSpawnBootstrap(ws, slot, expectRepo, \"button\")") && extS.includes("CODEX_PEEK_BOOTSTRAP_BY: \"button\""), "확장: 자동 깨우기 둘=window · 만들기 단추·다시 시도 단추=button");
+  }
 }
 
 console.log("[10] 배포 목록 세 곳");

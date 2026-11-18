@@ -259,6 +259,11 @@ function parentSignals(ws, slot) {
   return { repo, topoExists: fs.existsSync(topoPath), queueSane: queueFresh(repo, topoPath), rs: readJson3(rsFileFor(repo)), consent: hasConsent(repo), reclaimStuck, stuckLock, stuckState, funlockActive };
 }
 const RS_PHASES = ["running", "done", "failed", "blocked"];
+// [AUTO-LIVENESS §8-0 C-5] 지도 준비를 누가 시작했나 — 상태 기록 by 칸(화면 '기다림 뒤 하네스가 지도 준비를 깨웠어요'의 재료).
+// hook=대화 훅(매 턴 확인) · window=확장 창의 자동 깨우기(자동 보강 기다림·넘겨받은 수정) · button=대시보드 단추(만들기·다시 시도) · cli=직접 실행.
+// 모르는 값은 남기지 않는다(옛 기록과 같이 '누가'를 말하지 않음).
+const BY_KINDS = ["hook", "window", "button", "cli"];
+function byOf(x) { return BY_KINDS.includes(x) ? x : null; }
 function rsValid(d) { return !!d && RS_PHASES.includes(d.phase) && Number.isInteger(d.pid) && typeof d.runId === "string"; } // 최소 계약(2차 #1: {}·[]가 유효 상태로 통과 금지)
 function rsLiving(rsr) { return rsr.st === "ok" && rsValid(rsr.data) && rsr.data.phase === "running" && pidState(rsr.data.pid) !== "dead"; }
 // [지도 준비 잠금 겹침 — 2026-11-08 실사고] 자동 보강이 지도를 쓰는 2초 사이에 이 준비 단계가 같은 지도 잠금을 기다리다 시간이 다 돼
@@ -295,7 +300,7 @@ function noteResolvedRepo(ws, repo) {
 // expectRepo(선택): 부르는 쪽이 이미 확인한 대상 저장소 — 이 판정이 읽은 대상이 그와 다르면 기동하지 않는다(target-changed).
 // 확인~판독 사이에 다른 창이 정찰 대상을 바꿔도 확인하지 않은 저장소를 띄우지 않게(시작 안내 '동의하고 만들기' · Codex 확인 2회차 f-e641e7c2 · ab-1).
 // 자식은 이 판정이 읽은 그 저장소로만 띄우므로, 같은지 본 대상이 곧 기동 대상이다. 훅·옛 호출은 인자 없이 종전 그대로.
-function maybeSpawnBootstrap(ws, slot, expectRepo) {
+function maybeSpawnBootstrap(ws, slot, expectRepo, by) {
   const sig = parentSignals(ws, slot); // 자식 실행은 찾은 저장소만 받아 일한다(계약을 다시 읽지 않음)
   if (!sig) return { spawned: false, reason: "two-track" };
   if (typeof expectRepo === "string" && expectRepo && CL.normWs(realOf(sig.repo)) !== CL.normWs(realOf(expectRepo))) return { spawned: false, reason: "target-changed", repo: sig.repo, expected: expectRepo };
@@ -323,7 +328,7 @@ function maybeSpawnBootstrap(ws, slot, expectRepo) {
   if (!sig.consent) return { spawned: false, reason: "pending-consent", repo: sig.repo, changedFrom }; // 무동의 자동 생성 0(1차 #1)
   try {
     fs.mkdirSync(RUN_DIR, { recursive: true });
-    const child = spawn(process.execPath, [__filename, "run", sig.repo], { detached: true, stdio: "ignore", windowsHide: true });
+    const child = spawn(process.execPath, [__filename, "run", sig.repo, ...(byOf(by) ? ["--by", by] : [])], { detached: true, stdio: "ignore", windowsHide: true });
     child.unref();
     return { spawned: true, mode: needInit ? "init" : "ensure", repo: sig.repo, changedFrom };
   } catch (e) {
@@ -333,7 +338,7 @@ function maybeSpawnBootstrap(ws, slot, expectRepo) {
 
 // ── 훅 진입(고지 1회 포함) — contract-inject가 lazy require로 호출(advisory·실패 무해) ─────────
 function hookTick(ws) {
-  const r = maybeSpawnBootstrap(ws);
+  const r = maybeSpawnBootstrap(ws, undefined, undefined, "hook");
   if (!r || r.reason === "two-track" || r.reason === "ready" || r.reason === "running") return maybeNote(ws, r);
   return maybeNote(ws, r);
 }
@@ -369,7 +374,7 @@ function maybeNote(ws, r) {
 }
 
 // ── 자식: run-state wx 선점(선점자가 직접 작업 — 1-7) ─────────────────────────────
-function childClaim(repo, manual) {
+function childClaim(repo, manual, by) {
   fs.mkdirSync(RUN_DIR, { recursive: true });
   const f = rsFileFor(repo);
   // funlock 실취득(11차 #4): 관측이 아니라 선점 전이 전체를 forceUnlock과 같은 mutex 아래 수행 — forceUnlock의
@@ -383,13 +388,13 @@ function childClaim(repo, manual) {
   // 직전에 funlock 소유를 재검증하고, 실패하면 그 변경을 수행하지 않고 물러난다(잃은 쪽 전원 물러남 계약).
   const fence = () => { const h = readJson3(fl0); return h.st === "ok" && h.data.pid === process.pid && h.data.token === flTok; };
   try {
-    return childClaimUnderFunlock(repo, manual, f, fence);
+    return childClaimUnderFunlock(repo, manual, f, fence, by);
   } finally {
     try { const h = readJson3(fl0); if (h.st === "ok" && h.data.token === flTok) fs.unlinkSync(fl0); } catch { /* 무해 */ }
   }
 }
-function childClaimUnderFunlock(repo, manual, f, fence) {
-  const rec = { phase: "running", pid: process.pid, runId: crypto.randomUUID(), token: crypto.randomBytes(8).toString("hex"), startedAt: new Date().toISOString(), repo: realOf(repo), attempts: 1 };
+function childClaimUnderFunlock(repo, manual, f, fence, by) {
+  const rec = { phase: "running", pid: process.pid, runId: crypto.randomUUID(), token: crypto.randomBytes(8).toString("hex"), startedAt: new Date().toISOString(), repo: realOf(repo), attempts: 1, ...(byOf(by) ? { by } : {}) };
   if (!fence()) return null; // fence: rs 신설 직전(13차)
   try { fs.writeFileSync(f, JSON.stringify(rec), { flag: "wx" }); return { rec, prev: null }; } catch { /* 존재/실패 → 아래 조건부 교체 */ }
   const rl = f + ".reclaim";
@@ -491,8 +496,8 @@ function ensureQueue(repo, PM) {
 }
 
 // ── 자식 본체 — 상태별 처리. done은 산출물 전부 확인된 경우에만(1차 #4). ───────────────
-function runChild(repo, manual) {
-  const cl = childClaim(repo, manual);
+function runChild(repo, manual, by) {
+  const cl = childClaim(repo, manual, by);
   if (!cl) return 3;
   const claim = cl.rec; // 선점 실패 = 타 자식 작업 중/손상(자동 경로 정지) — 스캔 전 종료
   const MR = require(path.join(__dirname, "map-runtime.js"));
@@ -679,12 +684,12 @@ function bootstrapStatusFor(repo) {
   const contentOk = q.st === "ok" && q.data.mapId === rt.topo.mapId && q.data.mapHash === MR.PM.mapHashOf(rt.topo); // CLI는 전체 판독 가능 — 내용까지 대조
   return { state: contentOk ? "draft-ready" : "draft-stale-queue", rs: rsd, mapId: rt.topo.mapId };
 }
-module.exports = { maybeSpawnBootstrap, hookTick, bootstrapStatusFor, bootstrapRunStop, failedLockBusy, lockBusyRetryable, LOCK_BUSY_RETRY_MS, LOCK_BUSY_MAX_ATTEMPTS, lockNeedsManualDelete, lockStateOf, forceUnlock, runChild, parentSignals, repoKeyFor, rsFileFor, queueFileFor, consentFileFor, hasConsent, grantConsent, basisFor, fillHistorylessFp, sameBasisBoundary, pidState, ensureQueue, queueLooksSane, mapAutoExcluded, projectMapMtimeForStatus, snapInvFor, INVENTORY_SNAPSHOT_FILE_CAP, INVENTORY_SNAPSHOT_BYTES_CAP, RUN_DIR, QUEUE_DIR }; // main 블록보다 먼저 — run-manual→runCli→본 모듈 순환 require 시 exports가 채워져 있어야 함(6차 #3 위임의 전제)
+module.exports = { maybeSpawnBootstrap, hookTick, bootstrapStatusFor, bootstrapRunStop, failedLockBusy, lockBusyRetryable, LOCK_BUSY_RETRY_MS, LOCK_BUSY_MAX_ATTEMPTS, lockNeedsManualDelete, lockStateOf, forceUnlock, runChild, parentSignals, repoKeyFor, rsFileFor, queueFileFor, consentFileFor, hasConsent, grantConsent, basisFor, fillHistorylessFp, sameBasisBoundary, pidState, ensureQueue, queueLooksSane, mapAutoExcluded, projectMapMtimeForStatus, snapInvFor, INVENTORY_SNAPSHOT_FILE_CAP, INVENTORY_SNAPSHOT_BYTES_CAP, RUN_DIR, QUEUE_DIR, BY_KINDS }; // main 블록보다 먼저 — run-manual→runCli→본 모듈 순환 require 시 exports가 채워져 있어야 함(6차 #3 위임의 전제)
 
 if (require.main === module) {
   const mode = process.argv[2];
   const repo = process.argv[3] ? path.resolve(process.argv[3]) : null;
-  if (mode === "run" && repo) process.exit(runChild(repo, false));
+  if (mode === "run" && repo) { const bi = process.argv.indexOf("--by"); process.exit(runChild(repo, false, bi > 0 ? process.argv[bi + 1] : null)); }
   if (mode === "run-manual" && repo) process.exit(require(path.join(__dirname, "map-runtime.js")).runCli(repo, "bootstrap")); // 단일 경로(6차 #3) — 종료 코드·잔존 잠금 안내가 진입점마다 갈리면 안 됨
   if (mode === "status" && repo) { const st = bootstrapStatusFor(repo); console.log(st.state + (st.rs && st.rs.error ? " — " + st.rs.error : "")); process.exit(0); }
   console.error("usage: " + SELF_CMD + " run|run-manual|status <repo>");
