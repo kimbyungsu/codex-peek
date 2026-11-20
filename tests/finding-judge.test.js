@@ -38,7 +38,7 @@ console.log("[1] 처분 장부 도우미 — 대조·재처분·무효 레코드
   CL.appendFindingsLedger(WS, [dispo("f-aaaa0002", "rebut", 1), dispo("f-aaaa0002", "fix-gap", 1)]);
   ok(CL.dispositionsFor(WS, CAMP).get("f-aaaa0002").choice === "fix-gap", "재처분=마지막 기록 우선");
   ok(CL.undisposedOpenFindings(WS, CAMP, null).length === 0, "전부 유효 처분 → 미판단 0");
-  ok(CL.fixGapCount(WS, CAMP) === 1 && CL.FIX_GAP_NOTICE_AT === 3, "fix-gap 집계 1건(최신 유효 처분 기준)·고지 임계 상수");
+  ok(CL.fixGapCount === undefined && CL.FIX_GAP_NOTICE_AT === undefined, "fix-gap 계수·고지 임계 상수 제거(FINDING-NATURE 5판 나 — 이름은 기록·표시·지도 수록 자격에만)");
 }
 
 console.log("[2] 재등장(occurrence) — 과거 처분 무효화·재판단 강제(1차 blocker① 실행 반례)");
@@ -143,7 +143,7 @@ fs.writeFileSync(CL.campaignFileFor(process.argv[1]),JSON.stringify({campaignId:
   ok(list2.status === 0 && /전부 판단됨|All judged/.test(list2.stdout), "전부 판단 → 시작 가능 안내");
 }
 
-console.log("[7] fix-gap 수확 체감 신호 — 임계 도달 시 고지(비차단)·대체 레코드 중복 집계 금지");
+console.log("[7] fix-gap 이 여러 건이어도 'N건째' 안내 없음(FINDING-NATURE 5판 나 — 수확 체감 신호 제거) · 재처분은 지금처럼");
 {
   const HOME7 = fs.mkdtempSync(path.join(os.tmpdir(), "fjudge6_"));
   const WS7 = fs.mkdtempSync(path.join(os.tmpdir(), "fjudgews6_"));
@@ -159,14 +159,12 @@ fs.writeFileSync(CL.campaignFileFor(process.argv[1]),JSON.stringify({campaignId:
   const N = "--note", LONGN = "틀린 건 아니지만 보강 요구를 받아들임";
   const r1 = run([BR, "finding-judge", "f-gap00001", "fix-gap", N, LONGN]);
   const r2 = run([BR, "finding-judge", "f-gap00002", "fix-gap", N, LONGN]);
-  ok(!/수확 체감|diminishing/.test(r1.stdout + r2.stdout), "임계 미만(1·2건째)=고지 없음(소음 금지)");
   const r3 = run([BR, "finding-judge", "f-gap00003", "fix-gap", N, LONGN]);
-  ok(r3.status === 0 && /수확 체감/.test(r3.stdout) && /3건째/.test(r3.stdout), "3건째=수확 체감 신호 고지(차단 아님·exit 0)");
-  // [보완] 반영: 재처분으로 fix-gap→rebut 대체 시 과거 레코드 중복 집계 금지(1차 실행 대조 반례)
+  const all = r1.stdout + r2.stdout + r3.stdout;
+  ok(r1.status === 0 && r2.status === 0 && r3.status === 0 && /기록됨: f-gap00003 → fix-gap/.test(r3.stdout), "fix-gap 3건 모두 기록(exit 0)");
+  ok(!/📈|건째|수확 체감|diminishing|더 자세히' 요구|구현·측정으로/.test(all), "3건째에도 'N건째'·수확 체감·구현으로 옮기라 안내 없음");
   const r4 = run([BR, "finding-judge", "f-gap00001", "rebut", N, "측정으로 반박 — 재현 절차와 결과를 확인함"]);
-  ok(r4.status === 0 && !/3건째|4건째/.test(r4.stdout), "fix-gap→rebut 재처분=집계 감소(대체 레코드 미중복)");
-  const cntChk = run(["-e", `const CL=require(${JSON.stringify(path.join(ROOT, "bridge", "contract-lib.js"))});process.stdout.write(String(CL.fixGapCount(process.argv[1],"campY")));`, WS7]);
-  ok(cntChk.stdout === "2", "fixGapCount=최신 유효 처분 기준 고유 지적 수(3→2)");
+  ok(r4.status === 0 && /재판단 — 이전 기록 대체/.test(r4.stdout) && !/📈|건째/.test(r4.stdout), "fix-gap→rebut 재처분=지금처럼 이전 기록 대체(안내 없음)");
 }
 
 console.log("[8] machineFindingsLayer 캠페인 스냅(1차 blocker②) — 생산자·관문 동일 귀속");
@@ -333,8 +331,135 @@ fs.writeFileSync(CL.campaignFileFor(process.argv[1]),JSON.stringify({campaignId:
   const BR = path.join(ROOT, "bridge", "codex-bridge.js");
   const list = run([BR, "finding-judge"]);
   ok(list.status === 0 && /🔁/.test(list.stdout) && !/✅/.test(list.stdout) && /미판단 1건/.test(list.stdout), "낡은 처분=🔁 재판단 필요 표시(전부 판단됨 오표시 소멸 — 관문과 동일 판정)");
-  const cnt = run(["-e", `const CL=require(${JSON.stringify(path.join(ROOT, "bridge", "contract-lib.js"))});process.stdout.write(String(CL.fixGapCount(process.argv[1],"campZ")));`, WSC]);
-  ok(cnt.stdout === "0", "낡은 fix-gap 처분=집계 제외(유효 처분만)");
+}
+
+console.log("[13] 분류 고침(--relabel) — 열린·닫힌 지적의 fix-fact↔fix-gap 이름만 · 관문·회차 불변 · 거절 조건(FINDING-NATURE 5판 라)");
+{
+  const H13 = fs.mkdtempSync(path.join(os.tmpdir(), "fjudge13_"));
+  const W13 = fs.mkdtempSync(path.join(os.tmpdir(), "fjudgews13_"));
+  const env = { ...process.env, CODEX_BRIDGE_HOME: H13, CLAUDE_PROJECT_DIR: W13 };
+  delete env.CODEX_BRIDGE_ASK_JOB_ID;
+  const libJ = JSON.stringify(path.join(ROOT, "bridge", "contract-lib.js"));
+  const BR = path.join(ROOT, "bridge", "codex-bridge.js");
+  const node = (code) => spawnSync(process.execPath, ["-e", code, W13], { env, encoding: "utf8" });
+  const cli = (...args) => spawnSync(process.execPath, [BR, "finding-judge", ...args], { env, encoding: "utf8" });
+  node(`const CL=require(${libJ});const ws=process.argv[1];
+const mk=(id)=>({type:"finding",findingId:id,campaignId:"campR",round:1,tag:"보완",titleNorm:"t "+id,origin:"baseline",oosId:"",envelopeHash:null,demoted:false,status:"open",closeReason:"",ts:"t"});
+CL.appendFindingsLedger(ws,[mk("f-opn00001"),mk("f-cls00001"),mk("f-reb00001"),mk("f-non00001"),mk("f-src00001")]);
+CL.appendFindingsLedger(ws,[mk("f-oth00001")],{repoKey:"other-repo-key-0000"});
+const fs=require("fs");fs.mkdirSync(require("path").dirname(CL.campaignFileFor(ws)),{recursive:true});
+fs.writeFileSync(CL.campaignFileFor(ws),JSON.stringify({campaignId:"campR",count:1,budget:5,updatedAt:"t"}));`);
+  const ledger = () => JSON.parse(node(`const CL=require(${libJ});process.stdout.write(JSON.stringify(CL.readFindingsLedger(process.argv[1])))`).stdout || "[]");
+  const lastDisp = (id) => ledger().filter((r) => r.type === "disposition" && r.findingId === id).pop();
+  const nDisp = () => ledger().filter((r) => r.type === "disposition").length;
+  const undisposed = () => node(`const CL=require(${libJ});process.stdout.write(JSON.stringify(CL.undisposedOpenFindings(process.argv[1],"campR",null).map(o=>o.id).sort()))`).stdout;
+  const N = "--note", NOTE = "근거를 충분히 길게 적은 메모입니다";
+  const p1 = cli("f-opn00001", "fix-gap", N, NOTE), p2 = cli("f-cls00001", "fix-gap", N, NOTE), p3 = cli("f-reb00001", "rebut", N, "측정으로 반박 — 재현 절차와 결과를 확인함");
+  ok(p1.status === 0 && p2.status === 0 && p3.status === 0, "(전제) 처분 3건 기록");
+  node(`const CL=require(${libJ});CL.appendFindingsLedger(process.argv[1],[{type:"close",campaignId:"campR",findingId:"f-cls00001",closeReason:"resolved",round:2,envelopeHash:null,ts:"t2"}]);`);
+  const plain = cli("f-cls00001", "fix-fact", N, NOTE);
+  ok(plain.status === 2 && /열린 지적에 f-cls00001가 없습니다/.test(plain.stderr + plain.stdout), "(대조) 닫힌 지적은 일반 재처분으로는 못 고침");
+  // 열린 지적 고침 — 이름만 바뀌고 asOfRound·세대·관문 그대로
+  const gate0 = undisposed();
+  const b1 = lastDisp("f-opn00001");
+  const k1 = cli("f-opn00001", "fix-fact", "--relabel", N, "설명이 틀린 것을 보강으로 잘못 고름 — 사실 정정");
+  const a1 = lastDisp("f-opn00001");
+  ok(k1.status === 0 && /분류 고침: f-opn00001 보강\(fix-gap\) → 사실 정정\(fix-fact\) — 관문·회차 변화 없음/.test(k1.stdout), "열린 지적 고침 출력 한 줄");
+  ok(a1.relabel === true && a1.prevChoice === "fix-gap" && a1.choice === "fix-fact" && a1.relabelOfSeq === 1 && /^[0-9a-f]{16}$/.test(String(a1.relabelId)) && a1.asOfRound === b1.asOfRound && a1.envelopeHash === b1.envelopeHash && !("sourceRefs" in a1), "고침 행: relabel · 이전 이름 · 바탕=읽을 때 처분 행 수(relabelOfSeq 1) · 고침 식별자 · asOfRound·세대 그대로 · 근거 위치 없음");
+  ok(undisposed() === gate0, "다음 검증 허용 관문(미판단 목록)이 고침 전후 같음");
+  // 닫힌 지적 고침
+  const k2 = cli("f-cls00001", "fix-fact", "--relabel", N, "닫힌 지적의 이름을 사실 정정으로 바로잡음");
+  ok(k2.status === 0 && lastDisp("f-cls00001").choice === "fix-fact" && lastDisp("f-cls00001").relabel === true, "닫힌 지적도 고침");
+  // 실시간 검증 처리 표시 — 화면 코드 변경 없이 고친 이름이 보임(같은 asOfRound 의 나중 행)
+  const UL = require(path.join(ROOT, "out", "ui-live.js"));
+  const vr = JSON.stringify({ ts: new Date(Date.now() - 60000).toISOString(), workspace: W13, campaignId: "campR", verifyRound: 1, verdict: "fail" });
+  const lr = UL.liveRounds({ verdictsRaw: vr, findings: ledger(), ws: W13, normWs: (p) => p, now: Date.now(), camp: { campaignId: "campR", count: 1, budget: 5 }, jobs: [], answerOf: () => null, normTitle: (t) => t, fallbackCap: 5 });
+  const it1 = lr.rounds[0] && lr.rounds[0].items.find((i) => i.title === "t f-opn00001");
+  ok(it1 && it1.state === "fix-fact", "실시간 검증 회차 상세의 처리 표시가 고친 이름(fix-fact)");
+  // 거절 — 장부 쓰기 0
+  const n0 = nDisp();
+  const k3 = cli("f-reb00001", "fix-fact", "--relabel", N, "rebut 처분을 고치려는 시도 — 거절");
+  ok(k3.status === 2 && /최신 처분이 rebut/.test(k3.stderr + k3.stdout), "최신 처분이 rebut 이면 거절");
+  const k4 = cli("f-non00001", "fix-gap", "--relabel", N, "처분 없는 지적을 고치려는 시도 — 거절");
+  ok(k4.status === 2 && /처분이 없습니다/.test(k4.stderr + k4.stdout), "처분이 없는 지적은 거절");
+  node(`const CL=require(${libJ});CL.appendFindingsLedger(process.argv[1],[{type:"disposition",campaignId:"campR",findingId:"f-src00001",choice:"fix-fact",note:"근거 위치가 붙은 처분",backlogId:"",asOfRound:1,envelopeHash:null,sourceRefs:[{file:"docs/x.md",anchor:"lines:1-2",contentHash:"h",repoKey:"k"}],ts:"t3"}]);`);
+  const n1 = nDisp();
+  const k5 = cli("f-src00001", "fix-gap", "--relabel", N, "근거 위치 붙은 처분 고침 시도 — 거절");
+  ok(k5.status === 2 && /근거 위치가 붙어/.test(k5.stderr + k5.stdout), "근거 위치가 붙은 처분은 거절(지도 수록 경로 불변)");
+  const k6 = cli("f-opn00001", "fix-gap", "--relabel", N, "--source 를 함께 준 고침 — 거절", "--source", "docs/x.md#lines:1-2");
+  ok(k6.status === 2, "--source 를 함께 주면 거절");
+  const k7 = cli("f-opn00001", "fix-fact", "--relabel", N, "이미 같은 이름인 고침 — 기록 0");
+  ok(k7.status === 0 && /바꿀 것 없음/.test(k7.stdout), "이미 같은 이름이면 기록 0");
+  const k8 = cli("f-oth00001", "fix-fact", "--relabel", N, "다른 저장소 표식 지적 고침 시도 — 거절");
+  ok(k8.status === 2 && /지적이 아닙니다/.test(k8.stderr + k8.stdout), "다른 저장소 표식 지적은 찾지 않음");
+  const k9 = cli("f-opn00001", "rebut", "--relabel", N, "rebut 으로 고치려는 시도 — 거절");
+  ok(k9.status === 2 && /fix-fact ↔ fix-gap/.test(k9.stderr + k9.stdout), "--relabel 은 fix-fact ↔ fix-gap 사이만");
+  const k10 = cli("f-opn00001", "fix-gap", "--relabel", N, "짧음");
+  ok(k10.status === 2 && /근거가 필요합니다/.test(k10.stderr + k10.stdout), "근거가 짧으면 거절");
+  ok(nDisp() === n1 && n1 === n0 + 1, "거절된 고침은 장부에 한 줄도 쓰지 않음(근거 위치 시험용 직접 기록 1줄만 늘어남)");
+}
+
+console.log("[14] 분류 고침 겹침(구현 검증 1·2회차 blocker f-3836f0d4 · 화면) — 고침이 읽은 뒤 같은 지적에 다른 처분이 먼저 기록되면 늦게 붙은 고침 행은 무시(처분 판독·지도 수확·처리 표시 같은 규칙 · 바탕=그때의 처분 행 수)");
+{
+  const H14 = fs.mkdtempSync(path.join(os.tmpdir(), "fjudge14_"));
+  const W14 = fs.mkdtempSync(path.join(os.tmpdir(), "fjudgews14_"));
+  const env = { ...process.env, CODEX_BRIDGE_HOME: H14, CLAUDE_PROJECT_DIR: W14 };
+  delete env.CODEX_BRIDGE_ASK_JOB_ID;
+  const libJ = JSON.stringify(path.join(ROOT, "bridge", "contract-lib.js"));
+  const mpvJ = JSON.stringify(path.join(ROOT, "bridge", "map-provenance.js"));
+  const BR = path.join(ROOT, "bridge", "codex-bridge.js");
+  const node = (code) => spawnSync(process.execPath, ["-e", code, W14], { env, encoding: "utf8" });
+  const T = (n) => "2026-11-21T00:00:0" + n + ".000Z";
+  // 장부 차례 그대로 겹침을 재현: 바탕 처분 → (고침이 바탕을 읽음 = 그때 처분 행 수 n) → 다른 처분이 먼저 기록 → n 을 가리키는 고침 행이 마지막에 붙음
+  const seed = node(`const CL=require(${libJ});const ws=process.argv[1];
+const mk=(id,round)=>({type:"finding",findingId:id,campaignId:"campQ",round:round||1,tag:"보완",titleNorm:"t "+id,origin:"baseline",oosId:"",envelopeHash:null,demoted:false,status:"open",closeReason:"",ts:"t"});
+const d=(id,choice,ts,extra)=>Object.assign({type:"disposition",campaignId:"campQ",findingId:id,choice,note:"근거를 충분히 길게 적은 메모",backlogId:"",asOfRound:1,envelopeHash:null,ts},extra||{});
+const rl=(id,choice,prevChoice,seq,ts,extra)=>d(id,choice,ts,Object.assign({relabel:true,prevChoice,relabelOfSeq:seq},extra||{}));
+const src={sourceRefs:[{file:"docs/x.md",anchor:"lines:1-2",contentHash:"h",repoKey:"k"}]};
+const close=(id)=>({type:"close",campaignId:"campQ",findingId:id,closeReason:"resolved",round:2,envelopeHash:null,ts:"${T(9)}"});
+CL.appendFindingsLedger(ws,[mk("f-race0001"),mk("f-race0002"),mk("f-race0003"),mk("f-race0004"),mk("f-race0005"),mk("f-race0006"),mk("f-nots0001"),
+ d("f-race0001","fix-gap","${T(1)}"), d("f-race0001","fix-fact","${T(2)}",src), rl("f-race0001","fix-fact","fix-gap",1,"${T(3)}"), close("f-race0001"),
+ d("f-race0005","fix-fact","${T(1)}"), d("f-race0005","fix-fact","${T(1)}",src), rl("f-race0005","fix-gap","fix-fact",1,"${T(2)}"), close("f-race0005"),
+ d("f-race0004","fix-gap","${T(1)}"), d("f-race0004","fix-fact","${T(2)}",src), rl("f-race0004","fix-gap","fix-fact",2,"${T(3)}"), close("f-race0004"),
+ d("f-race0002","fix-gap","${T(1)}"), d("f-race0002","rebut","${T(2)}"), rl("f-race0002","fix-fact","fix-gap",1,"${T(3)}"),
+ d("f-race0003","fix-gap","${T(1)}"), rl("f-race0003","fix-fact","fix-gap",1,"${T(2)}"), rl("f-race0003","fix-gap","fix-fact",2,"${T(3)}"), rl("f-race0003","fix-fact","fix-gap",1,"${T(4)}"),
+ d("f-race0006","fix-gap","${T(1)}"), d("f-race0006","fix-gap","${T(2)}",{asOfRound:2}), rl("f-race0006","fix-fact","fix-gap",1,"${T(3)}"),
+ {type:"disposition",campaignId:"campQ",findingId:"f-nots0001",choice:"fix-gap",note:"기록 시각 없는 옛 처분",backlogId:"",asOfRound:1,envelopeHash:null}]);
+const fs=require("fs");fs.mkdirSync(require("path").dirname(CL.campaignFileFor(ws)),{recursive:true});
+fs.writeFileSync(CL.campaignFileFor(ws),JSON.stringify({campaignId:"campQ",count:1,budget:5,updatedAt:"t"}));
+const rows=CL.readFindingsLedger(ws);const m=CL.dispositionsFromRows(rows,"campQ");const rk=rows.find(r=>r.type==="finding").repoKey;
+const MPV=require(${mpvJ});const hv=(id)=>{const h=MPV.harvestFromResolvedFinding(ws,ws,"campQ",id,rk);return h&&(h.reason||(h.ok?"ok":"?"));};
+const g=(id)=>{const x=m.get(id);return x?[x.choice,x.ts,!!x.relabel,Array.isArray(x.sourceRefs)]:null;};
+process.stdout.write(JSON.stringify({m1:g("f-race0001"),m5:g("f-race0005"),m4:g("f-race0004"),m2:g("f-race0002"),m3:g("f-race0003"),m6:g("f-race0006"),h1:hv("f-race0001"),h5:hv("f-race0005"),h4:hv("f-race0004"),rows}));`);
+  let J = null; try { J = JSON.parse(seed.stdout); } catch { J = null; }
+  ok(!!J, "(전제) 겹침 장부 구성 " + (J ? "" : seed.stderr.slice(0, 300)));
+  if (J) {
+    const NOSRC = ["no-source", "disposition", "disposition-stale"];
+    ok(J.m1 && J.m1[0] === "fix-fact" && J.m1[3] === true && !J.m1[2], "처분 판독: 읽은 뒤 근거 위치 fix-fact 가 먼저 기록되면 늦은 고침 행은 무시 — 최신=근거 위치 fix-fact");
+    ok(!NOSRC.includes(J.h1), "지도 수확: 늦은 고침 행이 수록 자격을 지우지 못함(근거 위치 단계를 지나 다음 단계 판정: " + J.h1 + ")");
+    ok(J.m5 && J.m5[0] === "fix-fact" && J.m5[3] === true && !J.m5[2] && !NOSRC.includes(J.h5), "같은 밀리초·같은 이름 두 처분(2회차 반례): 바탕을 가르지 못하던 경우도 늦은 고침 무시 · 수확 자격 유지(" + J.h5 + ")");
+    ok(J.m4 && J.m4[2] === true && J.m4[0] === "fix-gap" && J.h4 === "disposition", "(대조) 끼어든 처분이 없는 고침은 판독·수확 모두 적용(규칙이 고침 행을 늘 버리는 게 아님)");
+    ok(J.m2 && J.m2[0] === "rebut", "처분 판독: 고침이 읽은 뒤 rebut 이 먼저 기록되면 rebut 이 최신");
+    ok(J.m3 && J.m3[0] === "fix-gap" && J.m3[1] === T(3), "고침의 고침: 끼어든 처분이 없는 차례는 적용(fix-gap→fix-fact→fix-gap) · 옛 바탕을 가리킨 마지막 고침은 무시");
+    ok(J.m6 && J.m6[0] === "fix-gap" && J.m6[1] === T(2) && !J.m6[2], "다른 회차 처분이 먼저면(1회차 A → 2회차 B → A 를 가리킨 고침) 판독은 B");
+    const UL = require(path.join(ROOT, "out", "ui-live.js"));
+    const vr = [1, 2].map((rd) => JSON.stringify({ ts: new Date(Date.now() - 60000 + rd).toISOString(), workspace: W14, campaignId: "campQ", verifyRound: rd, verdict: "fail" })).join("\n");
+    const lr = UL.liveRounds({ verdictsRaw: vr, findings: J.rows, ws: W14, normWs: (p) => p, now: Date.now(), camp: { campaignId: "campQ", count: 2, budget: 5 }, jobs: [], answerOf: () => null, normTitle: (t) => t, fallbackCap: 5 });
+    const st = (id) => { const it = lr.rounds[0] && lr.rounds[0].items.find((i) => i.title === "t " + id); return it ? it.state : null; };
+    ok(st("f-race0002") === "rebut" && st("f-race0003") === "fix-gap", "실시간 검증 처리 표시도 같은 규칙(rebut · 고침의 고침 결과)");
+    ok(st("f-race0006") === "fix-gap", "처리 표시: 다른 회차 처분이 먼저 기록된 뒤의 늦은 고침은 1회차 칸에도 적용하지 않음(2회차 반례 — 관문과 같은 판정)");
+  }
+  // 적용 확인(3회차 blocker f-b03609d2): CLI 는 '지금 최신 처분이 이 고침 행(식별자 일치)인가'로 판정 — 같은 밀리초에 끼어든 다른 처분을 성공으로 오인하지 않음
+  const dz = (choice, ts, extra) => Object.assign({ type: "disposition", campaignId: "campZ", findingId: "f-land0001", choice, note: "근거", backlogId: "", asOfRound: 1, envelopeHash: null, ts, repoKey: "rk" }, extra || {});
+  const TS = "2026-11-21T00:00:05.000Z";
+  const collide = [dz("fix-gap", T(1)), dz("fix-gap", TS), dz("fix-fact", TS, { relabel: true, relabelId: "rid-x", prevChoice: "fix-gap", relabelOfSeq: 1 })];
+  ok(CL.relabelLanded(collide, "campZ", "f-land0001", "rid-x") === false && CL.dispositionsFromRows(collide, "campZ").get("f-land0001").choice === "fix-gap", "같은 기록 시각의 다른 처분이 먼저 끼면 고침은 무시되고 적용 확인도 '적용 안 됨'(시각 같아도 성공으로 오인 안 함)");
+  ok(CL.relabelLanded([dz("fix-gap", T(1)), dz("fix-fact", TS, { relabel: true, relabelId: "rid-y", prevChoice: "fix-gap", relabelOfSeq: 1 })], "campZ", "f-land0001", "rid-y") === true, "(대조) 끼어든 처분이 없으면 적용 확인 '적용됨'");
+  const cbSrc = fs.readFileSync(BR, "utf8");
+  ok(/relabelId: ridR/.test(cbSrc) && /relabelLanded\(/.test(cbSrc) && !/nowR\.ts !== tsR/.test(cbSrc), "CLI: 고침 행에 식별자 · 적용 확인=relabelLanded(기록 시각 비교 없음)");
+  const k = spawnSync(process.execPath, [BR, "finding-judge", "f-nots0001", "fix-fact", "--relabel", "--note", "기록 시각 없는 옛 처분의 이름 고침", "--campaign", "campQ"], { env, encoding: "utf8" });
+  const kk = node(`const CL=require(${libJ});const x=CL.dispositionsFromRows(CL.readFindingsLedger(process.argv[1]),"campQ").get("f-nots0001");process.stdout.write(JSON.stringify(x?[x.choice,x.relabel,x.relabelOfSeq]:null));`);
+  ok(k.status === 0 && kk.stdout === '["fix-fact",true,1]', "기록 시각 없는 옛 처분도 고침 가능(바탕=처분 행 수 1) " + (k.status === 0 ? "" : (k.stderr + k.stdout).slice(0, 200)));
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

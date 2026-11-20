@@ -419,8 +419,10 @@ t("★반례(5판 blocker①~④ ab-1) — 남은 활성 판독 4곳도 저장�
     const dA = CL.dispositionsFromRows(mine, CAMP).get("f-x");
     assert.strictEqual(CL.dispositionValid(all, CAMP, dA), false, "(전제) 전체 장부로 보면 B의 round 2 재등장이 A 처분을 낡게 만든다");
     assert.strictEqual(CL.dispositionValid(mine, CAMP, dA), true, "★A 행만 보면 A 처분(asOf 1 ≥ 활동 1) 유효");
-    assert.strictEqual(CL.fixGapCount(F.ws, CAMP, F.repoKey), 1, "★fix-gap 누계=A 행만(B 2건 불산입·A 처분은 유효)");
-    assert.strictEqual(CL.fixGapCount(F.ws, CAMP, B), 2, "B 기준=B 2건");
+    // fix-gap 계수(fixGapCount)는 2026-11-21 제거(docs/FINDING-NATURE-2026-11-19.md 5판 나) — 같은 저장소 분할 규칙은 처분 판독(dispositionsFromRows·dispositionValid)에 그대로 남는다
+    const validGaps = (rows9) => [...CL.dispositionsFromRows(rows9, CAMP).values()].filter((d9) => d9.choice === "fix-gap" && CL.dispositionValid(rows9, CAMP, d9)).length;
+    assert.strictEqual(validGaps(mine), 1, "★A 행만 보면 유효 fix-gap 처분 1건(B 2건 불산입·A 처분은 유효)");
+    assert.strictEqual(validGaps(CL.ledgerRowsForRepo(all, B)), 2, "B 기준=B 2건");
     // ② 결과 부가 보고 3종(시작 스냅샷 키)
     const res = { tracked: true, last: {} };
     const bd = String(CB.breakdownNoticeFor(F.ws, "ko", res, F.repoKey) || "");
@@ -440,7 +442,7 @@ t("★반례(5판 blocker①~④ ab-1) — 남은 활성 판독 4곳도 저장�
     assert.notStrictEqual(MPV.harvestFromResolvedFinding(F.ws, F.repo, CAMP, "f-h").reason, "disposition", "(전제) 키 없음=B 처분이 보여 처분 관문을 통과한다");
     // 소스 핀 — 호출 지점이 시작 스냅샷/현재 저장소 키를 넘긴다
     const cb = fs.readFileSync(path.join(__dirname, "..", "bridge", "codex-bridge.js"), "utf8");
-    assert.ok(cb.includes("const valid = dispositionValid(rowsMine, camp, d);") && cb.includes("const gaps = fixGapCount(ws, camp, rkCurJ);"), "finding-judge 유효성·fix-gap=현재 저장소 행");
+    assert.ok(cb.includes("const valid = dispositionValid(rowsMine, camp, d);") && !cb.includes("fixGapCount("), "finding-judge 유효성=현재 저장소 행 · fix-gap 계수 호출 없음(제거)");
     assert.ok(cb.includes("breakdownNoticeFor(ws, langSnap, budgetGate.res, repoKeySnap9)") && !cb.includes("envelopeCandidateNoticeFor(") && cb.includes("integrityReviewLine(ws, langSnap, profileSnap, repoKeySnap9);"), "부가 보고 3종=시작 스냅샷 키");
     assert.ok(cb.includes("MPV9.harvestFromResolvedFinding(ws, repo9, camp, r9.findingId, repoKeySnap);"), "수확기 호출=시작 스냅샷 키");
     const cl = fs.readFileSync(path.join(__dirname, "..", "bridge", "contract-lib.js"), "utf8");

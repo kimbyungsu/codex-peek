@@ -22,7 +22,7 @@ const os = require("os");
 const path = require("path");
 const { undisposedOpenFindingsFromRows } = require("./contract-lib.js");
 const { GEN0_HASH, envelopeGenFor } = require("./contract-lib.js"); // [RULE-SUPPLY 묶음 1] 0세대(빈 수칙서) 파생 세대
-const { claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, FIX_GAP_NOTICE_AT, dispositionsFor, undisposedOpenFindings, fixGapCount, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
+const { claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, dispositionsFor, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
 
 // 사용자 요청 앞에 [검증 기본 원칙](기본 지침, 오버라이드 가능) + Codex 고정 계약을 prepend(매 ask마다).
 // 기본 지침은 contract-lib의 loadBaseDirective()에서 로드 → 대시보드에서 보기/수정/초기화 가능. 코드에 캐논 기본값 상존.
@@ -3527,7 +3527,8 @@ function cmdEnvelopeCandidate(rest) {
 // ── finding-judge — 열린 지적 처분 기록(관문 findingDispositionGate의 해제 수단·2026-08-01) ──────────
 // 인자 없음=현황 목록. <id> <choice>=기록. park 외 전 선택=근거 필수(--note 12자+ — 확인 검증 [보완]③으로
 // 문구 정정: rebut만이 아니다). park=보관함 자동 등록(영수증 id를 처분에 결속 — 등록 실패면 처분도 기록하지
-// 않음). 재처분 허용(마지막 기록 우선). fix-gap 누적=수확 체감 신호 고지(비차단).
+// 않음). 재처분 허용(마지막 기록 우선). --relabel=이미 fix-fact/fix-gap 인 처분의 이름만 고침(닫힌 지적 포함 · 관문·회차 불변 —
+// docs/FINDING-NATURE-2026-11-19.md 5판). fix-gap 수를 세어 알리던 '수확 체감' 신호는 2026-11-21 제거.
 // --campaign(확인 검증 blocker② 반영): 관문은 job 동결 캠페인을 보는데 이 명령이 현재 캠페인 파일만
 // 읽으면, 미집계 진행처럼 둘이 갈린 상태에서 '관문은 막는데 해제 명령은 열린 지적 없음'인 교착이 된다.
 // 관문 거부문이 자기 캠페인 id를 인쇄하고, 여기서 --campaign으로 그 id를 그대로 받는다.
@@ -3940,7 +3941,7 @@ function cmdFindingJudge(rest) {
   }
   // 위치 인자=플래그와 그 값을 제외한 나머지(--campaign이 첫 인자여도 목록 모드가 되도록)
   const pos = [];
-  for (let i = 0; i < rest.length; i++) { const a = String(rest[i] || ""); if (a === "--note" || a === "--campaign" || a === "--source" || a === "--decision" || a === "--oos") { i++; continue; } pos.push(a.trim()); }
+  for (let i = 0; i < rest.length; i++) { const a = String(rest[i] || ""); if (a === "--note" || a === "--campaign" || a === "--source" || a === "--decision" || a === "--oos") { i++; continue; } if (a === "--relabel") continue; pos.push(a.trim()); }
   const id = pos[0] || "";
   if (!id) {
     if (!opens.length) { process.stdout.write(tB(`열린 지적 없음(캠페인 ${camp}) — 판단할 것이 없습니다. 관문 거부문의 캠페인이 다르면 --campaign "<그 id>"를 붙이세요.\n`, `No open findings (campaign ${camp}) — nothing to judge. If the gate refusal names a different campaign, pass --campaign "<that id>".\n`)); return; }
@@ -3964,9 +3965,10 @@ function cmdFindingJudge(rest) {
   const choice = pos[1] || "";
   const note = flagVal("--note");
   if (!FINDING_DISPOSITIONS.includes(choice)) {
-    die(tB(`사용법: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n]|park|escalate> --note "근거(12자+)" (제외 칸 전문: finding-judge --list-oos) [--campaign "<관문 거부문의 캠페인 id>"]\n  fix-fact=사실 오류 인정(고침·근거 필수) / fix-gap=보강 요구 수용(고침·이유 필수) / rebut=반박 종결(근거 필수) / park=보관함 이관(근거=영수증)`,
-           `Usage: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n]|park|escalate> --note "evidence (12+ chars)" (out-of-scope list: finding-judge --list-oos) [--campaign "<campaign id from the gate refusal>"]\n  fix-fact=proven wrong (fix, note required) / fix-gap=enrichment accepted (fix, note required) / rebut=rebutted (note required) / park=parked (receipt is the evidence)`), 2);
+    die(tB(`사용법: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n]|park|escalate> --note "근거(12자+)" (제외 칸 전문: finding-judge --list-oos) [--campaign "<관문 거부문의 캠페인 id>"]\n  fix-fact=사실 오류 인정(고침·근거 필수 — 내 코드·설계 글·설명이 틀렸음) / fix-gap=보강 요구 수용(틀린 건 아님·이유 필수) / rebut=반박 종결(근거 필수) / park=보관함 이관(근거=영수증)\n  분류 고침: finding-judge <id> <fix-fact|fix-gap> --relabel --note "근거(12자+)" [--campaign "<id>"] — 이미 fix-fact/fix-gap 처분이 있는 지적(닫힌 지적 포함)의 이름만 바꿈(관문·회차 불변 · 근거 위치가 붙은 처분 제외)`,
+           `Usage: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n]|park|escalate> --note "evidence (12+ chars)" (out-of-scope list: finding-judge --list-oos) [--campaign "<campaign id from the gate refusal>"]\n  fix-fact=proven wrong (fix, note required — my code/design/explanation was wrong) / fix-gap=enrichment accepted (not wrong, note required) / rebut=rebutted (note required) / park=parked (receipt is the evidence)\n  Relabel: finding-judge <id> <fix-fact|fix-gap> --relabel --note "reason (12+ chars)" [--campaign "<id>"] — changes only the label of a finding that already has a fix-fact/fix-gap judgment (closed findings included; gate and rounds unchanged; judgments with source refs excluded)`), 2);
   }
+  const relabel = rest.includes("--relabel");
   // [경위 v2 생산자 결속] --source "<file>#<anchor>" (선택·반복 가능): 판단이 가리키는 정본 구간을
   // 구조 필드로 기록 — 검증(경계·containment·민감 제외·anchor 해석) 실패=즉시 거부(침묵 기록 금지).
   // repoKey는 기록 시점 결속(ab-1) — 수확기가 이 키로 파티션·containment를 재검증한다.
@@ -3993,6 +3995,37 @@ function cmdFindingJudge(rest) {
         sourceRefs.push({ file: file.replace(/\\/g, "/"), anchor, contentHash: MPV9.excerptShaOf(rv.text), repoKey: MPV9.repoKeyFor(repo9) });
       }
     }
+  }
+  // [FINDING-NATURE 5판 라] 분류 고침 — 최신 처분이 fix-fact/fix-gap 인 지적(열린·닫힌 모두)의 이름만. 관문·회차·유효성 불변(asOfRound·세대를 직전 처분 그대로).
+  // 지도 수록과 묶인 처분(근거 위치)·--source 동반은 다루지 않는다(지도 쪽을 바꾸지 않음 — 수확 경로 열쇠 섞임은 보관함 811cd9818c3d27fc).
+  if (relabel) {
+    if (choice !== "fix-fact" && choice !== "fix-gap") die(tB("분류 고침(--relabel)은 fix-fact ↔ fix-gap 사이만 바꿉니다 — rebut·park·escalate 는 열린 지적의 재처분으로만.", "--relabel only switches between fix-fact and fix-gap — rebut/park/escalate only as a re-judgment of an open finding."), 2);
+    if (sourceRefs) die(tB("분류 고침에는 --source 를 함께 쓸 수 없습니다 — 근거 위치가 붙은 처분은 지도 수록 자격과 묶여 있어 분류 고침 대상이 아닙니다.", "--relabel cannot take --source — judgments with source refs are tied to map harvesting and are not relabel targets."), 2);
+    if (note.length < 12) die(tB('분류 고침에는 근거가 필요합니다 — --note "<왜 이름이 틀렸는지 12자+>"', 'Relabel needs a note — --note "<why the label was wrong, 12+ chars>"'), 2);
+    const fRow = rowsMine.filter((r) => r && r.type === "finding" && r.campaignId === camp && r.findingId === id).pop();
+    if (!fRow) die(tB(`${id}는 캠페인 ${camp}·현재 정찰 대상 저장소의 지적이 아닙니다 — 다른 캠페인이면 --campaign "<id>"를 붙이세요.`, `${id} is not a finding of campaign ${camp} in the current scout-target repository — add --campaign "<id>" for another campaign.`), 2);
+    const prev = disp.get(id);
+    if (!prev) die(tB(`${id}에는 처분이 없습니다 — 분류 고침은 이미 fix-fact/fix-gap 처분이 있는 지적만(처분 기록: finding-judge ${id} <선택> --note …).`, `${id} has no judgment — relabel needs an existing fix-fact/fix-gap judgment.`), 2);
+    if (prev.choice !== "fix-fact" && prev.choice !== "fix-gap") die(tB(`${id}의 최신 처분이 ${prev.choice} — 분류 고침 대상이 아닙니다(fix-fact/fix-gap 만).`, `${id}'s latest judgment is ${prev.choice} — not a relabel target (fix-fact/fix-gap only).`), 2);
+    if (Array.isArray(prev.sourceRefs) && prev.sourceRefs.length) die(tB(`${id}의 처분에는 근거 위치가 붙어 있습니다 — 지도 수록 자격과 묶여 있어 분류 고침으로 바꾸지 않습니다.`, `${id}'s judgment carries source refs — tied to map harvesting, not relabeled.`), 2);
+    if (prev.choice === choice) { process.stdout.write(tB(`분류 고침: ${id}는 이미 ${choice} — 바꿀 것 없음(기록 0)\n`, `Relabel: ${id} is already ${choice} — nothing to change (no write)\n`)); return; }
+    // [구현 검증 1·2회차 blocker f-3836f0d4] 바탕 고정 = prev 를 고른 것과 같은 판독(시작 때 읽은 rowsMine)에서 이 지적·이 표식의 처분 행 수(relabelOfSeq).
+    // 읽는 쪽(contract-lib relabelApplies)은 고침 행 차례의 같은 수가 이 값일 때만 적용 — 그 사이 다른 처분이 끼면 무시(기록 시각은 같은 밀리초를 못 가름).
+    if (!rkCurJ) die(tB("현재 정찰 대상 저장소 표식을 알 수 없어 분류 고침의 바탕을 고정할 수 없습니다 — 검증 설정의 대상 저장소를 확인하세요.", "The current scout-target repository key is unknown — relabel cannot pin its base."), 2);
+    const seqR = rowsMine.filter((r) => r && r.type === "disposition" && r.campaignId === camp && r.findingId === id).length; // rowsMine=표식 rkCurJ 행만(같은 기준)
+    const tsR = new Date().toISOString();
+    const ridR = crypto.randomBytes(8).toString("hex"); // [3회차 blocker f-b03609d2] 이 고침 행만의 식별자 — 기록·적용 확인을 기록 시각이 아니라 이것으로
+    const rowR = { type: "disposition", campaignId: camp, findingId: id, choice, note: note.slice(0, 400), backlogId: "", relabel: true, relabelId: ridR, prevChoice: prev.choice, relabelOfSeq: seqR, asOfRound: prev.asOfRound, envelopeHash: prev.envelopeHash === undefined ? null : prev.envelopeHash, ts: tsR };
+    const rkR = rkCurJ; // 저장소 표식=대상 지적 행의 것(fRow 는 rowsMine 에서 찾았으므로 rkCurJ 와 같음 · 바탕 수와 같은 표식으로 기록)
+    let wroteR = appendFindingsLedger(ws, [rowR], { repoKey: rkR });
+    const backR = wroteR ? readFindingsLedger(ws) : [];
+    if (wroteR) wroteR = backR.some((r) => r && r.type === "disposition" && r.campaignId === camp && r.findingId === id && r.relabel === true && r.relabelId === ridR);
+    if (!wroteR) die(tB("장부 기록 실패(쓰기 또는 읽기 확인 실패) — 분류를 고치지 못했습니다. 같은 명령을 다시 실행하세요.", "Ledger write failed (write or read-back) — label not changed. Run the same command again."), 1);
+    // 적용 확인 — 읽은 뒤 쓰기 전 사이에 다른 처분이 먼저 기록됐으면 이 고침 행은 장부에 남아도 무시된다(바탕이 바뀜). 지금 최신 처분이 '이 고침 행'(식별자 일치)인지로 판정.
+    if (!require("./contract-lib.js").relabelLanded(require("./contract-lib.js").ledgerRowsForRepo(backR, rkCurJ), camp, id, ridR)) die(tB(`분류 고침이 적용되지 않았습니다 — 고칠 처분을 읽은 뒤 ${id}에 다른 처분이 먼저 기록됐습니다(이 고침 행은 장부에 남지만 무시됨). ${SELF_CMD} finding-judge${campFlag ? ` --campaign "${camp}"` : ""} 로 지금 처분을 확인한 뒤 다시 판단하세요.`, `Relabel not applied — another judgment for ${id} was recorded after the relabel read its base (the relabel row stays but is ignored). Check the current judgment and decide again.`), 1);
+    const CHR = { "fix-fact": tB("사실 정정(fix-fact)", "fix-fact"), "fix-gap": tB("보강(fix-gap)", "fix-gap") };
+    process.stdout.write(tB(`분류 고침: ${id} ${CHR[prev.choice]} → ${CHR[choice]} — 관문·회차 변화 없음\n`, `Relabeled: ${id} ${CHR[prev.choice]} → ${CHR[choice]} — gate and rounds unchanged\n`));
+    return;
   }
   const target = opens.find((o) => o.id === id);
   if (!target) die(tB(`열린 지적에 ${id}가 없습니다(캠페인 ${camp}·현재 세대 기준). 현황: ${SELF_CMD} finding-judge${campFlag ? ` --campaign "${camp}"` : ""}`, `${id} is not an open finding (campaign ${camp}, current generation). Status: ${SELF_CMD} finding-judge${campFlag ? ` --campaign "${camp}"` : ""}`), 2);
@@ -4070,12 +4103,6 @@ function cmdFindingJudge(rest) {
   const remain = require("./contract-lib.js").undisposedOpenFindingsFromRows(require("./contract-lib.js").ledgerRowsForRepo(readFindingsLedger(ws), rkCurJ), camp, gen).length;
   process.stdout.write(tB(`기록됨: ${id} → ${choice}${parkedId ? ` (보관함 영수증 ${parkedId})` : ""}${disp.has(id) ? " (재판단 — 이전 기록 대체)" : ""}\n남은 미판단 ${remain}건${remain ? "" : " — 다음 검증을 시작할 수 있습니다"}\n`,
                           `Recorded: ${id} → ${choice}${parkedId ? ` (backlog receipt ${parkedId})` : ""}${disp.has(id) ? " (re-judged — supersedes previous)" : ""}\n${remain} unjudged remaining${remain ? "" : " — the next verification can start"}\n`));
-  const gaps = fixGapCount(ws, camp, rkCurJ); // [단일 규칙 · 5판 blocker①] fix-gap 누계=이 저장소 행만
-  if (gaps >= FIX_GAP_NOTICE_AT) {
-    process.stdout.write(tB(
-      `📈 이번 묶음에서 '보강 요구 수용(fix-gap)'이 ${gaps}건째입니다 — 산출물이 틀려서가 아니라 "더 자세히"가 반복되는 상태입니다. 글로 정하는 단계가 수확 체감에 들어갔다는 신호이니, 다음 왕복 대신 실제 구현·측정으로 옮길지 사용자에게 이 신호와 함께 보고하세요.\n`,
-      `📈 That is fix-gap #${gaps} in this batch — the output is not wrong; "more detail" keeps repeating. This signals diminishing returns for the paper stage: report this signal to the user and consider moving to real implementation/measurement instead of another round.\n`));
-  }
 }
 function cmdBacklog(rest) {
   const lib = require("./contract-lib.js");

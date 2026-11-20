@@ -127,8 +127,14 @@ export function liveRounds(inp: LiveInput): LiveRounds {
 
   const roundOf = findingsByRound(inp.findings);
   const disp = new Map<string, any>(); // 지적 id@회차 → 그 회차 답을 받고 정한 처리(finding-judge · asOfRound 결속)
+  const seenN = new Map<string, number>(); // 지적·저장소 표식 → 그 차례까지의 처분 행 수
   for (const r of Array.isArray(inp.findings) ? inp.findings : []) {
-    if (r && r.type === "disposition" && r.campaignId === campaignId && r.findingId) disp.set(String(r.findingId) + "@" + Number(r.asOfRound), r);
+    if (!(r && r.type === "disposition" && r.campaignId === campaignId && r.findingId)) continue;
+    // 분류 고침 행은 '지적별' 장부 차례로 판정(회차 칸별이 아님) — 고침이 읽은 뒤 같은 지적·같은 표식에 다른 처분이 끼면 무시.
+    // 브릿지 contract-lib relabelApplies·dispositionSeqKey 와 같은 규칙(docs/FINDING-NATURE-2026-11-19.md 5판 · 관문과 같은 처분을 최신으로 봄)
+    const sk = String(r.findingId) + "|" + String(r.repoKey || ""), n = seenN.get(sk) || 0; seenN.set(sk, n + 1);
+    if (r.relabel === true && !(Number.isInteger(r.relabelOfSeq) && r.relabelOfSeq === n)) continue;
+    disp.set(String(r.findingId) + "@" + Number(r.asOfRound), r);
   }
   const doneJobs = new Map<number, JobHead>(); // 회차 → 끝난 검증 작업(같은 회차가 여럿이면 나중에 끝난 것)
   for (const j of jobs) {

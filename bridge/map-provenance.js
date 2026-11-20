@@ -477,7 +477,11 @@ function harvestFromResolvedFinding(ws, repoRoot, campaignId, findingId, repoKey
     // B의 fix-fact 처분이 A의 종결과 결합해 B 지도에 자동 항목을 쓰는 경로 차단(빈 키=종전 전체 축퇴 — 구 호출 호환).
     const rows = CL.ledgerRowsForRepo(CL.readFindingsLedger(ws), repoKey);
     const disps = rows.filter((r) => r.type === "disposition" && r.campaignId === campaignId && r.findingId === findingId);
-    const latest = disps[disps.length - 1];
+    // [FINDING-NATURE 5판 · blocker f-3836f0d4] 마지막 처분=장부 차례대로 — 분류 고침 행은 읽은 뒤 끼어든 처분이 없을 때만 적용(contract-lib relabelApplies ·
+    // 같은 지적·같은 표식 처분 행 수 기준 — dispositionsFromRows 와 같은 규칙). 고침이 읽은 뒤 근거 위치가 붙은 fix-fact 가 먼저 기록되면 늦게 붙은 고침 행이 그 수록 자격을 지우지 못한다.
+    let latest = null;
+    const seen9 = new Map();
+    for (const r of disps) { const sk = CL.dispositionSeqKey(r), n = seen9.get(sk) || 0; seen9.set(sk, n + 1); if (r.relabel === true && !CL.relabelApplies(n, r)) continue; latest = r; }
     if (!latest || latest.choice !== "fix-fact") return { ok: false, reason: "disposition" };
     if (!CL.dispositionValid(rows, campaignId, latest)) return { ok: false, reason: "disposition-stale" };
     const closes = rows.filter((r) => r.type === "close" && r.campaignId === campaignId && r.findingId === findingId && r.closeReason === "resolved");
