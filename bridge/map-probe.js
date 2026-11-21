@@ -51,6 +51,14 @@ function probeSelf(opts) {
   const ver = !rv.error && rv.status === 0 ? String(rv.stdout || "").trim().slice(0, 60) : null;
   const fp = ver ? CL.selfExecFp(ver, o.adapterHint) : null;
   const okS = !!ver && fp !== null;
+  // [2단계 묶음 1-가] 담당 상태 한 곳 — 버전 확인은 띄우기만 확인하므로 '설정 문제'만 풀고(evidence launch) '일시 거절'은 풀지 못한다.
+  // 실행 파일을 못 고른 경우는 그 까닭이 설정 문제(명령줄 없음·너무 오래됨·셸 경유뿐)일 때만 남긴다 — 기능 확인 시간 초과·취소는 하네스 쪽 사정(구현 검증 2회차 blocker).
+  try {
+    const env9 = o.env || process.env;
+    const launched9 = Number.isSafeInteger(rv.pid) && rv.pid > 0;
+    if (t.target) CL.recordProviderCall(CL.claudeHelperProviderKey({ file: t.target, args: (t.args || []).slice(0, -1) }, env9), "readiness", { ok: !!ver, evidence: "launch", launched: launched9, spawnErrorCode: rv.error && rv.error.code, detail: (rv.error && (rv.error.code || rv.error.message)) || `exit=${rv.status}`, startedAt });
+    else if (selfWhyIsConfig(t.why)) CL.recordProviderCall(CL.claudeHelperProviderKey(null, env9), "readiness", { ok: false, launched: false, cliMissing: true, detail: t.why || "cli-not-found", startedAt });
+  } catch { /* 기록 실패=점검 결과 무영향 */ }
   const rec = { ok: okS, probedAt: new Date().toISOString(), startedAt, fp, cliVer: ver || "", detail: okS ? "" : !ver ? ((rv.error && rv.error.message) || `exit=${rv.status}`) : "adapter-missing" };
   const w = CL.writeMapReadinessGuarded("self", rec, () => CL.selfExecFp(ver, o.adapterHint));
   return { rec, write: w, ver };
@@ -69,6 +77,8 @@ function probeEconomy(opts) {
   const startedAt = new Date().toISOString();
   const rc = spawnSync(o.nodeBin || process.execPath, [path.join(o.bridgeDir || __dirname, "deepseek-bridge.js"), "capability"], { encoding: "utf8", timeout: 150000, windowsHide: true, env: { ...(o.env || process.env), [CL.DS_SNAPSHOT_ENV]: snapE.raw === null ? "" : String(snapE.raw) } });
   const okE = !rc.error && rc.status === 0 && /capability-ok/.test(String(rc.stdout || ""));
+  // [2단계 묶음 1-가] 담당 상태 한 곳 — 점검도 실제 호출이라 성공=담당 회복 · 실패=일시 거절(키 없음은 위에서 건너뜀 — 경제형을 안 쓰는 사람에게 설정 문제 칸을 만들지 않음)
+  try { const ek9 = CL.economyProviderKey(snapE); CL.recordProviderCall(ek9.key, "readiness", { ok: okE, launched: true, configMissing: !!ek9.keyMissing, detail: String(rc.stderr || rc.stdout || ((rc.error && (rc.error.code || rc.error.message)) || "")).trim().slice(-200), startedAt, secrets: ek9.secrets }); } catch { /* 기록 실패=점검 결과 무영향 */ }
   const rec = { ok: okE, probedAt: new Date().toISOString(), startedAt, fp: fpE, detail: okE ? "" : String(rc.stdout || rc.stderr || ((rc.error && rc.error.message) || "")).trim().slice(-160) };
   const w = CL.writeMapReadinessGuarded("economy", rec, () => CL.economyConfigFp());
   return { rec, write: w };
@@ -84,7 +94,7 @@ function probePrecision(opts) {
   const startedAt = new Date().toISOString();
   const tmpC = fs.mkdtempSync(path.join(os.tmpdir(), "map-probe-"));
   const outF = path.join(tmpC, "probe-out.txt");
-  let okP = false, detP = "", inLen = 0, outLen = 0, callId = null, launched = false;
+  let okP = false, detP = "", inLen = 0, outLen = 0, callId = null, launched = false, errCode = "";
   try {
     const probeIn = o.prompt || "아무 도구도 쓰지 말고 'ready'라고만 답하라.";
     inLen = probeIn.length;
@@ -94,15 +104,21 @@ function probePrecision(opts) {
       ? spawnSync(target, [...(inv.args || []), ...CL.codexScoutExecArgsFromSnapshot(snapP, outF)], { input: probeIn, cwd: tmpC, encoding: "utf8", timeout: o.timeoutMs || 120000, windowsHide: true, shell: !!inv.shell, stdio: ["pipe", "ignore", "pipe"], env: CL.codexScoutExecEnv(o.env || process.env, "probe") })
       : { error: new Error("cli-not-found"), status: null, stdout: "", stderr: "", pid: null };
     launched = Number.isSafeInteger(rp.pid) && rp.pid > 0;
+    errCode = target && rp.error && rp.error.code ? String(rp.error.code) : ""; // 실행 전 실패(권한 없음 등)의 종류 — 담당 상태 분류 재료
     let outTxt = ""; try { outTxt = fs.readFileSync(outF, "utf8").trim(); } catch { /* 실패 판정 */ }
     outLen = outTxt.length;
     okP = !rp.error && rp.status === 0 && !!outTxt;
     detP = okP ? "" : ((rp.error && rp.error.message) || `exit=${rp.status}`) + " " + String(rp.stderr || "").slice(-160);
   } finally { try { fs.rmSync(tmpC, { recursive: true, force: true }); } catch { /* 무해 */ } }
   if (callId && launched) recordReadiness("codex", callId, inLen, outLen);
+  // [2단계 묶음 1-가] 담당 상태 한 곳 — 정밀형 점검은 실제 Codex 호출(성공=담당 회복 · 실행 파일 없음=설정 문제 · 그 밖 실패=일시 거절)
+  try { if (inv) CL.recordProviderCall(CL.codexProviderKey(inv, null, o.env || process.env), "readiness", { ok: okP, launched, cliMissing: !callId, spawnErrorCode: errCode, detail: callId ? detP : "cli-not-found", startedAt }); } catch { /* 기록 실패=점검 결과 무영향 */ }
   const rec = { ok: okP, probedAt: new Date().toISOString(), startedAt, fp: fpP, detail: detP };
   const w = CL.writeMapReadinessGuarded("precision", rec, () => CL.precisionExecFp(inv));
   return { rec, write: w };
 }
 
-module.exports = { probeSelf, probeEconomy, probePrecision, selfTarget };
+// [2단계 묶음 1-가] 버전 확인 점검이 실행 파일을 못 고른 까닭이 '설정 문제'인가(명령줄 없음·너무 오래됨·셸 경유뿐) — 그 밖(기능 확인 시간 초과·취소)은 하네스 쪽 사정
+function selfWhyIsConfig(why) { return /^(cli-not-found|claude-too-old|claude-shell-only)\b/.test(String(why || "")); }
+
+module.exports = { probeSelf, probeEconomy, probePrecision, selfTarget, selfWhyIsConfig };

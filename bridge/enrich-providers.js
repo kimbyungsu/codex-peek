@@ -279,7 +279,7 @@ const ENRICH_ADAPTERS = {
     // [설계 A-2] 도우미 실행기 동기 형태(지금 쓰는 Claude Code·안전 모드·도구 0·기록 안 남김·빈 임시 폴더 · 옛 판=최소 격리일 때만) · 답 판독(parseResult) 그대로
     const prompt = buildEnrichPrompt(ctx);
     const callId = crypto.randomUUID();
-    const r = CH.runClaudeHelperSync({ prompt, timeoutMs: 8 * 60 * 1000, env: process.env });
+    const r = CH.runClaudeHelperSync({ prompt, timeoutMs: 8 * 60 * 1000, env: process.env, flow: "enrich" });
     if (r.started) recordCliUsage("claude", "map-enrich", callId, ctx.usageContext, prompt.length, String(r.output || "").length);
     // [A-2 · A4·A5] 실행 방식·판 기록(같은 호출 번호 — 시작하지 않은 실패도) · 작업의 프로젝트(configWs)에 옛 방식·너무 오래됨 경보
     try { CH.recordHelperRun({ callId, flow: "map-enrich", repoKey: ctx.usageContext && ctx.usageContext.repoKey, r }); } catch { /* 비차단 */ }
@@ -290,7 +290,10 @@ const ENRICH_ADAPTERS = {
   economy: (ctx) => {
     const bridge = path.join(BR, "deepseek-bridge.js"); // 브릿지가 bounded repair(원격 1회)+usage(arm enrich) 기록
     const usageEnv = JSON.stringify({ ...(ctx.usageContext || {}), flow: "map-enrich" });
-    const r = spawnSync(process.execPath, [bridge, "enrich"], { input: buildEnrichPrompt(ctx), encoding: "utf8", timeout: 6 * 60 * 1000, windowsHide: true, env: { ...process.env, CODEX_BRIDGE_USAGE_CONTEXT: usageEnv } });
+    // [2단계 묶음 1-가] 담당 상태 한 곳 — 설정 1회 판독으로 칸 열쇠와 자식 설정을 함께(같은 계정) · 키 없음=설정 문제 · 실패 문장의 키 값은 가림
+    const ek9 = CL.economyCallContext(process.env); const startedAt9 = new Date().toISOString();
+    const r = spawnSync(process.execPath, [bridge, "enrich"], { input: buildEnrichPrompt(ctx), encoding: "utf8", timeout: 6 * 60 * 1000, windowsHide: true, env: { ...ek9.env, CODEX_BRIDGE_USAGE_CONTEXT: usageEnv } });
+    CL.recordProviderCall(ek9.key, "enrich", { ok: !r.error && r.status === 0, launched: true, configMissing: !!(ek9.keyMissing || ek9.unreadable), detail: ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200), startedAt: startedAt9, secrets: ek9.secrets });
     if (r.error && r.error.code === "ETIMEDOUT") return { ok: false, failureKind: "call-timeout", detail: "timeout " + String(r.error.message || "") + " " + String(r.stderr || "").slice(-200) }; // [묶음 C §8-5] 시간 상한 만료 표지로만(종료 신호·출력 문구로 가르지 않음)
     if (r.error || r.status !== 0) return { ok: false, ...(String(r.stderr || "").includes("enrich-shape-fail") ? { failureKind: "result-invalid" } : {}), detail: ((r.error && r.error.message) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200) };
     return parseResult(r.stdout);
@@ -300,16 +303,19 @@ const ENRICH_ADAPTERS = {
     try { inv = require(path.join(BR, "codex-bridge.js")).resolveCodex(); }
     catch (e) { return { ok: false, detail: "bridge-load: " + ((e && e.message) || "") }; }
     const target = CL.resolveExecutableForSpawn(inv.file, process.env);
-    if (!target) return { ok: false, detail: "cli-not-found" };
+    const pk9 = CL.codexProviderKey(inv); // [2단계 묶음 1-가] 담당 상태 한 곳
+    if (!target) { CL.recordProviderCall(pk9, "enrich", { ok: false, launched: false, cliMissing: true, detail: "cli-not-found" }); return { ok: false, detail: "cli-not-found" }; }
     const tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), "enrich-codex-"));
     const outF = path.join(tmpCwd, "enrich-out.txt");
     try {
       const prompt = buildEnrichPrompt(ctx);
       const callId = crypto.randomUUID();
+      const startedAt9 = new Date().toISOString();
       const r = spawnSync(target, [...(inv.args || []), ...CL.codexScoutExecArgs(outF)], { input: prompt, cwd: tmpCwd, encoding: "utf8", timeout: 10 * 60 * 1000, windowsHide: true, shell: !!inv.shell, stdio: ["pipe", "ignore", "pipe"], env: CL.codexScoutExecEnv(process.env, "enrich") });
       let outTxt = "";
       try { outTxt = fs.readFileSync(outF, "utf8").trim(); } catch { /* 실패 판정 */ }
       if (Number.isSafeInteger(r.pid) && r.pid > 0) recordCliUsage("codex", "map-enrich", callId, ctx.usageContext, prompt.length, outTxt.length);
+      CL.recordProviderCall(pk9, "enrich", { ok: !r.error && r.status === 0 && !!outTxt, launched: Number.isSafeInteger(r.pid) && r.pid > 0, spawnErrorCode: r.error && r.error.code, detail: ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200), startedAt: startedAt9 });
       if (r.error && r.error.code === "ETIMEDOUT") return { ok: false, failureKind: "call-timeout", detail: "timeout " + String(r.error.message || "") + " " + String(r.stderr || "").slice(-200) }; // [묶음 C §8-5] 시간 상한 만료 표지로만(종료 신호·출력 문구로 가르지 않음)
       if (r.error || r.status !== 0 || !outTxt) return { ok: false, detail: ((r.error && r.error.message) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200) };
       return parseResult(outTxt);
@@ -335,7 +341,7 @@ function askVerifierResolution(req) {
   let inv;
   try { inv = require(path.join(BR, "codex-bridge.js")).resolveCodex(); } catch { return null; }
   const target = CL.resolveExecutableForSpawn(inv.file, process.env);
-  if (!target) return null;
+  if (!target) { CL.recordProviderCall(CL.codexProviderKey(inv), "enrich-adjudicate", { ok: false, launched: false, cliMissing: true, detail: "cli-not-found" }); return null; } // [2단계 묶음 1-가] 설정 문제
   const PM = require(path.join(BR, "project-map.js"));
   const opH = PM.opHashOf(req.patch);
   const evList = (req.patch.evidence || []).map((e) => e.ref).filter((f) => !isSensitiveEnrichPath(f)); // ab-7 — 민감 경로는 근거 본문에도 미포함
@@ -365,10 +371,12 @@ function askVerifierResolution(req) {
   const outF = path.join(tmpCwd, "verdict-out.txt");
   try {
     const callId = crypto.randomUUID();
+    const startedAt9 = new Date().toISOString();
     const r = spawnSync(target, [...(inv.args || []), ...CL.codexScoutExecArgs(outF)], { input: prompt, cwd: tmpCwd, encoding: "utf8", timeout: 10 * 60 * 1000, windowsHide: true, shell: !!inv.shell, stdio: ["pipe", "ignore", "pipe"], env: CL.codexScoutExecEnv(process.env, "enrich") });
     let outTxt = "";
     try { outTxt = fs.readFileSync(outF, "utf8").trim(); } catch { /* 실패 판정 */ }
     if (Number.isSafeInteger(r.pid) && r.pid > 0) recordCliUsage("codex", "map-adjudicate", callId, req.usageContext, prompt.length, outTxt.length);
+    CL.recordProviderCall(CL.codexProviderKey(inv), "enrich-adjudicate", { ok: !r.error && r.status === 0 && !!outTxt, launched: Number.isSafeInteger(r.pid) && r.pid > 0, spawnErrorCode: r.error && r.error.code, detail: ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200), startedAt: startedAt9 }); // [2단계 묶음 1-가]
     if (r.error || r.status !== 0 || !outTxt) return null;
     const pr = parseResult(outTxt);
     if (!pr.ok || !pr.result || !["support", "reject", "inconclusive"].includes(pr.result.verdict)) return null;

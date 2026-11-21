@@ -36,11 +36,15 @@ function runSelectorPage({ arm, prompt, timeoutMs, schema }) {
   const promise = new Promise((resolve) => {
     const done = (r) => { if (!settled) { settled = true; resolve({ ...r, durationMs: Date.now() - t0, cancelled }); } };
     let target, args, opts, tmpCwd = null, outFile = null;
+    // [2단계 묶음 1-가] 담당 상태 한 곳 — 격리 홈으로 띄워도 계정은 원래 홈(codexProviderKey 기본 홈=아래 realHome 과 같은 해석). 취소는 기록하지 않음.
+    let pk9 = "", startedAt9 = null;
+    const note9 = (call) => { if (pk9) CL.recordProviderCall(pk9, "selector", Object.assign({ startedAt: startedAt9 || undefined }, call)); };
     try {
       if (arm === "codex") {
         const inv = require("./codex-bridge.js").resolveCodex();
         target = CL.resolveExecutableForSpawn(inv.file, process.env);
-        if (!target) return done({ ok: false, key: "cli-missing", detail: "codex-not-found" });
+        pk9 = CL.codexProviderKey(inv);
+        if (!target) { note9({ ok: false, launched: false, cliMissing: true, detail: "codex-not-found" }); return done({ ok: false, key: "cli-missing", detail: "codex-not-found" }); }
         tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), "selector-codex-"));
         outFile = path.join(tmpCwd, "selector-out.txt");
         // [3a 확인검증 blocker ab-7] 사용자 config.toml(MCP 포함) 무효화의 정본=격리 홈 — 빈 표 -c 오버라이드는
@@ -53,7 +57,7 @@ function runSelectorPage({ arm, prompt, timeoutMs, schema }) {
         })();
         const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "selector-codex-home-"));
         try { fs.copyFileSync(path.join(realHome, "auth.json"), path.join(tmpHome, "auth.json")); }
-        catch { try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch { /* 잔재 무해 */ } try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch { /* 잔재 무해 */ } return done({ ok: false, key: "auth-missing", detail: "codex auth.json unreadable" }); }
+        catch { try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch { /* 잔재 무해 */ } try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch { /* 잔재 무해 */ } note9({ ok: false, launched: false, configMissing: true, detail: "codex auth.json unreadable" }); return done({ ok: false, key: "auth-missing", detail: "codex auth.json unreadable" }); }
         tmpCwd = tmpCwd; // (가독) cwd=빈 임시 폴더 유지
         args = [...inv.args, ...CL.codexScoutExecArgs(outFile)]; // read-only·--ephemeral·출력 파일 — 정찰 격리 인자 재사용
         opts = { cwd: tmpCwd, env: { ...CL.codexScoutExecEnv(process.env, "selector"), CODEX_HOME: tmpHome }, windowsHide: true, shell: !!inv.shell, stdio: ["pipe", "ignore", "pipe"] };
@@ -61,11 +65,12 @@ function runSelectorPage({ arm, prompt, timeoutMs, schema }) {
       } else return done({ ok: false, key: "bad-arm", detail: String(arm) });
     } catch (e) { return done({ ok: false, key: "spawn-prep-failed", detail: String((e && e.message) || e) }); }
     let out = "", err = "";
-    try { child = spawn(target, args, opts); } catch (e) { return done({ ok: false, key: "spawn-failed", detail: String((e && e.message) || e) }); }
+    startedAt9 = new Date().toISOString();
+    try { child = spawn(target, args, opts); } catch (e) { note9({ ok: false, launched: false, spawnErrorCode: e && e.code, detail: String((e && (e.code || e.message)) || e) }); return done({ ok: false, key: "spawn-failed", detail: String((e && e.message) || e) }); }
     const timer = setTimeout(() => { killTree(child.pid); }, Math.max(1000, Number(timeoutMs) || 1000));
     if (child.stdout) child.stdout.on("data", (d) => { out += String(d); });
     if (child.stderr) child.stderr.on("data", (d) => { err += String(d); });
-    child.on("error", (e) => { clearTimeout(timer); done({ ok: false, key: "spawn-failed", detail: String((e && e.message) || e) }); });
+    child.on("error", (e) => { clearTimeout(timer); if (!settled && !cancelled) note9({ ok: false, launched: !!(child && child.pid), spawnErrorCode: e && e.code, detail: String((e && (e.code || e.message)) || e) }); done({ ok: false, key: "spawn-failed", detail: String((e && e.message) || e) }); });
     child.on("close", (code) => {
       clearTimeout(timer);
       let text = out;
@@ -73,7 +78,9 @@ function runSelectorPage({ arm, prompt, timeoutMs, schema }) {
       if (tmpCwd) { try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch { /* 임시 잔재 무해 */ } }
       if (opts && opts.__tmpHome) { try { fs.rmSync(opts.__tmpHome, { recursive: true, force: true }); } catch { /* 인증 사본 잔재 — TTL temp 정리 대상 */ } }
       if (cancelled) return done({ ok: false, key: "cancelled", detail: "" });
-      if (code !== 0 || !String(text || "").trim()) return done({ ok: false, key: "call-failed", detail: `exit=${code} ` + String(err || "").slice(-200) });
+      const ok9 = code === 0 && !!String(text || "").trim();
+      if (!settled) note9({ ok: ok9, launched: true, detail: `exit=${code} ` + String(err || "").slice(-200) });
+      if (!ok9) return done({ ok: false, key: "call-failed", detail: `exit=${code} ` + String(err || "").slice(-200) });
       done({ ok: true, output: String(text).trim() });
     });
     try { child.stdin.end(prompt); } catch { /* close 핸들러가 실패 정착 */ }

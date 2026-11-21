@@ -78,7 +78,7 @@ const PROVIDERS = {
     invoke: ({ preface, md, onCallStart, onCallStarted }) => {
       // [설계 A-2] 도우미 실행기 동기 형태 — 지금 쓰는 Claude Code·안전 모드(사용자 지침·훅·MCP 끔)·도구 0·실행 기록 안 남김·빈 임시 폴더 ·
       // 옛 판뿐이면 최소 격리(MCP 끔·사용자 설정 안 읽음)일 때만 · 정찰 보고서(글)는 그대로 받는다(틀 없음 · 판독 무변경).
-      const r = CH.runClaudeHelperSync({ prompt: preface + md, timeoutMs: 8 * 60 * 1000, env: process.env,
+      const r = CH.runClaudeHelperSync({ prompt: preface + md, timeoutMs: 8 * 60 * 1000, env: process.env, flow: "scout",
         beforeSpawn: () => { if (typeof onCallStart === "function") onCallStart(); },
         afterSpawn: () => { if (typeof onCallStarted === "function") onCallStarted(); } });
       // [A-2 · A4] 옛 방식·너무 오래됨 경보 — 세션 앵커로 확인된 프로젝트에만(anchoredClaudeWs — 작업 폴더 폴백 없음 · 구현 검증 A-2 확인 판 ab-1). 확인 불가면 건너뜀.
@@ -104,8 +104,11 @@ const PROVIDERS = {
       const args = [bridge, "map"];
       if (outFile) args.push("--out", outFile);
       const usageContext = JSON.stringify({ repoKey: CL.repoKeyForStats(repo), flow: "map-scout", runId: null, jobKey: null, jobRunId: null });
-      const r = spawnSync(process.execPath, args, { input: md, encoding: "utf8", timeout: 5 * 60 * 1000, windowsHide: true, env: { ...process.env, CODEX_BRIDGE_USAGE_CONTEXT: usageContext } });
+      // [2단계 묶음 1-가] 담당 상태 한 곳 — 설정 1회 판독으로 칸 열쇠와 자식 설정을 함께(같은 계정) · 키 없음=설정 문제 · 실패 문장의 키 값은 가림
+      const ek9 = CL.economyCallContext(process.env); const startedAt9 = new Date().toISOString();
+      const r = spawnSync(process.execPath, args, { input: md, encoding: "utf8", timeout: 5 * 60 * 1000, windowsHide: true, env: { ...ek9.env, CODEX_BRIDGE_USAGE_CONTEXT: usageContext } });
       const stderrPass = String(r.stderr || ""); // usage/오류 안내 통과 전달(키 원문은 브릿지가 애초에 안 찍음)
+      CL.recordProviderCall(ek9.key, "scout", { ok: !r.error && r.status === 0, launched: true, configMissing: !!(ek9.keyMissing || ek9.unreadable), detail: ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + stderrPass.slice(-200), startedAt: startedAt9, secrets: ek9.secrets });
       if (r.error || r.status !== 0) return { ok: false, key: "call-failed", detail: (r.error && r.error.message) || `exit=${r.status}`, stderrPass };
       const um = stderrPass.match(/\[usage\] in=(\d+) out=(\d+)(?: \((.+?)\))?/);
       return { ok: true, map: String(r.stdout || "").trim(), usage: um ? { in: Number(um[1]), out: Number(um[2]), model: um[3] || null } : null, stderrPass, rawStdout: String(r.stdout || "") };
@@ -120,7 +123,9 @@ const PROVIDERS = {
     preflight: () => { // [묶음 (다)] 실행 파일 실존만(spawn 없음)
       let inv; try { inv = require(path.join(__dirname, "codex-bridge.js")).resolveCodex(); } catch { return { ok: false, detail: "bridge-load" }; }
       const f = inv && inv.file ? String(inv.file) : "codex";
-      return CL.cliOnPath(f, process.env) ? { ok: true } : { ok: false, detail: "cli-not-found" }; // 절대 경로도 파일+실행 가능 검사(2판 blocker)
+      if (CL.cliOnPath(f, process.env)) return { ok: true };
+      CL.recordProviderCall(CL.codexProviderKey(inv), "scout", { ok: false, launched: false, cliMissing: true, detail: "cli-not-found" }); // [2단계 묶음 1-가] 설정 문제(실행 파일 없음)
+      return { ok: false, detail: "cli-not-found" }; // 절대 경로도 파일+실행 가능 검사(2판 blocker)
     },
     probe: () => {
       let inv;
@@ -140,9 +145,11 @@ const PROVIDERS = {
       try { inv = require(path.join(__dirname, "codex-bridge.js")).resolveCodex(); }
       catch (e) { return { ok: false, key: "call-failed", detail: "bridge-load: " + ((e && e.message) || "") }; }
       const target = CL.resolveExecutableForSpawn(inv.file, process.env);
-      if (!target) return { ok: false, key: "call-failed", detail: "cli-not-found" };
+      const pk9 = CL.codexProviderKey(inv); // [2단계 묶음 1-가] 담당 상태 한 곳
+      if (!target) { CL.recordProviderCall(pk9, "scout", { ok: false, launched: false, cliMissing: true, detail: "cli-not-found" }); return { ok: false, key: "call-failed", detail: "cli-not-found" }; }
       const tmpCwd = fs.mkdtempSync(path.join(os.tmpdir(), "scout-codex-"));
       const outFile = path.join(tmpCwd, "map-out.txt");
+      const startedAt9 = new Date().toISOString();
       try {
         // 인자 조립=공용 빌더 CL.codexScoutExecArgs (P7 — 준비 점검(probe)과 실제 정찰이 같은 조립을 쓰는
         // 계약: 설계검증 2차 blocker '준비 오판' 차단). 내용은 종전과 동일:
@@ -164,7 +171,9 @@ const PROVIDERS = {
         if (Number.isSafeInteger(r.pid) && r.pid > 0 && typeof onCallStarted === "function") onCallStarted();
         let map = "";
         try { map = fs.readFileSync(outFile, "utf8").trim(); } catch { /* 아래 실패 판정으로 */ }
-        if (r.error || r.status !== 0 || !map) return { ok: false, key: "call-failed", detail: ((r.error && r.error.message) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-300), charsOut: map.length };
+        const ok9 = !r.error && r.status === 0 && !!map;
+        CL.recordProviderCall(pk9, "scout", { ok: ok9, launched: Number.isSafeInteger(r.pid) && r.pid > 0, spawnErrorCode: r.error && r.error.code, detail: ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200), startedAt: startedAt9 });
+        if (!ok9) return { ok: false, key: "call-failed", detail: ((r.error && r.error.message) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-300), charsOut: map.length };
         // codex exec은 토큰 실측을 안 내놓는다 → usage null(정직 — self 팔과 동일 규약·문자수만 장부에)
         return { ok: true, map, usage: null, stderrPass: "" };
       } finally { try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch { /* 임시 잔재 — 무해 */ } }

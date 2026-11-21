@@ -69,7 +69,10 @@ function runCurationDeepseekPage({ prompt, timeoutMs }) {
     const done = (r) => { if (!settled) { settled = true; resolve({ ...r, durationMs: Date.now() - t0, cancelled }); } };
     const bridge = process.env.CODEX_BRIDGE_DEEPSEEK_BRIDGE || path.join(__dirname, "deepseek-bridge.js");
     let out = "", err = "";
-    try { child = spawn(process.execPath, [bridge, "page"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env } }); }
+    // [2단계 묶음 1-가] 담당 상태 한 곳(경제형 · 설정 1회 판독으로 칸 열쇠와 자식 설정을 함께 · 키 없음=설정 문제 · 키 값은 가림 · 취소는 기록하지 않음)
+    const ek9 = CL.economyCallContext(process.env); const startedAt9 = new Date().toISOString();
+    const note9 = (call) => CL.recordProviderCall(ek9.key, "curation", Object.assign({ startedAt: startedAt9, configMissing: !!(ek9.keyMissing || ek9.unreadable), secrets: ek9.secrets }, call));
+    try { child = spawn(process.execPath, [bridge, "page"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"], env: { ...ek9.env } }); }
     catch (e) { return done({ ok: false, key: "spawn-failed", detail: String((e && e.message) || e) }); }
     const timer = setTimeout(() => { SR.killTree(child.pid); }, Math.max(1000, Number(timeoutMs) || 1000));
     child.stdout.on("data", (d) => { out += String(d); });
@@ -78,7 +81,9 @@ function runCurationDeepseekPage({ prompt, timeoutMs }) {
     child.on("close", (code) => {
       clearTimeout(timer);
       if (cancelled) return done({ ok: false, key: "cancelled", detail: "" });
-      if (code !== 0 || !String(out || "").trim()) return done({ ok: false, key: "call-failed", detail: `exit=${code} ` + String(err || "").slice(-200) });
+      const ok9 = code === 0 && !!String(out || "").trim();
+      if (!settled) note9({ ok: ok9, launched: true, detail: `exit=${code} ` + String(err || "").slice(-200) });
+      if (!ok9) return done({ ok: false, key: "call-failed", detail: `exit=${code} ` + String(err || "").slice(-200) });
       done({ ok: true, output: String(out).trim() });
     });
     try { child.stdin.end(prompt); } catch { /* close 핸들러가 실패 정착 */ }

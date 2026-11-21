@@ -297,9 +297,37 @@ function judgeRetry(rz, ref, plan, raw2, schema) {
   return { res: j, mark: refusalMark(ref, plan, "ok", used) };
 }
 
+// [2단계 묶음 1-가 · AUTO-NEED-STATE 3-1] 도우미 Claude 호출의 '최종 결과'를 담당 상태 한 곳에 남긴다 — 실행(거절 재시도 포함)이 모두 끝나
+// 결과를 돌려주는 자리(fin)에서 한 번만(기록이 잠금을 기다려도 재시도·시간 상한에 영향 없음 · 기록 실패=결과 무영향 · 구현 검증 2회차 blocker).
+// 성질: 고르기 실패 중 명령줄 없음·너무 오래됨·셸 경유뿐 / 띄우기 자체 실패(실행 파일 없음 등)=설정 문제 · 그 밖 실패(비정상 종료·시간 초과·
+// 빈 답·오류 봉투)=일시 거절 · 성공=회복. 남기지 않음: 취소 · 하네스 쪽 사정(시간 없음·기능 확인 시간 초과·임시 폴더 실패) ·
+// 안전장치 거절(내용 판단이지 담당 상태가 아님 — 재시도가 성공하면 그 성공은 회복으로 남음).
+const HELPER_CONFIG_KEYS = ["cli-missing", "claude-too-old", "claude-shell-only"];
+const HELPER_SKIP_KEYS = ["cancelled", "spawn-prep-failed", "refused"];
+function noteHelperResult(inv, base, flow, startedAt, r, x) {
+  try {
+    const res = r || {}, e = x || {};
+    const feat = String(flow || "helper");
+    const k = String(res.key || "");
+    // 거절 뒤 다시 해 본 실행 자체가 실패(retryFailed — 시간 초과·띄우기 실패·비정상 종료·빈 답)면 반환 이름은 refused 여도 그 실행의 성질로 남긴다(구현 검증 3회차 blocker)
+    if (e.harness || (!res.ok && HELPER_SKIP_KEYS.includes(k) && !(k === "refused" && e.retryFailed))) return;
+    if (!inv) { if (!res.ok && HELPER_CONFIG_KEYS.includes(k)) CL.recordProviderCall(CL.claudeHelperProviderKey(null, base), feat, { ok: false, launched: false, cliMissing: true, detail: k + " " + String(res.detail || ""), startedAt }); return; }
+    CL.recordProviderCall(CL.claudeHelperProviderKey(inv, base), feat, { ok: !!res.ok, launched: e.launched !== false, spawnErrorCode: e.spawnCode || "", detail: k + " " + String(res.detail || ""), startedAt });
+  } catch { /* 담당 상태 기록 실패=실행 결과 무영향 */ }
+}
+// 거절 뒤 재시도 판정(judgeRetry 의 mark.retry)을 기록 재료로 — no-time=하네스 사정 · failed=재시도 실행 장애(그 실행의 띄우기 여부·오류 종류) · refused/ok=그대로
+function noteRetryOutcome(note, jr, r2) {
+  const m = jr && jr.mark ? String(jr.mark.retry || "") : "";
+  if (m === "no-time") { note.harness = true; return; }
+  if (m !== "failed") return;
+  note.retryFailed = true;
+  if (r2 && r2.prepError) { note.harness = true; return; } // 임시 폴더 실패=하네스 쪽 사정
+  if (r2 && r2.spawnError) { note.launched = !!r2.launched; note.spawnCode = r2.spawnCode || ""; return; }
+  if (r2 && r2.runError) { note.launched = !!r2.launched; note.spawnCode = r2.runCode || ""; }
+}
 // 페이지 1회 실행 — 반환 {promise, cancel}(즉시 반환). promise 는 {ok, output, key, detail, durationMs, cancelled, runner}로 정착(selector-runner 와 같은 모양).
 // 시간 상한(timeoutMs)은 기능 확인과 모델 실행(거절 재시도 포함)을 합친 전체에 걸리고, 취소는 어느 단계에서든 지금 도는 자식 프로세스를 끊는다.
-function runClaudeHelper({ prompt, timeoutMs, schema, env }) {
+function runClaudeHelper({ prompt, timeoutMs, schema, env, flow }) {
   const t0 = Date.now();
   const ctl = { deadline: t0 + Math.max(1000, Number(timeoutMs) || 1000), cancelled: false, child: null };
   let settled = false;
@@ -307,10 +335,13 @@ function runClaudeHelper({ prompt, timeoutMs, schema, env }) {
   const promise = (async () => {
     const base = env || process.env;
     let runner = { tier: "", version: "", how: "" };
-    const fin = (r) => { settled = true; return Object.assign({}, r, { durationMs: Date.now() - t0, cancelled: ctl.cancelled, runner }); };
+    const startedAt9 = new Date().toISOString();
+    let inv9 = null; const note9 = { harness: false, launched: true, spawnCode: "" }; // 최종 결과 기록 재료(fin 에서 한 번)
+    const fin = (r) => { settled = true; noteHelperResult(inv9, base, flow, startedAt9, r, note9); return Object.assign({}, r, { durationMs: Date.now() - t0, cancelled: ctl.cancelled, runner }); };
     let rz;
     try { rz = await resolveClaudeHelper(base, ctl); } catch (e) { return fin({ ok: false, key: "spawn-prep-failed", detail: String((e && e.message) || e) }); }
-    if (!rz.ok) { runner = { tier: "", version: (rz.versions || []).filter(Boolean).join(","), how: "" }; return fin({ ok: false, key: rz.key, detail: rz.detail }); }
+    if (!rz.ok) { note9.harness = !HELPER_CONFIG_KEYS.includes(rz.key); runner = { tier: "", version: (rz.versions || []).filter(Boolean).join(","), how: "" }; return fin({ ok: false, key: rz.key, detail: rz.detail }); }
+    inv9 = rz.inv;
     runner = { tier: rz.tier, version: rz.version, how: rz.how };
     if (ctl.cancelled) return fin({ ok: false, key: "cancelled", detail: "" });
     const sch = rz.tier === "new" ? schema : null;
@@ -324,20 +355,20 @@ function runClaudeHelper({ prompt, timeoutMs, schema, env }) {
       let out = "", err = "", child, done = false;
       const end = (x) => { if (done) return; done = true; resolve(x); };
       try { child = spawn(rz.inv.file, [...rz.inv.args, ...helperArgs(rz.tier, sch), ...extra], { cwd: tmpCwd, env: spawnEnvFor(rz.inv, base), windowsHide: true, shell: rz.inv.viaShell, stdio: ["pipe", "pipe", "pipe"] }); }
-      catch (e) { cleanup(); return end({ spawnError: String((e && e.message) || e) }); }
+      catch (e) { cleanup(); return end({ spawnError: String((e && e.message) || e), spawnCode: e && e.code, launched: false }); }
       ctl.child = child;
       if (ctl.cancelled) killTree(child.pid); // 확인과 실행 사이(또는 두 실행 사이)에 취소된 경우
       const timer = setTimeout(() => { killTree(child.pid); }, left);
       child.stdout.on("data", (d) => { out += String(d); });
       child.stderr.on("data", (d) => { err += String(d); });
-      child.on("error", (e) => { clearTimeout(timer); cleanup(); end({ spawnError: String((e && e.message) || e) }); });
+      child.on("error", (e) => { clearTimeout(timer); cleanup(); end({ spawnError: String((e && e.message) || e), spawnCode: e && e.code, launched: !!(child && child.pid) }); });
       child.on("close", (code) => { clearTimeout(timer); cleanup(); end({ code, out, err }); });
       try { child.stdin.end(String(prompt || "")); } catch { /* close 핸들러가 실패 정착 */ }
     });
     const r1 = await once([]); // 첫 실행=언제나 모델 지정 없음(원래 모델)
-    if (r1.noTime) return fin({ ok: false, key: "call-failed", detail: "timeout before model run" });
+    if (r1.noTime) { note9.harness = true; return fin({ ok: false, key: "call-failed", detail: "timeout before model run" }); }
     if (r1.prepError) return fin({ ok: false, key: "spawn-prep-failed", detail: r1.prepError });
-    if (r1.spawnError) return fin({ ok: false, key: "spawn-failed", detail: r1.spawnError });
+    if (r1.spawnError) { note9.harness = ctl.cancelled; note9.launched = !!r1.launched; note9.spawnCode = r1.spawnCode || ""; return fin({ ok: false, key: "spawn-failed", detail: r1.spawnError }); }
     if (ctl.cancelled) return fin({ ok: false, key: "cancelled", detail: "" });
     const ref = refusalOf(rz.tier, r1.out);
     if (!ref) return fin(judgeExit(rz.tier, r1.code, r1.out, r1.err, sch));
@@ -347,6 +378,7 @@ function runClaudeHelper({ prompt, timeoutMs, schema, env }) {
     if (ctl.cancelled) { runner = Object.assign({}, runner, { refusal: refusalMark(ref, plan, "cancelled") }); return fin({ ok: false, key: "cancelled", detail: "" }); }
     const jr = judgeRetry(rz, ref, plan, r2, sch);
     runner = Object.assign({}, runner, { refusal: jr.mark });
+    noteRetryOutcome(note9, jr, r2);
     return fin(jr.res);
   })();
   return { promise, cancel };
@@ -354,15 +386,18 @@ function runClaudeHelper({ prompt, timeoutMs, schema, env }) {
 // [묶음 A-2] 동기 실행 — 정찰·자동 보강처럼 지금 spawnSync 로 부르는 호출자용. 같은 고르기·같은 인자·같은 답 꺼내기.
 // 시간 상한(timeoutMs)은 기능 확인과 모델 실행을 합친 전체. beforeSpawn=모델 실행 직전(호출 기록 시작) · afterSpawn(pid)=실제로 시작됐을 때.
 // 반환 {ok, output, key, detail, durationMs, runner, started}.
-function runClaudeHelperSync({ prompt, timeoutMs, schema, env, beforeSpawn, afterSpawn }) {
+function runClaudeHelperSync({ prompt, timeoutMs, schema, env, beforeSpawn, afterSpawn, flow }) {
   const t0 = Date.now();
   const deadline = t0 + Math.max(1000, Number(timeoutMs) || 1000);
   const base = env || process.env;
   let runner = { tier: "", version: "", how: "" }, started = false;
-  const fin = (r) => Object.assign({}, r, { durationMs: Date.now() - t0, runner, started });
+  const startedAt9 = new Date().toISOString();
+  let inv9 = null; const note9 = { harness: false, launched: true, spawnCode: "" }; // 최종 결과 기록 재료(fin 에서 한 번)
+  const fin = (r) => { noteHelperResult(inv9, base, flow, startedAt9, r, note9); return Object.assign({}, r, { durationMs: Date.now() - t0, runner, started }); };
   let rz;
   try { rz = resolveClaudeHelperSync(base, deadline); } catch (e) { return fin({ ok: false, key: "spawn-prep-failed", detail: String((e && e.message) || e) }); }
-  if (!rz.ok) { runner = { tier: "", version: (rz.versions || []).filter(Boolean).join(","), how: "" }; return fin({ ok: false, key: rz.key, detail: rz.detail }); }
+  if (!rz.ok) { note9.harness = !HELPER_CONFIG_KEYS.includes(rz.key); runner = { tier: "", version: (rz.versions || []).filter(Boolean).join(","), how: "" }; return fin({ ok: false, key: rz.key, detail: rz.detail }); }
+  inv9 = rz.inv;
   runner = { tier: rz.tier, version: rz.version, how: rz.how };
   const sch = rz.tier === "new" ? schema : null;
   // 실행 1회(동기) — 새 빈 임시 작업 폴더 · 남은 시간 안. 호출 기록 알림은 첫 실행에만(논리 호출 1건=기록 1건 · 재시도는 같은 호출).
@@ -374,24 +409,26 @@ function runClaudeHelperSync({ prompt, timeoutMs, schema, env, beforeSpawn, afte
     if (first && typeof beforeSpawn === "function") { try { beforeSpawn(); } catch { /* 기록 실패=실행 무영향 */ } }
     let r;
     try { r = spawnSync(rz.inv.file, [...rz.inv.args, ...helperArgs(rz.tier, sch), ...extra], { input: String(prompt || ""), encoding: "utf8", timeout: left, windowsHide: true, shell: rz.inv.viaShell, cwd: tmpCwd, env: spawnEnvFor(rz.inv, base), maxBuffer: 1024 * 1024 * 64 }); }
-    catch (e) { try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch {} return { spawnError: String((e && e.message) || e) }; }
+    catch (e) { try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch {} return { spawnError: String((e && e.message) || e), spawnCode: e && e.code }; }
     try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch { /* 임시 잔재 무해 */ }
     const st = Number.isSafeInteger(r.pid) && r.pid > 0;
     if (first) { started = st; if (st && typeof afterSpawn === "function") { try { afterSpawn(r.pid); } catch { /* 기록 실패=실행 무영향 */ } } }
-    if (r.error) return { runError: (r.error.code === "ETIMEDOUT" ? "timeout" : String(r.error.code || r.error.message || r.error)) + " " + String(r.stderr || "").slice(-200) };
+    if (r.error) return { runError: (r.error.code === "ETIMEDOUT" ? "timeout" : String(r.error.code || r.error.message || r.error)) + " " + String(r.stderr || "").slice(-200), runCode: r.error.code, launched: st };
     return { code: r.status, out: r.stdout || "", err: r.stderr || "" };
   };
   const r1 = onceSync([], true); // 첫 실행=언제나 모델 지정 없음(원래 모델)
-  if (r1.noTime) return fin({ ok: false, key: "call-failed", detail: "timeout before model run" });
+  if (r1.noTime) { note9.harness = true; return fin({ ok: false, key: "call-failed", detail: "timeout before model run" }); }
   if (r1.prepError) return fin({ ok: false, key: "spawn-prep-failed", detail: r1.prepError });
-  if (r1.spawnError) return fin({ ok: false, key: "spawn-failed", detail: r1.spawnError });
-  if (r1.runError) return fin({ ok: false, key: "call-failed", detail: r1.runError });
+  if (r1.spawnError) { note9.launched = false; note9.spawnCode = r1.spawnCode || ""; return fin({ ok: false, key: "spawn-failed", detail: r1.spawnError }); }
+  if (r1.runError) { note9.launched = !!r1.launched; note9.spawnCode = r1.runCode || ""; return fin({ ok: false, key: "call-failed", detail: r1.runError }); }
   const ref = refusalOf(rz.tier, r1.out);
   if (!ref) return fin(judgeExit(rz.tier, r1.code, r1.out, r1.err, sch));
   const plan = retryPlanOf(rz, ref, base);
   if (plan.skip) { runner = Object.assign({}, runner, { refusal: refusalMark(ref, plan, "skipped-" + plan.skip) }); return fin(refusedResult(ref, plan, "skipped-" + plan.skip)); }
-  const jr = judgeRetry(rz, ref, plan, onceSync(["--model", plan.model], false), sch); // 이 실행에만 — 저장하지 않음
+  const r2s = onceSync(["--model", plan.model], false); // 이 실행에만 — 저장하지 않음
+  const jr = judgeRetry(rz, ref, plan, r2s, sch);
   runner = Object.assign({}, runner, { refusal: jr.mark });
+  noteRetryOutcome(note9, jr, r2s);
   return fin(jr.res);
 }
 

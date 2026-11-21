@@ -446,7 +446,7 @@ t("[A-2] 자동 보강 self 담당 — 너무 오래된 판이면 실행 안 함
   assert.ok(ok9.ok && ok9.result.schema === "enrich-result-v1", "대조: 새 방식 실행=결과 판독");
   assert.strictEqual(countUsage(), before + 1, "대조: 실제로 실행하면 호출 기록 1건(위 '기록 없음' 확인이 실제 기록 위치를 본다는 증거)");
   const src = fs.readFileSync(path.join(ROOT, "bridge", "enrich-providers.js"), "utf8");
-  assert.ok(src.includes("CH.runClaudeHelperSync({ prompt, timeoutMs: 8 * 60 * 1000, env: process.env })") && !/resolveExecutableForSpawn\("claude"/.test(src), "도우미 실행기 경유");
+  assert.ok(src.includes('CH.runClaudeHelperSync({ prompt, timeoutMs: 8 * 60 * 1000, env: process.env, flow: "enrich" })') && !/resolveExecutableForSpawn\("claude"/.test(src), "도우미 실행기 경유(flow=담당 상태 기록의 기능 이름 · 2단계 묶음 1-가)");
   assert.strictEqual(EP.SELF_DENY === undefined || EP.SELF_DENY === CH.SELF_DENY, true);
 });
 

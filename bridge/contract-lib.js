@@ -7545,3 +7545,177 @@ Object.assign(module.exports, { RULE_FMT, RULE_TEXT_MAX, BOUNDS_TEXT_MAX, RULE_F
 module.exports.LOADED_IDENT = LOADED_IDENT; // [⑦ 묶음 4(E)] 읽힌 순간의 자기 파일 지문
 module.exports.candidateSingleDest = candidateSingleDest;
 module.exports.appendLeadFor = appendLeadFor; // [RULE-SUPPLY 묶음 2-나-2] 덧붙이기 장부 꼬리 보호(분류 자리 장부도 사용) // [RULE-SUPPLY 묶음 2-나-2] 단건 승인 목적지(순수)
+
+// ── 담당 상태 한 곳(2단계 묶음 1-가 · docs/AUTO-NEED-STATE-2026-11-21.md 3-1) ──────────────────────────────
+// 같은 담당(Codex · 경제형 · 도우미 Claude)의 거절을 기능별 실패가 아니라 '그 담당·그 실행 환경'의 상태로 한 번 기록한다.
+// 어느 기능이든 그 담당을 실제로 불러 답을 받으면 즉시 ok 로 되돌리고 다음 시도 간격도 처음으로 돌린다.
+// 실패 성질(범주 규칙 · 담당이 남긴 문구는 해석하지 않음): config=실행 자체를 못 함(실행 파일·명령줄 없음 · 띄우기 실패 ·
+// 키 없음 · 설정 판독 실패) / transient=그 밖 전부(실행했는데 실패 — 비정상 종료 · 시간 초과 · 빈 답 · 사용 한도).
+// 기록 실패는 원래 흐름을 막지 않는다(부르는 쪽은 결과를 보지 않아도 된다). 읽는 쪽(호출을 미루는 판단)은 묶음 1-나.
+const PROVIDER_STATE_FILE = path.join(BRIDGE_DIR, "provider-state.json");
+const PROVIDER_STATE_VER = "provider-state-v1";
+const PROVIDER_KINDS = ["codex", "economy", "claude-helper"];
+const PROVIDER_FAIL_KINDS = ["config", "transient"];
+const PROVIDER_LADDER_MIN = [5, 10, 20, 40, 60]; // 그 뒤 60분마다(§7 기본값 · AUTO-HEAL §6)
+const PROVIDER_DETAIL_MAX = 300;
+const PROVIDER_SLOTS_MAX = 32; // 실행 환경이 바뀐 옛 칸이 끝없이 쌓이지 않게(최근 활동 순으로 남김)
+const PROVIDER_LAUNCH_FAIL_CODES = ["ENOENT", "EACCES", "ENOTDIR", "EFTYPE"]; // 띄우기 자체 실패(실행 파일 없음·권한 없음·실행 파일 형식 아님)
+// 비밀값 가림(ab-7): 담당이 남긴 실패 문장은 화면·기록에 남으므로 토큰·이메일 꼴은 가리고 300자로 자른다.
+const PROVIDER_REDACT_RULES = [/\bBearer\s+[^\s"']+/gi, /\beyJ[A-Za-z0-9_-]{8,}[A-Za-z0-9._-]*/g, /\bAKIA[0-9A-Z]{8,}/g, /\bghp_[A-Za-z0-9]{8,}/g, /\bsk-[A-Za-z0-9_-]{8,}/g, /\bxox[a-z]?-[A-Za-z0-9-]{8,}/g, /[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]{2,}/g, /[A-Za-z0-9+/=_-]{32,}/g];
+// secrets=그 호출이 실제로 쓴 자격증명 값(경제형 키 등) — 꼴·길이와 무관하게 그 값 자체를 먼저 가린다(구현 검증 2회차 blocker · ab-7).
+function redactProviderDetail(s, secrets) {
+  let t = String(s == null ? "" : s);
+  for (const sec of Array.isArray(secrets) ? secrets : []) { const v = String(sec == null ? "" : sec).trim(); if (v) t = t.split(v).join("[가림]"); } // 길이 조건 없음(구현 검증 3회차 blocker — 짧은 키도 실제로 쓴 값이면 가림)
+  t = t.replace(/[\u0000-\u001f\u007f]+/g, " ");
+  for (const re of PROVIDER_REDACT_RULES) t = t.replace(re, "[가림]");
+  t = t.replace(/\s+/g, " ").trim();
+  return t.length > PROVIDER_DETAIL_MAX ? t.slice(0, PROVIDER_DETAIL_MAX) : t;
+}
+function providerKindOf(key) { return String(key || "").split("|")[0].split(":")[0]; }
+function providerSlotKey(kind, envFp) {
+  if (!PROVIDER_KINDS.includes(providerKindOf(kind))) return "";
+  return String(kind) + "|" + (envFp ? String(envFp).slice(0, 16) : "none");
+}
+// Codex 실행 환경 지문 — 실제로 띄운 실행 파일·실행기 인자 + 담당 홈 폴더(계정·설정이 홈마다 다름). homeOverride=격리 홈으로
+// 띄우되 계정은 원래 홈인 호출(서고 선별)이 원래 홈을 넘긴다.
+function codexProviderHome(env) {
+  const e = env || process.env;
+  let h = String(e.CODEX_HOME || "");
+  try { if (!h) h = fs.readFileSync(path.join(BRIDGE_DIR, "codex-home.txt"), "utf8").trim(); } catch { /* 미기록 */ }
+  return h || path.join(os.homedir(), ".codex");
+}
+// 실제로 띄울 실행 파일(구현 검증 2회차 blocker — PATH 이름 'codex' 는 PATH 마다 다른 파일일 수 있다): 경로면 그 경로, 이름이면 PATH 에서
+// 찾은 파일(Windows=PATHEXT 포함 해석 · POSIX=PATH 폴더의 실제 파일), 못 찾으면 이름 그대로(설정 문제 칸).
+function providerExecIdentity(file, env) {
+  const f = String(file || "").trim();
+  if (!f) return "";
+  try {
+    if (path.isAbsolute(f) || /[\\/]/.test(f)) return normWs(f);
+    const e = env || process.env;
+    if (process.platform === "win32") { const r = resolveExecutableForSpawn(f, e); return normWs(r || f); }
+    for (const d of String(e.PATH || "").split(path.delimiter).filter(Boolean)) { const p = path.join(d, f); try { if (fs.statSync(p).isFile()) return normWs(p); } catch { /* 다음 폴더 */ } }
+  } catch { /* 해석 실패=이름 그대로 */ }
+  return normWs(f);
+}
+function codexProviderKey(inv, homeOverride, env) {
+  const file = inv && inv.file ? String(inv.file) : "codex";
+  const args = inv && Array.isArray(inv.args) ? inv.args.join(" ") : "";
+  const home = homeOverride ? String(homeOverride) : codexProviderHome(env);
+  return providerSlotKey("codex", crypto.createHash("sha1").update(providerExecIdentity(file, env) + "|" + args + "|" + normWs(home)).digest("hex"));
+}
+// 경제형(DeepSeek) — 계정 단위(주소 + 키 지문 · 모델은 넣지 않음: 사용 한도는 계정에 걸림). 키가 없으면 'none' 칸(설정 문제).
+// 호출 자리는 같은 스냅샷(snap)을 자식에게 DS_SNAPSHOT_ENV 로 넘겨, 칸 열쇠와 실제 호출 계정이 같은 판독에서 나오게 한다(구현 검증 2회차 blocker).
+// secrets=그 호출이 쓰는 키 값 — 기록할 때 실패 문장에서 가리는 데만 쓰고 어디에도 남기지 않는다(ab-7).
+function economyProviderKey(snap) {
+  try {
+    const db = require(path.join(__dirname, "deepseek-bridge.js"));
+    const s = snap || readEconomySnapshot();
+    const cfg = db.resolveDeepseekConfig(process.env, s && s.fileJson);
+    if (!cfg || !cfg.apiKey) return { key: providerSlotKey("economy:deepseek", null), keyMissing: true, secrets: [] };
+    const keySig = crypto.createHash("sha1").update(String(cfg.apiKey)).digest("hex").slice(0, 12);
+    return { key: providerSlotKey("economy:deepseek", crypto.createHash("sha1").update(String(cfg.baseUrl || "") + "|" + keySig).digest("hex")), keyMissing: false, secrets: [String(cfg.apiKey)] };
+  } catch { return { key: providerSlotKey("economy:deepseek", null), keyMissing: false, unreadable: true, secrets: [] }; }
+}
+// 경제형 호출 자리 공용 — 설정 스냅샷 1회 판독 → 칸 열쇠 + 자식 env(같은 스냅샷). 반환 { key, keyMissing, unreadable, secrets, env }.
+function economyCallContext(baseEnv) {
+  const snap = readEconomySnapshot();
+  const k = economyProviderKey(snap);
+  return Object.assign({}, k, { env: Object.assign({}, baseEnv || process.env, { [DS_SNAPSHOT_ENV]: snap.raw === null ? "" : String(snap.raw) }) });
+}
+// 도우미 Claude — 고른 실행 파일 + 설정 폴더(계정). 고르기 실패(명령줄 없음 등)는 'none' 칸.
+function claudeHelperProviderKey(inv, env) {
+  if (!inv || !inv.file) return providerSlotKey("claude-helper", null);
+  const e = env || process.env;
+  return providerSlotKey("claude-helper", crypto.createHash("sha1").update(normWs(String(inv.file)) + "|" + (Array.isArray(inv.args) ? inv.args.join(" ") : "") + "|" + normWs(String(e.CLAUDE_CONFIG_DIR || ""))).digest("hex"));
+}
+// 실패 성질 분류(범주 규칙): 실행 파일을 못 찾음·키 없음·설정 판독 실패·띄우기 자체 실패 → config, 그 밖 → transient.
+function classifyProviderFailure(o) {
+  const x = o || {};
+  if (x.cliMissing || x.configMissing) return "config";
+  if (!x.launched && x.spawnErrorCode && PROVIDER_LAUNCH_FAIL_CODES.includes(String(x.spawnErrorCode))) return "config";
+  return "transient";
+}
+function readProviderState() {
+  let raw;
+  try { raw = fs.readFileSync(PROVIDER_STATE_FILE, "utf8"); } catch (e) { return e && e.code === "ENOENT" ? {} : null; }
+  try {
+    const j = JSON.parse(raw);
+    if (!j || typeof j !== "object" || Array.isArray(j) || j.version !== PROVIDER_STATE_VER || !j.slots || typeof j.slots !== "object" || Array.isArray(j.slots)) return null;
+    return j;
+  } catch { return null; }
+}
+function providerLadderMs(streak) {
+  const n = Math.max(1, Number(streak) || 1);
+  return PROVIDER_LADDER_MIN[Math.min(n, PROVIDER_LADDER_MIN.length) - 1] * 60000;
+}
+// 기록(잠금 안 읽고-고쳐-쓰기 · 바꿔 끼우기 쓰기). opts:
+//  evidence "call"(기본 — 실제 호출의 답) | "launch"(버전 확인처럼 띄우기만 확인 — 'config'만 풀고 'transient'는 풀지 못함)
+//  startedAt(ISO — 그 호출을 시작한 시각): 실패가 그 칸의 마지막 성공보다 먼저 시작했으면 늦게 끝난 옛 호출이라 버린다.
+//    실패가 그 칸의 마지막 실패보다 먼저 시작했으면 같은 묶음(미뤄지기 전에 이미 띄운 호출)이라 간격을 올리지 않는다.
+//  fp(config 판정이 걸린 실행·설정 지문 — 사람이 고쳤는지 볼 때 씀) · now(시험용 ms)
+function recordProviderOutcome(key, feature, ok, failKind, detail, opts) {
+  const o = opts || {};
+  if (typeof key !== "string" || !key || !PROVIDER_KINDS.includes(providerKindOf(key)) || key.indexOf("|") < 0) return { ok: false, reason: "bad-key" };
+  const nowMs = Number.isFinite(o.now) ? o.now : Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const feat = String(feature || "").slice(0, 40);
+  const fk = ok ? null : (PROVIDER_FAIL_KINDS.includes(failKind) ? failKind : "transient");
+  const startedAt = typeof o.startedAt === "string" && Number.isFinite(Date.parse(o.startedAt)) ? new Date(Date.parse(o.startedAt)).toISOString() : nowIso;
+  try { fs.mkdirSync(BRIDGE_DIR, { recursive: true }); } catch { /* 잠금이 실패 판정 */ }
+  const r = withFileLockStrict(PROVIDER_STATE_FILE + ".lock", () => {
+    let cur = readProviderState();
+    if (cur === null || !cur.version) cur = { version: PROVIDER_STATE_VER, slots: {} }; // 손상=새로 시작(담당 상태는 다음 호출이 다시 채움)
+    const slots = Object.assign({}, cur.slots);
+    const prev = slots[key] && typeof slots[key] === "object" ? slots[key] : null;
+    let next;
+    if (ok && o.evidence === "launch") {
+      if (prev && prev.state === "transient") return "kept-transient"; // 띄우기만 확인 — 거절 중인지는 알 수 없음
+      next = Object.assign({}, prev || {}, { state: "ok", lastLaunchOkAt: nowIso, lastLaunchOkFeature: feat, nextTryAt: null, failStreak: 0 });
+      if (!prev || prev.state !== "ok") next.since = nowIso;
+    } else if (ok) {
+      next = Object.assign({}, prev || {}, { state: "ok", lastOkAt: nowIso, lastOkFeature: feat, nextTryAt: null, failStreak: 0 });
+      if (!prev || prev.state !== "ok") next.since = nowIso;
+    } else {
+      if (prev && typeof prev.lastOkAt === "string" && startedAt < prev.lastOkAt) return "stale-loser";
+      const sameWave = !!(fk === "transient" && prev && prev.state === "transient" && typeof prev.lastFailAt === "string" && startedAt < prev.lastFailAt);
+      const streak = fk === "transient" ? (prev && prev.state === "transient" ? (Number(prev.failStreak) || 0) + (sameWave ? 0 : 1) : 1) : 0;
+      const nextTryAt = fk === "transient" ? (sameWave && prev && typeof prev.nextTryAt === "string" ? prev.nextTryAt : new Date(nowMs + providerLadderMs(streak)).toISOString()) : null;
+      next = Object.assign({}, prev || {}, { state: fk, lastFailAt: nowIso, lastFailFeature: feat, failKind: fk, failDetail: redactProviderDetail(detail, o.secrets), failStreak: streak, nextTryAt,
+        fp: fk === "config" ? (o.fp == null ? null : String(o.fp)) : (prev && prev.fp ? prev.fp : null) });
+      if (!prev || prev.state !== fk) next.since = nowIso;
+    }
+    next.updatedAt = nowIso;
+    slots[key] = next;
+    const keys = Object.keys(slots);
+    if (keys.length > PROVIDER_SLOTS_MAX) {
+      keys.sort((a, b) => String((slots[b] || {}).updatedAt || "").localeCompare(String((slots[a] || {}).updatedAt || "")));
+      for (const k of keys.slice(PROVIDER_SLOTS_MAX)) delete slots[k];
+    }
+    return atomicWrite(PROVIDER_STATE_FILE, JSON.stringify({ version: PROVIDER_STATE_VER, slots }, null, 1)) ? "ok" : "write-failed";
+  });
+  if (!r.ok) return { ok: false, reason: r.error || "lock" };
+  return r.result === "ok" ? { ok: true } : r.result === "write-failed" ? { ok: false, reason: "write-failed" } : { ok: true, ignored: r.result };
+}
+// 호출 자리용 얇은 감싸기 — 결과 모양 하나로 받아 성질을 나누고 기록한다(던지지 않음).
+//  call: { ok, launched, spawnErrorCode, cliMissing, configMissing, detail, startedAt, evidence, fp, secrets }
+function recordProviderCall(key, feature, call) {
+  try {
+    const c = call || {};
+    if (c.ok) return recordProviderOutcome(key, feature, true, null, "", { startedAt: c.startedAt, evidence: c.evidence });
+    return recordProviderOutcome(key, feature, false, classifyProviderFailure(c), c.detail, { startedAt: c.startedAt, fp: c.fp, secrets: c.secrets });
+  } catch { return { ok: false, reason: "threw" }; }
+}
+// 한 칸 보기(읽는 쪽 · 화면 공용): state unknown|ok|transient|config · waiting=transient 이고 다음 시도 시각 전.
+function providerSlotView(key, nowMs, state) {
+  const st = state === undefined ? readProviderState() : state;
+  if (st === null) return { state: "unknown", damaged: true, waiting: false };
+  const s = st && st.slots && st.slots[key];
+  if (!s || typeof s !== "object") return { state: "unknown", waiting: false };
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const nt = typeof s.nextTryAt === "string" ? Date.parse(s.nextTryAt) : NaN;
+  const known = s.state === "ok" || PROVIDER_FAIL_KINDS.includes(s.state);
+  return { state: known ? s.state : "unknown", waiting: s.state === "transient" && Number.isFinite(nt) && now < nt,
+    nextTryAt: s.nextTryAt || null, failKind: s.failKind || null, failDetail: s.failDetail || "", failStreak: Number(s.failStreak) || 0,
+    lastOkAt: s.lastOkAt || null, lastOkFeature: s.lastOkFeature || "", lastFailAt: s.lastFailAt || null, lastFailFeature: s.lastFailFeature || "", since: s.since || null, fp: s.fp || null };
+}
+Object.assign(module.exports, { PROVIDER_STATE_FILE, PROVIDER_STATE_VER, PROVIDER_KINDS, PROVIDER_FAIL_KINDS, PROVIDER_LADDER_MIN, PROVIDER_DETAIL_MAX, PROVIDER_SLOTS_MAX, redactProviderDetail, providerKindOf, providerSlotKey, codexProviderHome, providerExecIdentity, codexProviderKey, economyProviderKey, economyCallContext, claudeHelperProviderKey, classifyProviderFailure, readProviderState, providerLadderMs, recordProviderOutcome, recordProviderCall, providerSlotView }); // [2단계 묶음 1-가] 담당 상태 한 곳

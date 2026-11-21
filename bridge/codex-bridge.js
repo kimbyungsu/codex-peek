@@ -2797,11 +2797,23 @@ function runClaudeVerifier(promptText) {
   return { ok, answer: ok ? parsed.result.trim() : "", sessionId: parsed && parsed.session_id ? String(parsed.session_id) : "", error: r.error, status: r.status, stderr: (r.stderr || "").toString() + diag };
 }
 
+// [2단계 묶음 1-가 · AUTO-NEED-STATE 3-1] Codex 호출 결과를 담당 상태 한 곳에 남긴다 — 어느 기능이든 Codex 가 답하면 담당 회복.
+// 실패 성질은 실행 파일을 찾았는지·띄웠는지로만 나눈다(담당이 남긴 문구는 해석하지 않음). 기록 실패=검증 흐름 무영향.
+function noteCodexProvider(inv, feature, startedAt, res) {
+  try {
+    const CLp = require("./contract-lib.js");
+    const x = res || {};
+    const cliMissing = !x.ok && !x.launched && !CLp.resolveExecutableForSpawn(inv && inv.file, process.env);
+    const cliGone = !x.ok && !cliMissing && !!(inv && inv.shell) && !CLp.resolveExecutableForSpawn(inv && inv.file, process.env); // 셸 경유(PATH)는 셸이 떠도 명령이 없을 수 있음
+    CLp.recordProviderCall(CLp.codexProviderKey(inv), feature, { ok: !!x.ok, launched: !!x.launched, spawnErrorCode: x.errorCode || "", cliMissing: cliMissing || cliGone, detail: x.detail || "", startedAt });
+  } catch { /* 담당 상태 기록 실패=호출 결과 무영향 */ }
+}
 function runCodex(extraArgs, prompt) {
   const inv = resolveCodex();
   const outFile = path.join(os.tmpdir(), `codex_bridge_${process.pid}_${Date.now()}.txt`);
   // 프롬프트는 인자가 아니라 stdin으로 전달 → 따옴표/줄바꿈/셸(.cmd) 무관하게 안전(범용).
   const codexArgs = [...inv.args, "exec", "--skip-git-repo-check", "-o", outFile, ...extraArgs];
+  const startedAt9 = new Date().toISOString();
   const r = spawnSync(inv.file, codexArgs, {
     input: prompt,
     stdio: ["pipe", "ignore", "pipe"],
@@ -2835,6 +2847,8 @@ function runCodex(extraArgs, prompt) {
       `\n  spawn=${r.error ? r.error.code || r.error.message : "ok"} · exit=${r.status} · signal=${r.signal || "-"}` +
       tB(`\n  (자세한 점검: node "${__filename}" doctor)`, `\n  (details: node "${__filename}" doctor)`);
   }
+  const ok9 = !r.error && !!answer && !badExit;
+  noteCodexProvider(inv, "verify", startedAt9, { ok: ok9, launched: Number.isSafeInteger(r.pid) && r.pid > 0, errorCode: r.error && r.error.code, detail: ok9 ? "" : ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200) });
   return { answer, error: r.error, status: r.status, stderr: (r.stderr || "").toString() + diag };
 }
 
@@ -2848,12 +2862,14 @@ function runCodexNewSessionAsync(extraArgs, prompt, sinceMs, ws, onDetect, onSpa
   const outFile = path.join(os.tmpdir(), `codex_bridge_${process.pid}_${Date.now()}.txt`);
   // --json의 thread.started.thread_id를 1차 권위로 삼아 rollout 첫 줄/mtime 탐지 실패에도 생성 즉시 연결한다.
   const codexArgs = [...inv.args, "exec", "--json", "--skip-git-repo-check", "-o", outFile, ...extraArgs];
+  const startedAt9 = new Date().toISOString();
   return new Promise((resolve) => {
     let child;
     try {
       child = spawn(inv.file, codexArgs, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: !!inv.shell });
       try { onSpawn && onSpawn(child.pid); } catch { /* parent pid 표식이 계속 방어 — 자식 pid 보강 실패는 비치명 */ }
     } catch (e) {
+      noteCodexProvider(inv, "verify", startedAt9, { ok: false, launched: false, errorCode: e && e.code, detail: String((e && (e.code || e.message)) || e) });
       return resolve({ answer: "", error: e, status: null, stderr: "", detected: null });
     }
     let stderr = "";
@@ -2889,6 +2905,8 @@ function runCodexNewSessionAsync(extraArgs, prompt, sinceMs, ws, onDetect, onSpa
           `\n  spawn=${err ? err.code || err.message : "ok"} · exit=${status} · timeout=${timedOut}` +
           tB(`\n  (자세한 점검: node "${__filename}" doctor)`, `\n  (details: node "${__filename}" doctor)`);
       }
+      const ok9 = !err && !!answer && !badExit && !timedOut;
+      noteCodexProvider(inv, "verify", startedAt9, { ok: ok9, launched: !!(child && Number.isSafeInteger(child.pid) && child.pid > 0), errorCode: err && err.code, detail: ok9 ? "" : ((err && (err.code || err.message)) || (timedOut ? "timeout" : `exit=${status}`)) + " " + String(stderr || "").slice(-200) });
       resolve({ answer, error: err || (timedOut ? new Error("timeout") : null), status, stderr: stderr + diag, detected });
     };
     child.on("error", (err) => finish(null, err));
