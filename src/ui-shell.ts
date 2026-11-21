@@ -31,6 +31,8 @@ export const UI_ICONS: Record<string, string> = {
   setup: icon('<path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"></path><circle cx="10" cy="4.5" r="1.5"></circle><circle cx="6" cy="11.5" r="1.5"></circle>'),
   adv: icon('<circle cx="8" cy="8" r="2.5"></circle><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"></path>'),
   folder: icon('<path d="M1.5 4.5a1 1 0 0 1 1-1H6l1.5 1.5h6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"></path>'),
+  globe: icon('<circle cx="8" cy="8" r="6.2"></circle><path d="M1.8 8h12.4M8 1.8c2.1 1.9 2.1 10.5 0 12.4M8 1.8c-2.1 1.9-2.1 10.5 0 12.4"></path>'), // [적용 범위 상자 2026-11-21] 설정 '모든 프로젝트 공통' 표시
+
   refresh: icon('<path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9L13.5 5.5M13.5 2.5v3h-3"></path>', 14),
   down: icon('<path d="M4 6l4 4 4-4"></path>', 12),
   chev: icon('<path d="M6 3.5 10.5 8 6 12.5"></path>', 14),

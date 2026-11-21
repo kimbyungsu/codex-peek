@@ -1167,6 +1167,14 @@
      "Codex Brain Settings"
     ],
     [
+     "이 값은 프로젝트(작업 폴더)마다 따로 저장돼요. 다른 프로젝트 창에서 바꿔도 이 프로젝트의 값은 그대로이고, 여기서 바꿔도 다른 프로젝트에는 번지지 않아요.",
+     "Saved separately for each project (workspace folder). Changing it in another project's window leaves this project's value as is, and changing it here does not spread to other projects."
+    ],
+    [
+     "이 프로젝트에만 적용",
+     "This project only"
+    ],
+    [
      "이 프로젝트에서 코덱스가 쓰는 모델·생각강도 (진행 중 대화에도 적용)",
      "model & reasoning effort Codex uses in this project (applies to the ongoing session too)"
     ],
@@ -1203,8 +1211,16 @@
      "Helper models & keys"
     ],
     [
-     "별도 1회 실행 도우미(수칙 분류·서고 선별·정리 담당 · 3트랙의 정찰·의미 보강)가 쓰는 키·모델 — 전역 설정(모든 프로젝트 공통)",
-     "keys & models used by the separate one-off helper runs (rule classification · rule selection · curator · 3-track recon & enrichment) — global (shared by all projects)"
+     "이 컴퓨터의 모든 프로젝트 창이 같은 값을 함께 써요. 여기서 바꾸면 다른 프로젝트 창에도 똑같이 적용돼요.",
+     "Every project window on this computer shares these values. Changing them here applies to the other project windows as well."
+    ],
+    [
+     "모든 프로젝트 공통",
+     "Shared by all projects"
+    ],
+    [
+     "별도 1회 실행 도우미(수칙 분류·서고 선별·정리 담당 · 3트랙의 정찰·의미 보강)가 쓰는 키·모델",
+     "keys & models used by the separate one-off helper runs (rule classification · rule selection · curator · 3-track recon & enrichment)"
     ],
     [
      "DeepSeek API 키",
@@ -8722,6 +8738,14 @@
    [
     "칸 다시 보기 담당이 칸을 다시 봤어요: ",
     null
+   ],
+   [
+    "이 프로젝트에만 적용",
+    "This project only"
+   ],
+   [
+    "열린 프로젝트 없음 — 폴더를 연 창에서 정해요",
+    "No project open — set this in a window with a folder open"
    ]
   ]
  }

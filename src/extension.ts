@@ -5874,8 +5874,20 @@ class Dashboard {
               vscode.commands.executeCommand("codexBridge.refresh");
             });
         }
+        // [적용 범위 상자 검증 2회차 blocker ab-1 · 보완] 두뇌 설정은 프로젝트별이라 저장 대상=화면이 보여 주던 프로젝트(m.ws — 이 창의 폴더일 때만 · 지도 카드 버튼과 같은 boundCardWs).
+        //   받을 때의 활성 폴더를 다시 고르면 멀티루트 창에서 훅이 활성 폴더를 바꾼 직후 누른 저장이 다른 프로젝트에 적힌다. 폴더 없는 창은 저장하지 않는다(빈 경로가 '.' 칸에 적히던 길).
         if (m?.type === "saveModelPref") {
-          const ws = dashboardWorkspace() || "";
+          // [검증 3회차 blocker ab-2] 이 버튼은 확장과 같은 판의 화면만 보내므로 프로젝트가 안 실린(빈) 요청은 '화면이 아직 프로젝트를 모름'이다 —
+          //   옛 화면처럼 활성 폴더로 처리하면 첫 자료 전의 빈 모델·강도가 그 폴더의 기존 설정을 지운다. 그래서 거절한다(화면도 그동안 저장 버튼을 꺼 둔다).
+          const noFolder9 = !(vscode.workspace.workspaceFolders ?? []).length; // 폴더 없는 창은 결속 함수의 '이 창에 없어요' 알림과 겹치지 않게 먼저 거른다
+          const shown9 = typeof m.ws === "string" && m.ws ? m.ws : "";
+          const ws = noFolder9 || !shown9 ? null : boundCardWs(shown9);
+          if (!ws) {
+            if (noFolder9) vscode.window.showWarningMessage(tE("열린 프로젝트 폴더가 없어 두뇌 설정을 저장하지 않았어요 — 이 설정은 프로젝트마다 따로라서 프로젝트 폴더를 연 창에서 정해 주세요.","No project folder is open, so the brain settings were not saved — they are per project, so set them in a window with the project folder open."));
+            else if (!shown9) vscode.window.showWarningMessage(tE("화면이 아직 이 프로젝트를 다 불러오지 않아 두뇌 설정을 저장하지 않았어요 — 상자에 프로젝트 이름이 보인 뒤 다시 눌러 주세요.","The view had not finished loading this project, so the brain settings were not saved — press again once the project name shows in the box."));
+            this.post();
+            this.panel?.webview.postMessage({ type: "saveResult", target: "model", ok: false });
+          } else {
           const mode = loadContract(ws).harnessMode;
           const ok = setModelPref(ws, mode, String(m.model || ""), String(m.reasoning || ""));
           if (!ok) vscode.window.showErrorMessage(tE("두뇌 설정 저장 실패 — 파일이 잠겨 있거나 접근이 막혔어요. 잠시 후 다시 저장해 주세요.","Failed to save brain settings — file locked or inaccessible. Try again shortly."));
@@ -5883,11 +5895,13 @@ class Dashboard {
           this.post();
           if (ok) this.onChange?.(); // 상태바도 watcher/디바운스를 기다리지 않고 같은 실제값으로 즉시 경고
           this.panel?.webview.postMessage({ type: "saveResult", target: "model", ok });
+          }
         }
         if (m?.type === "clearCodexCodexModelPref") {
-          const ok = clearCodexCodexModelPref(dashboardWorkspace() || "");
+          const wsC9 = typeof m.ws === "string" && m.ws ? boundCardWs(m.ws) : null; // 같은 결속(보이던 프로젝트의 상속만 되돌림 · 프로젝트가 안 실렸거나 이 창에 없으면 아무것도 안 함)
+          const ok = wsC9 ? clearCodexCodexModelPref(wsC9) : true;
           if (!ok) vscode.window.showErrorMessage(tE("Claude 모드 두뇌 설정 상속 복원에 실패했어요.","Failed to restore inherited Claude-mode brain settings."));
-          if (ok) lastDriftSync = 0;
+          if (wsC9 && ok) lastDriftSync = 0;
           this.post();
         }
         if (m?.type === "saveVerifyTimeout") {
@@ -7562,7 +7576,7 @@ class Dashboard {
     </div>
   </div>
   <div class="advpane" data-pane="model" role="tabpanel" hidden>
-    <h2 class="sec base accent-orange"><span id="brainTitle">${t("코덱스 두뇌 설정", "Codex Brain Settings")}</span> <span class="sub2" id="brainSub">${t("이 프로젝트에서 코덱스가 쓰는 모델·생각강도 (진행 중 대화에도 적용)", "model & reasoning effort Codex uses in this project (applies to the ongoing session too)")}</span></h2>
+    <h2 class="sec base accent-orange"><span id="brainTitle">${t("코덱스 두뇌 설정", "Codex Brain Settings")}</span> <span class="scopebox proj" id="brainScope" title="${t("이 값은 프로젝트(작업 폴더)마다 따로 저장돼요. 다른 프로젝트 창에서 바꿔도 이 프로젝트의 값은 그대로이고, 여기서 바꿔도 다른 프로젝트에는 번지지 않아요.", "Saved separately for each project (workspace folder). Changing it in another project's window leaves this project's value as is, and changing it here does not spread to other projects.")}">${UI_ICONS.folder}<span id="brainScopeLbl">${t("이 프로젝트에만 적용", "This project only")}</span><b id="brainScopeWs"></b></span> <span class="sub2" id="brainSub">${t("이 프로젝트에서 코덱스가 쓰는 모델·생각강도 (진행 중 대화에도 적용)", "model & reasoning effort Codex uses in this project (applies to the ongoing session too)")}</span></h2>
     <div class="mcard">
     <div class="muted">${t("지금 쓰는 값(최근 기록):", "Current values (latest record):")} <b id="mCur">—</b></div>
     <div id="modelInheritance" class="modeinherit" style="display:none"><span id="modelInheritanceText"></span> <button type="button" id="resetModeModel" class="secondary" style="display:none;margin-left:6px">${t("Claude 모드 설정으로 되돌리기", "Return to Claude-mode settings")}</button></div>
@@ -7574,11 +7588,11 @@ class Dashboard {
     <div class="mrow"><span class="mlbl">${t("생각강도", "Reasoning")}</span>
       <span id="segReason" class="seg"></span>
     </div>
-    <div class="row" style="margin-top:10px"><button id="saveModel">${t("두뇌 설정 저장", "Save brain settings")}</button><span id="savedModel" class="muted"></span></div>
+    <div class="row" style="margin-top:10px"><button id="saveModel" disabled>${t("두뇌 설정 저장", "Save brain settings")}</button><span id="savedModel" class="muted"></span></div><!-- [검증 3회차 blocker ab-2] 처음엔 꺼 둠 — 첫 자료가 와서 advScope 가 이 프로젝트를 상자에 적은 뒤에만 켠다(빈 값이 활성 폴더 설정을 지우던 길) -->
     <div class="muted" style="margin-top:6px">${t("선택은 <b>다음 코덱스 응답부터</b> 적용 · 비우면 코덱스 기본값 · 코덱스에 말 걸 때마다 자동으로 다시 실어줌", "Applies from the <b>next Codex response</b> · empty = Codex default · re-sent automatically on every Codex call")}</div>
   </div>
     <!-- Claude Code 두뇌 관리 카드 제거: 앱 /model·/effort가 이미 settings.json에 영속하고 모델별 effort도 정확히 다룬다(카드는 중복·충돌·effort표 부정확이었음). 모델 계열/추론 어긋남은 상태바 drift 경고로 표시(computeState의 syncBrainDrift). -->
-      <h2 class="sec base accent-yellow">${t("도우미 모델·키", "Helper models & keys")} <span class="sub2">${t("별도 1회 실행 도우미(수칙 분류·서고 선별·정리 담당 · 3트랙의 정찰·의미 보강)가 쓰는 키·모델 — 전역 설정(모든 프로젝트 공통)", "keys & models used by the separate one-off helper runs (rule classification · rule selection · curator · 3-track recon & enrichment) — global (shared by all projects)")}</span></h2>
+      <h2 class="sec base accent-yellow">${t("도우미 모델·키", "Helper models & keys")} <span class="scopebox all" id="helperScope" title="${t("이 컴퓨터의 모든 프로젝트 창이 같은 값을 함께 써요. 여기서 바꾸면 다른 프로젝트 창에도 똑같이 적용돼요.", "Every project window on this computer shares these values. Changing them here applies to the other project windows as well.")}">${UI_ICONS.globe}<span>${t("모든 프로젝트 공통", "Shared by all projects")}</span></span> <span class="sub2">${t("별도 1회 실행 도우미(수칙 분류·서고 선별·정리 담당 · 3트랙의 정찰·의미 보강)가 쓰는 키·모델", "keys & models used by the separate one-off helper runs (rule classification · rule selection · curator · 3-track recon & enrichment)")}</span></h2>
     <div class="card">
       <div class="chead">${t("DeepSeek API 키", "DeepSeek API key")} <span class="muted" style="font-weight:400">${t("· 3트랙에서 정찰 담당·의미 보강 담당을 DeepSeek 으로 고를 때만 필요(3트랙에서는 정리 담당도 정찰 담당을 따름 · 2트랙에서는 쓰이지 않음) — 키 없이도 변경 감지와 모드 기본 담당(클로드-코덱스=Claude 정찰·별도 과금 없음 / 코덱스-코덱스=Codex 정찰)의 정찰은 동작해요", "· only needed when you pick DeepSeek as the scout or the enrichment provider in 3-track (in 3-track the curator follows the scout too · never used in 2-track) — change sensing and scouting by the mode's default scout (Claude↔Codex = Claude scout, no separate billing / Codex↔Codex = Codex scout) work without it")}</span></div>
       <div class="hint">${t("키는 이 컴퓨터의 브릿지 홈(<code>~/.codex-bridge/deepseek.json</code>)에만 저장되고 저장소(GitHub)에는 절대 들어가지 않아요. 자료 꾸러미 전송은 <b>정찰이 실행될 때만</b> 일어나요 — 당신이 직접 실행하거나, <b>키 등록=동의 모델</b>에 따라 정찰 담당을 DeepSeek 으로 고른 3트랙에서 하네스가 자동 실행(조건: 코드·설정 파일이 바뀌었고 정찰 결과가 최신이 아닌 턴 — 검증 요청 직전이나 턴 끝에 백그라운드 실행기가 보냄 · 대시보드를 보는 것만으로는 전송 없음). <b>연결 점검</b>(꾸러미 아님 — 접속 확인용 요청 1회)은 정찰 담당을 DeepSeek 으로 새로 고를 때만 보내요. 의미 보강·정리 담당을 DeepSeek 이 맡을 때 보내는 것은 PRIVACY 에 따로 적혀 있어요. 대시보드를 보는 것만으로는 전송 없음. 발동 조건과 전송·제외 내용은 PRIVACY에 명시돼 있어요.", "The key is stored only in this machine's bridge home (<code>~/.codex-bridge/deepseek.json</code>) and never enters the repo (GitHub). The evidence package is sent <b>only when a scout run happens</b> — you run it directly, or under the <b>key-registration=consent model</b> the harness runs it automatically in 3-track when DeepSeek is the chosen scout (on a turn that changes code/config files while the scout result is not current — a background runner sends it right before verification or at turn end · viewing the dashboard sends nothing). The <b>connection check</b> (not a package — a single reachability request) is sent only when you newly pick DeepSeek as the scout. What is sent when DeepSeek handles enrichment or curation is listed separately in PRIVACY. Viewing the dashboard sends nothing. Trigger conditions and what is sent/excluded are documented in PRIVACY.")}</div>
@@ -8050,11 +8064,13 @@ class Dashboard {
   $("segInject").addEventListener("click", (ev)=>{ if(cardM.saving()) return; const b=ev.target.closest("[data-im]"); if(b){ curIM=b.getAttribute("data-im"); segTouched.im=true; highlightSeg("segInject","data-im",curIM); markDirty(); } });
   $("segReason").addEventListener("click", (ev)=>{ const b=ev.target.closest("[data-rs]"); if(b){ curRS=b.getAttribute("data-rs"); highlightSeg("segReason","data-rs",curRS); } });
   $("mModel").addEventListener("change", ()=> renderReasonButtons($("mModel").value.trim()));  // 모델 바꾸면 그 모델의 생각강도로 버튼 교체(select=change)
+  // [적용 범위 상자 검증 2회차 blocker ab-1] 두뇌 설정 버튼은 화면이 보여 주던 프로젝트(advScope 가 상자에 적은 data-ws)를 함께 보낸다 — 받는 쪽이 그 프로젝트에만 쓴다
+  function brainShownWs(){ const b=$("brainScope"); return b ? String(b.getAttribute("data-ws")||"") : ""; }
   $("saveModel").addEventListener("click", () => {
     pendingSave = {target:"model"};  // 성공 플래시는 saveResult(ok) 받을 때
-    vscode.postMessage({type:"saveModelPref", model: $("mModel").value.trim(), reasoning: curRS});
+    vscode.postMessage({type:"saveModelPref", model: $("mModel").value.trim(), reasoning: curRS, ws: brainShownWs()});
   });
-  $("resetModeModel").addEventListener("click", () => vscode.postMessage({type:"clearCodexCodexModelPref"}));
+  $("resetModeModel").addEventListener("click", () => vscode.postMessage({type:"clearCodexCodexModelPref", ws: brainShownWs()}));
   $("resetModeVerifier").addEventListener("click", () => vscode.postMessage({type:"clearCodexCodexVerifier"}));
   // (Claude 두뇌 관리 카드 제거됨 — effort 버튼·모델 select 핸들러 삭제. 모델/추론 어긋남은 상태바 drift 경고로.)
   $("saveVT").addEventListener("click", () => {
@@ -11019,6 +11035,7 @@ class Dashboard {
     // (scrollIntoView smooth)은 비동기 애니메이션이라 이 동기 복원 뒤에도 제 목표로 진행 — 충돌 없음.
     safe(function(){ if (d.uiPrefs && JSON.stringify(d.uiPrefs) !== JSON.stringify(uiPrefs)) applyUiPrefs(d.uiPrefs); }); // 다른 창의 테마 변경 동기화(같은 전역 파일)
     safe(function(){ renderOverview(d); }); // [UI 개편 2차] 개요 패널 — 같은 상태 푸시 재조립
+    safe(function(){ advScope(d); }); // [적용 범위 상자 2026-11-21] 설정 '이 프로젝트에만 적용' 상자에 지금 프로젝트 이름
     safe(function(){ renderRulesFlow(d); }); // [§B3 · D4] 수칙 흐름 4칸(개요)
     safe(function(){ renderRulesMap(d); }); // [2026-10-18] 한눈에 보기 수칙 줄 + 고급설정 '이 프로젝트에서 쓰는 곳'
     safe(function(){ renderSetupV2(d); }); // [UI 개편 묶음 5] 검증 설정 — 고른 값 설명·상한 미리보기·규칙 줄 요약·저장 띠(src/ui-setup.ts · 쓰기 경로 없음)

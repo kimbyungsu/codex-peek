@@ -55,6 +55,10 @@
 //   칸 이름을 공용 이름표(contract-lib RULEBOOK_SEAT_NAMES — 웹뷰 seatName)로 바꿔 옛 칸 이름 문구 14짝이 사라짐('범위 밖'·'지원 환경'·'항상 막을 것' 이름 짝 ·
 //   수칙 흐름 '항 (전제·금지·제외' · 계기 '같은 범위 밖 항목으로 지적이' · 통계 칩 '범위 밖이라 메모로 낮춤' · 정리 제안 '제외 칸에 한 줄 추가' · 후보 카드 '어디로' 세 줄) —
 //   사라진 것은 이 14짝뿐임을 이 시험이 확인. 같이 칸 옮김 카드·칸 고침 줄·이름표를 쓰는 새 '어디로' 줄의 새 글자를 붙임 — 칸 다시 보기 담당(정리 담당 계열) 이름·계기 안내의 이름표 조각 포함(1,827→1,833 · 마크업 341 그대로).
+// - 2026-11-21 적용 범위 상자(사용자 지적: '도우미 모델·키는 전역인데 코덱스 두뇌 설정은 프로젝트별 — 구분이 없다'): 설정 모델 탭 두 제목 옆에
+//   '이 프로젝트에만 적용'·'모든 프로젝트 공통' 상자와 그 풀이(마우스를 올리면 보이는 글) 4짝을 넣고, 상자와 같은 뜻을 되풀이하던 도우미 제목 설명의
+//   ' — 전역 설정(모든 프로젝트 공통)' 꼬리를 뺌(그 한 짝만 제자리 교체 · Codex 정찰 카드 본문의 '전역 설정(모든 프로젝트 공통)이고…'는 그대로) — 마크업 341→345.
+//   검증 2회차 보완(폴더 없는 창)으로 화면 함수 advScope 가 상자 글을 '이 프로젝트에만 적용'/'열린 프로젝트 없음 — …'으로 바꿔 쓰는 새 글자 2짝을 붙임(사라진 글자 없음 · 1,833→1,835).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -114,8 +118,8 @@ const codeNow = SRCS.flatMap((s) => L.codeTexts(s.text).map((x) => x.pair));
 console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
-  ok(markupAll.length === 341, `마크업 목록은 341개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1833, `화면 코드 목록은 1833개(지금 ${fixed.code.texts.length})`);
+  ok(markupAll.length === 345, `마크업 목록은 345개(지금 ${markupAll.length})`);
+  ok(fixed.code.texts.length === 1835, `화면 코드 목록은 1835개(지금 ${fixed.code.texts.length})`);
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "여섯 화면 모두 목록에 있음(정찰 탭 포함)");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;
