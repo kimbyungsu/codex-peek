@@ -443,7 +443,7 @@ t("승인 세대: 범위 밖·지원 환경 후보를 서고로 올리면 거부
   const S = "판정 기준 기기는 사용자 본인 폰 한 대로 한다";
   const idS = await classified(P, "supportedEnv", S);
   const bad = CL.draftEnvelopeRevision(P.ws, P.repo, { addCandidateIds: [idS], removeItems: [], approvedHash: H, target: "archive" });
-  assert.ok(!bad.ok && bad.error.includes("지원 환경") && bad.error.includes("본문"), JSON.stringify(bad));
+  assert.ok(!bad.ok && bad.error.includes("지원하는 상황") && bad.error.includes("본문"), JSON.stringify(bad));
   const good = CL.draftEnvelopeRevision(P.ws, P.repo, { addCandidateIds: [idS], removeItems: [], approvedHash: H, target: "core" });
   assert.ok(good.ok, JSON.stringify(good));
   assert.ok(JSON.parse(CL.readEnvelopeProposal(P.ws, P.repo).proposalText).supportedEnv.includes(S));

@@ -121,7 +121,7 @@ t("② 소비처 — 재상신 칸 변경 → 초안 → 폐기(복원) → 재�
   assert.ok(CL.appendEnvelopeCandidates(P.ws, [{ candidateId: id, envelopeHash: P.H, status: "declined", by: "user", ts: new Date().toISOString() }]));
   assert.ok(CL.constraintAdd(P.ws, Q, "판정 경계 기준(재요청)", "", Object.assign({}, turnNow(P, Q), { again: true }), Object.assign({ axis: "supportedEnv" }, RB)).ok);
   const bad = CL.draftEnvelopeRevision(P.ws, P.repo, { addCandidateIds: [id], removeItems: [], approvedHash: P.H, target: "archive" });
-  assert.ok(!bad.ok && bad.error.includes("지원 환경"), "서고로는 거부 " + JSON.stringify(bad));
+  assert.ok(!bad.ok && bad.error.includes("지원하는 상황"), "서고로는 거부 " + JSON.stringify(bad));
   const d1 = CL.draftEnvelopeRevision(P.ws, P.repo, { addCandidateIds: [id], removeItems: [], approvedHash: P.H, target: "core" });
   assert.ok(d1.ok, JSON.stringify(d1));
   assert.ok(JSON.parse(CL.readEnvelopeProposal(P.ws, P.repo).proposalText).supportedEnv.includes(Q));

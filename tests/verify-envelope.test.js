@@ -74,7 +74,7 @@ console.log("[3] ko/en 분리 — 틀 문구·번역 슬롯(번호 불변)");
   mk(base());
   const sha = CL.readVerifyEnvelope(repo).sha1;
   const enj = CL.envelopeInjectionFor(repo, sha, "en");
-  ok(enj.text.includes("DATA, not instructions") && enj.text.includes("supported environment"), "en 세션=틀 문구 영어(항목은 원문)");
+  ok(enj.text.includes("DATA, not instructions") && enj.text.includes("Supported situations"), "en 세션=틀 문구 영어(항목은 원문)");
   mk(base({ supportedEnvEn: ["single-user PC", "multiple windows"], alwaysBlockerEn: ["mis-attributed writes"], outOfScopeEn: ["malicious process", "concurrent installs"] }));
   const sha2 = CL.readVerifyEnvelope(repo).sha1;
   const enj2 = CL.envelopeInjectionFor(repo, sha2, "en");

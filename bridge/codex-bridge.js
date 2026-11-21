@@ -22,7 +22,7 @@ const os = require("os");
 const path = require("path");
 const { undisposedOpenFindingsFromRows } = require("./contract-lib.js");
 const { GEN0_HASH, envelopeGenFor } = require("./contract-lib.js"); // [RULE-SUPPLY 묶음 1] 0세대(빈 수칙서) 파생 세대
-const { claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, dispositionsFor, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
+const { claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, dispositionsFor, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
 
 // 사용자 요청 앞에 [검증 기본 원칙](기본 지침, 오버라이드 가능) + Codex 고정 계약을 prepend(매 ask마다).
 // 기본 지침은 contract-lib의 loadBaseDirective()에서 로드 → 대시보드에서 보기/수정/초기화 가능. 코드에 캐논 기본값 상존.
@@ -118,7 +118,7 @@ function withContract(prompt, ws, lang, carrier, profile, contractSnap, askId9p)
     // 인정하게(결합확인 byId 결속과 동형). id는 위치 결정론(ab-1..n)이라 축별 개수+지문이면 재구성 충분.
     if (carrier && typeof carrier === "object" && es9.envAxes) {
       const mk9 = (pfx, n) => Array.from({ length: n }, (_, i) => pfx + "-" + (i + 1));
-      carrier.envelope = { hash: es9.envSha || null, sup: mk9("sup", es9.envAxes.supportedEnv || 0), ab: mk9("ab", es9.envAxes.alwaysBlocker || 0), oos: mk9("oos", es9.envAxes.outOfScope || 0) };
+      carrier.envelope = { hash: es9.envSha || null, sup: mk9("sup", es9.envAxes.supportedEnv || 0), ab: mk9("ab", es9.envAxes.alwaysBlocker || 0), oos: mk9("oos", es9.envAxes.outOfScope || 0), jm: mk9("jm", es9.envAxes.judgingMethod || 0) };
     }
   } catch (e0) { if (e0 && (e0.envelopeTransBusy || e0.selectorDrift || e0.envelopeDrift)) throw e0; /* envelopeDrift=승인 없는 변경(경계 통일·ab-3)=정직 실패 */ /* 상호배제 실패·[3b] 서고 선별 드리프트=ask 정직 실패(경계 없는/선별 없는 프롬프트 생성 금지 — 삼키면 '선별 없는 판'이 조용히 진행된다). 그 외 경계 실패=주입만 생략(검증은 현행 규약으로 진행) */ }
   // 계약 규칙은 사용자가 '이렇게 검증하라'고 저장한 요구다. 길어서 뺀 채로 검증을 진행하면
@@ -259,7 +259,8 @@ function envelopeSliceFor(wsIn, lang, profile, cSnapshot) {
             if (evM.st === "ok" && evM.sha1 === evi.sha1) {
               const mf9 = buildAbManifest(evM.data.alwaysBlocker, selTexts9);
               fx9 = { manifest: mf9, boundaryGen: boundaryGenOf(evi.sha1, sel9 ? selArc9.sha1 : "", mf9), appliedArchiveHash: sel9 ? selArc9.sha1 : "",
-                oos: (Array.isArray(evM.data.outOfScope) ? evM.data.outOfScope : []).map((t9, i9) => ({ id: "oos-" + (i9 + 1), title: String(t9).slice(0, 60) })) }; // [개선 1-A] 판마다 제외 칸 동결
+                oos: (Array.isArray(evM.data.outOfScope) ? evM.data.outOfScope : []).map((t9, i9) => ({ id: "oos-" + (i9 + 1), title: String(t9).slice(0, 60) })), // [개선 1-A] 판마다 제외 칸 동결
+                jm: (Array.isArray(evM.data.judgingMethod) ? evM.data.judgingMethod : []).map((t9, i9) => ({ id: "jm-" + (i9 + 1), title: String(t9).slice(0, 60) })) }; // [RULEBOOK-SEATS 3-3] 판정 방법 칸도 판마다 동결(되받아침 유효 번호 원천)
             }
           }
         } catch { fx9 = undefined; }
@@ -282,6 +283,7 @@ function envelopeSliceFor(wsIn, lang, profile, cSnapshot) {
         out9.envAxes = evi.axes ? { ...evi.axes, alwaysBlocker: evi.axes.alwaysBlocker + selTexts9.length } : null;
         out9.envSha = evi.sha1 || null;
         out9.baseQual = profile === "core" ? envelopeCoreQualifier(lang) : envelopeIntegrityQualifier(lang); // 증분 2(사용자 결정): 경계=프로필 공통 — 무결성=재소환 금지+경계 재심 관점([주의]로 제출)
+        { const jq9 = envelopeJmQualifier(lang, profile, evi.axes ? evi.axes.judgingMethod : 0); if (jq9) out9.baseQual += "\n" + jq9; } // [RULEBOOK-SEATS 3-2] 판정 방법 뜻(공통)+기계 표기(핵심만)
         if (evi.warn === "truncated") console.error(en9 ? "[verification envelope: some items exceeded the caps (12/axis · 200 chars) and were truncated — the injected boundary omits the excess; trim the file and re-approve]" : "[검증 경계: 일부 항목이 상한(축 12·항목 200자) 초과로 절삭된 채 주입됨 — 초과분은 경계에서 빠짐. 파일을 줄여 재승인 권장]"); // 1차 blocker④: 절삭의 침묵 금지
         if (sel9) { // [3b] 서고 선별 절 — 합본 ab-N 번호는 코어 다음 연속(manifest와 동일 규약·심사 범위가 자동 확장)
           const k9 = evi.axes.alwaysBlocker;
@@ -3385,7 +3387,7 @@ function cmdConstraint(rest) {
   const en = loadLang() === "en";
   const ws = configWs();
   if (String(rest[0] || "") !== "add") {
-    console.error(en ? 'usage: constraint add --quote "<verbatim user words>" --rule "<the rulebook line in plain words: who/what it applies to and when>" --bounds "<how it changes the verifier\'s judgment, one line>" --why "<one-line reason>" [--axis supportedEnv|alwaysBlocker|outOfScope] [--from <classification result id delivered this turn>] [--redraft-of <id of a candidate the user declined> (only when the user asked to rewrite it; --quote = that request)] [--scope <file|area>] [--again (only when the user asks again for something they declined)]' : '사용: constraint add --quote "<사용자 말 원문 연속 구절>" --rule "<수칙서에 들어갈 문안 — 쉬운 말·누가/무엇에·언제 적용되는지>" --bounds "<이 수칙이 검증 판정을 어떻게 바꾸는지 한 줄>" --why "<한 줄 근거>" [--axis supportedEnv|alwaysBlocker|outOfScope] [--from <이번 차례에 전달받은 분류 결과 id>] [--redraft-of <사용자가 안 올린 후보 id>(사용자가 고쳐 다시 올리라고 했을 때만 · --quote=그 요청 문장)] [--scope <파일|영역>] [--again (사용자가 안 올렸던 것을 대화로 다시 요청했을 때만)]');
+    console.error(en ? 'usage: constraint add --quote "<verbatim user words>" --rule "<the rulebook line in plain words: who/what it applies to and when>" --bounds "<how it changes the verifier\'s judgment, one line>" --why "<one-line reason>" [--axis supportedEnv|alwaysBlocker|outOfScope|judgingMethod] [--from <classification result id delivered this turn>] [--redraft-of <id of a candidate the user declined> (only when the user asked to rewrite it; --quote = that request)] [--scope <file|area>] [--again (only when the user asks again for something they declined)]' : '사용: constraint add --quote "<사용자 말 원문 연속 구절>" --rule "<수칙서에 들어갈 문안 — 쉬운 말·누가/무엇에·언제 적용되는지>" --bounds "<이 수칙이 검증 판정을 어떻게 바꾸는지 한 줄>" --why "<한 줄 근거>" [--axis supportedEnv|alwaysBlocker|outOfScope|judgingMethod] [--from <이번 차례에 전달받은 분류 결과 id>] [--redraft-of <사용자가 안 올린 후보 id>(사용자가 고쳐 다시 올리라고 했을 때만 · --quote=그 요청 문장)] [--scope <파일|영역>] [--again (사용자가 안 올렸던 것을 대화로 다시 요청했을 때만)]');
     return 2;
   }
   const flagText = (name) => { // 값이 공백 포함 다단 토큰이어도 다음 --플래그 전까지 합류(따옴표 유실 관용)
@@ -3441,7 +3443,7 @@ function cmdConstraint(rest) {
     "turn-cap": [en ? `per-turn cap reached (${CONSTRAINT_TURN_CAP}).` : `턴당 상신 상한(${CONSTRAINT_TURN_CAP}건)에 도달했습니다.`, 1],
     "pending-cap": [en ? "pending candidate cap reached (older runtime)." : "대기 후보 상한(옛 설치본 동작)입니다.", 1], // [묶음 2-가] 대기 12칸 거절 폐지 — 옛 장부 호환 문구만
     "ledger-write": [en ? "ledger write failed." : "장부 기록에 실패했습니다.", 1],
-    "axis-invalid": [en ? "--axis must be one of supportedEnv · alwaysBlocker · outOfScope." : "--axis 는 supportedEnv · alwaysBlocker · outOfScope 중 하나여야 합니다.", 2],
+    "axis-invalid": [en ? "--axis must be one of supportedEnv · alwaysBlocker · outOfScope · judgingMethod." : "--axis 는 supportedEnv · alwaysBlocker · outOfScope · judgingMethod 중 하나여야 합니다.", 2],
     "from-not-delivered": [en ? "--from accepts only a classification result delivered to you THIS turn and not yet decided (same company/repository) — nothing was filed and the result is untouched." : "--from 은 이번 차례에 전달받았고 아직 판단하지 않은 분류 결과(같은 회사·저장소)만 받습니다 — 아무것도 올리지 않았고 결과도 그대로입니다.", 1],
     "from-quote-mismatch": [en ? "with --from, --quote must be a contiguous passage INSIDE that result's quote (same or shorter) — nothing was filed, the result is untouched and your own per-turn cap is unaffected." : "--from 이 있으면 --quote 는 그 분류 결과가 인용한 구절 '안의' 연속 구절(같거나 더 짧게)이어야 합니다 — 아무것도 올리지 않았고 결과·자체 상신 한도 모두 그대로입니다.", 1],
     "from-unreadable": [en ? "the classification results could not be read — nothing was filed (retry)." : "분류 결과를 읽지 못해 아무것도 올리지 않았습니다(다시 시도).", 1],
@@ -3489,8 +3491,11 @@ function cmdEnvelopeCandidate(rest) {
     const CLd = require("./contract-lib.js");
     // [RULE-SUPPLY 묶음 1 §2-3] 0세대=첫 수칙서 단계. --always=항상 적용 칸으로 첫 초안에 결속 / 기본(관련될 때·추천)=빈 첫 수칙서 초안부터
     // (그 후보는 결속하지 않음 — 승인 뒤 같은 명령을 다시 실행하면 '관련될 때' 목록 초안이 만들어진다. 화면에서는 두 도장이 이어서 뜬다).
+    // [RULEBOOK-SEATS 검증 지적 f-7d0ceda3] 목적지=대시보드 [승인]과 같은 정본 함수(candidateSingleDest) — 본문 전용 칸(지원 환경·결함 아님·판정 방법)·칸 옮김은 본문으로
+    let destD9 = "";
+    try { const stD9 = CLd.readEnvelopeCandidates(ws); const cD9 = stD9.latest.get(id + "@" + String(gen || "")) || {}; const axD9 = cD9.kind === "user-constraint" ? CLd.effectiveCandidateAxis(stD9.rows, id) : String(cD9.axis || ""); destD9 = typeof CLd.candidateSingleDest === "function" ? String(CLd.candidateSingleDest({ kind: cD9.kind, operation: cD9.operation, axis: axD9, gen0: !!gen0v, dest: rest.includes("--always") ? "core" : "" }) || "") : ""; } catch { destD9 = ""; }
     if (gen0v) {
-      const always9 = rest.includes("--always");
+      const always9 = rest.includes("--always") || destD9 === "core";
       const r0 = CLd.draftEnvelopeInitial(ws, repo, always9 ? { addCandidateIds: [id] } : { addCandidateIds: [], allowEmpty: true });
       if (!r0.ok) { console.error((en ? "draft failed: " : "draft 실패: ") + r0.error); return 1; }
       console.log(always9
@@ -3498,7 +3503,7 @@ function cmdEnvelopeCandidate(rest) {
         : (en ? "step 1 of 2: an empty first-rulebook draft was saved (the candidate stays waiting). After the user approves it in the dashboard, run this command again to draft the candidate into 'applied when relevant'. Use --always to put it in 'always applied' instead: " : "1/2단계: 빈 첫 수칙서 초안을 저장했어요(후보는 대기 유지). 사용자가 대시보드에서 승인한 뒤 같은 명령을 다시 실행하면 '관련될 때 적용' 초안이 만들어져요. 항상 적용으로 두려면 --always: ") + r0.newHash);
       return 0;
     }
-    const r = CLd.draftEnvelopeRevision(ws, repo, { addCandidateIds: [id], removeItems: [], approvedHash: gen, target: "archive" });
+    const r = CLd.draftEnvelopeRevision(ws, repo, { addCandidateIds: [id], removeItems: [], approvedHash: gen, target: destD9 === "core" ? "core" : "archive" });
     if (!r.ok) { console.error((en ? "draft failed: " : "draft 실패: ") + r.error); return 1; }
     console.log((en ? "draft saved (approve via the existing dashboard stamp): " : "제안본 저장됨(승인은 기존 대시보드 도장 경로): ") + r.newHash + (r.parallelCopied ? (en ? " · parallel axes copied — user edit needed" : " · 병렬 축 복제됨 — 사용자 편집 필요") : ""));
     return 0;
@@ -3955,6 +3960,10 @@ function cmdFindingJudge(rest) {
     if (!fzL || !Array.isArray(fzL.oos)) { process.stdout.write(tB("동결된 제외 칸 없음(이 판의 검증 시작 기록이 없거나 구 형식).\n", "No frozen out-of-scope items (no freeze for this round or legacy format).\n")); return; }
     process.stdout.write(tB(`이 판의 제외 칸 ${fzL.oos.length}건 — 동결 잡 ${fzL.askId || "?"} · 마지막 검증 잡 ${lastL || "없음"} · ${bound ? "결속됨(되받아침 가능)" : "결속 안 됨(--oos 거부됨 — 다음 검증 시작 후 다시)"}\n`, `Out-of-scope items of this round: ${fzL.oos.length} — frozen job ${fzL.askId || "?"} · latest job ${lastL || "none"} · ${bound ? "bound (rebut allowed)" : "not bound (--oos rejected — start the next verification first)"}\n`));
     for (const o of fzL.oos) process.stdout.write("  " + o.id + "  " + String(o.title || "") + "\n");
+    if (Array.isArray(fzL.jm) && fzL.jm.length) { // [RULEBOOK-SEATS 3-4] 판정 방법 칸 — 빼기로 한 기준만 근거인 지적을 같은 --oos 로 되받아친다
+      process.stdout.write(tB(`이 판의 판정 방법 칸 ${fzL.jm.length}건 — 빼기로 한 기준만 근거인 지적은 --oos jm-n 으로 되받아칩니다\n`, `Judging-method items of this round: ${fzL.jm.length} — rebut findings resting only on the excluded criterion with --oos jm-n\n`));
+      for (const o of fzL.jm) process.stdout.write("  " + o.id + "  " + String(o.title || "") + "\n");
+    }
     return;
   }
   // 위치 인자=플래그와 그 값을 제외한 나머지(--campaign이 첫 인자여도 목록 모드가 되도록)
@@ -4070,7 +4079,8 @@ function cmdFindingJudge(rest) {
       // 확인 blocker②: 동결이 '이 작업공간의 마지막 검증 잡'에 결속돼 있어야 그 판의 번호다 — 새 판의 동결 쓰기가 실패해 이전 파일이 남은 경우 거부
       const last9 = latestAskJobIdFor(ws);
       if (!fz9 || !fz9.askId || !last9 || fz9.askId !== last9) die(tB(`동결된 제외 칸이 마지막 검증 잡에 결속되지 않았습니다(동결 ${fz9 && fz9.askId ? fz9.askId : "없음"} · 마지막 잡 ${last9 || "없음"}) — 이전 판의 번호로는 되받아칠 수 없습니다. 다음 검증을 시작한 뒤 finding-judge --list-oos 로 확인하세요.`, `Frozen out-of-scope items are not bound to the latest verification job (freeze ${fz9 && fz9.askId ? fz9.askId : "none"} · latest ${last9 || "none"}) — cannot rebut with a previous round's numbers.`), 2);
-      const okOos = Array.isArray(fz9.oos) && fz9.oos.some((o) => o.id === oosArg);
+      // [RULEBOOK-SEATS 3-4] 판정 방법 번호(jm-n)=빼기로 한 기준만 근거인 지적의 되받아침 — 이 판 동결 jm 목록만 유효
+      const okOos = /^jm-/.test(String(oosArg)) ? (Array.isArray(fz9.jm) && fz9.jm.some((o) => o.id === oosArg)) : (Array.isArray(fz9.oos) && fz9.oos.some((o) => o.id === oosArg));
       if (!okOos) die(tB(`--oos ${oosArg} 는 이 판에 동결된 제외 칸 번호가 아닙니다(유효: ${Array.isArray(fz9.oos) ? fz9.oos.map((o) => o.id).join(", ") || "없음" : "동결 없음"} — 전문: finding-judge --list-oos).`, `--oos ${oosArg} is not an out-of-scope item frozen for this round (see finding-judge --list-oos).`), 2);
       rebutOos = oosArg;
     }
@@ -4101,12 +4111,12 @@ function cmdFindingJudge(rest) {
     const repo9b = (resolveScoutRepo(ws, loadContract(ws)) || {}).repo || ws;
     evRepoTop = { repoKey: MPV9b.repoKeyFor(repo9b), repoPath: String(repo9b) };
   }
-  const rowsJ = [{ type: "disposition", campaignId: camp, findingId: id, choice, note: note.slice(0, 400), backlogId: parkedId, ...(escDecisionId ? { decisionId: escDecisionId } : {}), ...(rebutOos ? { oosId: rebutOos } : {}), asOfRound, envelopeHash: gen || null, ...(sourceRefs ? { sourceRefs, ...evRepoTop } : {}), ts: new Date().toISOString() }];
+  const rowsJ = [{ type: "disposition", campaignId: camp, findingId: id, choice, note: note.slice(0, 400), backlogId: parkedId, ...(escDecisionId ? { decisionId: escDecisionId } : {}), ...(rebutOos ? (/^jm-/.test(rebutOos) ? { jmId: rebutOos } : { oosId: rebutOos }) : {}), asOfRound, envelopeHash: gen || null, ...(sourceRefs ? { sourceRefs, ...evRepoTop } : {}), ts: new Date().toISOString() }];
   // 확인 blocker③(2차): 되받아침은 종결 행을 '먼저' 놓고 처분 행을 뒤에 둔 한 번의 쓰기 — 꼬리가 부분 기록돼도 살아남는 쪽이 종결 행이라
   // 지적은 implementer-oos 계보로 닫힌 채 남고(관문 fail-open 없음·다음 통과 판이 resolved로 덮지 않음), 잃는 것은 메모뿐. 쓰기 뒤 장부를
   // 다시 읽어 두 행이 실재하는지 확인(read-back)하고, 없으면 기록 실패로 보고한다.
   const tsJ = new Date().toISOString();
-  if (rebutOos) rowsJ.unshift({ type: "close", campaignId: camp, findingId: id, closeReason: "implementer-oos", oosId: rebutOos, round: asOfRound, envelopeHash: gen || null, ts: tsJ });
+  if (rebutOos) rowsJ.unshift({ type: "close", campaignId: camp, findingId: id, closeReason: "implementer-oos", ...(/^jm-/.test(rebutOos) ? { jmId: rebutOos } : { oosId: rebutOos }), round: asOfRound, envelopeHash: gen || null, ts: tsJ });
   rowsJ[rowsJ.length - 1].ts = tsJ; // 처분 행도 같은 쓰기 도장(read-back 대조 키)
   let wrote = appendFindingsLedger(ws, rowsJ, rkJ ? { repoKey: rkJ } : undefined);
   if (wrote) {
@@ -4383,7 +4393,7 @@ function implementerRebuttalsFor(ws, camp, gen, repoKey) {
     let restores = 0, cur = r.findingId, guard = 0;
     while (cur && guard++ < 20) { const fr = finding.get(cur); if (!fr || fr.origin !== "boundary-contest" || fr.demoted) break; restores++; cur = fr.prevId || ""; }
     const fr0 = finding.get(r.findingId);
-    out.push({ findingId: r.findingId, oosId: String(r.oosId || ""), title: fr0 ? fr0.titleNorm : "", restores });
+    out.push({ findingId: r.findingId, oosId: String(r.oosId || r.jmId || ""), title: fr0 ? fr0.titleNorm : "", restores }); // [RULEBOOK-SEATS 3-4] oosId=되받아침 근거 번호(제외 칸 또는 판정 방법)
   }
   return out;
 }
@@ -4554,13 +4564,13 @@ function computeEnvelopeCandidatesFor(ws, opts) {
   try {
     const c9 = loadContract(ws), evv9 = readVerifyEnvelope(resolveScoutRepo(ws, c9).repo);
     if (evv9.st === "ok") {
-      overCap = (evv9.data.supportedEnv.length + evv9.data.alwaysBlocker.length + evv9.data.outOfScope.length) >= 30;
+      overCap = (evv9.data.supportedEnv.length + evv9.data.alwaysBlocker.length + evv9.data.outOfScope.length + evv9.data.judgingMethod.length) >= 30;
       if (c9.envelopeHash === evv9.sha1 && (gen || null) === evv9.sha1) envForCleanup = evv9;
     }
   } catch { /* 판정 불가=false */ }
   { // ① oos 강등 반복(강등=닫힘이 정상이라 open 조건 비적용 — 반복 자체가 신호)
     const byOos = new Map();
-    for (const r of rows) if (r.type === "finding" && r.demoted && r.oosId) { const a = byOos.get(r.oosId) || []; a.push(r); byOos.set(r.oosId, a); }
+    for (const r of rows) if (r.type === "finding" && r.demoted && (r.oosId || r.jmId)) { const k9 = r.oosId || r.jmId; const a = byOos.get(k9) || []; a.push(r); byOos.set(k9, a); } // [RULEBOOK-SEATS 3-8] 판정 방법 번호 반복도 같은 신호
     for (const [oosId, list] of byOos) if (list.length >= 2) signals.push({ candidateId: envelopeCandidateId("oos-repeat", oosId), kind: "oos-repeat", key: oosId, n: list.length, titles: list.map((x) => titleOf.get(x.findingId) || x.titleNorm || "").filter(Boolean).slice(0, 3) });
   }
   { // ② 입장 심사 승격 범위확장(기계 승격 — 사용자 승인 아님·§2 승인과 구분)·해소됐으면 제외
@@ -4653,7 +4663,7 @@ function breakdownNoticeFor(ws, lang, res, repoKey) {
     let base9 = 0, fixi = 0, oos9 = 0, theory = 0;
     for (const f of fs9) {
       if (escIds9.has(f.findingId) || f.expansion) continue; // 확장 유래(승격·상한 소진 주의)=초기/유발 축 제외
-      if (f.demoted) { if (f.oosId) oos9++; else theory++; continue; }
+      if (f.demoted) { if (f.oosId || f.jmId) oos9++; else theory++; continue; } // [RULEBOOK-SEATS] 판정 방법 강등=경계 강등 쪽
       if (f.origin === "fix-induced") fixi++; else base9++;
     }
     const esc9 = escIds9.size;
@@ -4673,9 +4683,9 @@ function integrityReviewLine(ws, lang, profile, repoKey) {
     const camp = currentCampaignIdFor(ws);
     const cnt = new Map();
     for (const r of require("./contract-lib.js").ledgerRowsForRepo(readFindingsLedger(ws), repoKey)) { // [단일 규칙 · 5판 blocker②] 재심 재료=시작 스냅샷 저장소 행만
-      if (r.type !== "finding" || r.campaignId !== camp || !r.demoted || !r.oosId) continue;
+      if (r.type !== "finding" || r.campaignId !== camp || !r.demoted || !(r.oosId || r.jmId)) continue;
       if ((r.envelopeHash || null) !== (gen || null)) continue; // 1차 [주의]① 반영: 세대 필터 — 재승인으로 의미가 바뀐 구세대 oos 번호를 신세대 집계에 합산 금지(개정 대상 오판 차단)
-      cnt.set(r.oosId, (cnt.get(r.oosId) || 0) + 1);
+      { const k9 = r.oosId || r.jmId; cnt.set(k9, (cnt.get(k9) || 0) + 1); }
     }
     if (!cnt.size) return "";
     const parts = [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => k + " ×" + v);
@@ -4749,14 +4759,14 @@ function machineFindingsLayer(answer, ws, langSnap, profileSnap, harnessModeSnap
   let effItems = parse.findings; // 자동 등록 루프가 쓰는 '실효' 목록(강등 반영본)
   if (frozen && blockShaped && parse.ver === "v2") {
     // 동결 세대 재확인(§2.1 4차 blocker①): 후처리 시점 승인 해시≠동결이면 경계 참조(oosId·abId) 무시+경고
-    let oosCount = null, abCount = null;
+    let oosCount = null, abCount = null, jmCount = null;
     if (!frozenVirtual) try {
       const cNow = loadContract(ws, langSnap);
       const evNow = readVerifyEnvelope(resolveScoutRepo(ws, cNow).repo);
       // 1차 blocker②: 파일 세대+'현재 계약 도장'까지 동결과 일치해야 참조 유효(검증 중 재승인·철회=무시+경고)
-      if (evNow.st === "ok" && evNow.sha1 === frozen && cNow.envelopeHash === frozen) { oosCount = evNow.data.outOfScope.length; abCount = frozenManifest ? frozenManifest.length : evNow.data.alwaysBlocker.length; } // [v7 §2] ab 범위 판독처=동결 합본 manifest(부재=legacy 코어 개수)
+      if (evNow.st === "ok" && evNow.sha1 === frozen && cNow.envelopeHash === frozen) { oosCount = evNow.data.outOfScope.length; abCount = frozenManifest ? frozenManifest.length : evNow.data.alwaysBlocker.length; jmCount = evNow.data.judgingMethod.length; } // [v7 §2] ab 범위 판독처=동결 합본 manifest(부재=legacy 코어 개수)
       else out.push(en ? "[envelope generation changed — oosId/abId references ignored this round]" : "[경계 세대 변경 — 이번 라운드의 경계 참조(oosId·abId)는 무시됨]");
-    } catch { oosCount = null; abCount = null; }
+    } catch { oosCount = null; abCount = null; jmCount = null; }
     const openList = require("./contract-lib.js").openFindingsFromRows(ledgerM(), camp, frozen); // 2차 미완수정④: 같은 동결 세대의 open만(구세대 id=재지적 인정 금지) · 같은 저장소 행만(ab-1 — A 판이 B 지적을 닫지 않게)
     const openIds = new Set(openList.map((o) => o.id));
     const rebutted9 = new Map(); // [개선 1-B] 되받아친 지적 → {oosId, restores}
@@ -4765,11 +4775,14 @@ function machineFindingsLayer(answer, ws, langSnap, profileSnap, harnessModeSnap
     // 범위확장 태그는 인용할 ab가 없어 승격 대상이 아니므로 [백로그]로 내려 보관함·통계에 남긴다(조용한 소실 금지).
     const adm = frozenVirtual
       ? { items: parse.findings.map((f) => (f.tag === "범위확장" ? { ...f, demotedTo: "백로그" } : f)), keptBlockers: parse.findings.filter((f) => f.tag === "blocker").length, demotedBlockers: 0, receipts: [] }
-      : judgeAdmission(parse.findings, roundType, openIds, oosCount, abCount, rebutted9);
+      : judgeAdmission(parse.findings, roundType, openIds, oosCount, abCount, rebutted9, jmCount);
     machine.admission = { kept: adm.keptBlockers, demoted: adm.demotedBlockers, roundType };
     effItems = adm.items;
     const RK = {
       "ab-exempt": en ? "invariant (abId) cited — exempt from demotion (truth judged in re-judgment)" : "불변식(abId) 지목 — 강등 면제(진위는 재판단 몫)",
+      "jm-exempt": en ? "judging-method criterion breach (jmId + supported:true) — exempt from demotion (truth judged in re-judgment)" : "판정 방법 기준 위반(jmId+supported:true) — 강등 면제(진위는 재판단 몫)",
+      "jm-invalid": en ? "jmId cites an invalid index — no judging-method effect (other rules evaluated)" : "jmId가 무효 번호 — 판정 방법 효과 없음(다른 규칙으로 계속 평가)",
+      "out-of-criterion": en ? "rests only on the excluded criterion of a judging method (jmId + supported:false) → demoted to [backlog]" : "판정 방법의 빼기로 한 기준만 근거(jmId+supported:false) → [백로그] 강등",
       "lineage-bound": en ? "incomplete-fix — lineage bound (prevId verified)" : "미완 수정 — 계보 결속(prevId 확인)",
       "lineage-unproven": en ? "incomplete-fix kept — [lineage unproven] (prevId missing/unmatched)" : "미완 수정 — blocker 유지·[계보 미증명](prevId 부재/불일치)",
       "out-of-scope": en ? "out-of-scope (approved boundary) → demoted to [backlog]" : "범위 밖(승인 경계) → [백로그] 강등",
@@ -4795,6 +4808,14 @@ function machineFindingsLayer(answer, ws, langSnap, profileSnap, harnessModeSnap
         if (line.length > 200) line = head + fzO.oos.map((o) => o.id).join("·");
         if (line.length > 200) line = line.slice(0, 197) + "…";
         out.push(line);
+      }
+      // [RULEBOOK-SEATS 3-4] 판정 방법 칸 — 별도 한 줄(제외 칸 줄의 200자 예산과 섞지 않음 · 같은 폴백 규칙)
+      if (fzO && fzO.hash === frozen && Array.isArray(fzO.jm) && fzO.jm.length) {
+        const headJ = en ? "[rebuttal material — judging-method items (excluded criterion only) · rebut --oos jm-n] " : "[되받아침 재료 — 판정 방법 칸(빼기로 한 기준만 근거) · rebut --oos jm-n] "; // 머리말 ≤ 125자 — 12칸 번호 전량 폴백이 200자 안(검증 지적 f-05a6e2ef)
+        let lineJ = headJ + fzO.jm.map((o) => o.id + " " + String(o.title || "").slice(0, 30)).join(" · ");
+        if (lineJ.length > 200) lineJ = headJ + fzO.jm.map((o) => o.id).join("·");
+        if (lineJ.length > 200) lineJ = lineJ.slice(0, 197) + "…";
+        out.push(lineJ);
       }
     } catch { /* 재료 부재=생략 */ }
     // [개선 1-B] 분쟁(같은 계보 두 번째 복귀) — 사용자 결정 자동 생성 없음: 판단 관문 마커(구현자가 round-judge로 정함)
@@ -4885,7 +4906,7 @@ function machineFindingsLayer(answer, ws, langSnap, profileSnap, harnessModeSnap
         }
         // [기억 권위 A-2] title=표시용 원문(절단 시 표식) — 후보 공급의 문안 원천(자동 작문 금지 계약). 구행(title 부재)은 조정 스캔이 legacy-unbound로 제외.
         const rawT9 = String(f.title || "");
-        recs.push({ type: "finding", findingId: newFindingId(camp, frozen, roundNo, tn, seq), campaignId: camp, round: roundNo, tag: f.demotedTo || f.tag, titleNorm: tn, title: rawT9.length > 300 ? rawT9.slice(0, 300) + "…[절단]" : rawT9, origin: f.origin || "", oosId: f.oosId || "", prevId: f.prevId || "", envelopeHash: frozen, ...(bg9 ? { boundaryGen: bg9 } : {}), demoted: !!f.demotedTo, status: f.demotedTo ? "closed" : "open", closeReason: f.demotedTo ? "demoted" : "", ts: now });
+        recs.push({ type: "finding", findingId: newFindingId(camp, frozen, roundNo, tn, seq), campaignId: camp, round: roundNo, tag: f.demotedTo || f.tag, titleNorm: tn, title: rawT9.length > 300 ? rawT9.slice(0, 300) + "…[절단]" : rawT9, origin: f.origin || "", oosId: f.oosId || "", ...(f.jmId && (f.receiptKey === "out-of-criterion" || f.receiptKey === "jm-exempt") ? { jmId: f.jmId } : {}), prevId: f.prevId || "", envelopeHash: frozen, ...(bg9 ? { boundaryGen: bg9 } : {}), demoted: !!f.demotedTo, status: f.demotedTo ? "closed" : "open", closeReason: f.demotedTo ? "demoted" : "", ts: now });
       }
       // 루트당 1건 확정 — subjectIds=이 라운드에 인용된 자식 전체(중복 제거). subjectId(첫 자식)는 하위 호환 유지.
       for (const [, agg] of occAgg) { agg.rec.subjectIds = [...agg.subjects]; recs.push(agg.rec); }

@@ -12,12 +12,12 @@ const path = require("path");
 function CL() { return require(path.join(__dirname, "contract-lib.js")); }
 function CU() { return require(path.join(__dirname, "curation.js")); }
 
-const AXES = ["supportedEnv", "alwaysBlocker", "outOfScope"];
+const AXES = ["supportedEnv", "alwaysBlocker", "outOfScope", "judgingMethod"]; // [RULEBOOK-SEATS] 판정 방법 칸 포함
 
 // 코어: 항수(축별·합계)·주입 글자 수(injection=envelopeInjectionFor 결과 — text 없으면 0·st 로 사유)
 function coreFlow(envelope, injection) {
   const st = envelope && envelope.st ? envelope.st : "absent";
-  const count = { supportedEnv: 0, alwaysBlocker: 0, outOfScope: 0, total: 0 };
+  const count = { supportedEnv: 0, alwaysBlocker: 0, outOfScope: 0, judgingMethod: 0, total: 0 };
   if (st === "ok" && envelope.data) for (const ax of AXES) { count[ax] = Array.isArray(envelope.data[ax]) ? envelope.data[ax].length : 0; count.total += count[ax]; }
   const text = injection && typeof injection.text === "string" ? injection.text : null;
   return { st: injection && injection.st ? injection.st : st, count, injectedChars: text ? text.length : 0 };

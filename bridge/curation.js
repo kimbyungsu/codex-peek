@@ -27,7 +27,7 @@ const CURATION_EXPLAIN_MAX = 200;                       // 사용자 표현 4요
 const CURATION_OPERATIONS = ["add", "oos-add", "remove", "toggle"]; // toggle=1차 보류 표시(연결쌍은 2차)
 const CURATION_UNUSED_DAYS = 30;    // unused-rule 신호 임계(트리거용 — 입력에는 일수만 실림)
 const CURATION_ITEM_MAX = 200;      // 문안 상한(ENVELOPE_CHAR_MAX와 동형)
-const ENVELOPE_AXES = ["supportedEnv", "alwaysBlocker", "outOfScope"];
+const ENVELOPE_AXES = CL.ENVELOPE_AXES; // [RULEBOOK-SEATS] 공용 칸 목록(사본 금지 — 판정 방법 칸 포함)
 const RULE_REDACTED = "[민감 형태 — 문안 생략]"; // ab-7: 수칙·질문 원문 대체 표식(프롬프트·후보 title)
 const CURATE_LOCK_STALE_MS = 15 * 60 * 1000; // 산 pid라도 이 시간 넘은 잠금은 손상으로 본다(페이지 timeout 8분+여유)
 
@@ -167,7 +167,7 @@ function curationInput(ws, repo, opts) {
   // ⑥ 되받아침에 쓰인 제외 칸(P12) — 처분 장부 rebut(oosId) 횟수 · 행의 기록 시점 저장소 표식(repoKey)이 이 저장소인 것만(ab-1: 캠페인 id 대리 매핑은 한 캠페인이 두 저장소에 속하는 창 교대에서 무너짐 — 확인검증 반례)
   try {
     const byOos = new Map();
-    for (const r of CL.readFindingsLedger(ws)) if (r && r.type === "disposition" && r.choice === "rebut" && typeof r.oosId === "string" && r.oosId && r.repoKey === repoKey) byOos.set(r.oosId, (byOos.get(r.oosId) || 0) + 1);
+    for (const r of CL.readFindingsLedger(ws)) if (r && r.type === "disposition" && r.choice === "rebut" && r.repoKey === repoKey) { const k9 = (typeof r.oosId === "string" && r.oosId) ? r.oosId : (typeof r.jmId === "string" && r.jmId ? r.jmId : ""); if (k9) byOos.set(k9, (byOos.get(k9) || 0) + 1); } // [RULEBOOK-SEATS 3-8] 판정 방법 번호 되받아침도
     for (const [oosId, n] of byOos) sig.rebutUsed.push({ id: "rebut:" + oosId, oosId, n });
   } catch { /* 장부 판독 실패=생략 */ }
   // ⑦ 선별 정상 범위 초과(attach 장부 selOver — 같은 작업 폴더)
@@ -240,8 +240,8 @@ function buildCurationPrompt(input, lang) {
     : "작업 종류: add(서고에 새 수칙 — target archive·axis alwaysBlocker) · oos-add(코어 제외 칸에 새 줄 — target core·axis outOfScope) · remove(아래 목록의 axis·index·itemFp를 그대로 인용해 빼기) · toggle(코어↔서고 전환 — 보류로만 기록됨).");
   L.push(en ? "Rules: why ≤120 chars, one line, no secrets/personal data. refs must be at least one id from the signal list below (do not invent — a proposal without refs is rejected). Wording that duplicates an existing item is rejected. Do not quote code."
     : "규칙: why는 한 줄 120자 이내·비밀값·개인정보 금지. refs는 아래 신호 목록의 id를 최소 1개(지어내지 말 것 — refs 없는 제안은 거부됩니다). 기존 항목과 같은 문안은 거부됩니다. 코드 인용 금지.");
-  L.push(en ? "Output exactly one JSON object and nothing else: {\"proposals\":[{\"operation\":\"add|oos-add|remove|toggle\",\"target\":\"core|archive\",\"axis\":\"supportedEnv|alwaysBlocker|outOfScope\",\"title\":\"<rule text, ≤200 chars — required for add/oos-add>\",\"index\":<number — remove/toggle>,\"itemFp\":\"<40 hex — remove/toggle>\",\"why\":\"<nature>\",\"refs\":[\"<signal id>\"],\"recommend\":\"always|related\",\"explain\":{\"happened\":\"…\",\"ifAdopted\":\"…\",\"ifNot\":\"…\",\"recommend\":\"…\"}}]} — use {\"proposals\":[]} for none. explain fields are plain-language situations (no jargon), each ≤200 chars."
-    : "출력은 JSON 객체 하나뿐(다른 글 금지): {\"proposals\":[{\"operation\":\"add|oos-add|remove|toggle\",\"target\":\"core|archive\",\"axis\":\"supportedEnv|alwaysBlocker|outOfScope\",\"title\":\"<수칙 문안 200자 이내 — add/oos-add 필수>\",\"index\":<번호 — remove/toggle>,\"itemFp\":\"<40자 hex — remove/toggle>\",\"why\":\"<성격>\",\"refs\":[\"<신호 id>\"],\"recommend\":\"항상|관련\",\"explain\":{\"happened\":\"있었던 일\",\"ifAdopted\":\"올리면 달라지는 것\",\"ifNot\":\"안 올리면 유지되는 것\",\"recommend\":\"권장과 근거\"}}]} — 제안 없음은 {\"proposals\":[]}. explain 4칸은 기술용어 없는 상황 설명(각 200자 이내).");
+  L.push(en ? "Output exactly one JSON object and nothing else: {\"proposals\":[{\"operation\":\"add|oos-add|remove|toggle\",\"target\":\"core|archive\",\"axis\":\"supportedEnv|alwaysBlocker|outOfScope|judgingMethod\",\"title\":\"<rule text, ≤200 chars — required for add/oos-add>\",\"index\":<number — remove/toggle>,\"itemFp\":\"<40 hex — remove/toggle>\",\"why\":\"<nature>\",\"refs\":[\"<signal id>\"],\"recommend\":\"always|related\",\"explain\":{\"happened\":\"…\",\"ifAdopted\":\"…\",\"ifNot\":\"…\",\"recommend\":\"…\"}}]} — use {\"proposals\":[]} for none. explain fields are plain-language situations (no jargon), each ≤200 chars."
+    : "출력은 JSON 객체 하나뿐(다른 글 금지): {\"proposals\":[{\"operation\":\"add|oos-add|remove|toggle\",\"target\":\"core|archive\",\"axis\":\"supportedEnv|alwaysBlocker|outOfScope|judgingMethod\",\"title\":\"<수칙 문안 200자 이내 — add/oos-add 필수>\",\"index\":<번호 — remove/toggle>,\"itemFp\":\"<40자 hex — remove/toggle>\",\"why\":\"<성격>\",\"refs\":[\"<신호 id>\"],\"recommend\":\"항상|관련\",\"explain\":{\"happened\":\"있었던 일\",\"ifAdopted\":\"올리면 달라지는 것\",\"ifNot\":\"안 올리면 유지되는 것\",\"recommend\":\"권장과 근거\"}}]} — 제안 없음은 {\"proposals\":[]}. explain 4칸은 기술용어 없는 상황 설명(각 200자 이내).");
   L.push("");
   L.push(en ? "[Current rulebook — core (axis · index · itemFp · text)]" : "[현재 수칙서 — 코어(axis · index · itemFp · 문안)]");
   if (!input.rules.core.length) L.push("(none)");
@@ -589,7 +589,7 @@ function curationTickSignals(ws, wsKey, repoKey, gen, arcHash, archiveN) {
       const byOos = new Map(), byF = new Map();
       for (const r of rows) {
         if (!inGen(r)) continue;
-        if (r.type === "finding" && r.demoted && r.oosId) byOos.set(r.oosId, (byOos.get(r.oosId) || 0) + 1);
+        if (r.type === "finding" && r.demoted && (r.oosId || r.jmId)) { const k9 = r.oosId || r.jmId; byOos.set(k9, (byOos.get(k9) || 0) + 1); }
         if (r.type === "occurrence" && r.findingId && r.effectiveTag === "blocker" && !closed.has(r.findingId)) { const st = byF.get(r.findingId) || new Set(); st.add(r.round); byF.set(r.findingId, st); }
       }
       for (const n of byOos.values()) s.oosRepeat = Math.max(s.oosRepeat, n);

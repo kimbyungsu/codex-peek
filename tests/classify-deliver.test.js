@@ -142,7 +142,7 @@ t("⑤ 전달 블록 — 자료(번호·제안 칸·전달 회차·말·판정 �
   const [a] = await classify(P, [{ quote: "실기기 최신폰 확인은 이번 단계 범위 밖으로 계속 본다", seat: "outOfScope" }]);
   const pl = CF.planDelivery(P.ws, ctxFor(P, "claude"));
   const ko = CF.deliveryBlock(pl.deliver, "ko");
-  for (const k of ["[사용자 말 분류 결과 — 이번 차례 판단 1건]", a.resultId, "제안 칸 범위 밖(outOfScope)", "전달 1/2회째", "실기기 최신폰 확인은", "판정 영향: 이 기준으로", "constraint add --quote", '--rule "', '--bounds "', "--from <id>", "classify skip <id> --note", "codex-bridge.js", "대화에 늘어놓거나 사용자에게 묻지 않고"]) assert.ok(ko.includes(k), "블록에 " + k + "\n" + ko);
+  for (const k of ["[사용자 말 분류 결과 — 이번 차례 판단 1건]", a.resultId, "제안 칸 결함 아님(outOfScope)", "전달 1/2회째", "실기기 최신폰 확인은", "판정 영향: 이 기준으로", "constraint add --quote", '--rule "', '--bounds "', "--from <id>", "classify skip <id> --note", "codex-bridge.js", "대화에 늘어놓거나 사용자에게 묻지 않고"]) assert.ok(ko.includes(k), "블록에 " + k + "\n" + ko);
   const en = CF.deliveryBlock(pl.deliver, "en");
   assert.ok(en.includes("decide 1 this turn") && en.includes("delivery 1/2") && en.includes("without listing these in the conversation"), en);
   assert.strictEqual(CF.deliveryBlock([], "ko"), "");

@@ -24,9 +24,9 @@ t("(c) 파생 총량 — HEAD_BUDGET 합=headBudgetTotal · 계약 상한은 같
   assert.strictEqual(CL.HEAD_BUDGET.reference, CL.REF_ORDER.reduce((a, k) => a + CL.REF_BUDGET[k], 0));
   assert.deepStrictEqual(CL.REF_ORDER, ["provenance", "map", "coupling", "scout"]);
   assert.deepStrictEqual(CL.REF_BUDGET, { provenance: 300, map: 1500, coupling: 400, scout: 200 });
-  assert.strictEqual(CL.HEAD_BUDGET.envelope, 3 * 12 * 200 + 600);
-  assert.strictEqual(CL.HEAD_BUDGET.fixedProse, 5200, "fixed prose = max over languages of the verifier-head caps (en 3500+1250+450)");
-  assert.deepStrictEqual(CL.FIXED_PROSE_CAPS, { canonPlusFormat: { ko: 1720, en: 3500 }, v2Fixed: { ko: 700, en: 1250 }, baseQual: { ko: 250, en: 450 } });
+  assert.strictEqual(CL.HEAD_BUDGET.envelope, 4 * 12 * 200 + 12 * 300 + 1200); // [RULEBOOK-SEATS] 네 칸 + 결함 아님 긴 줄 파일 참조 경로 몫 + 칸 효과 한 줄 머리말
+  assert.strictEqual(CL.HEAD_BUDGET.fixedProse, 5770, "fixed prose = max over languages of the verifier-head caps (en 3500+1250+1020)");
+  assert.deepStrictEqual(CL.FIXED_PROSE_CAPS, { canonPlusFormat: { ko: 1720, en: 3500 }, v2Fixed: { ko: 700, en: 1250 }, baseQual: { ko: 540, en: 1020 } });
   const src = fs.readFileSync(path.join(__dirname, "..", "bridge", "codex-bridge.js"), "utf8");
   assert.ok(src.includes("const CONTRACT_INJ_MAX = HEAD_BUDGET.contract;") && src.includes("const HEAD_SOFT_LIMIT = headBudgetTotal();"), "no magic totals in the bridge");
   assert.ok(!src.includes("HEAD_SOFT_LIMIT = 12000"), "old literal gone");
