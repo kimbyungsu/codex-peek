@@ -3579,9 +3579,28 @@ async function cmdCurate(rest) {
     console.log(`  oos-repeat ${s.oosRepeat.length} · lineage ${s.lineage.length} · escalation ${s.escalation.length} · unused-oos ${s.unusedOos.length} · unused-rule ${s.unusedRules.length} · rebut ${s.rebutUsed.length} · selOver ${s.selOver.count}`);
     return;
   }
+  if (sub === "reseat") { // [RULEBOOK-SEATS 3-7] 수칙서 칸 다시 보기(수동) — 같은 묶음을 이미 봤으면 --force 일 때만 다시
+    await new Promise((res) => setImmediate(res));
+    let fkR = null; if (process.env.CODEX_BRIDGE_SELECTOR_RUNNER) { try { fkR = require(process.env.CODEX_BRIDGE_SELECTOR_RUNNER).runSelectorPage; } catch { fkR = null; } }
+    const rR = await require("./reseat.js").runReseat(ws, { lang: loadLang(), trigger: "manual", contract: c, force: (rest || []).includes("--force"), ...(typeof fkR === "function" ? { pageRunner: fkR } : {}) });
+    if (json) console.log(JSON.stringify(rR));
+    else console.log((en ? "[rulebook seat review] " : "[수칙서 칸 다시 보기] ") + rR.st + (rR.reason ? "(" + rR.reason + ")" : "") + (rR.st === "ok" ? (en ? " — seat fixes on proposals " + rR.reseated.length + " · move proposals " + rR.moved.length + " (approve on the dashboard)" : " — 판단 전 후보 칸 고침 " + rR.reseated.length + " · 칸 옮김 제안 " + rR.moved.length + "(대시보드에서 승인)") : rR.st === "seen" ? (en ? " — already reviewed (use --force to review again)" : " — 이미 봤어요(다시 보려면 --force)") : ""));
+    if (!["ok", "seen", "no-items"].includes(rR.st)) process.exitCode = 2;
+    return;
+  }
   if (sub === "tick") { // [§3 A ②③ 자식] 판정(꼬리 상한 판독·tick 상태 갱신) → spawn이면 이 프로세스에서 바로 실행(trigger auto·tickFp)
     const j = CU.curationTickJudge(ws, c);
-    if (!j || !j.spawn) { if (json) console.log(JSON.stringify({ st: "no-run", judge: j })); else console.log((en ? "[curation tick] no run: " : "[정리 제안 tick] 실행 없음: ") + String(j && j.reason)); return; }
+    if (!j || !j.spawn) {
+      // [RULEBOOK-SEATS 3-7] 정리 제안을 부르지 않는 차례(기준 미달·같은 신호)에 칸 다시 보기 — 같은 잠금·묶음마다 1회·실패 간격(bridge/reseat.js)
+      let rs9 = null;
+      if (j && (j.reason === "below-threshold" || j.reason === "same-tick")) {
+        await new Promise((res) => setImmediate(res));
+        let fkR = null; if (process.env.CODEX_BRIDGE_SELECTOR_RUNNER) { try { fkR = require(process.env.CODEX_BRIDGE_SELECTOR_RUNNER).runSelectorPage; } catch { fkR = null; } }
+        try { rs9 = await require("./reseat.js").runReseat(ws, { trigger: "auto", lang: loadLang(), contract: c, ...(typeof fkR === "function" ? { pageRunner: fkR } : {}) }); } catch { rs9 = { st: "error" }; }
+      }
+      if (json) console.log(JSON.stringify({ st: "no-run", judge: j, ...(rs9 ? { reseat: rs9 } : {}) })); else console.log((en ? "[curation tick] no run: " : "[정리 제안 tick] 실행 없음: ") + String(j && j.reason) + (rs9 ? (en ? " · seat review: " : " · 칸 다시 보기: ") + rs9.st : ""));
+      return;
+    }
     await new Promise((res) => setImmediate(res));
     let fk = null; if (process.env.CODEX_BRIDGE_SELECTOR_RUNNER) { try { fk = require(process.env.CODEX_BRIDGE_SELECTOR_RUNNER).runSelectorPage; } catch { fk = null; } }
     const r = await CU.runCuration(ws, { trigger: "auto", tickFp: j.tickFp, lang: loadLang(), contract: c, computeCandidates: computeEnvelopeCandidatesFor, ...(typeof fk === "function" ? { pageRunner: fk } : {}) });
@@ -4625,7 +4644,7 @@ function computeEnvelopeCandidatesFor(ws, opts) {
       const ruleView5 = new5 ? { ruleFmt: true, fmt: String(effR5.fmt === undefined || effR5.fmt === null ? "" : effR5.fmt), quote: String(rec.title || m5.title || ""), bounds: String(effR5.bounds || ""), ...(effR5.redraftOf ? { redraftOf: String(effR5.redraftOf) } : {}), ...(body5 === null ? { ruleBroken: true } : {}) } : {};
       // [PERF-UI-RULES-FIXES §3 · 사용자 결정 D-2] 다시 쓴 수칙 문안이 없는 옛 형식 사용자 약속 후보=원문 그대로 올리지 않음(초안 함수도 거부) — 화면은 이유만 보이고 승인 버튼을 내지 않는다
       const rw5 = (typeof CLv5.candidateNeedsRewrite === "function" ? CLv5.candidateNeedsRewrite(candRows9, rec.candidateId) : (k5 === "user-constraint" && !new5)) ? { needsRewrite: true } : {};
-      cands.push({ candidateId: rec.candidateId, kind: k5, key: rec.findingId || m5.findingId || "", n: 1, titles: [String(body5 === null ? "" : body5)].filter(Boolean), ...ruleView5, ...rw5, ...(emphT5 && emphT5.byCandidate[rec.candidateId] ? { emph: emphT5.byCandidate[rec.candidateId] } : {}), ts: String(rec.ts || ""), ...(k5 === "user-constraint" || k5 === "rule-manual" || k5 === "user-direct" || k5 === "curator" ? { why: String(rec.why || m5.why || "") } : {}), ...(k5 === "curator" ? { operation: String(rec.operation || m5.operation || ""), target: String(rec.target || m5.target || ""), explain: rec.explain || m5.explain || null } : {}), ...(k5 === "user-constraint" ? { axis: require("./contract-lib.js").effectiveCandidateAxis(candRows9, rec.candidateId), ...(require("./contract-lib.js").effectiveSubmittedRow(candRows9, rec.candidateId) || {}).fromResult ? { fromResult: true } : {}, origin: String(rec.origin || m5.origin || ""), recommend: String(rec.recommend || m5.recommend || ""), quoteSource: String(rec.quoteSource || m5.quoteSource || "") } : {}) }); // ts=제안 시각 · [묶음 2-나-2] 사용자 약속 후보의 칸(axis)·출처(origin classifier=분류 실행) 동봉·why=상신 근거(사람 표면 보조 줄 — rule-manual도 '왜 관통 지침인지' 동봉·재편 A §2-2)
+      cands.push({ candidateId: rec.candidateId, kind: k5, key: rec.findingId || m5.findingId || "", n: 1, titles: [String(body5 === null ? "" : body5)].filter(Boolean), ...ruleView5, ...rw5, ...(emphT5 && emphT5.byCandidate[rec.candidateId] ? { emph: emphT5.byCandidate[rec.candidateId] } : {}), ts: String(rec.ts || ""), ...(k5 === "user-constraint" || k5 === "rule-manual" || k5 === "user-direct" || k5 === "curator" ? { why: String(rec.why || m5.why || "") } : {}), ...(k5 === "curator" ? { operation: String(rec.operation || m5.operation || ""), target: String(rec.target || m5.target || ""), explain: rec.explain || m5.explain || null } : {}), ...(k5 === "reseat" ? (() => { const rr5 = rec.fromAxis ? rec : (candRows9.find((r) => r && r.candidateId === rec.candidateId && r.kind === "reseat" && r.fromAxis) || rec); return { operation: "move", fromAxis: String(rr5.fromAxis || ""), toAxis: String(rr5.toAxis || ""), index: Number.isInteger(rr5.index) ? rr5.index : -1, itemFp: String(rr5.itemFp || ""), why: String(rec.why || rr5.why || m5.why || ""), origin: String(rr5.origin || m5.origin || "") }; })() : {}), ...(k5 === "user-constraint" ? { reseat: require("./contract-lib.js").effectiveCandidateReseat(candRows9, rec.candidateId) || null } : {}), ...(k5 === "user-constraint" ? { axis: require("./contract-lib.js").effectiveCandidateAxis(candRows9, rec.candidateId), ...(require("./contract-lib.js").effectiveSubmittedRow(candRows9, rec.candidateId) || {}).fromResult ? { fromResult: true } : {}, origin: String(rec.origin || m5.origin || ""), recommend: String(rec.recommend || m5.recommend || ""), quoteSource: String(rec.quoteSource || m5.quoteSource || "") } : {}) }); // ts=제안 시각 · [묶음 2-나-2] 사용자 약속 후보의 칸(axis)·출처(origin classifier=분류 실행) 동봉·why=상신 근거(사람 표면 보조 줄 — rule-manual도 '왜 관통 지침인지' 동봉·재편 A §2-2)
     }
     // [PERF-UI-RULES-FIXES §3] 지금 세대로 아직 이월되지 않은 사용자 판단 전 제안 수 — 대시보드 조정이 같은 계산 직전에 승인 지문으로 옮기므로 보통 0이고,
     // 조정이 잠금 경합·기록 실패·이전 판 창(쓰기 차단)으로 건너뛴 차례에만 남는다. 화면은 이 수를 알려 상자를 알림 없이 숨기지 않는다.

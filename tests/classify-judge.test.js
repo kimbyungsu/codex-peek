@@ -279,7 +279,7 @@ t("⑤ 대시보드 — 후보 카드 출처 줄(분류 결과에서 올림·칸
   const cand = { id: "a".repeat(16), kind: "user-constraint", n: 1, title: "실기기 확인은 범위 밖", status: "proposed", gen: "g", wsKey: "wk", ts: "2026-10-10T00:00:00.000Z", axis: "outOfScope", fromResult: true, why: "분류 결과를 보고 판단" };
   new Function("document", "$", "T", "d", "vscode", "safe", require("./_rf-prelude.js").RFP + body)({ createElement: mkEl }, (id) => (id === "envCard" ? ec : null), (a) => a, { envelope: { label: "x", gen: "g", wsKey: "wk", lang: "ko", gen0: false, cands: [cand] }, lang: "ko" }, { postMessage() {} }, (f) => f());
   const t2 = walk(ec).map((x) => x.textContent).join(" | ");
-  assert.ok(t2.includes("분류 담당이 판정 경계로 고르고, 구현 담당이 판단해 올렸어요 — 수칙서 '범위 밖' 칸") && t2.includes("어디로: 수칙서 본문 '범위 밖' 칸"), "출처 줄 " + t2.slice(0, 400));
+  assert.ok(t2.includes("분류 담당이 판정 경계로 고르고, 구현 담당이 판단해 올렸어요 — 수칙서 '결함 아님' 칸") && t2.includes("어디로: 수칙서 본문 '결함 아님' 칸"), "출처 줄 " + t2.slice(0, 400));
 });
 
 // ── [검증 1회차 blocker 3건] ──
@@ -385,7 +385,7 @@ t("★화면 자료 변환까지 — 실제 후보 집계(computeEnvelopeCandida
   const ec = mkEl("div");
   new Function("document", "$", "T", "d", "vscode", "safe", require("./_rf-prelude.js").RFP + "var wbGen='', wbAdds=new Set(), wbRemoves=new Set(), candsMoreOpenWeb=false, signalsOpenWeb=false, rulesOpenWeb=false;\n" + outSrc.slice(b2, e2))({ createElement: mkEl }, (x) => (x === "envCard" ? ec : null), (a) => a, { envelope: { label: "x", gen: CL.GEN0_HASH, wsKey: mine.wsKey, lang: "ko", gen0: true, cands: conv }, lang: "ko" }, { postMessage() {} }, (f) => f());
   const all = []; const w = (x) => { all.push(x); (x.children || []).forEach(w); }; w(ec);
-  assert.ok(all.map((x) => x.textContent).join(" | ").includes("구현 담당이 판단해 올렸어요 — 수칙서 '범위 밖' 칸"), "카드 출처 줄");
+  assert.ok(all.map((x) => x.textContent).join(" | ").includes("구현 담당이 판단해 올렸어요 — 수칙서 '결함 아님' 칸"), "카드 출처 줄");
 });
 
 // ── [검증 4회차 blocker 2건·보완 1건] ──

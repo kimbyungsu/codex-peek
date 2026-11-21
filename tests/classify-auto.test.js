@@ -638,7 +638,7 @@ t("사용자 말 카드 그리기 조각(컴파일 산출물)을 가짜 화면 �
   const rr = run({ userWords: { wsKey: "wk2", repoKey: "rk", summary: { queued: 0, lastTs: "2026-10-09T01:00:00.000Z", lastOutcome: "results" }, results: res, held: [] } });
   assert.strictEqual(rr.uc.style.display, "block");
   assert.ok(rr.text.includes("결과 냄") && rr.text.includes("분류 결과: 판정 경계 1건(구현 담당 판단 재료) · 다시 강조 1건 · 일하는 방식 1건"), "결과 요약 " + rr.text.slice(0, 300));
-  assert.ok(rr.text.includes("판정 경계로 고른 말 1건") && rr.text.includes("제안 칸: 범위 밖") && rr.text.includes("판정에 주는 영향: 실기기 미확인을 결함으로 잡지 않는다"), "판정 경계 줄");
+  assert.ok(rr.text.includes("판정 경계로 고른 말 1건") && rr.text.includes("제안 칸: 결함 아님") && rr.text.includes("판정에 주는 영향: 실기기 미확인을 결함으로 잡지 않는다"), "판정 경계 줄");
   assert.ok(rr.text.includes("일하는 방식에 관한 말 1건 — 알림만") && rr.text.includes("화면을 띄우고 단계를 밟아 진행해 줘"), "일하는 방식=알림만");
   assert.ok(rr.text.includes("같은 뜻: 요구사항을 낮추지 않는다"), "다시 강조=같은 뜻 항목");
   assert.strictEqual(rr.all.filter((x) => x.tag === "button").length, 0, "★결과에는 승인·쓰기 버튼 없음(D-a)");
@@ -666,16 +666,16 @@ t("'수칙' 카드 그리기 조각 실제 실행 — 분류 담당이 고른 �
   const cand = (over) => Object.assign({ id: "e".repeat(16), kind: "user-constraint", n: 1, title: "최신폰 실기기 확인은 범위 밖", status: "proposed", gen: "g", wsKey: "wk", ts: "2026-10-05T00:00:00.000Z", why: "단계 범위", axis: "outOfScope", origin: "classifier", quoteSource: "prompt" }, over || {});
   for (const gen0 of [true, false]) {
     const r = run({ label: "x", gen: "g", wsKey: "wk", lang: "ko", gen0, cands: [cand()] });
-    assert.ok(r.text.includes("분류 담당이 골랐어요 — 수칙서 '범위 밖' 칸") && r.text.includes("어디로: 수칙서 본문 '범위 밖' 칸"), "칸·어디로 " + gen0);
+    assert.ok(r.text.includes("분류 담당이 골랐어요 — 수칙서 '결함 아님' 칸") && r.text.includes("어디로: 수칙서 본문 '결함 아님' 칸 — 이것이 없거나 이 상황에서만 생기는 문제는 실패가 아니라 메모로 남아요"), "칸·어디로 " + gen0);
     const ap = r.all.filter((x) => x.tag === "button" && /^승인/.test(x.textContent));
     assert.ok(ap.length === 1 && ap[0].textContent === "승인 — 수칙서 본문(항상)", "버튼 하나 " + gen0 + " " + ap.map((x) => x.textContent));
     ap[0].onclick();
     assert.ok(r.sent.length === 1 && r.sent[0].type === "candMark" && r.sent[0].dest === "core", JSON.stringify(r.sent));
   }
   const rab0 = run({ label: "x", gen: "g", wsKey: "wk", lang: "ko", gen0: true, cands: [cand({ axis: "alwaysBlocker" })] });
-  assert.ok(rab0.text.includes("어디로: 수칙서 '항상 막을 것' 칸") && rab0.all.filter((x) => x.tag === "button" && /^승인/.test(x.textContent)).length === 2, "0세대 항상 막을 것=전달처+두 버튼(검증 1회차 보완)");
+  assert.ok(rab0.text.includes("어디로: 수칙서 '언제나 결함' 칸") && rab0.all.filter((x) => x.tag === "button" && /^승인/.test(x.textContent)).length === 2, "0세대 항상 막을 것=전달처+두 버튼(검증 1회차 보완)");
   const rab1 = run({ label: "x", gen: "g", wsKey: "wk", lang: "ko", gen0: false, cands: [cand({ axis: "alwaysBlocker" })] });
-  assert.ok(rab1.text.includes("어디로: 수칙서 '관련될 때' 목록"), "승인 세대 항상 막을 것=관련될 때 목록");
+  assert.ok(rab1.text.includes("어디로: 수칙서 '관련될 때' 목록('언제나 결함' 칸)"), "승인 세대 항상 막을 것=관련될 때 목록");
   const r0 = run({ label: "x", gen: "g", wsKey: "wk", lang: "ko", gen0: true, cands: [cand({ axis: "", origin: "" })] });
   assert.ok(r0.text.includes("대화에서 직접 말씀하신 약속이에요") && r0.all.filter((x) => x.tag === "button" && /^승인/.test(x.textContent)).length === 2, "칸 없는 후보=종전(0세대 두 버튼)");
 });

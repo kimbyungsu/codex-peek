@@ -208,7 +208,7 @@ interface BridgeState {
   closeouts: { readError: boolean; total: number; truncated: boolean; items: Array<{ id: string; ts: string; host: string; round: { count: number; budget: number } | null; residualRisk: string; needsUserDecision: boolean; decisionCount: number; alertKind: string; verdict: string | null; counts: { accepted: number; rebutted: number; parked: number } | null; text: string }> } | null;
   userWords: { wsKey: string; repoKey: string; summary: any; results?: { boundary: any[]; emphasis: any[]; style: any[] } | null; held: Array<{ id: string; source: string; reason: string; ts: string; text: string; canRequeue: boolean }> | null } | null;
   // [HARNESS-STRUCTURE §B3 · D4] 수칙 흐름 4칸(개요 패널 카드) — bridge/rules-flow.js rulesFlowFor(ws) 그대로(판독 실패=null → 카드가 '자료 없음'으로)
-  rulesFlow: { core: { st: string; count: { supportedEnv: number; alwaysBlocker: number; outOfScope: number; total: number }; injectedChars: number }; archive: { state: string; count: number; max: number; selectCap: { items: number; bytes: number }; lastSelection: { ts: string; selectedCount: number; askId: string } | null }; proposals: { pending: number; max: number; nextCheck: { tickK: number; tickCount: number; unusedDays: number; lastTickTs: string } }; curator: { lastTs: string; lastOutcome: string; lastReason: string; lastTrigger: string; running: boolean; metrics: { adoptRate: number; proposedTotal: number; adopted: number; declined: number; archiveSize: number; selOverCount: number; unusedCount: number }; lastItems: Array<{ id: string; title: string; op: string; status: string }> } } | null;
+  rulesFlow: { core: { st: string; count: { supportedEnv: number; alwaysBlocker: number; outOfScope: number; judgingMethod?: number; total: number }; injectedChars: number }; archive: { state: string; count: number; max: number; selectCap: { items: number; bytes: number }; lastSelection: { ts: string; selectedCount: number; askId: string } | null }; proposals: { pending: number; max: number; nextCheck: { tickK: number; tickCount: number; unusedDays: number; lastTickTs: string } }; curator: { lastTs: string; lastOutcome: string; lastReason: string; lastTrigger: string; running: boolean; metrics: { adoptRate: number; proposedTotal: number; adopted: number; declined: number; archiveSize: number; selOverCount: number; unusedCount: number }; lastItems: Array<{ id: string; title: string; op: string; status: string }> } } | null;
   ruleCheck: { host: "claude" | "codex"; checklist: boolean; rules: string[]; rulesFp: string; summary: { turns: number; older: number; counts: Array<{ n: number; complies: number; violated: number; na: number; missing: number }>; lastTs: string } } | null; // [RULE-COMPLIANCE §3 D] 규칙 자가점검 장부 요약(관찰 자료 — 판정·합산 아님). null=무폴더/구 런타임 // [UI 개편 2차] 직전 검증에 실린 지도 동봉 스냅샷(브릿지 stats/attach.jsonl 최신 1건). null=기록 없음/구 브릿지
   baseAvailable: boolean;
   permissionMode: string;
@@ -1406,24 +1406,32 @@ type ContractPatchRes = { ok: boolean; state?: string; lockPath?: string; error?
 // 하네스 표현 계층(공용) — 승인 모달과 '내용 보기'(열람) 모달이 같은 본문을 쓴다(두 화면이 다른 내용을
 // 보여주는 분기 금지). 축별 고정 해설(프로젝트 무관)+항목 ID+선택 '쉬운 예시'(<axis>Ex — 표시 전용).
 function envelopeDetailText(evv: any, en9: boolean): string {
-  const axKo: Record<string, string> = { supportedEnv: "① 지원 환경 — 이 도구가 '정상 사용'으로 약속하는 상황들", alwaysBlocker: "② 절대 안 되는 일 — 지원 상황 안에서 하나라도 어기면 무조건 공사 중단(blocker)", outOfScope: "③ 신경 안 씀 — 이런 상황을 전제로 한 지적은 공사 중단이 아니라 메모로 분류" };
-  const axEn: Record<string, string> = { supportedEnv: "① Supported use — situations this tool promises to work in", alwaysBlocker: "② Never allowed — any breach within supported use stops the work (blocker)", outOfScope: "③ Not defended — findings assuming these become notes, not stops" };
-  const axNoteKo: Record<string, string> = { supportedEnv: "(검증은 이 세계 안의 문제를 잡는 데 집중합니다)", alwaysBlocker: "(늦게 발견돼도, 드물어도 — 여기 걸리면 반드시 고칩니다)", outOfScope: "(승인은 '이런 상황까지는 방어하지 않아도 된다'는 사용자 결정입니다)" };
-  const axNoteEn: Record<string, string> = { supportedEnv: "(verification focuses on problems inside this world)", alwaysBlocker: "(however rare or late-found — these always get fixed)", outOfScope: "(approving means: we accept not defending these)" };
-  const pre9: Record<string, string> = { supportedEnv: "sup", alwaysBlocker: "ab", outOfScope: "oos" };
+  // [RULEBOOK-SEATS 3-6] 칸 이름·효과 한 줄=공용 이름표(contract-lib RULEBOOK_SEAT_NAMES/EFFECTS) — 화면 안에 이름을 따로 두지 않는다
+  const st9 = seatTableForWebview();
+  const tb9 = en9 ? st9.en : st9.ko;
+  const pre9: Record<string, string> = st9.prefix;
+  const nums9 = ["①", "②", "③", "④", "⑤"];
   const lines9: string[] = [];
-  for (const ax of ["supportedEnv", "alwaysBlocker", "outOfScope"]) {
-    lines9.push(en9 ? axEn[ax] : axKo[ax]);
-    lines9.push(en9 ? axNoteEn[ax] : axNoteKo[ax]);
-    const arr9: string[] = (en9 && evv.dataEn && evv.dataEn[ax]) ? evv.dataEn[ax] : evv.data[ax];
+  st9.axes.forEach((ax: string, k9: number) => {
+    lines9.push(nums9[k9] + " " + (tb9.names[ax] || ax) + (tb9.effects[ax] ? " — " + tb9.effects[ax] : ""));
+    const arr9: string[] = (en9 && evv.dataEn && evv.dataEn[ax]) ? evv.dataEn[ax] : (evv.data[ax] || []);
     const exArr9: string[] | null = evv.dataEx && evv.dataEx[ax] ? evv.dataEx[ax] : null;
+    if (!arr9.length) lines9.push(en9 ? "  (none)" : "  (없음)");
     arr9.forEach((x: string, i9: number) => {
       lines9.push("  " + pre9[ax] + "-" + (i9 + 1) + ". " + x);
       if (exArr9 && exArr9[i9]) lines9.push("      ↳ " + (en9 ? "e.g." : "예:") + " " + exArr9[i9]);
     });
     lines9.push("");
-  }
+  });
   return lines9.join(String.fromCharCode(10));
+}
+// [RULEBOOK-SEATS 3-6] 공용 이름표(화면·창·웹뷰 공통) — 정본=브릿지 contract-lib. 옛 브릿지 판(이름표 없음)에서는 옛 이름으로 대신한다(효과 문장 없음).
+function seatTableForWebview(): { axes: string[]; prefix: Record<string, string>; ko: { names: Record<string, string>; effects: Record<string, string> }; en: { names: Record<string, string>; effects: Record<string, string> } } {
+  const BL: any = bridgeLib() || {};
+  const axes: string[] = Array.isArray(BL.ENVELOPE_AXES) ? BL.ENVELOPE_AXES.slice() : ["supportedEnv", "alwaysBlocker", "outOfScope"];
+  const prefix: Record<string, string> = BL.ENVELOPE_ID_PREFIX && typeof BL.ENVELOPE_ID_PREFIX === "object" ? Object.assign({}, BL.ENVELOPE_ID_PREFIX) : { supportedEnv: "sup", alwaysBlocker: "ab", outOfScope: "oos", judgingMethod: "jm" };
+  if (BL.RULEBOOK_SEAT_NAMES && BL.RULEBOOK_SEAT_EFFECTS) return { axes, prefix, ko: { names: Object.assign({}, BL.RULEBOOK_SEAT_NAMES.ko), effects: Object.assign({}, BL.RULEBOOK_SEAT_EFFECTS.ko) }, en: { names: Object.assign({}, BL.RULEBOOK_SEAT_NAMES.en), effects: Object.assign({}, BL.RULEBOOK_SEAT_EFFECTS.en) } };
+  return { axes, prefix, ko: { names: { supportedEnv: "지원 환경", alwaysBlocker: "항상 막을 것", outOfScope: "범위 밖", judgingMethod: "판정 방법" }, effects: {} }, en: { names: { supportedEnv: "supported environment", alwaysBlocker: "always a defect", outOfScope: "out of scope", judgingMethod: "judging method" }, effects: {} } };
 }
 // 거버넌스 증분 1(2차 배치 정정 — 구현검증 1차 blocker①②): 검증 경계는 정찰(3트랙)이 아니라 '검증' 계층이다 —
 // MAP 카드가 아닌 최상위 뷰 필드로 항상 계산(2트랙 기본 프로젝트에서도 승인 가능). lang=렌더 슬롯 결속(도장도 그 슬롯 계약에).
@@ -1459,7 +1467,7 @@ function readEnvelopeView(ws: string | null): { label: string; btn: string | nul
         try { envSignals9 = (cc9.signals || []).map((s: any) => ({ kind: String(s.kind || ""), n: Number(s.n) || 1, title: String((s.titles && s.titles[0]) || "") })); } catch { envSignals9 = []; }
         const lat9 = typeof CL9.readEnvelopeCandidates === "function" ? CL9.readEnvelopeCandidates(ws).latest : new Map();
         // [기억 권위 A-5] 절단 없이 전량 전달(화면 절단은 표시 제한일 뿐)
-        const out9 = (cc9.live || []).map((c: any) => ({ id: c.candidateId, kind: c.kind, n: c.n, title: (c.titles && c.titles[0]) || "", status: (lat9.get(c.candidateId + "@" + String(genC9 || "")) || {}).status || "", gen: cc9.gen || "", wsKey: typeof CL9.wsKeyFor === "function" ? String(CL9.wsKeyFor(ws)) : "", ts: String(c.ts || ""), why: String(c.why || ""), axis: String(c.axis || ""), ...(c.fromResult ? { fromResult: true } : {}), ...(c.emph && c.emph.n ? { emph: { n: Number(c.emph.n) || 0, last: String(c.emph.last || "") } } : {}), ...(c.ruleFmt ? { ruleFmt: true, fmt: String(c.fmt || ""), quote: String(c.quote || ""), bounds: String(c.bounds || ""), ...(c.redraftOf ? { redraftOf: String(c.redraftOf) } : {}), ...(c.ruleBroken ? { ruleBroken: true } : {}) } : {}), ...(c.needsRewrite ? { needsRewrite: true } : {}), origin: String(c.origin || ""), quoteSource: String(c.quoteSource || ""), op: String(c.operation || ""), explain: c.explain && typeof c.explain === "object" ? { happened: String(c.explain.happened || ""), ifAdopted: String(c.explain.ifAdopted || ""), ifNot: String(c.explain.ifNot || ""), recommend: String(c.explain.recommend || "") } : null })); // wsKey=원본 프로젝트 내구 키(재재검증 ab-1)·why=user-constraint 상신 근거(§1 보조 줄)·op/explain=정리 제안(curator) 작업 종류·상황 설명 4칸
+        const out9 = (cc9.live || []).map((c: any) => ({ id: c.candidateId, kind: c.kind, n: c.n, title: (c.titles && c.titles[0]) || "", status: (lat9.get(c.candidateId + "@" + String(genC9 || "")) || {}).status || "", gen: cc9.gen || "", wsKey: typeof CL9.wsKeyFor === "function" ? String(CL9.wsKeyFor(ws)) : "", ts: String(c.ts || ""), why: String(c.why || ""), axis: String(c.axis || ""), ...(c.reseat && typeof c.reseat === "object" ? { reseat: { from: String(c.reseat.from || ""), to: String(c.reseat.to || ""), why: String(c.reseat.why || "") } } : {}), ...(c.kind === "reseat" ? { fromAxis: String(c.fromAxis || ""), toAxis: String(c.toAxis || ""), index: Number.isInteger(c.index) ? c.index : -1 } : {}), ...(c.fromResult ? { fromResult: true } : {}), ...(c.emph && c.emph.n ? { emph: { n: Number(c.emph.n) || 0, last: String(c.emph.last || "") } } : {}), ...(c.ruleFmt ? { ruleFmt: true, fmt: String(c.fmt || ""), quote: String(c.quote || ""), bounds: String(c.bounds || ""), ...(c.redraftOf ? { redraftOf: String(c.redraftOf) } : {}), ...(c.ruleBroken ? { ruleBroken: true } : {}) } : {}), ...(c.needsRewrite ? { needsRewrite: true } : {}), origin: String(c.origin || ""), quoteSource: String(c.quoteSource || ""), op: String(c.operation || ""), explain: c.explain && typeof c.explain === "object" ? { happened: String(c.explain.happened || ""), ifAdopted: String(c.explain.ifAdopted || ""), ifNot: String(c.explain.ifNot || ""), recommend: String(c.explain.recommend || "") } : null })); // wsKey=원본 프로젝트 내구 키(재재검증 ab-1)·why=user-constraint 상신 근거(§1 보조 줄)·op/explain=정리 제안(curator) 작업 종류·상황 설명 4칸
         return out9.length ? out9 : undefined;
       } catch { return undefined; }
     };
@@ -1513,10 +1521,12 @@ function readEnvelopeView(ws: string | null): { label: string; btn: string | nul
           return { label: tE("수칙서 개정 초안 파일이 손상돼 승인 화면에 올릴 수 없어요 — 초안을 다시 작성해 달라고 요청하세요(적용 중인 수칙서는 무사)", "The rulebook draft file is corrupt and cannot be shown for approval — ask for the draft to be rewritten (the active rulebook is intact)"), btn: null, btn2: null, repo: repo9, tone: "warn", lang: slot, proposal: "corrupt" };
       }
     } catch { /* 초안 표시는 부가 — 실패해도 기존 카드 흐름 유지 */ }
-    const n9 = [evv.data.supportedEnv.length, evv.data.alwaysBlocker.length, evv.data.outOfScope.length];
+    const n9 = [evv.data.supportedEnv.length, evv.data.alwaysBlocker.length, evv.data.outOfScope.length, Array.isArray(evv.data.judgingMethod) ? evv.data.judgingMethod.length : 0]; // [RULEBOOK-SEATS] 네 칸(판정 방법 포함)
+    const snT9: Record<string, string> = (CL9.RULEBOOK_SEAT_NAMES && CL9.RULEBOOK_SEAT_NAMES[slot === "en" ? "en" : "ko"]) || { supportedEnv: "지원 환경", alwaysBlocker: "항상 막을 것", outOfScope: "범위 밖", judgingMethod: "판정 방법" }; // 공용 이름표(이 함수가 쓰는 브릿지 라이브러리에서 직접 · 옛 판=옛 이름)
+    const seatCnt9 = ["supportedEnv", "alwaysBlocker", "outOfScope", "judgingMethod"].map((ax, i) => (snT9[ax] || ax) + " " + n9[i]).join(" · ");
     // 2차 blocker①: 절삭 사실은 승인 '전' 상태에서도 숨기지 않는다 — 잘린 내용을 못 본 채 원본 지문을 승인하는 경로 차단(핸들러가 승인 거부).
     const cutNote9 = evv.truncated === true ? tE(" ⚠ 일부 항목이 상한(축 12·항목 200자)을 넘어 잘립니다 — 파일을 줄이기 전에는 승인할 수 없어요.", " ⚠ Some items exceed the caps (12/axis · 200 chars) — approval is blocked until the file is trimmed.") : "";
-    if (!hash9) return { label: tE(`승인 대기 — 지원 ${n9[0]}·절대 ${n9[1]}·범위밖 ${n9[2]}항목. 내용을 확인하고 승인하면 다음 검증부터 판정 경계로 적용돼요`, `Awaiting approval — ${n9[0]}/${n9[1]}/${n9[2]} items. Review and approve to apply from the next verification`) + cutNote9, btn: tE("내용 확인·승인", "Review & approve"), btn2: tE("내용 보기", "View details"), repo: repo9, tone: cutNote9 ? "warn" : "info", lang: slot };
+    if (!hash9) return { label: tE(`승인 대기 — ${seatCnt9}항목. 내용을 확인하고 승인하면 다음 검증부터 판정 경계로 적용돼요`, `Awaiting approval — ${seatCnt9} items. Review and approve to apply from the next verification`) + cutNote9, btn: tE("내용 확인·승인", "Review & approve"), btn2: tE("내용 보기", "View details"), repo: repo9, tone: cutNote9 ? "warn" : "info", lang: slot };
     // [경계 통일 2026-08-29] 승인 없이 바뀐 파일=검증 시작 안 함(1층·2층 동일). 버튼 하나 → 창에서 차이를 본 뒤 승인/복구.
     if (hash9 !== evv.sha1) return { label: tE("승인 없이 수칙 파일이 바뀌어 검증이 시작되지 않아요 — 바뀐 내용을 확인한 뒤 승인하거나 마지막 승인 목록으로 복구하세요", "The rules file changed without approval — verification will not start. Review the change, then approve it or restore the last approved list") + cutNote9, btn: tE("승인 없이 바뀐 내용 보기", "View unapproved changes"), act: "envelopeDriftShow", driftTarget: "core", btn2: tE("내용 보기", "View details"), repo: repo9, tone: "warn", lang: slot };
     if (evv.truncated === true) return { label: tE("적용 중 — 단 일부 항목이 상한(축 12·항목 200자) 초과로 절삭돼 초과분은 주입에서 빠져요. 파일을 줄여 재승인 권장", "Active — but some items exceeded the caps (12/axis · 200 chars) and were truncated; trim the file and re-approve"), btn: null, btn2: tE("내용 보기", "View details"), repo: repo9, tone: "warn", lang: slot };
@@ -1544,7 +1554,7 @@ function readEnvelopeView(ws: string | null): { label: string; btn: string | nul
     let ride9 = "";
     try {
       const sha1R = (s: string) => crypto.createHash("sha1").update(String(typeof CL9.normBacklogTitle === "function" ? CL9.normBacklogTitle(s) : s), "utf8").digest("hex");
-      for (const ax of ["supportedEnv", "alwaysBlocker", "outOfScope"]) (evv.data[ax] || []).forEach((x: string, i: number) => rules9.push({ target: "core", targetHash: String(hash9 || ""), axis: ax, index: i, itemFp: sha1R(x), text: String(x), tag: "always" }));
+      for (const ax of (Array.isArray(CL9.ENVELOPE_AXES) ? CL9.ENVELOPE_AXES : ["supportedEnv", "alwaysBlocker", "outOfScope"])) (evv.data[ax] || []).forEach((x: string, i: number) => rules9.push({ target: "core", targetHash: String(hash9 || ""), axis: ax, index: i, itemFp: sha1R(x), text: String(x), tag: "always" }));
       const ah9R = (() => { try { return (CL9.loadContract(ws, slot) || {}).archiveHash || null; } catch { return null; } })(); // arc9 IIFE는 아래에 선언 — 도장 일치 판정만 자체 수행(동일 규칙)
       if (ah9R && typeof CL9.readVerifyEnvelopeArchive === "function") {
         const arF9 = CL9.readVerifyEnvelopeArchive(repo9);
@@ -1567,7 +1577,7 @@ function readEnvelopeView(ws: string | null): { label: string; btn: string | nul
     } catch { ride9 = ""; }
     // [개정 작업대 2026-08-22] 현행 항목을 축별로 동봉(표시·빼기 선택용 — 원문 그대로·index는 파일 순서)
     const axes9: Record<string, string[]> = {};
-    try { for (const ax of ["supportedEnv", "alwaysBlocker", "outOfScope"]) axes9[ax] = (evv.data[ax] || []).map((x: string) => String(x)); } catch { /* 표시 생략 */ }
+    try { for (const ax of (Array.isArray(CL9.ENVELOPE_AXES) ? CL9.ENVELOPE_AXES : ["supportedEnv", "alwaysBlocker", "outOfScope"])) axes9[ax] = (evv.data[ax] || []).map((x: string) => String(x)); } catch { /* 표시 생략 */ }
     // [4a] 서고(2층) 현황 — 작업대 목적지 세그·잔여 용량 표시 재료. none=미도입(첫 올림이 서고를 만든다)·
     // active=도장 일치·broken=도장은 있는데 파일 소실/불일치(검증 시작이 차단되는 상태)·stray=도장 없는 파일.
     const arc9 = (() => {
@@ -1583,7 +1593,7 @@ function readEnvelopeView(ws: string | null): { label: string; btn: string | nul
       } catch { return undefined; }
     })();
     if (arc9 && arc9.state === "broken") return { label: tE("승인 없이 보관 수칙 파일이 바뀌어 검증이 시작되지 않아요 — 바뀐 내용을 확인한 뒤 승인하거나 마지막 승인 목록으로 복구하세요", "The stored rules file changed without approval — verification will not start. Review the change, then approve it or restore the last approved list"), btn: tE("승인 없이 바뀐 내용 보기", "View unapproved changes"), act: "envelopeDriftShow", driftTarget: "archive", btn2: tE("내용 보기", "View details"), repo: repo9, tone: "warn", lang: slot, gen: hash9 || "", axes: axes9, wsKey: (() => { try { return typeof CL9.wsKeyFor === "function" ? String(CL9.wsKeyFor(ws)) : ""; } catch { return ""; } })(), ...({ arc: arc9 }) };
-    return { label: tE(`수칙은 검증마다 자동으로 적용돼요 · 사용자는 목록 변경만 승인해요 — 항상 적용되는 수칙 ${n9[0] + n9[1] + n9[2]}개(전제 ${n9[0]}·금지 ${n9[1]}·제외 ${n9[2]})`, `Rules apply automatically to every verification · you only approve list changes — ${n9[0] + n9[1] + n9[2]} always-applied rules (premise ${n9[0]} · block ${n9[1]} · waived ${n9[2]})`) + adm9, btn: null, btn2: tE("내용 보기", "View details"), repo: repo9, tone: "ok", lang: slot, gen: hash9 || "", axes: axes9, wsKey: (() => { try { return typeof CL9.wsKeyFor === "function" ? String(CL9.wsKeyFor(ws)) : ""; } catch { return ""; } })(), ...(arc9 ? { arc: arc9 } : {}), ...(cands9 ? { cands: cands9 } : {}), ...(carry9 ? { candsCarry: carry9, ...(carryWhy9 ? { candsCarryWhy: carryWhy9 } : {}) } : {}), ...({ rules: rules9 }), ...(envSignals9.length ? { signals: envSignals9 } : {}), ...(ride9 ? { ride: ride9 } : {}) };
+    return { label: tE(`수칙은 검증마다 자동으로 적용돼요 · 사용자는 목록 변경만 승인해요 — 항상 적용되는 수칙 ${n9[0] + n9[1] + n9[2] + n9[3]}개(${seatCnt9})`, `Rules apply automatically to every verification · you only approve list changes — ${n9[0] + n9[1] + n9[2] + n9[3]} always-applied rules (${seatCnt9})`) + adm9, btn: null, btn2: tE("내용 보기", "View details"), repo: repo9, tone: "ok", lang: slot, gen: hash9 || "", axes: axes9, wsKey: (() => { try { return typeof CL9.wsKeyFor === "function" ? String(CL9.wsKeyFor(ws)) : ""; } catch { return ""; } })(), ...(arc9 ? { arc: arc9 } : {}), ...(cands9 ? { cands: cands9 } : {}), ...(carry9 ? { candsCarry: carry9, ...(carryWhy9 ? { candsCarryWhy: carryWhy9 } : {}) } : {}), ...({ rules: rules9 }), ...(envSignals9.length ? { signals: envSignals9 } : {}), ...(ride9 ? { ride: ride9 } : {}) };
   } catch { return null; }
 }
 // [4c UX] 초안 승인·열람 모달의 '바뀌는 것 요약' — 전문 벽 대신 유지/올림/빼기를 먼저 보여준다(사용자 실보고
@@ -2844,8 +2854,8 @@ function openRulesFlowGuide(): void {
     : tE("지금 이 프로젝트의 회사·모델을 읽지 못했어요 — 대시보드가 열린 프로젝트에서 다시 열거나 창을 다시 로드해 주세요.", "Could not read this project's companies and models — reopen from a dashboard with a project, or reload the window.");
   const th: any = nc && nc.th ? nc.th : null;
   const when2 = nc
-    ? tE(`아래 중 하나가 차면 — 검증 묶음 마감 ${escR(nc.tickK)}회(지금 ${escR(nc.tickCount)}회) · ${th ? `같은 범위 밖 항목으로 지적이 ${escR(th.oosRepeat)}번 넘겨짐 · 같은 결함 지적이 ${escR(th.lineage)}회차까지 이어짐 · ` : ""}보관 수칙이 ${escR(nc.unusedDays)}일간 한 번도 안 골라짐${th ? ` · 관련 수칙이 정상 범위를 ${escR(th.selOver)}번 넘음` : ""}. 신호가 없거나 지난번과 같은 신호면 부르지 않아요.`,
-         `When any one is met — verify bundles closed ${escR(nc.tickK)} times (now ${escR(nc.tickCount)}) · ${th ? `a finding passed to the same out-of-scope item ${escR(th.oosRepeat)}× · the same defect finding lasting ${escR(th.lineage)} rounds · ` : ""}a stored rule not picked for ${escR(nc.unusedDays)} days${th ? ` · related rules over the normal range ${escR(th.selOver)}×` : ""}. Not called without a signal or with the same signal as last time.`)
+    ? tE(`아래 중 하나가 차면 — 검증 묶음 마감 ${escR(nc.tickK)}회(지금 ${escR(nc.tickCount)}회) · ${th ? `같은 '${escR(seatTableForWebview().ko.names.outOfScope || "")}'·'${escR(seatTableForWebview().ko.names.judgingMethod || "")}' 줄로 지적이 ${escR(th.oosRepeat)}번 넘겨짐 · 같은 결함 지적이 ${escR(th.lineage)}회차까지 이어짐 · ` : ""}보관 수칙이 ${escR(nc.unusedDays)}일간 한 번도 안 골라짐${th ? ` · 관련 수칙이 정상 범위를 ${escR(th.selOver)}번 넘음` : ""}. 신호가 없거나 지난번과 같은 신호면 부르지 않아요.`,
+         `When any one is met — verify bundles closed ${escR(nc.tickK)} times (now ${escR(nc.tickCount)}) · ${th ? `a finding passed to the same '${escR(seatTableForWebview().en.names.outOfScope || "")}'/'${escR(seatTableForWebview().en.names.judgingMethod || "")}' line ${escR(th.oosRepeat)}× · the same defect finding lasting ${escR(th.lineage)} rounds · ` : ""}a stored rule not picked for ${escR(nc.unusedDays)} days${th ? ` · related rules over the normal range ${escR(th.selOver)}×` : ""}. Not called without a signal or with the same signal as last time.`)
     : tE("장부 신호(검증 묶음 마감 누계·반복 지적·안 쓰이는 수칙 등) 중 하나가 차면. 신호가 없거나 지난번과 같은 신호면 부르지 않아요.", "When a ledger signal is met (closed verify bundles, repeated findings, unused rules, …). Not called without a signal or with the same signal as last time.");
   const place = (color: string, icon: string, nameKo: string, nameEn: string, bodyKo: string, bodyEn: string) =>
     `<div class="card" style="border-top:3px solid ${color}"><div class="ic">${icon}</div><h3>${tE(nameKo, nameEn)}</h3><div>${tE(bodyKo, bodyEn)}</div></div>`;
@@ -5495,7 +5505,7 @@ class Dashboard {
           const okBtn = en9 ? "Reviewed — approve" : "내용을 확인했고 승인합니다";
           const msg9 = en9
             ? "Approve the verification envelope — the items below become the judging boundary for every verification (out-of-scope findings are submitted as notes, not stops). Edits to verify-envelope.json suspend it until re-approval.\n\nDisagree with some items? Do NOT approve — cancel and tell the implementer the item ids (e.g., oos-2) to drop or reword; the file gets revised and re-proposed. Approval is per-document (a stamp on the exact bytes), so there is no partial approval."
-            : "검증 경계(수칙서) 승인 — 아래 내용이 앞으로 모든 검증의 판정 경계가 됩니다(범위 밖 지적은 중단 사유가 아니라 메모로 제출). verify-envelope.json을 고치면 재승인 전까지 적용이 멈춥니다.\n\n일부 항목에 동의하지 않으면 승인하지 마세요 — 취소한 뒤 빼거나 고칠 항목 번호(예: oos-2)를 구현모델에게 말씀해 주시면, 파일을 고쳐 다시 승인 요청을 드립니다. 승인은 문서 전체에 도장을 찍는 방식이라 부분 승인은 없습니다.";
+            : "검증 경계(수칙서) 승인 — 아래 내용이 앞으로 모든 검증의 판정 경계가 됩니다('결함 아님' 칸을 전제로 한 지적은 중단 사유가 아니라 메모로 제출). verify-envelope.json을 고치면 재승인 전까지 적용이 멈춥니다.\n\n일부 항목에 동의하지 않으면 승인하지 마세요 — 취소한 뒤 빼거나 고칠 항목 번호(예: oos-2)를 구현모델에게 말씀해 주시면, 파일을 고쳐 다시 승인 요청을 드립니다. 승인은 문서 전체에 도장을 찍는 방식이라 부분 승인은 없습니다.";
           vscode.window.showInformationMessage(msg9, { modal: true, detail: detail9 }, okBtn).then((sel) => {
             if (sel !== okBtn) return;
             const wsNow = dashboardWorkspace();
@@ -5558,7 +5568,7 @@ class Dashboard {
             if ((m.gen || null) !== (genM || null)) { vscode.window.showWarningMessage(enM ? "The rulebook was re-approved while this card was open — the candidate list refreshes; please judge again." : "카드가 떠 있는 사이 수칙서가 재승인됐어요 — 후보 목록이 갱신됩니다. 다시 판단해 주세요."); this.post(); return; }
             // [기억 권위 A-4·구현검증 1차 blocker④] 해소 blocker 후보의 '채택'은 기록이 아니라 병합 초안 생성
             // (draft 명령의 대시보드 표면 — 기존 '기록만' 계약의 의식적 개정. 효력은 여전히 승인 도장부터).
-            if ((m.kind === "resolved-blocker" || m.kind === "user-constraint" || m.kind === "rule-manual" || m.kind === "user-direct" || m.kind === "curator") && m.status === "adopted" && typeof CLM.draftEnvelopeRevision === "function") { // [부품 C §3-3] draftable kinds 공통 — 채택=병합 초안 생성과 결속(재편 A: rule-manual 편입)
+            if ((m.kind === "resolved-blocker" || m.kind === "user-constraint" || m.kind === "rule-manual" || m.kind === "user-direct" || m.kind === "curator" || m.kind === "reseat") && m.status === "adopted" && typeof CLM.draftEnvelopeRevision === "function") { // [부품 C §3-3] draftable kinds 공통 — 채택=병합 초안 생성과 결속(재편 A: rule-manual 편입)
               const repoM = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(wsM, loadContract(wsM)) || {}).repo : null) || wsM;
               // [RULE-SUPPLY 묶음 1 §2-3] 0세대 채택 — 목적지: 정리 제안은 작업 종류가 정함(제외 칸 추가=항상 적용 칸·서고 추가=관련될 때),
               // 그 밖의 제안은 사용자가 고른 칸(m.dest — 기본·추천=관련될 때 · REJUDGE P5). 항상=첫 초안에 결속 / 관련될 때=빈 첫 수칙서부터
@@ -5728,7 +5738,7 @@ class Dashboard {
             // [4d 실보고 봉합] 코어 시절 잔재 .slice(0,12)가 13건 이상 올림을 자르고는 '형식 오류'로 위장하던
             // 버그 제거 — 형식 검사는 진짜 형식만, 개수는 서고 상한(96)으로 정직한 문구.
             const adds9 = m.adds.filter((x: any) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x));
-            const rem9 = m.removes.filter((r: any) => r && typeof r.axis === "string" && ["supportedEnv", "alwaysBlocker", "outOfScope"].includes(r.axis) && Number.isInteger(r.index) && r.index >= 0).map((r: any) => ({ axis: r.axis, index: r.index, ...(typeof r.itemFp === "string" && /^[0-9a-f]{40}$/.test(r.itemFp) ? { itemFp: r.itemFp } : {}) })); // [재편 B §3-2] 행 지문 동봉 — 빌더가 잠금 안에서 대조(TOCTOU)
+            const rem9 = m.removes.filter((r: any) => r && typeof r.axis === "string" && seatTableForWebview().axes.includes(r.axis) && Number.isInteger(r.index) && r.index >= 0).map((r: any) => ({ axis: r.axis, index: r.index, ...(typeof r.itemFp === "string" && /^[0-9a-f]{40}$/.test(r.itemFp) ? { itemFp: r.itemFp } : {}) })); // [재편 B §3-2] 행 지문 동봉 — 빌더가 잠금 안에서 대조(TOCTOU)
             if (adds9.length !== m.adds.length || rem9.length !== m.removes.length) { vscode.window.showWarningMessage(enR9 ? "Invalid selection — the card refreshes." : "선택 형식이 올바르지 않아요 — 카드가 갱신됩니다."); this.post(); return; }
             if (!adds9.length && !rem9.length) { vscode.window.showWarningMessage(enR9 ? "Nothing is marked — mark candidates or removals first." : "표시된 항목이 없어요 — 올림 또는 빼기를 먼저 표시해 주세요."); this.post(); return; }
             if (adds9.length > 96) { vscode.window.showWarningMessage(enR9 ? `Up to 96 items per draft (archive capacity) — ${adds9.length} marked. Unmark some and retry.` : `한 초안에 최대 96건(서고 총 용량)까지 올릴 수 있어요 — 지금 ${adds9.length}건이 표시돼 있습니다. 일부를 해제하고 다시 시도해 주세요.`); this.post(); return; }
@@ -7938,6 +7948,10 @@ class Dashboard {
   // UI 언어(웹뷰 생성 시 고정 — 전환 시 확장이 HTML을 재생성). 동적 문자열은 T(ko,en)으로 정적 라벨과 같은 언어 유지.
   const UI_EN = ${EN};
   function T(ko, en){ return UI_EN ? en : ko; }
+  // [RULEBOOK-SEATS 3-6] 수칙서 칸 이름·칸 효과 한 줄 — HTML 생성 시 공용 이름표(contract-lib)에서 받음(웹뷰 안에 이름을 따로 두지 않음)
+  const SEATS9 = ${JSON.stringify(seatTableForWebview()).replace(/</g, "\\u003c")};
+  function seatName(ax){ var t=UI_EN?SEATS9.en:SEATS9.ko; return (t&&t.names&&t.names[ax])||String(ax||""); }
+  function seatEffect(ax){ var t=UI_EN?SEATS9.en:SEATS9.ko; return (t&&t.effects&&t.effects[ax])||""; }
   // 실행 안내 = 브릿지 홈 절대 경로(확장·브릿지의 bridgeCmd 와 같은 규칙) — 마켓 설치본엔 레포가 없다(2026-09-16)
   function BC9(f){ return 'node "' + ${JSON.stringify(BRIDGE_DIR.replace(/\\/g, "/"))} + "/" + f + '"'; } // HTML 생성 시 확장이 박는 절대 경로 — 상태·콜백 지역 변수에 의존하지 않음(1판 blocker)
   // P10 화면 계약: Project MAP 운영 카드는 기존 검증 결과·토큰·프로필 뒤에 온다.
@@ -8378,7 +8392,7 @@ class Dashboard {
     return T("운용 모드("+(h.mode==="codex-codex"?"코덱스-코덱스":"클로드-코덱스")+")를 따름 · 고를 수 없음","follows the run mode ("+(h.mode==="codex-codex"?"Codex↔Codex":"Claude↔Codex")+") · not selectable"); }
   function rfCuratorWho(d){ var h=rfHelpers(d); if(!h.curator) return "⚙ "+T("별도 1회 실행","separate one-off run")+" · "+rfCuratorSrc(h); var a=h.curator.arm; return "⚙ "+T("별도 1회 실행","separate one-off run")+" · "+rfArmCo(a)+" · "+rfArmModel(a,d)+" — "+rfCuratorSrc(h); }
   function rfCuratorWhen(nc){ var th=nc&&nc.th; var parts=[T("검증 묶음 마감 "+nc.tickCount+"/"+nc.tickK+"회","verify bundles closed "+nc.tickCount+"/"+nc.tickK)];
-    if(th){ parts.push(T("같은 범위 밖 항목으로 지적이 "+th.oosRepeat+"번 넘겨짐","a finding passed to the same out-of-scope item "+th.oosRepeat+"×")); parts.push(T("같은 결함 지적이 "+th.lineage+"회차까지 이어짐","the same defect finding lasting "+th.lineage+" rounds")); }
+    if(th){ parts.push(T("같은 '"+seatName("outOfScope")+"'·'"+seatName("judgingMethod")+"' 줄로 지적이 "+th.oosRepeat+"번 넘겨짐","a finding passed to the same '"+seatName("outOfScope")+"'/'"+seatName("judgingMethod")+"' line "+th.oosRepeat+"×")); parts.push(T("같은 결함 지적이 "+th.lineage+"회차까지 이어짐","the same defect finding lasting "+th.lineage+" rounds")); }
     parts.push(T("보관 수칙이 "+nc.unusedDays+"일간 한 번도 안 골라짐","a stored rule not picked for "+nc.unusedDays+" days"));
     if(th) parts.push(T("관련 수칙이 정상 범위를 "+th.selOver+"번 넘음","related rules over the normal range "+th.selOver+"×"));
     return T("언제 도나: ","when it runs: ")+parts.join(T(" · "," · "))+T(" 중 하나(같은 신호면 다시 안 부름)"," — any one (same signal = not called again)")+(nc.lastTickTs?T(" · 마지막 검사 "," · last check ")+rfWhen(nc.lastTickTs):T(" · 아직 검사 없음"," · no check yet")); }
@@ -8412,7 +8426,7 @@ class Dashboard {
     var c=rf.core, a=rf.archive, p=rf.proposals, u=rf.curator;
     var coreL=[];
     if(c.st==="absent") coreL.push(T("아직 없음 — 대화에서 생긴 기준 제안이 검증 설정에 올라오면 승인해서 시작해요","none yet — when proposals from the conversation appear in Verify Settings, approve them to start"));
-    else { coreL.push({num:c.count.total, text:T("항 (전제 "+c.count.supportedEnv+" · 금지 "+c.count.alwaysBlocker+" · 제외 "+c.count.outOfScope+")","items (env "+c.count.supportedEnv+" · blockers "+c.count.alwaysBlocker+" · out-of-scope "+c.count.outOfScope+")")});
+    else { coreL.push({num:c.count.total, text:T("항","items")+" ("+["supportedEnv","alwaysBlocker","outOfScope","judgingMethod"].map(function(ax){ return seatName(ax)+" "+(Number(c.count[ax])||0); }).join(" · ")+")"}); // [RULEBOOK-SEATS 3-6] 공용 이름표
       if(c.st==="ok") coreL.push({num:c.injectedChars, text:T("글자가 검증 요청마다 실려요(비용 근거)","chars ride on every verify request (cost basis)")});
       else coreL.push(T(c.st==="unapproved"?"승인 전이라 아직 실리지 않아요":c.st==="mismatch"?"승인 없이 바뀌어 실리지 않아요 — 검증 설정에서 승인":"파일 손상 — 검증 설정에서 다시 저장", c.st==="unapproved"?"not applied yet — approval pending":c.st==="mismatch"?"changed without approval — not applied; approve in Verify Settings":"file corrupt — re-save in Verify Settings")); }
     rfSet("rfCore", coreL);
@@ -8942,7 +8956,7 @@ class Dashboard {
       var chip=function(lbl,val,cls){ var z=(val===0||val==="0")?" z":""; return '<span class="pfm '+(cls||'')+z+'">'+lbl+' <b>'+val+'</b></span>'; };
       return '<div class="vrow"><span class="vlbl">'+(profLbl[k]||k)+'</span><b class="vnum">'+b.count+T("건"," runs")+'</b><span>'
         + chip(T("실효 실패","eff-fail"), b.effFail, "bad") + chip(T("실효 보류","eff-hold"), b.effInconclusive, "warn")
-        + chip(T("범위 밖이라 메모로 낮춤","out-of-scope→note"), b.demoted, "note") + chip(T("기계 정정","corrected"), b.corrected, "note")
+        + chip(T("수칙서 칸 번호로 메모로 낮춤","rulebook line→note"), b.demoted, "note") + chip(T("기계 정정","corrected"), b.corrected, "note")
         + chip(T("평균 소요","avg dur"), avgDur, "") + (att?'<span class="pfm warn">'+att.replace(/^ · /,'')+'</span>':'')
         + '</span></div>';
     }).join("");
@@ -9375,36 +9389,39 @@ class Dashboard {
           e9.cands.forEach(function(cd, ix9){
             var row9=document.createElement("div"); row9.style.cssText="font-size:12px;margin-top:7px;padding:6px 8px;border-radius:5px;background:var(--vscode-editorWidget-background)";
             var when9=""; if(cd.ts){ var dt9=new Date(cd.ts); if(!isNaN(dt9.getTime())) when9=(dt9.getMonth()+1)+"/"+dt9.getDate(); }
-            var axN9=cd.axis==="outOfScope"?T("범위 밖","out of scope"):cd.axis==="supportedEnv"?T("지원 환경","supported environment"):cd.axis==="alwaysBlocker"?T("항상 막을 것","always a defect"):"";
-            var coreOnly9=cd.kind==="user-constraint" && (cd.axis==="outOfScope"||cd.axis==="supportedEnv"); // [묶음 2-나-2] 본문에만 있는 칸 — 승인 버튼 하나(본문)
+            var axN9=cd.axis?seatName(cd.axis):""; // [RULEBOOK-SEATS 3-6] 공용 이름표
+            var coreOnly9=(cd.kind==="user-constraint" && (cd.axis==="outOfScope"||cd.axis==="supportedEnv"||cd.axis==="judgingMethod")) || cd.kind==="reseat"; // [RULEBOOK-SEATS] 판정 방법 칸·칸 옮김도 본문 전용 // [묶음 2-나-2] 본문에만 있는 칸 — 승인 버튼 하나(본문)
             var kl9=cd.kind==="user-constraint"?(cd.origin==="classifier"
                 ?T((when9?when9+" ":"")+"대화에서 하신 말을 분류 담당이 골랐어요"+(axN9?" — 수칙서 '"+axN9+"' 칸":""),"(picked by the classifier from what you said in chat"+(when9?" on "+when9:"")+(axN9?" — rulebook section: "+axN9:"")+")")
                 :cd.fromResult?T((when9?when9+" ":"")+"대화에서 하신 말을 분류 담당이 판정 경계로 고르고, 구현 담당이 판단해 올렸어요"+(axN9?" — 수칙서 '"+axN9+"' 칸":""),"(picked as a judgement boundary by the classifier from what you said"+(when9?" on "+when9:"")+", then raised by the implementer"+(axN9?" — rulebook section: "+axN9:"")+")")
                 :cd.redraftOf?T((when9?when9+" ":"")+"안 올리신 제안을 말씀대로 구현 담당이 고쳐 다시 올렸어요"+(axN9?" — 수칙서 '"+axN9+"' 칸":""),"(a proposal you declined, rewritten by the implementer as you asked"+(when9?" on "+when9:"")+(axN9?" — rulebook section: "+axN9:"")+")")
                 :cd.ruleFmt?T((when9?when9+" ":"")+"대화에서 하신 말을 근거로 구현 담당이 수칙 문안을 써서 올렸어요"+(axN9?" — 수칙서 '"+axN9+"' 칸":""),"(the implementer wrote this rule from what you said in chat"+(when9?" on "+when9:"")+(axN9?" — rulebook section: "+axN9:"")+")")
                 :T((when9?when9+" ":"")+"대화에서 직접 말씀하신 약속이에요"+(axN9?" — 수칙서 '"+axN9+"' 칸":""),"(a promise you stated in chat"+(when9?" on "+when9:"")+(axN9?" — rulebook section: "+axN9:"")+")"))
-              :cd.kind==="curator"?T("독립 정리 담당이 장부(반복 신호·미사용 수칙·결정)를 읽고 올린 제안이에요 — "+(cd.op==="remove"?"이 수칙 빼기":cd.op==="oos-add"?"제외 칸에 한 줄 추가":"서고에 한 줄 추가"),"proposed by the independent curator from the ledgers — "+(cd.op==="remove"?"remove this rule":cd.op==="oos-add"?"add an out-of-scope line":"add an archive rule"))
+              :cd.kind==="reseat"?T("칸 다시 보기 담당(정리 담당 계열)이 수칙서를 다시 보고 올린 제안이에요 — '"+seatName(cd.fromAxis)+"' "+(Number(cd.index)>=0?(Number(cd.index)+1)+"번 ":"")+"줄을 '"+seatName(cd.toAxis)+"' 칸으로 옮기기","proposed by the seat reviewer (curator family) after reviewing the rulebook — move "+seatName(cd.fromAxis)+(Number(cd.index)>=0?" #"+(Number(cd.index)+1):"")+" to "+seatName(cd.toAxis))
+              :cd.kind==="curator"?T("독립 정리 담당이 장부(반복 신호·미사용 수칙·결정)를 읽고 올린 제안이에요 — "+(cd.op==="remove"?"이 수칙 빼기":cd.op==="oos-add"?"'"+seatName("outOfScope")+"' 칸에 한 줄 추가":"서고에 한 줄 추가"),"proposed by the independent curator from the ledgers — "+(cd.op==="remove"?"remove this rule":cd.op==="oos-add"?"add an out-of-scope line":"add an archive rule"))
               :cd.kind==="rule-manual"?T("구현 담당이 마감 판단에서 '프로젝트를 관통하는 지침'으로 골라 올렸어요","proposed by the implementer at campaign closing as a project-spanning principle")
               :cd.kind==="user-direct"?T("예전 직접 입력 기능으로 올라온 수칙이에요(승인하거나 안 올림)","a rule from the former direct-input feature (approve or drop it)")
               :T((when9?when9+" 검증에서 ":"검증에서 ")+"잡혀 이미 고친 실수예요","caught"+(when9?" in the "+when9+" verification":" in a verification")+" and already fixed");
             var undecided9=!cd.status||cd.status==="proposed";
             var sit9=document.createElement("div"); sit9.textContent=(undecided9?"":"["+(cd.status==="adopted"?T("승인 대기 — 위 카드에서 승인하거나 취소하세요","awaiting approval — approve or cancel in the card above"):cd.status)+"] ")+kl9; row9.appendChild(sit9);
+            if(cd.kind==="user-constraint" && cd.reseat && cd.reseat.to){ var rsl9=document.createElement("div"); rsl9.style.cssText="font-size:12px;margin-top:2px;padding:2px 6px;border-left:3px solid var(--vscode-editorWarning-foreground,#d4a017)"; rsl9.setAttribute("data-reseat","1"); rsl9.textContent=T("칸 다시 보기 담당이 칸을 다시 봤어요: "+seatName(cd.reseat.from)+" → "+seatName(cd.reseat.to)+(cd.reseat.why?" · 이유: "+cd.reseat.why:""),"the seat reviewer re-checked the section: "+seatName(cd.reseat.from)+" → "+seatName(cd.reseat.to)+(cd.reseat.why?" · reason: "+cd.reseat.why:"")); row9.appendChild(rsl9); } // [RULEBOOK-SEATS 3-7] 칸 고침 표시
             if(cd.emph && cd.emph.n){ var em9=document.createElement("div"); em9.className="muted"; em9.style.cssText="font-size:12px;margin-top:2px"; var emD9=""; if(cd.emph.last){ var eD9=new Date(cd.emph.last); if(!isNaN(eD9.getTime())) emD9=(eD9.getMonth()+1)+"/"+eD9.getDate(); } em9.textContent=T("다시 강조됨 "+cd.emph.n+"회"+(emD9?"(최근 "+emD9+")":""),"re-emphasised "+cd.emph.n+"×"+(emD9?" (latest "+emD9+")":"")); em9.setAttribute("data-emph","1"); row9.appendChild(em9); } // [⑥ 묶음 3(C)]
             if(undecided9 && !viewOnly9){ var ck9=document.createElement("input"); ck9.type="checkbox"; ck9.setAttribute("data-cand-ck", cd.id); ck9.checked=wbAdds.has(cd.id); ck9.style.cssText="margin-right:6px;vertical-align:middle"; ck9.title=T("한꺼번에 올리거나 안 올릴 제안 고르기","select for approving/declining together"); ck9.onchange=function(){ if(ck9.checked) wbAdds.add(cd.id); else wbAdds.delete(cd.id); candBatchRefresh9(); }; sit9.insertBefore(ck9, sit9.firstChild); } // [묶음 2-가] 고르기 칸(선택 기억=wbAdds — 작업공간·세대가 바뀌면 비움)
-            if(cd.title){ var org9=document.createElement("div"); org9.className="muted"; org9.style.cssText="font-size:12px;margin-top:2px"; org9.textContent=T("문안: ","text: ")+cd.title; org9.title=cd.title; if(cd.ruleFmt) org9.setAttribute("data-rule-text","1"); row9.appendChild(org9); }
+            if(cd.title){ var org9=document.createElement("div"); org9.className="muted"; org9.style.cssText="font-size:12px;margin-top:2px"; org9.textContent=(cd.kind==="reseat"?T("문안(그대로): ","text (unchanged): "):T("문안: ","text: "))+cd.title; org9.title=cd.title; if(cd.ruleFmt) org9.setAttribute("data-rule-text","1"); row9.appendChild(org9); }
             else if(cd.ruleBroken){ var rb9=document.createElement("div"); rb9.className="muted"; rb9.style.cssText="font-size:12px;margin-top:2px"; rb9.textContent=T("문안: (수칙 문안 칸이 비었거나 형식이 맞지 않아 승인할 수 없어요)","text: (the rule text field is empty or malformed — cannot be approved)"); row9.appendChild(rb9); }
             if(cd.needsRewrite){ var nr9=document.createElement("div"); nr9.className="muted"; nr9.style.cssText="font-size:12px;margin-top:2px"; nr9.setAttribute("data-needs-rewrite","1"); nr9.textContent=T("이 제안은 하신 말 원문 그대로라(쉬운 말로 다시 쓴 수칙 문안이 없음) 이대로는 올릴 수 없어요. 수칙으로 남길 만하면 '안 올림'을 누른 뒤 대화에서 다시 써 달라고 해 주세요 — 구현 담당이 누가·언제 지킬지 분명한 문장으로 고쳐 새 제안으로 올리고, 그 문안에 승인하시면 됩니다. 필요 없으면 '안 올림'만 누르세요.","This proposal is your words as-is (no rule text rewritten in plain words), so it cannot be approved like this. If it is worth keeping, press 'Not this one' and ask in chat to rewrite it — the implementer will rephrase it into a clear rule and propose it again for you to approve. If not needed, just press 'Not this one'."); row9.appendChild(nr9); } // [PERF-UI-RULES-FIXES §3 · D-2] 옛 형식=원문 그대로 승인 막기(초안 함수도 거부)
             if(cd.ruleFmt && cd.quote){ var qb9=document.createElement("div"); qb9.className="muted"; qb9.style.cssText="font-size:12px;margin-top:2px"; qb9.textContent=T("근거: 하신 말 '","basis: your words '")+cd.quote+"'"; qb9.setAttribute("data-rule-basis","1"); row9.appendChild(qb9); } // [④ 묶음 6(H)] 문안 → 근거(하신 말 원문) → 판정 영향 순
             if(cd.ruleFmt && cd.bounds){ var bd9=document.createElement("div"); bd9.className="muted"; bd9.style.cssText="font-size:12px;margin-top:2px"; bd9.textContent=T("판정에 미치는 영향: ","effect on judging: ")+cd.bounds; bd9.setAttribute("data-rule-bounds","1"); row9.appendChild(bd9); }
-            if(cd.why){ var why9=document.createElement("div"); why9.className="muted"; why9.style.cssText="font-size:12px;margin-top:2px"; why9.textContent=T("왜: ","why: ")+cd.why; row9.appendChild(why9); } // why 표면 — textContent(작문·마크업 없음)
-            if(coreOnly9 && !cd.needsRewrite){ var to9=document.createElement("div"); to9.className="muted"; to9.style.cssText="font-size:12px;margin-top:2px"; to9.textContent=T("어디로: 수칙서 본문 '"+axN9+"' 칸 — 검증 담당이 모든 검증에서 이 기준으로 판정해요(이 칸은 본문에만 있어요)","goes to: main rulebook, '"+axN9+"' section — the verifier judges every verification by it (this section exists only in the main rulebook)"); row9.appendChild(to9); } // [§3-4] 전달처 표시
-            else if(cd.kind==="user-constraint" && !cd.needsRewrite && (cd.origin==="classifier"||cd.fromResult) && cd.axis==="alwaysBlocker"){ var tb9=document.createElement("div"); tb9.className="muted"; tb9.style.cssText="font-size:12px;margin-top:2px"; tb9.textContent=e9.gen0?T("어디로: 수칙서 '항상 막을 것' 칸 — '관련될 때'와 '항상' 중 고르신 쪽으로 들어가 검증 담당이 판정에 써요","goes to: the rulebook 'always a defect' section — into whichever you pick ('when relevant' or 'always'); the verifier judges by it"):T("어디로: 수칙서 '관련될 때' 목록('항상 막을 것' 칸) — 하는 작업과 관련 있을 때 검증 담당이 판정에 써요","goes to: the rulebook 'when relevant' list ('always a defect' section) — the verifier judges by it when the task relates"); row9.appendChild(tb9); } // [검증 1회차 보완] 분류 후보 '항상 막을 것' 칸 전달처
+            if(cd.why){ var why9=document.createElement("div"); why9.className="muted"; why9.style.cssText="font-size:12px;margin-top:2px"; why9.textContent=(cd.kind==="reseat"?T("이유: ","reason: "):T("왜: ","why: "))+cd.why; row9.appendChild(why9); } // why 표면 — textContent(작문·마크업 없음)
+            if(cd.kind==="reseat"){ [[T("지금 칸: ","current section: "),cd.fromAxis],[T("옮기면: ","after the move: "),cd.toAxis]].forEach(function(p9){ var sx9=document.createElement("div"); sx9.className="muted"; sx9.style.cssText="font-size:12px;margin-top:2px"; sx9.setAttribute("data-reseat-seat",p9[1]); sx9.textContent=p9[0]+seatName(p9[1])+(seatEffect(p9[1])?" — "+seatEffect(p9[1]):""); row9.appendChild(sx9); }); } // [RULEBOOK-SEATS 3-7] 칸 옮김 — 두 칸의 효과
+            else if(coreOnly9 && !cd.needsRewrite){ var to9=document.createElement("div"); to9.className="muted"; to9.style.cssText="font-size:12px;margin-top:2px"; to9.setAttribute("data-seat-effect",cd.axis); to9.textContent=T("어디로: 수칙서 본문 '"+axN9+"' 칸","goes to: main rulebook, '"+axN9+"' section")+(seatEffect(cd.axis)?" — "+seatEffect(cd.axis):""); row9.appendChild(to9); } // [RULEBOOK-SEATS 3-6] 칸이 늘 갖는 효과 한 줄(후보별 영향 줄은 위에 그대로) // [§3-4] 전달처 표시
+            else if(cd.kind==="user-constraint" && !cd.needsRewrite && cd.axis==="alwaysBlocker"){ /* [RULEBOOK-SEATS 검증 지적 f-0e7b148f] 출처 무관 — 칸 효과 한 줄은 그 칸의 성질 */ var tb9=document.createElement("div"); tb9.className="muted"; tb9.style.cssText="font-size:12px;margin-top:2px"; tb9.textContent=(e9.gen0?T("어디로: 수칙서 '"+seatName("alwaysBlocker")+"' 칸 — '관련될 때'와 '항상' 중 고르신 쪽으로 들어가 검증 담당이 판정에 써요","goes to: the rulebook '"+seatName("alwaysBlocker")+"' section — into whichever you pick ('when relevant' or 'always'); the verifier judges by it"):T("어디로: 수칙서 '관련될 때' 목록('"+seatName("alwaysBlocker")+"' 칸) — 하는 작업과 관련 있을 때 검증 담당이 판정에 써요","goes to: the rulebook 'when relevant' list ('"+seatName("alwaysBlocker")+"' section) — the verifier judges by it when the task relates"))+(seatEffect("alwaysBlocker")?" — "+seatEffect("alwaysBlocker"):""); tb9.setAttribute("data-seat-effect","alwaysBlocker"); row9.appendChild(tb9); } // [검증 1회차 보완] 분류 후보 '항상 막을 것' 칸 전달처
             if(cd.kind==="curator" && cd.explain){ // [CURATION v3 §3 C] 사용자 표현 4요소(있었던 일·올리면·안 올리면·권장) — textContent
               [[T("있었던 일: ","what happened: "),cd.explain.happened],[T("올리면: ","if adopted: "),cd.explain.ifAdopted],[T("안 올리면: ","if not: "),cd.explain.ifNot],[T("권장: ","recommendation: "),cd.explain.recommend]].forEach(function(pr9){ if(!pr9[1]) return; var ex9=document.createElement("div"); ex9.className="muted"; ex9.style.cssText="font-size:12px;margin-top:1px"; ex9.textContent=pr9[0]+pr9[1]; row9.appendChild(ex9); });
             }
             if(undecided9 && !viewOnly9){
               if(cd.ruleBroken){ /* [④] 문안 칸 이상=승인 없음 */ } else if(cd.needsRewrite){ /* [§3 · D-2] 옛 형식=승인 없음(이유 줄은 위) — 안 올림만 */ } else if(coreOnly9){ // [묶음 2-나-2] 지원 환경·범위 밖 칸=본문 고정 — '관련될 때' 버튼 없음(목적지는 승인 창에도 그대로 보임)
-                var apC9=document.createElement("button"); apC9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px;font-weight:600"; apC9.textContent=T("승인 — 수칙서 본문(항상)","Approve — main rulebook (always)");
+                var apC9=document.createElement("button"); apC9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px;font-weight:600"; apC9.textContent=cd.kind==="reseat"?T("승인 — 칸 옮기기","Approve — move section"):T("승인 — 수칙서 본문(항상)","Approve — main rulebook (always)");
                 apC9.onclick=function(){ vscode.postMessage({type:"candMark", id: cd.id, kind: cd.kind, status: "adopted", approve: true, dest: "core", gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}); };
                 row9.appendChild(apC9);
               } else if(e9.gen0 && cd.kind!=="curator"){ // [RULE-SUPPLY 묶음 1 · D6] 첫 수칙서 단계 — 칸을 고른다(추천=관련될 때 · REJUDGE P5). 정리 제안은 작업 종류가 칸을 정함
@@ -9489,7 +9506,7 @@ class Dashboard {
           var tot9=function(k){ var a=(res9[k]||[]).length, c=(sm9&&sm9.results&&typeof sm9.results[k]==="number")?sm9.results[k]:a; return c<a?a:c; }; // [검증 1회차 보완] 전체 건수=요약 집계(목록은 최근 상한까지만)
           var shownLab=function(k){ var a=(res9[k]||[]).length, c=tot9(k); return c>a?T(" (최근 "+a+"건 표시)"," (latest "+a+" shown)"):""; };
           var rsl=document.createElement("div"); rsl.className="muted"; rsl.style.cssText="font-size:12px;margin-top:4px"; rsl.textContent=T("분류 결과: 판정 경계 "+tot9("boundary")+"건(구현 담당 판단 재료) · 다시 강조 "+tot9("emphasis")+"건 · 일하는 방식 "+tot9("style")+"건","Results: judgement boundaries "+tot9("boundary")+" (for the implementer to decide) · re-emphasis "+tot9("emphasis")+" · working style "+tot9("style")); uc.appendChild(rsl);
-          var axL=function(a){ return a==="supportedEnv"?T("지원 환경","supported environment"):a==="alwaysBlocker"?T("항상 막을 것","always block"):a==="outOfScope"?T("범위 밖","out of scope"):String(a||""); };
+          var axL=function(a){ return a?seatName(a):""; }; // [RULEBOOK-SEATS 3-6] 공용 이름표
           var addList=function(title, arr, render){ if(!arr||!arr.length) return; var dd=document.createElement("details"); dd.style.cssText="margin-top:6px;font-size:12px"; var su=document.createElement("summary"); su.style.cssText="cursor:pointer"; su.textContent=title; dd.appendChild(su); arr.forEach(function(x){ var r=document.createElement("div"); r.style.cssText="margin-top:5px;padding:5px 8px;border-radius:5px;background:var(--vscode-editorWidget-background)"; render(r,x); dd.appendChild(r); }); uc.appendChild(dd); };
           var line=function(r,cls,txt){ var e=document.createElement("div"); if(cls) e.className=cls; e.style.cssText="font-size:12px;margin-top:2px;white-space:pre-wrap"; e.textContent=txt; r.appendChild(e); };
           var bs9=(sm9&&sm9.boundaryStatus)||null; // [⑤ 2단계] 판정 경계 결과의 구현 담당 판단 상태

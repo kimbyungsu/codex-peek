@@ -35,7 +35,8 @@ const el = (tag, cls, text) => { const e = mkEl(tag); if (cls) e.className = cls
 // ── ①②④ 수칙 줄·개요 칸·고급설정 줄 — rfWhen ~ renderRulesFlow 조각 실행 ──
 const rfSrc = between(OUT, "function rfWhen(ts){", "function decideActs(d){");
 function rfApi($) {
-  return new Function("T", "$", "document", "el", rfSrc + "\nreturn { renderRulesMap, renderRulesFlow, rfCuratorWhen, rfHelpers, rfMarks, rfArmCo, rfArmModel };")(T, $, document, el);
+  // [RULEBOOK-SEATS 3-6] 칸 이름표 함수(seatName·seatEffect)=실제 화면 스크립트 범위의 함수 — 산출물에서 꺼내고 정본 표를 붙인다(tests/_rf-prelude.js 와 같은 방식)
+  return new Function("T", "$", "document", "el", require("./_rf-prelude.js").seatPrelude(OUT) + rfSrc + "\nreturn { renderRulesMap, renderRulesFlow, rfCuratorWhen, rfHelpers, rfMarks, rfArmCo, rfArmModel };")(T, $, document, el);
 }
 const MAP_IDS = ["rfmClsWho", "rfmClsModel", "rfmSelWho", "rfmSelModel", "rfmImpl", "rfmImplWho", "rfmCurWho", "rfmCurSrc", "rfmCurWhen", "scUse", "dsUse"];
 const nc0 = { tickK: 10, tickCount: 2, unusedDays: 30, lastTickTs: "", th: { oosRepeat: 2, lineage: 3, selOver: 3 } };
@@ -50,7 +51,7 @@ t("2트랙·클로드-코덱스 — 분류·선별=회사 규칙+두 회사 모�
   assert.strictEqual(m.rfmCurWho.textContent, "Claude · Claude Code 기본 모델");
   assert.ok(/운용 모드\(클로드-코덱스\)를 따름 · 고를 수 없음/.test(m.rfmCurSrc.textContent), m.rfmCurSrc.textContent);
   assert.strictEqual(m.rfmImpl.className, "fnode actor claude"); assert.strictEqual(m.rfmImplWho.textContent, "Claude 구현 대화");
-  assert.ok(/검증 묶음 마감 2\/10회/.test(m.rfmCurWhen.title) && /같은 범위 밖 항목으로 지적이 2번/.test(m.rfmCurWhen.title) && /30일간/.test(m.rfmCurWhen.title), "계기 설명=브릿지 숫자 " + m.rfmCurWhen.title);
+  assert.ok(/검증 묶음 마감 2\/10회/.test(m.rfmCurWhen.title) && /같은 '결함 아님'·'판정 방법' 줄로 지적이 2번/.test(m.rfmCurWhen.title) && /30일간/.test(m.rfmCurWhen.title), "계기 설명=브릿지 숫자 " + m.rfmCurWhen.title);
   assert.ok(/2트랙 · 클로드-코덱스\)에서 지금 쓰는 곳: Codex 대화가 있을 때의 사용자 말 분류·서고 선별$/.test(m.scUse.textContent) && /지금 쓰는 곳: 없음/.test(m.dsUse.textContent), m.scUse.textContent);
 });
 
@@ -169,8 +170,11 @@ function openGuide(rfOut) {
   const req = () => ({ rulesFlowFor: () => { if (rfOut instanceof Error) throw rfOut; return rfOut; } });
   // [UI 개편 묶음 7] 안내는 대시보드에서 고른 테마로 감싼다(src/ui-pages.ts) — 빌드된 모듈 그대로 넘기고 화면 설정은 기본값
   const UP = require(path.join(ROOT, "out", "ui-pages.js")), UT = require(path.join(ROOT, "out", "ui-theme.js"));
-  new Function("vscode", "tE", "loadLangExt", "require", "path", "BRIDGE_DIR", "dashboardWorkspace", "readScoutCodexPrefsExt", "readDeepseekView", "ui_pages_1", "ui_theme_1", "loadUiPrefs", guideSrc + "\nopenRulesFlowGuide();")(
-    vscode, (ko) => ko, () => "ko", req, path, "/tmp/bridge", () => "D:/w", () => ({ model: "gpt<x>", reasoning: "high" }), () => ({ hasKey: false, masked: "", model: "deepseek-v4-flash" }), UP, UT, () => UT.DEFAULT_UI_PREFS);
+  // [RULEBOOK-SEATS 3-6] 계기 안내의 칸 이름=공용 이름표(확장의 seatTableForWebview — 정본 contract-lib 표를 그대로 넘긴다)
+  const CLs = require(path.join(ROOT, "bridge", "contract-lib.js"));
+  const seatTable = () => ({ axes: CLs.ENVELOPE_AXES.slice(), prefix: Object.assign({}, CLs.ENVELOPE_ID_PREFIX), ko: { names: CLs.RULEBOOK_SEAT_NAMES.ko, effects: CLs.RULEBOOK_SEAT_EFFECTS.ko }, en: { names: CLs.RULEBOOK_SEAT_NAMES.en, effects: CLs.RULEBOOK_SEAT_EFFECTS.en } });
+  new Function("vscode", "tE", "loadLangExt", "require", "path", "BRIDGE_DIR", "dashboardWorkspace", "readScoutCodexPrefsExt", "readDeepseekView", "ui_pages_1", "ui_theme_1", "loadUiPrefs", "seatTableForWebview", guideSrc + "\nopenRulesFlowGuide();")(
+    vscode, (ko) => ko, () => "ko", req, path, "/tmp/bridge", () => "D:/w", () => ({ model: "gpt<x>", reasoning: "high" }), () => ({ hasKey: false, masked: "", model: "deepseek-v4-flash" }), UP, UT, () => UT.DEFAULT_UI_PREFS, seatTable);
   return { html: panel.webview.html, opts };
 }
 t("안내 새탭 — 지금 이 프로젝트(2트랙·코덱스-코덱스·정리 담당 Codex·운용 모드를 따름) · 계기 숫자=브릿지 자료 · 모델명 이스케이프 · 스크립트 없음", () => {

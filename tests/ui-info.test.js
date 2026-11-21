@@ -51,6 +51,10 @@
 //   한 짝뿐 · 제자리 교체). 같이 정찰 효과 상자 제목·카드 다섯·정직 고지 마크업 7짝과 카드 숫자 그리기의 새 글자 29개를 넣음(분모가 0일 때 까닭 다섯 포함 · 마크업 334→341 · 1,790→1,819).
 // - 2026-11-17 지도 준비 시작 주체(AUTO-LIVENESS §8-0 C-5 · 묶음 A 목업 '하네스가 지도 준비를 깨웠어요(시각)'): 자동 보강 기다림 설명 줄의
 //   '지도 준비가 돌고 있어요(시각 시작)' 의 닫는 괄호를 시작 주체 뒤로 옮김(' 시작)' → ' 시작' 한 짝 제자리 교체) · 누가 깨웠는지 문구 8개를 넣음(1,819→1,827).
+// - 2026-11-21 수칙서 칸 구조(docs/RULEBOOK-SEATS-2026-11-21.md 3-6·3-7 · 목업 https://claude.ai/artifact/MPsk52UevJ1RrDwMVwWxFZ · 사용자 지적 '범위 밖·지원 환경 뜻을 알 수 없다'):
+//   칸 이름을 공용 이름표(contract-lib RULEBOOK_SEAT_NAMES — 웹뷰 seatName)로 바꿔 옛 칸 이름 문구 14짝이 사라짐('범위 밖'·'지원 환경'·'항상 막을 것' 이름 짝 ·
+//   수칙 흐름 '항 (전제·금지·제외' · 계기 '같은 범위 밖 항목으로 지적이' · 통계 칩 '범위 밖이라 메모로 낮춤' · 정리 제안 '제외 칸에 한 줄 추가' · 후보 카드 '어디로' 세 줄) —
+//   사라진 것은 이 14짝뿐임을 이 시험이 확인. 같이 칸 옮김 카드·칸 고침 줄·이름표를 쓰는 새 '어디로' 줄의 새 글자를 붙임 — 칸 다시 보기 담당(정리 담당 계열) 이름·계기 안내의 이름표 조각 포함(1,827→1,833 · 마크업 341 그대로).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -111,7 +115,7 @@ console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
   ok(markupAll.length === 341, `마크업 목록은 341개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1827, `화면 코드 목록은 1827개(지금 ${fixed.code.texts.length})`);
+  ok(fixed.code.texts.length === 1833, `화면 코드 목록은 1833개(지금 ${fixed.code.texts.length})`);
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "여섯 화면 모두 목록에 있음(정찰 탭 포함)");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;

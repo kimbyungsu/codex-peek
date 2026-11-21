@@ -175,7 +175,7 @@ console.log("[7.5] 하네스 표현 계층 — 축 해설·쉬운 예시 슬롯(
   ok(r75.dataEx.supportedEnv[0].includes("EXAMPLE-ONLY-UNIQUE-9271") && inj75.st === "ok" && !inj75.text.includes("EXAMPLE-ONLY-UNIQUE-9271") && !inj75.text.includes("EXAMPLE-ONLY-UNIQUE-9272") && !inj75.text.includes("↳"), "예시가 '실재하는' 입력에서도 검증자 주입에 안 실림(판정 경계=본문만 — 1차 [보완]: 회귀 검출력 있는 반례로 교체)");
   mk(base());
   const ext75 = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
-  ok(ext75.includes("① 지원 환경 —") && ext75.includes("② 절대 안 되는 일 —") && ext75.includes("③ 신경 안 씀 —") && ext75.includes("① Supported use"), "모달=축별 하네스 고정 해설 ko/en(파일 작성 품질과 무관한 이해 보조 — 프로젝트 공통)");
+  ok(ext75.includes("function seatTableForWebview()") && ext75.includes('lines9.push(nums9[k9] + " " + (tb9.names[ax] || ax) + (tb9.effects[ax] ? " — " + tb9.effects[ax] : ""));') && ext75.includes("BL.RULEBOOK_SEAT_NAMES && BL.RULEBOOK_SEAT_EFFECTS"), "모달=칸별 고정 해설 ko/en — 공용 이름표(contract-lib RULEBOOK_SEAT_NAMES/EFFECTS) 한 곳에서(프로젝트 공통 · RULEBOOK-SEATS 3-6)");
   ok(ext75.includes('"      ↳ " + (en9 ? "e.g." : "예:")'), "항목별 쉬운 예시를 승인 화면에 병기(<axis>Ex 슬롯)");
   ok((ext75.match(/function envelopeDetailText/g) || []).length === 1 && (ext75.match(/envelopeDetailText\(evv/g) || []).length >= 2, "승인·열람 모달=공용 본문 생성기 1개 공유(두 화면이 다른 내용을 보여주는 분기 금지)");
   ok(ext75.includes('m?.type === "envelopeShow"') && ext75.includes("열람 전용") && ext75.includes("read-only"), "열람 전용 모달 — 승인 후에도 세부내용 재확인 창구(2026-07-22 사용자 지적) ko/en");

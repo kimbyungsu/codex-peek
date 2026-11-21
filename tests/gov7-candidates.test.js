@@ -84,7 +84,7 @@ console.log("[4] CLI — list·mark 실행(설치본 동형 소스 직접 호출
   const src = fs.readFileSync(path.join(ROOT, "bridge", "codex-bridge.js"), "utf8");
   ok(src.includes('case "envelope-candidate":') && src.includes("function cmdEnvelopeCandidate(rest)"), "CLI 스위치·명령 함수 존재");
   ok(src.includes('ENVELOPE_CANDIDATE_STATUSES.includes(status)') && src.includes("/^[0-9a-f]{16}$/.test(id)"), "mark 인자 strict(16hex id·닫힌 status 열거)");
-  ok(src.includes('CLd.draftEnvelopeRevision(ws, repo, { addCandidateIds: [id], removeItems: [], approvedHash: gen, target: "archive" })') && !/const r = draftEnvelopeCandidate\(ws, repo, id, gen\)/.test(src), "[재편 B] CLI draft=서고행 revision(코어 전용 draftEnvelopeCandidate 경로 폐기 — 승인 항목은 관련 시 적용 층으로만)");
+  ok(src.includes('CLd.draftEnvelopeRevision(ws, repo, { addCandidateIds: [id], removeItems: [], approvedHash: gen, target: destD9 === "core" ? "core" : "archive" })') && src.includes("CLd.candidateSingleDest({ kind: cD9.kind") && !/const r = draftEnvelopeCandidate\(ws, repo, id, gen\)/.test(src), "[재편 B] CLI draft=revision(코어 전용 draftEnvelopeCandidate 경로 폐기) · 목적지=대시보드와 같은 candidateSingleDest(기본=서고 · 본문 전용 칸=본문 — RULEBOOK-SEATS)");
 }
 
 console.log("[4b] [재편 B §3-1b] mark 실행 반례 — 합성(장부 밖) id의 adopted|declined 기록 거부");
@@ -380,8 +380,8 @@ console.log("[12] 배선 — 대시보드 후보 카드·기록 버튼(기록 �
   }
   // 2026-08-22(2) 승인 지문 언어 공유: 직접 승인 도장=양 슬롯·대시보드 자기치유(반대 슬롯 지문=현행 파일 sha 일치 시 표기 정렬)
   // [부품 C 2026-08-23] draftable kinds 공통 표면 — 채택 분기·올림 토글·kind 문구·why 보조줄·mark 가드·소진 안내
-  ok(ext.includes('(m.kind === "resolved-blocker" || m.kind === "user-constraint" || m.kind === "rule-manual" || m.kind === "user-direct" || m.kind === "curator") && m.status === "adopted"'), "candMark 채택=draftable kinds 공통(초안 생성 결속 — rule-manual·user-direct·curator 편입)");
-  ok(ext.includes("대화에서 직접 말씀하신 약속이에요") && ext.includes('T("왜: ","why: ")+cd.why'), "UI: user-constraint 문구+왜 보조줄(textContent — 재편 B 어휘)");
+  ok(ext.includes('(m.kind === "resolved-blocker" || m.kind === "user-constraint" || m.kind === "rule-manual" || m.kind === "user-direct" || m.kind === "curator" || m.kind === "reseat") && m.status === "adopted"'), "candMark 채택=draftable kinds 공통(초안 생성 결속 — rule-manual·user-direct·curator·reseat 편입)");
+  ok(ext.includes("대화에서 직접 말씀하신 약속이에요") && ext.includes('(cd.kind==="reseat"?T("이유: ","reason: "):T("왜: ","why: "))+cd.why'), "UI: user-constraint 문구+왜 보조줄(textContent — 재편 B 어휘)");
   const cb7 = fs.readFileSync(path.join(ROOT, "bridge", "codex-bridge.js"), "utf8");
   ok(cb7.includes("ENVELOPE_DRAFTABLE_KINDS.includes(k5)"), "계산기 ⑤ 합류 allowlist=draftable kinds 단일 정본");
   ok(cb7.includes("envelopeMarkGuard(ws, id, status)") && cb7.includes("envelope-candidate draft"), "mark 우회 가드 배선+draft 안내(§3-3b)");
@@ -407,7 +407,7 @@ console.log("[12] 배선 — 대시보드 후보 카드·기록 버튼(기록 �
   ok(!ext.includes('type:"ruleAdd"') && !ext.includes('m?.type === "ruleAdd"') && !ext.includes('data-rule-add') && !ext.includes("CLA0.directRuleCandidate("), "입력칸·ruleAdd 핸들러 소멸(수동 입력칸이 자동 체계에 섞이는 혼란 제거)");
   ok(!ext.includes("이번 캠페인 심사: 인정") && !ext.includes('T("기계 강등","demoted")'), "'강등' 기계 용어 비노출(수칙 카드 통계 줄 제거·통계 칩은 '범위 밖이라 메모로 낮춤')");
   ok(!ext.includes('tag.textContent=(r.tag==="always"') && !ext.includes("새 수칙을 넣고 싶으면 대화에서 말씀해 주세요"), "행 태그(항상/관련·축)·채팅 유도 안내 소멸(사용자에겐 수칙과 넣기·빼기만)");
-  ok(ext.includes('m.kind === "user-direct" || m.kind === "curator") && m.status === "adopted"') && ext.includes('cd.kind==="user-direct"?T(') && ext.includes('cd.kind==="curator"?T('), "user-direct·curator kind가 채택 분기·제안 문구에 편입");
+  ok(ext.includes('m.kind === "user-direct" || m.kind === "curator" || m.kind === "reseat") && m.status === "adopted"') && ext.includes('cd.kind==="user-direct"?T(') && ext.includes('cd.kind==="curator"?T('), "user-direct·curator kind가 채택 분기·제안 문구에 편입");
   ok(ext.includes("...({ rules: rules9 })") && ext.includes("if(e9.rules && e9.proposal===undefined){") && ext.includes("대화에서 하신 약속을 시스템이 포착한 것과"), "수칙 0개에도 rules 필드·목록 틀 유지+제안함 안내=포착·상신 두 경로(2026-08-29 입력칸 제거 반영)");
   // [실보고 2026-08-28] 접힘 상태 기억(재렌더가 2초 만에 접던 결함)·승인 대기 라벨·legacy 문구 정직화
   ok(ext.includes("rl9.open=rulesOpenWeb; rl9.addEventListener(\"toggle\"") && ext.includes("sg9.open=signalsOpenWeb; sg9.addEventListener(\"toggle\""), "수칙 목록·참고 신호 접힘 상태를 재렌더 너머로 기억");
@@ -416,7 +416,7 @@ console.log("[12] 배선 — 대시보드 후보 카드·기록 버튼(기록 �
   ok(!ext.includes('T("빼기 표시"') && !ext.includes('T("올림 표시"') && !ext.includes("현행 수칙서 항목 — 빼거나"), "구 작업대 어휘 정상 흐름 소멸(빼기 표시·올림 표시·현행 수칙서 항목)");
   ok(ext.includes('T("반복 신호 "+e9.signals.length+"건 — 참고(처리할 일 아님)"'), "반복 신호=참고 접힘 줄(버튼 없음)");
   // [재편 B 2차 blocker②③] 정상 흐름 어휘 잔존 0·ride=영수증 실측치만
-  ok(!ext.includes("검증 판정 경계로 주입돼요") && ext.includes("승인 1번으로 적용돼요") && ext.includes("항상 적용되는 수칙 ${n9[0] + n9[1] + n9[2]}개") && ext.includes("수칙은 검증마다 자동으로 적용돼요 · 사용자는 목록 변경만 승인해요"), "활성 카드·제안 안내 어휘=수칙·승인(검증 경계·재승인·도장 소멸)+자동/수동 경계 명시(2026-08-29)");
+  ok(!ext.includes("검증 판정 경계로 주입돼요") && ext.includes("승인 1번으로 적용돼요") && ext.includes("항상 적용되는 수칙 ${n9[0] + n9[1] + n9[2] + n9[3]}개") && ext.includes("수칙은 검증마다 자동으로 적용돼요 · 사용자는 목록 변경만 승인해요"), "활성 카드·제안 안내 어휘=수칙·승인(검증 경계·재승인·도장 소멸)+자동/수동 경계 명시(2026-08-29)");
   ok(ext.includes("관련 수칙 ${r.selectedIds.length}개가 함께 실렸어요(영수증 실측)") && !ext.includes("그때 관련분 ${r.selectedIds.length}"), "ride=영수증 실측치만(현재 코어 개수 혼합 금지)");
   ok(ext.includes("String(prA.draftId || prA.newHash)") && ext.includes("String(prD0.draftId || prD0.newHash || \"\")"), "취소·폐기 결속 토큰=draftId(legacy=newHash)");
   ok(/approve === true.*runProposalApprove|runProposalApprove\(scoutTargetFor\(wsM\)\.repo, m\.lang, true\)/.test(ext) && ext.includes("runProposalApprove(repoR9, m.lang, true)"), "1클릭 체인=승인·빼기 모두 같은 도장 모달 공유(취소=복원형 폐기)");

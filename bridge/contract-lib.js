@@ -4499,9 +4499,25 @@ const UC_KEEP_FIELDS = ["origin", "axis", "recommend", "scope", "via", "quoteSou
 function effectiveSubmittedRow(rows, candidateId) { let last = null; for (const r of rows || []) if (r && r.candidateId === candidateId && r.submitted === true) last = r; return last; }
 function effectiveCandidateAxis(rows, candidateId) {
   const sub = effectiveSubmittedRow(rows, candidateId);
+  const rs9 = effectiveCandidateReseat(rows, candidateId, sub); // [RULEBOOK-SEATS 3-7] 상신 행 뒤 칸 고침 행=칸 권위(문안·출처는 상신 행 그대로)
+  if (rs9) return rs9.to;
   if (sub) return typeof sub.axis === "string" ? sub.axis : "";
   for (const r of rows || []) if (r && r.candidateId === candidateId && typeof r.axis === "string") return r.axis;
   return "";
+}
+// [RULEBOOK-SEATS 3-7] 칸 고침 행 — 장부에서 유효 상신 행(없으면 처음) 뒤에 덧붙은 마지막 reseat 행({from,to,why,at,runId}). 고침 뒤 재상신=새 상신 행이 기준(장부 순서).
+function effectiveCandidateReseat(rows, candidateId, subIn) {
+  const list = rows || [];
+  const sub = subIn === undefined ? effectiveSubmittedRow(list, candidateId) : subIn;
+  const start = sub ? list.lastIndexOf(sub) : -1;
+  let out = null;
+  for (let i = start + 1; i < list.length; i++) {
+    const r = list[i];
+    if (!r || r.candidateId !== candidateId || !r.reseat || typeof r.reseat !== "object") continue;
+    if (typeof r.reseat.to !== "string" || !ENVELOPE_AXES.includes(r.reseat.to)) continue;
+    out = { from: String(r.reseat.from || ""), to: r.reseat.to, why: String(r.reseat.why || ""), at: String(r.reseat.at || r.ts || "") };
+  }
+  return out;
 }
 // [④ 묶음 6(H)] 유효 문안 칸=유효 칸과 같은 규칙 — 그 후보의 실제 상신 행 가운데 장부에 마지막으로 덧붙은 행의 {fmt, rule, bounds, redraftOf}. 자동 상태 전이 행(세대 이월·
 // 고아 복원·초안 폐기 복원)은 이 칸을 표시용으로 옮겨 싣기만 한다(권위 아님). 실제 상신 행이 없거나 그 행에 fmt 가 없으면 옛 형식(원문이 곧 문안).
@@ -5152,7 +5168,7 @@ const MEMORY_CANDIDATE_PENDING_MAX = 12; // pending 상한 = ab축 상한과 동
 // [재편 A §2-1 2026-08-27] rule-manual=구현모델 마감 판단의 명시 상신(자동 본 스캔 대체 공급).
 // resolved-blocker는 legacy 잔여(진행 중 초안·과거 처분) 호환을 위해 draftable로 유지 — 신규 생성은 없다.
 // user-direct=대시보드 입력칸에서 사용자가 직접 친 수칙(사용자 행위 자체가 권위 — 실보고 2026-08-28 "넣기가 없다").
-const ENVELOPE_DRAFTABLE_KINDS = ["resolved-blocker", "user-constraint", "rule-manual", "user-direct", "curator"]; // [CURATION v3 §3 D] curator=독립 큐레이션 제안(연산은 후보 행 필드·변환은 승인 시 draftCuratorCandidate)
+const ENVELOPE_DRAFTABLE_KINDS = ["resolved-blocker", "user-constraint", "rule-manual", "user-direct", "curator", "reseat"]; // [RULEBOOK-SEATS 3-7] 칸 옮김(분류 담당 칸 다시 보기) // [CURATION v3 §3 D] curator=독립 큐레이션 제안(연산은 후보 행 필드·변환은 승인 시 draftCuratorCandidate)
 // [부품 C §3-3b mark 우회 봉합] draftable kind의 직접 adopted 기록은 proposal 결속 없는 adopted 고아를
 // 복원 규칙 밖에서 만든다 — 거부하고 draft 경로 안내(declined·failed 기록은 종전대로 허용).
 function envelopeMarkGuard(ws, candidateId, status) {
@@ -5255,6 +5271,16 @@ function reconcileMemoryCandidatesLocked(ws, repo, approvedHash, dryRun) {
           staleRecs.push(Object.assign(keep9, { candidateId: rec.candidateId, envelopeHash: approvedHash, status: "proposed", kind: "curator", title, note: "승인 세대 이월(carry-forward — 사용자 판단 전 소실 금지)", ts: new Date().toISOString() }));
           continue;
         }
+        if (kindR === "reseat") { // [RULEBOOK-SEATS 3-7] 칸 옮김 — 문안이 수칙서에 '있는' 것이 정상(이미 등재 대조 제외) · 원래 칸에 같은 지문 줄이 남아 있을 때만 이월
+          const src9 = Object.assign({}, meta, rec);
+          const arrR9 = Array.isArray(envData[src9.fromAxis]) ? envData[src9.fromAxis] : [];
+          const still9 = arrR9.some((x) => crypto.createHash("sha1").update(normBacklogTitle(String(x)), "utf8").digest("hex") === String(src9.itemFp || ""));
+          if (!still9) { staleRecs.push({ candidateId: rec.candidateId, envelopeHash: approvedHash, status: "declined", kind: "reseat", note: "옮길 줄이 수칙서에서 바뀌었거나 빠짐 — 세대 이월 정리", ts: new Date().toISOString() }); continue; }
+          const keep9 = {};
+          for (const k of ["kind", "origin", "operation", "repoKey", "fromAxis", "index", "itemFp", "toAxis", "title", "why", "runId"]) if (src9[k] !== undefined) keep9[k] = src9[k];
+          staleRecs.push(Object.assign(keep9, { candidateId: rec.candidateId, envelopeHash: approvedHash, status: "proposed", kind: "reseat", title, note: "승인 세대 이월(carry-forward — 사용자 판단 전 소실 금지)", ts: new Date().toISOString() }));
+          continue;
+        }
         if (body9 && normSet.has(normBacklogTitle(body9))) { staleRecs.push({ candidateId: rec.candidateId, envelopeHash: approvedHash, status: "declined", kind: kindR, note: "이미 수칙서에 등재 — 세대 이월 정리", ts: new Date().toISOString() }); continue; }
         if (kindR === "rule-manual" || kindR === "user-direct") {
           // [재편 A §2-1] rule-manual·user-direct 세대 이월 — user-constraint와 동형(사용자 판단 전 소실 금지·1회 재발급).
@@ -5281,7 +5307,7 @@ function reconcileMemoryCandidatesLocked(ws, repo, approvedHash, dryRun) {
       }
       // [4f] 같은 세대 '대기 중' 중복 스윕 — 이미 코어∪서고에 있는 문안의 proposed는 자동 정리(대기열이
       // 기등재분을 계속 보여줘 사용자가 중복만 고르는 경로 차단). 원문·절단 실물 양쪽 정규화 대조(draft와 동형).
-      if (rec.status === "proposed" && body9 && !(kindR === "curator" && String(rec.operation || meta.operation || "") !== "add" && String(rec.operation || meta.operation || "") !== "oos-add")) { // [CURATION v3] 빼기 제안의 문안은 등재돼 있는 것이 정상 — 중복 스윕 제외
+      if (rec.status === "proposed" && body9 && kindR !== "reseat" && !(kindR === "curator" && String(rec.operation || meta.operation || "") !== "add" && String(rec.operation || meta.operation || "") !== "oos-add")) { // [RULEBOOK-SEATS 검증 지적 f-3ecfa6f4] 칸 옮김=원래 줄이 등재돼 있는 것이 전제(기등재 정리 제외) // [CURATION v3] 빼기 제안의 문안은 등재돼 있는 것이 정상 — 중복 스윕 제외
         const cut9 = body9.length > ENVELOPE_CHAR_MAX ? body9.slice(0, ENVELOPE_CHAR_MAX - "…[절단]".length) + "…[절단]" : body9;
         if (normSet.has(normBacklogTitle(body9)) || normSet.has(normBacklogTitle(cut9))) {
           staleRecs.push({ candidateId: rec.candidateId, envelopeHash: approvedHash, status: "declined", kind: kindR, note: "이미 등재된 문안 — 대기열 자동 정리", ...(rec.findingId ? { findingId: rec.findingId } : {}), ts: new Date().toISOString() });
@@ -5291,7 +5317,8 @@ function reconcileMemoryCandidatesLocked(ws, repo, approvedHash, dryRun) {
       if (rec.status !== "adopted") continue; // ── 같은 세대: adopted 고아 복원
       if (rec.applied) continue; // [CURATION v3 §3 D] 도장 시 종결 표식(applied)=고아 아님
       if (userDeclinedCandidate(candRows, rec.candidateId)) continue; // [묶음 2-가] 사용자 거절 후보=복원 금지(빼기 제안은 문안이 사라져 아래 등재 대조로는 종결을 알 수 없음)
-      if (body9 && normSet.has(normBacklogTitle(body9))) continue; // 도장 완료(문안 등재됨)=고아 아님 — [④ 묶음 6(H)] 새 형식은 rule 로 판정
+      if (kindR === "reseat") { const src9 = Object.assign({}, meta, rec); const to9 = Array.isArray(envData[src9.toAxis]) ? envData[src9.toAxis] : []; if (to9.some((x) => crypto.createHash("sha1").update(normBacklogTitle(String(x)), "utf8").digest("hex") === String(src9.itemFp || ""))) continue; } // [RULEBOOK-SEATS] 칸 옮김 도장 완료=새 칸에 그 줄 있음(원래 칸에 있는 동안은 고아 → 복원)
+      else if (body9 && normSet.has(normBacklogTitle(body9))) continue; // 도장 완료(문안 등재됨)=고아 아님 — [④ 묶음 6(H)] 새 형식은 rule 로 판정
       if (boundIds === null) continue; // proposal 손상=소유 판정 불가(보수 — 사용자 처리 후 다음 스캔)
       if (boundIds.has(rec.candidateId)) continue; // 진행 중 초안에 결속 — 고아 아님
       if (kindR === "resolved-blocker" && !rec.policyVersion) { staleRecs.push({ candidateId: rec.candidateId, envelopeHash: approvedHash, status: "declined", kind: "resolved-blocker", note: "공급 정책 개정(v2) — 자동 상신 폐지·필요 시 rule-propose로 재상신", ...(rec.findingId || meta.findingId ? { findingId: rec.findingId || meta.findingId } : {}), ts: new Date().toISOString() }); continue; } // [재편 B] legacy 고아는 복원(대기 재노출)이 아니라 정책 정리
@@ -5489,6 +5516,27 @@ function draftEnvelopeRevision(ws, repo, opts) {
       if (!curTgtHash9 || curTgtHash9 !== expTgt9) return { ok: false, error: "목록이 갱신됐어요 — 화면 새로고침 후 다시 시도해 주세요(대상 판 불일치)" };
     }
     const next = { ...cur };
+    // [RULEBOOK-SEATS 3-7] 칸 옮김(reseat) 후보 — 본문 전용. 원래 칸에서 문안 지문(itemFp)이 같은 줄을 찾아 빼기 목록에 더한다(번호가 밀려도 지문으로 찾음 · 없으면 거부).
+    const reseatAx9 = new Map(); // cid → toAxis
+    const reseatCarry9 = new Map(); // cid → {En?, Ex?} — 옮기는 줄의 번역·예시(빼기 때 원래 칸에서 같이 빠지므로 새 칸으로 옮겨 실어야 함 — 검증 지적 f-81a8bed9 · ab-2)
+    {
+      const { rows: rowsR9, latest: lt9 } = readEnvelopeCandidates(ws);
+      for (const cid of adds) {
+        const c90 = lt9.get(cid + "@" + approvedHash);
+        if (!c90 || c90.kind !== "reseat") continue;
+        // 칸 옮김 정보는 상태 행(채택·복원·이월)이 빠뜨려도 그 후보의 칸 옮김 행에서 찾는다(정리 제안의 작업 종류 회수와 같은 방식)
+        const c9 = c90.fromAxis ? c90 : (rowsR9.find((r) => r && r.candidateId === cid && r.kind === "reseat" && r.fromAxis) || c90);
+        if (tgt9.target !== "core") return { ok: false, error: "칸 옮김 제안은 수칙서 본문으로만 올릴 수 있어요(" + cid + ")" };
+        const fromAx = String(c9.fromAxis || ""), toAx = String(c9.toAxis || ""), fp = String(c9.itemFp || "");
+        if (!ENVELOPE_AXES.includes(fromAx) || !ENVELOPE_AXES.includes(toAx) || fromAx === toAx || !/^[0-9a-f]{40}$/.test(fp)) return { ok: false, error: "칸 옮김 제안의 형식이 올바르지 않아요(" + cid + ")" };
+        const arrR = Array.isArray(cur[fromAx]) ? cur[fromAx] : [];
+        const idxR = arrR.findIndex((x) => crypto.createHash("sha1").update(normBacklogTitle(String(x)), "utf8").digest("hex") === fp);
+        if (idxR < 0) return { ok: false, error: "옮길 줄이 그사이 바뀌었거나 빠졌어요(" + cid + ") — 화면 새로고침 후 다시 시도해 주세요" };
+        removes.push({ axis: fromAx, index: idxR, itemFp: fp });
+        reseatAx9.set(cid, toAx);
+        { const cv9 = {}; for (const sfx of ["En", "Ex"]) { const pa9 = cur[fromAx + sfx]; if (Array.isArray(pa9) && pa9.length === arrR.length && typeof pa9[idxR] === "string" && pa9[idxR].trim()) cv9[sfx] = pa9[idxR]; } reseatCarry9.set(cid, cv9); }
+      }
+    }
     // ① 빼기 — 축별 내림차순. 같은 (axis,index) 중복 지정=오류(의도 모호). 병렬 축은 '제거 전' 길이 일치 시 미러.
     const byAxis = new Map();
     for (const r of removes) {
@@ -5568,6 +5616,8 @@ function draftEnvelopeRevision(ws, repo, opts) {
       // [CURATION v3 §3 D] 추가 축=후보 axis 우선(curator oos-add → 코어 outOfScope). 그 외 kind·axis 없음=현행 ab 고정.
       // curator는 add(서고)·oos-add(코어 제외 칸)만 adds 경로 — remove는 removeItems+sourceCandidateIds, toggle은 2차.
       let axK9 = "alwaysBlocker";
+      if (cand.kind === "reseat") axK9 = reseatAx9.get(cid) || ""; // [RULEBOOK-SEATS 3-7] 칸 옮김=새 칸(위에서 원래 줄을 빼기 목록에 더함)
+      if (cand.kind === "reseat" && !axK9) return bail9("칸 옮김 제안 결속 실패(" + cid + ")");
       if (cand.kind === "curator") {
         const cm9 = candRowsAll9.find((r) => r && r.candidateId === cid && String(r.envelopeHash || "") === approvedHash && r.operation) || candRowsAll9.find((r) => r && r.candidateId === cid && r.operation) || {};
         const op9 = String(cand.operation || cm9.operation || "");
@@ -5593,8 +5643,14 @@ function draftEnvelopeRevision(ws, repo, opts) {
       tgtSet9.add(tnI); tgtSet9.add(tnO); // 이번 초안 누적분도 집합에(다건 올림 내부 중복 차단)
       const prevLen = next[axK9].length;
       next[axK9] = [...next[axK9], item];
+      const cv9 = cand.kind === "reseat" ? (reseatCarry9.get(cid) || {}) : {};
       for (const sfx of ["En", "Ex"]) {
         const k = axK9 + sfx;
+        if (cv9[sfx] !== undefined) { // [RULEBOOK-SEATS] 칸 옮김=그 줄의 번역·예시를 새 칸으로 함께(새 칸에 번역 칸이 없으면 만든다 — 기존 줄은 원문 대체·사용자 편집 필요 표시)
+          if (Array.isArray(next[k]) && next[k].length === prevLen) next[k] = [...next[k], cv9[sfx]];
+          else { next[k] = [...next[axK9].slice(0, prevLen), cv9[sfx]]; if (prevLen) dup = true; }
+          continue;
+        }
         if (Array.isArray(next[k]) && next[k].length === prevLen) { next[k] = [...next[k], item]; dup = true; }
       }
     }
@@ -5637,6 +5693,7 @@ function candidateBatchPlan(opts) {
     }
     // [RULE-SUPPLY 묶음 2-나-2] 사용자 약속 후보 중 지원 환경·범위 밖 칸=수칙서 본문(코어) 전용 — 다른 목적지 묶음에서는 빼고 따로 승인
     if (c.kind === "user-constraint" && typeof c.axis === "string" && c.axis && c.axis !== "alwaysBlocker" && dest !== "core") { excluded.push({ id, why: "axis-core-only" }); continue; }
+    if (c.kind === "reseat" && dest !== "core") { excluded.push({ id, why: "axis-core-only" }); continue; } // [RULEBOOK-SEATS 3-7]
     take.push(id);
   }
   const mode = !take.length ? "none" : !gen0 ? "archive" : dest === "core" ? "core-initial" : "empty-then-archive";
@@ -5648,6 +5705,7 @@ function candidateSingleDest(o) {
   const x = o || {};
   if (x.kind === "curator") { const op = String(x.operation || ""); return op === "oos-add" ? "core" : op === "add" ? "archive" : ""; }
   if (x.kind === "user-constraint" && typeof x.axis === "string" && x.axis && x.axis !== "alwaysBlocker") return ENVELOPE_AXES.includes(x.axis) ? "core" : "";
+  if (x.kind === "reseat") return "core"; // [RULEBOOK-SEATS 3-7] 칸 옮김=본문
   if (x.gen0 === true) return x.dest === "core" ? "core" : "archive";
   return "archive";
 }
@@ -7605,7 +7663,8 @@ module.exports.gen0OpenFindingsInfo = gen0OpenFindingsInfo;
 module.exports.readEnvelopeCandidatesState = readEnvelopeCandidatesState; // [RULE-SUPPLY 묶음 1] 판독 1회로 부재/오류 구분
 module.exports.userDeclinedCandidate = userDeclinedCandidate; // [RULE-SUPPLY 묶음 2-가] 사용자 거절=세대 무관 기억
 module.exports.candidateBatchPlan = candidateBatchPlan; // [RULE-SUPPLY 묶음 2-가] 한꺼번에 올리기 계획(순수)
-Object.assign(module.exports, { RULE_FMT, RULE_TEXT_MAX, BOUNDS_TEXT_MAX, RULE_FIELDS, ruleOneLineOk, effectiveCandidateRule, candidateBodyText, ruleCarryFields }); // [④ 묶음 6(H)] 수칙 문안 칸
+Object.assign(module.exports, { RULE_FMT, RULE_TEXT_MAX, BOUNDS_TEXT_MAX, RULE_FIELDS, ruleOneLineOk, effectiveCandidateRule, candidateBodyText, ruleCarryFields });
+Object.assign(module.exports, { effectiveCandidateReseat }); // [RULEBOOK-SEATS 3-7] // [④ 묶음 6(H)] 수칙 문안 칸
 module.exports.LOADED_IDENT = LOADED_IDENT; // [⑦ 묶음 4(E)] 읽힌 순간의 자기 파일 지문
 module.exports.candidateSingleDest = candidateSingleDest;
 module.exports.appendLeadFor = appendLeadFor; // [RULE-SUPPLY 묶음 2-나-2] 덧붙이기 장부 꼬리 보호(분류 자리 장부도 사용) // [RULE-SUPPLY 묶음 2-나-2] 단건 승인 목적지(순수)

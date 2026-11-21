@@ -1976,14 +1976,6 @@
     "verify bundles closed "
    ],
    [
-    "같은 범위 밖 항목으로 지적이 ",
-    null
-   ],
-   [
-    "번 넘겨짐",
-    "a finding passed to the same out-of-scope item "
-   ],
-   [
     "같은 결함 지적이 ",
     null
    ],
@@ -2118,18 +2110,6 @@
    [
     "아직 없음 — 대화에서 생긴 기준 제안이 검증 설정에 올라오면 승인해서 시작해요",
     "none yet — when proposals from the conversation appear in Verify Settings, approve them to start"
-   ],
-   [
-    "항 (전제 ",
-    null
-   ],
-   [
-    " · 금지 ",
-    null
-   ],
-   [
-    " · 제외 ",
-    null
    ],
    [
     "글자가 검증 요청마다 실려요(비용 근거)",
@@ -3080,10 +3060,6 @@
     "eff-hold"
    ],
    [
-    "범위 밖이라 메모로 낮춤",
-    "out-of-scope→note"
-   ],
-   [
     "기계 정정",
     "corrected"
    ],
@@ -3600,18 +3576,6 @@
     "'When relevant' is included only when the task relates to it (recommended). 'Always' is included in every verification. Choosing 'when relevant' first creates an empty rulebook, so a second approval window follows."
    ],
    [
-    "범위 밖",
-    "out of scope"
-   ],
-   [
-    "지원 환경",
-    "supported environment"
-   ],
-   [
-    "항상 막을 것",
-    "always a defect"
-   ],
-   [
     "대화에서 하신 말을 분류 담당이 골랐어요",
     null
    ],
@@ -3677,10 +3641,6 @@
    ],
    [
     "이 수칙 빼기",
-    null
-   ],
-   [
-    "제외 칸에 한 줄 추가",
     null
    ],
    [
@@ -3754,18 +3714,6 @@
    [
     "어디로: 수칙서 본문 '",
     null
-   ],
-   [
-    "' 칸 — 검증 담당이 모든 검증에서 이 기준으로 판정해요(이 칸은 본문에만 있어요)",
-    "goes to: main rulebook, '"
-   ],
-   [
-    "어디로: 수칙서 '항상 막을 것' 칸 — '관련될 때'와 '항상' 중 고르신 쪽으로 들어가 검증 담당이 판정에 써요",
-    "goes to: the rulebook 'always a defect' section — into whichever you pick ('when relevant' or 'always'); the verifier judges by it"
-   ],
-   [
-    "어디로: 수칙서 '관련될 때' 목록('항상 막을 것' 칸) — 하는 작업과 관련 있을 때 검증 담당이 판정에 써요",
-    "goes to: the rulebook 'when relevant' list ('always a defect' section) — the verifier judges by it when the task relates"
    ],
    [
     "있었던 일: ",
@@ -3998,18 +3946,6 @@
    [
     "건",
     "Results: judgement boundaries "
-   ],
-   [
-    "지원 환경",
-    "supported environment"
-   ],
-   [
-    "항상 막을 것",
-    "always block"
-   ],
-   [
-    "범위 밖",
-    "out of scope"
    ],
    [
     "판정 경계 — 구현 담당 판단 대기 ",
@@ -8697,6 +8633,94 @@
    ],
    [
     " · 기다림 뒤 지도 준비를 직접 실행했어요(",
+    null
+   ],
+   [
+    "항",
+    "items"
+   ],
+   [
+    "수칙서 칸 번호로 메모로 낮춤",
+    "rulebook line→note"
+   ],
+   [
+    "번 ",
+    null
+   ],
+   [
+    "줄을 '",
+    null
+   ],
+   [
+    "' 칸에 한 줄 추가",
+    null
+   ],
+   [
+    " · 이유: ",
+    null
+   ],
+   [
+    "문안(그대로): ",
+    "text (unchanged): "
+   ],
+   [
+    "이유: ",
+    "reason: "
+   ],
+   [
+    "지금 칸: ",
+    "current section: "
+   ],
+   [
+    "옮기면: ",
+    "after the move: "
+   ],
+   [
+    "' 칸",
+    "goes to: main rulebook, '"
+   ],
+   [
+    "어디로: 수칙서 '",
+    null
+   ],
+   [
+    "' 칸 — '관련될 때'와 '항상' 중 고르신 쪽으로 들어가 검증 담당이 판정에 써요",
+    "goes to: the rulebook '"
+   ],
+   [
+    "어디로: 수칙서 '관련될 때' 목록('",
+    null
+   ],
+   [
+    "' 칸) — 하는 작업과 관련 있을 때 검증 담당이 판정에 써요",
+    "goes to: the rulebook 'when relevant' list ('"
+   ],
+   [
+    "승인 — 칸 옮기기",
+    "Approve — move section"
+   ],
+   [
+    "같은 '",
+    null
+   ],
+   [
+    "' 줄로 지적이 ",
+    null
+   ],
+   [
+    "번 넘겨짐",
+    "a finding passed to the same '"
+   ],
+   [
+    "칸 다시 보기 담당(정리 담당 계열)이 수칙서를 다시 보고 올린 제안이에요 — '",
+    null
+   ],
+   [
+    "' 칸으로 옮기기",
+    "proposed by the seat reviewer (curator family) after reviewing the rulebook — move "
+   ],
+   [
+    "칸 다시 보기 담당이 칸을 다시 봤어요: ",
     null
    ]
   ]
