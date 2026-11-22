@@ -564,6 +564,7 @@ function onPrompt(j, ws, sid, c, roleRevision, preface, prePinned) {
     : { schema:"codex-turn-v1", turnId, workspace:ws, startedAt:Date.now(), lastActionAt:0, modified:sameTurnUnread9, permissionMode:j.permission_mode||"" };
   const turnSaved = save(stateFile(TURN_DIR,sid), turnState) || save(stateFile(TURN_DIR,sid), turnState);
   if (!nonUtter9) { try { writePhase("codex-implementing", { round:0, session:sid, workspace:ws }); } catch { /* display only */ } } // 알림 차례는 진행 표시를 0 으로 되돌리지 않음(Claude 와 같음)
+  else { try { require("./contract-lib.js").noticeTurnPhase(ws, "codex-implementing", sid); } catch { /* display only */ } } // [2026-11-22] 알림 차례도 진행 기록을 이 차례 것으로(검증 단계 그대로 · 작업 단계 시각·대화만 · 끝난 상태면 구현중 · 회차 유지 — Claude contract-inject 와 같은 함수)
   const ic9 = implementerContext(j, ws, c, sid, { prevTurnId: prevTurnId9 }); let ctx = ic9.text;
   // [4b-2 이중 배달 §4] Codex 구현자 주입 — 코어 ab 전문(상시)+턴 결속 선별 캐시/미리보기 안내.
   // Claude 훅(contract-inject)과 '같은 함수'(implementerEnvelopeInject) — 양 훅 공통 계약·advisory(실패=미주입).

@@ -8,6 +8,7 @@
 declare function T(ko: string, en: string): string;
 declare function el(tag: string, cls?: string | null, text?: string | null): any;
 declare function $(id: string): any;
+declare function rulePendingOf(d: any): { n: number; kinds: Array<{ kind: string; n: number }> }; // extension.ts 웹뷰 스크립트(decideActs 바로 뒤) — 수칙서 제안 대기(판단 대기 후보) 한 출처
 declare const document: any;
 
 // ── 웹뷰 함수(원문 그대로 웹뷰에 들어감) ──
@@ -107,9 +108,10 @@ export function sRules(d: any): void {
   put("vsCodexSum", n2 ? T(n2 + "줄", n2 + " line" + (n2 > 1 ? "s" : "")) + (ck2 ? T(" · 검증 답에 준수 표시", " · compliance check in answers") : "") + T(" · 검증 때마다 붙어요", " · attached to every verification")
     : T("비어 있음 · 기본 검증 원칙만 붙어요", "empty · only the baseline verification principles"));
   const rf = d && d.rulesFlow;
-  const core = rf && rf.core, arch = rf && rf.archive, prop = rf && rf.proposals;
-  put("vsRbSum", !rf ? "–" : !core || core.st !== "ok" ? T("승인된 수칙서 없음", "no approved rulebook") + (prop && prop.pending ? T(" · 제안 대기 " + prop.pending, " · " + prop.pending + " pending") : "")
-    : T("항상 적용 ", "always ") + (core.count && Number.isFinite(core.count.total) ? core.count.total : "?") + T(" · 관련될 때 ", " · when relevant ") + (arch && Number.isFinite(arch.count) ? arch.count : 0) + T(" · 제안 대기 ", " · pending ") + (prop && Number.isFinite(prop.pending) ? prop.pending : 0));
+  const core = rf && rf.core, arch = rf && rf.archive;
+  const pn = rulePendingOf(d).n; // [2026-11-22] 제안 대기=후보 상자와 같은 판단 대기 수(개요 '정할 것'과 같은 함수 · 정리 담당만 세던 rulesFlow.proposals.pending 대신)
+  put("vsRbSum", !rf ? "–" : !core || core.st !== "ok" ? T("승인된 수칙서 없음", "no approved rulebook") + (pn ? T(" · 제안 대기 " + pn, " · " + pn + " pending") : "")
+    : T("항상 적용 ", "always ") + (core.count && Number.isFinite(core.count.total) ? core.count.total : "?") + T(" · 관련될 때 ", " · when relevant ") + (arch && Number.isFinite(arch.count) ? arch.count : 0) + T(" · 제안 대기 ", " · pending ") + pn);
   const sm = sOn("segScout", "data-sm");
   const stop = !!(d && d.mapPrep); // 지도 준비 멈춤 — 접혀 있어도 요약 줄에서 보이게(할 일 색)
   put("vsMapSum", (stop ? T("지도 준비 멈춤 — 펼쳐서 다시 시도 · ", "map preparation stopped — expand to retry · ") : "")

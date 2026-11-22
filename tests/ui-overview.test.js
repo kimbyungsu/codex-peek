@@ -143,12 +143,12 @@ function stage(lang) {
   ["ovNavBadge", "vNavBadge", "scNavBadge", "tbWs", "ovMode", "tbChipTrack", "tbChipVm", "tbChip"].forEach((id) => mk(id, "span", main));
   const T = (ko, en) => (lang === "en" ? en : ko);
   const b3 = outExt.indexOf("function decideActs(d){"), e3 = outExt.indexOf("function renderOverview(d){", b3);
-  const decideActs = new Function("T", outExt.slice(b3, e3) + "\nreturn decideActs;")(T);
+  const { decideActs, rulePendingOf } = new Function("T", outExt.slice(b3, e3) + "\nreturn { decideActs, rulePendingOf };")(T); // 제안 대기 한 출처(합산 함수 바로 뒤 · 같은 범위)
   const lv = outExt.slice(outExt.indexOf("function lblVM(vm){"), outExt.indexOf("\n", outExt.indexOf("function lblVM(vm){")));
   const lblVM = new Function("T", lv + "\nreturn lblVM;")(T);
   const moves = [];
   Object.assign(global, {
-    T, lblVM, decideActs, $: (id) => byId[id] || null,
+    T, lblVM, decideActs, rulePendingOf, $: (id) => byId[id] || null,
     el: (tag, cls, text) => { const e = mkEl(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; },
     gotoEl: (t) => moves.push(["goto", t && t.id]), flashNode: (t) => moves.push(["flash", t && t.id]), markAttn() {}, attnUntil: 0, ATTN_MS: 6000,
     document: { createElement: mkEl, querySelector: (q) => (q[0] === "#" ? byId[q.slice(1)] || null : null), querySelectorAll: () => [] },
@@ -268,8 +268,9 @@ console.log("[5] 이 프로젝트 — 지도·수칙·실린 기억·보관함")
   US.renderOverviewV2(base({ contract: { harnessMode: "claude-codex", verifyMode: "always", scoutMode: "on" } }));
   ok(/^자료 없음/.test(txt(s.byId.ovMap)) && s.byId.ovMapBar.style.visibility === "hidden", "지도 자료가 없으면 막대 자리만 남김(화살표 위치 고정)");
   s = stage("ko");
-  US.renderOverviewV2(base({ rulesFlow: { core: { st: "ok", count: { total: 19 } }, archive: { state: "active", count: 2 }, proposals: { pending: 1 } }, usedMemory: { ts: new Date().toISOString(), items: [{ path: "a.ts" }], couplings: 3 }, backlog: { caution: 25, cautionDue: 2, backlog: 100 } }));
-  ok(txt(s.byId.ovRulesSum) === "항상 적용 19 · 관련될 때 2 · 제안 대기 1", "수칙 요약 " + txt(s.byId.ovRulesSum));
+  US.renderOverviewV2(base({ rulesFlow: { core: { st: "ok", count: { total: 19 } }, archive: { state: "active", count: 2 }, proposals: { pending: 1 } }, envelope: { cands: [{ kind: "user-constraint", status: "proposed" }, { kind: "user-constraint" }, { kind: "reseat" }, { kind: "curator", status: "adopted" }] }, usedMemory: { ts: new Date().toISOString(), items: [{ path: "a.ts" }], couplings: 3 }, backlog: { caution: 25, cautionDue: 2, backlog: 100 } }));
+  ok(txt(s.byId.ovRulesSum) === "항상 적용 19 · 관련될 때 2 · 제안 대기 3", "수칙 요약 — [2026-11-22] 제안 대기=후보 상자의 판단 대기 전체(사용자 말 2 + 칸 다시 보기 1 · 승인 대기 1은 뺌 · 정리 담당 수 1을 쓰지 않음) " + txt(s.byId.ovRulesSum));
+  ok(txt(s.byId.ovDecide) === "5" && txt(s.byId.ovNavBadge) === "5", "같은 후보 수가 '정할 것' 합계에도 그대로(판단 대기 3 + 검토 기한 보관함 2 — 한 함수 출처) " + txt(s.byId.ovDecide));
   ok(txt(s.byId.ovMemSum) === "마지막 동봉 기록 · 지도 조각 1개 · 결합 확인 3건", "실린 기억 요약 — 최근 동봉 기록이라고만 말함(마지막 검증과 같다고 단정하지 않음)");
   ok(txt(s.byId.ovBacklogSum) === "주의 25 · 백로그 100 · 검토 기한 2건" && s.byId.ovBacklogSum.className === "ps act", "보관함 요약(검토 기한이 있으면 주황)");
   ok(/마지막 동봉 기록/.test(txt(s.byId.ovMemory)) && /a\.ts/.test(txt(s.byId.ovMemory)), "펼치면 실린 기억 원문 줄");

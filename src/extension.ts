@@ -3132,7 +3132,7 @@ function alertTooltip(headMd: string): vscode.MarkdownString {
 // 검증 파이프라인 라이브 단계: 훅/브릿지가 phase.json에 기록한 단계 + 코덱스 rollout 성장 + staleness로
 // 사용자에게 진행을 보여준다(토큰 스트림 아님, 파일변화 기반). 단계: 대기/Claude작업중/검증요청됨/Codex생성중/반영중/완료/판단대기/미완.
 interface LiveStage { key: string; label: string; icon: string; spin: boolean; round: number; color: string }
-function readPhaseRaw(): { phase?: string; round?: number; session?: string; workspace?: string; ts?: string } {
+function readPhaseRaw(): { phase?: string; round?: number; session?: string; workspace?: string; ts?: string; jobId?: string | null; deadlineAt?: string | null } {
   // [4a f-3c20a5da] 이 창 워크스페이스 전용 진행 기록 우선 — 다른 프로젝트의 동시 진행이 전역 파일을 덮어써도
   // 이 창의 라이브 표시(selecting 등)가 소거되지 않는다. ws 파일 부재(구 런타임)=legacy 전역 폴백.
   try {
@@ -3150,6 +3150,36 @@ function linkedRolloutRecentlyWritten(linkedId: string | null, withinMs = 12000)
   if (!linkedId) return false;
   try { const f = findRolloutById(linkedId); if (!f) return false; return Date.now() - fs.statSync(f).mtimeMs < withinMs; } catch { return false; }
 }
+// [2026-11-22 사용자 지적 '진행 중인데 실시간 검증 배지가 빈칸'] 진행 기록은 단계가 바뀔 때만 새 시각으로 적혀, 검증 답이 온 뒤 구현 담당이
+// 고치기·시험에 '검증 대기시간+5분'(기본 설정 40분 → 45분)을 넘겨 쓰면 시간 기준으로 숨겨졌다(2026-11-21 실측: 한 프로젝트 하루 7구간 138분).
+// 시간 기준은 검증 작업처럼 마감이 있는 단계에 맞춘 것이라, 구현 담당이 일하는 단계(작업중·Codex 구현중·검증 답 반영중)는 구조 신호인 '차례 기록'
+// (bridge/enrich-wait.js — 차례 시작 훅이 열고 종료 관문이 닫음)으로 판단한다: 차례가 열려 있고 · 같은 대화(주인=claude:/codex:<대화 번호>)이며 ·
+// 진행 기록이 그 차례 시작 이후에 적힌 것일 때 계속 보인다. 강제 종료로 닫힘이 빠진 경우를 위해 넉넉한 정리 한도(6시간)는 남긴다.
+// 검증 단계(선별·검증 요청)와 차례 기록을 못 읽을 때는 종전 시간 기준 그대로.
+const LIVE_TURN_CAP_MS = 6 * 60 * 60 * 1000;
+const LIVE_WORK_PHASES = ["claude-working", "codex-implementing", "rejudging"];
+function liveTurnHolds(ws: string, p: { phase?: string; session?: string | null }, ts: number, now = Date.now()): boolean {
+  if (!LIVE_WORK_PHASES.includes(String(p.phase || ""))) return false;
+  const sid = typeof p.session === "string" ? p.session : "";
+  if (!sid || !Number.isFinite(ts) || now - ts > LIVE_TURN_CAP_MS) return false;
+  let t: any = null;
+  try { const EW: any = require(path.join(BRIDGE_DIR, "enrich-wait.js")); t = typeof EW.readTurn === "function" ? EW.readTurn(ws) : null; } catch { t = null; }
+  if (!t || typeof t.start !== "string" || t.end) return false;
+  const start = Date.parse(t.start);
+  if (!Number.isFinite(start) || ts < start) return false; // 지난 차례의 단계가 남은 것(새 차례가 열렸는데 단계를 다시 안 적음)은 잇지 않는다
+  const owner = String(t.owner || "");
+  return owner === "claude:" + sid || owner === "codex:" + sid;
+}
+// [검증 3회차 blocker] 검증 단계(선별·검증 요청)도 '설정에서 계산한 시간'보다 그 작업에 확정된 마감이 맞다 — 기본 설정(대기시간 8분→기준 15분)에서 큰 서고의 선별(최대 17분)이
+// 끝나기 전에, 또는 검증 도중 대기시간을 줄이면 진행 중인데 배지가 숨었다. 진행 기록에 작업 번호(jobId)가 있으면 그 작업이 실제로 도는지
+// (이 프로젝트·대기/선별/실행·작업자 생존·작업 마감 전 — 알림 차례와 같은 contract-lib verifyRunningFor)로 판단한다. 작업 번호 없는 직접 실행 검증은 종전 시간 기준.
+// [검증 4회차 blocker·보완] 작업 번호 없는 직접 실행 검증도 진행 기록에 그 실행의 마감(deadlineAt)이 적혀 같은 판단을 쓴다 · 확실히 끝난 검증은 시간 기준 안이어도 바로 숨긴다.
+// 상태 판단은 contract-lib verifyJobState 하나(running/ended/unknown) — 브릿지에 함수가 없거나 예외면 unknown(종전 시간 기준).
+function liveVerifyState(ws: string, p: { phase?: string; jobId?: string | null; deadlineAt?: string | null }): "running" | "ended" | "unknown" | "n/a" {
+  if (p.phase !== "selecting" && p.phase !== "codex-verifying") return "n/a";
+  try { const lib: any = bridgeLib(); if (lib && typeof lib.verifyJobState === "function") { const s = lib.verifyJobState(ws, p); return s === "running" || s === "ended" ? s : "unknown"; } } catch { /* unknown */ }
+  return "unknown";
+}
 function computeLiveStage(linkedId: string | null): LiveStage | null {
   const p = readPhaseRaw();
   if (!p.phase) return null;
@@ -3161,7 +3191,10 @@ function computeLiveStage(linkedId: string | null): LiveStage | null {
   if (p.workspace && normWs(p.workspace) !== normWs(ws)) return null; // 다른 창의 진행은 숨김
   const ts = Date.parse(p.ts || "");
   const phaseStaleMs = Math.max(PHASE_STALE_FLOOR_MS, clampVerifyTimeout(loadLinks().settings?.verifyTimeoutMin) * 60 * 1000 + 5 * 60 * 1000);
-  if (!Number.isFinite(ts) || Date.now() - ts > phaseStaleMs) return null; // 사용자 대기시간 안에는 진행 표시를 stale로 숨기지 않음
+  if (!Number.isFinite(ts)) return null;
+  const vs9 = liveVerifyState(ws, p);
+  if (vs9 === "ended") return null; // 확실히 끝난 검증(작업 실패·마감 지남·실행 종료)의 남은 기록은 시간 기준 안이어도 숨김
+  if (Date.now() - ts > phaseStaleMs && !liveTurnHolds(ws, p, ts) && vs9 !== "running") return null; // 사용자 대기시간 안에는 진행 표시를 stale로 숨기지 않음 · 작업 단계는 차례가 열려 있는 동안 · 검증 단계는 그 검증이 실제로 도는 동안 계속(위 liveTurnHolds·liveVerifyState)
   const round = Number(p.round) || 0;
   // color = 상태바 '글자색'(status.color, 임의 ThemeColor 가능). 배경색은 VS Code가 error/warning만 허용하므로
   // 단계별 다색은 글자색으로 표현하고, 빨강 배경은 무결성 경보 전용으로 둔다.
@@ -8455,8 +8488,14 @@ class Dashboard {
     else if(a.state==="active"&&a.count>0) arcL.push(T("이 저장소의 선별 기록 아직 없음 — 다음 검증부터","no selection record for this repository yet — from the next verification"));
     rfSet("rfArchive", arcL);
     var prL=[]; var nc=p.nextCheck;
-    if(p.pending>0) prL.push({num:p.pending+"/"+p.max, text:T("건 승인 대기 — 승인·안 올림은 검증 설정의 제안함","pending — approve / decline in the proposal box (Verify Settings)")});
+    // [2026-11-22] 제안 대기=후보 상자와 같은 판단 대기 전체(rulePendingOf) · 종류별 내역 · 정리 담당 상한(/6)은 정리 담당 제안에만 있어 따로(사용자 말 후보는 제한 없이 쌓임 — D-2026-10-04)
+    var rp9=rulePendingOf(d);
+    if(rp9.n>0){
+      prL.push({num:rp9.n, text:T("건 판단 대기 — 승인·안 올림은 검증 설정의 제안함","awaiting your call — approve / decline in the proposal box (Verify Settings)")});
+      prL.push(T("종류: ","kinds: ")+rp9.kinds.map(function(k){ return rulePendingKindName(k.kind)+" "+k.n; }).join(" · "));
+    }
     else prL.push(T("지금 제안 없음","no proposals right now"));
+    if(p.max>0) prL.push(T("정리 담당 제안 "+(Number(p.pending)||0)+"/"+p.max+" — 이 수가 차면 정리 담당은 새 제안을 미뤄요(다른 제안에는 상한 없음)","curator proposals "+(Number(p.pending)||0)+"/"+p.max+" — when full, the curator defers new ones (no cap on other proposals)"));
     // [2026-10-18] 옛 줄은 K 를 '훅 횟수'로 설명했지만 실제 K=검증 묶음 마감 누계였다(틀린 설명) — 조건 설명은 정리 담당 칸으로 옮기고, 여기는 '어디서 들어오고 누가 넣나'만.
     prL.push(T("들어오는 곳: 사용자 말(구현 대화가 올린 것) · 정리 담당 제안 — 수칙서에 넣는 것은 👤 사용자 도장만","comes from: your words (raised by the implementer chat) · curator proposals — only 👤 your stamp puts them into the rulebook"));
     rfSet("rfProposals", prL);
@@ -8522,12 +8561,31 @@ class Dashboard {
     if(d.envelope&&d.envelope.btn) acts9.push({n:1, tab:"setup", el:"#envCard", label:T("검증 경계(수칙서) 승인 대기","verify-envelope approval pending")}); // el=수칙서 카드 실위치(2026-08-22 실보고 — 탭 상단 오착지 봉합·보관함 두 줄과 동일 계보)
     // [초인종 2026-08-20 사용자 실보고] 수칙서 후보(판단 대기)가 검증 설정 탭 안에만 있어 존재를 알 길이
     // 없었음 — 개요 합산에 편입+해당 위치로 이동(el=교차 패널 스크롤은 gotoEl 경유 규칙).
-    var ec0=d.envelope&&d.envelope.cands?d.envelope.cands.filter(function(c9){return !c9.status||c9.status==="proposed";}).length:0; // proposed=장부 유래 후보의 '판단 대기' 상태(R1 blocker①)
+    var ec0=rulePendingOf(d).n; // proposed=장부 유래 후보의 '판단 대기' 상태(R1 blocker①) — [2026-11-22] 수칙서 줄·개요 수칙 줄·수칙 흐름 카드와 같은 함수(src/ui-shell.ts) 한 출처
     if(ec0) acts9.push({n:ec0, tab:"setup", el:"[data-cands-box]", label:T("수칙서 후보 — 올릴지 판단 대기(효력은 도장부터)","rulebook candidates awaiting your call (effect only after stamp)")});
     // [§7 4-2b] 결정 장부 — 구현자가 못 정하는 것(제품 방향·위험·범위)만 장부에 오르고, 사용자가 고르거나 "네가 정해라"로 답해야 다음 검증이 이어진다.
     var dc9=d.decisions&&d.decisions.open?d.decisions.open:0;
     if(dc9) acts9.push({n:dc9, tab:"verify", el:"#decisionsSec", label:T("결정 장부 — 사용자 답 대기(고르기 또는 '네가 정해라')","decision ledger — awaiting your answer (choose or delegate)")});
     return acts9;
+  }
+  // [2026-11-22 사용자 지적 '제안 대기가 0'] 수칙서 제안 대기 — 후보 상자와 같은 목록(d.envelope.cands · 브릿지 computeEnvelopeCandidatesFor)에서
+  //   아직 승인·안 올림을 정하지 않은 것(상태 없음·proposed)을 센다. 개요 '정할 것'(위 ec0) · 검증 설정 수칙서 줄(src/ui-setup.ts) · 개요 수칙 줄(src/ui-shell.ts) ·
+  //   수칙 흐름 카드 제안 칸이 모두 이 함수 하나를 쓴다(전에는 셋이 수칙 흐름 자료의 정리 담당 대기 수(proposals.pending)를 써서 사용자 말 후보가 있어도 0이었다).
+  //   종류=후보 카드의 갈래(사용자 말·정리 담당·칸 다시 보기·구현 담당 상신·예전 직접 입력·그 밖=검증에서 잡혀 고친 실수). 합산 함수와 같은 잘라 내기 범위에 둔다(시험이 함께 가져감).
+  function rulePendingOf(d){
+    var cs=d&&d.envelope&&Array.isArray(d.envelope.cands)?d.envelope.cands:[], by={}, order=[], n=0;
+    cs.forEach(function(c){
+      if(!c||(c.status&&c.status!=="proposed")) return;
+      n++;
+      var k=["user-constraint","curator","reseat","rule-manual","user-direct"].indexOf(String(c.kind||""))>=0?String(c.kind):"resolved-blocker";
+      if(!(k in by)){ by[k]=0; order.push(k); }
+      by[k]++;
+    });
+    return { n:n, kinds:order.map(function(k){ return { kind:k, n:by[k] }; }) };
+  }
+  function rulePendingKindName(kind){
+    return kind==="user-constraint"?T("사용자 말","your words"):kind==="curator"?T("정리 담당","curator"):kind==="reseat"?T("칸 다시 보기","seat review")
+      :kind==="rule-manual"?T("구현 담당 상신","raised by the implementer"):kind==="user-direct"?T("예전 직접 입력","former direct input"):T("고친 실수","fixed mistakes");
   }
   // 개요·상단 줄 — 함수 원문은 src/ui-shell.ts(시험이 같은 함수를 직접 부른다). renderOverview 를 합산 함수 바로 뒤에 두어 합산 함수만 잘라 시험할 수 있게 한다.
   function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }

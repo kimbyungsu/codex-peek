@@ -515,7 +515,7 @@ console.log("[6c] 개요 — 자동 보강 멈춤 항목 문구=카드 단계 ·
 {
   const da = pick(outSrc, "function decideActs(");
   ok(da.length > 0, "컴파일 산출물에서 개요 판정 함수 추출 가능");
-  const mkDA = (T) => new Function("T", webSrc + "\n" + da + "\nreturn decideActs;")(T);
+  const mkDA = (T) => new Function("T", webSrc + "\n" + require("./_rf-prelude.js").pendingPrelude(outSrc) + da + "\nreturn decideActs;")(T); // 합산 함수가 부르는 제안 대기 한 출처(산출물 실물)
   const DA = mkDA((ko) => ko), DAE = mkDA((ko, en) => en);
   const P = { phase: "parked", parkedReason: "precision-failed", nextAuto: "none", todo: "retry-changed", streak: 1, inputSince: "changed", lastFailure: { code: "schema-invalid", stage: "validation" } };
   const dOf = (job, rd, raw, ha, ex) => ({ integrity: [], enrich: { humanAction: ha, job, selfAuto: false, paidMode: "precision", ...(ex || {}) }, mapMode: { raw, mode: raw || "self" }, mapReadiness: rd || {} });
@@ -762,7 +762,7 @@ console.log("[6f] 경보 기준(§6 · 사용자 결정 2026-11-01 '할 일 있�
   const runOverview = (integrity) => {
     const els = {}; const $ = (id) => (els[id] = els[id] || mkEl9("div"));
     const el = (tag, cls, text) => { const e = mkEl9(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    Object.assign(global, { document: { createElement: mkEl9, querySelector: () => null, querySelectorAll: () => [] }, $, T: (ko) => ko, el, decideActs: () => [], gotoEl() {}, flashNode() {}, markAttn() {}, attnUntil: 0, ATTN_MS: 6000, lblVM: (v) => v });
+    Object.assign(global, { document: { createElement: mkEl9, querySelector: () => null, querySelectorAll: () => [] }, $, T: (ko) => ko, el, decideActs: () => [], rulePendingOf: new Function("T", require("./_rf-prelude.js").pendingPrelude(outSrc) + "\nreturn rulePendingOf;")((ko) => ko), gotoEl() {}, flashNode() {}, markAttn() {}, attnUntil: 0, ATTN_MS: 6000, lblVM: (v) => v });
     try { US9.renderOverviewV2({ integrity, contract: null, live: null, backlog: null, turns: [] }); } catch (e) { /* 개요의 다른 칸이 대역 밖일 수 있음 — 할 일 목록은 앞에서 그려짐 */ }
     return els;
   };

@@ -187,6 +187,7 @@ async function main() {
     ok(posted.length === 1 && posted[0].type === "mapPrepRetry" && posted[0].ws === "d:/w" && posted[0].lang === "ko" && posted[0].repo === "D:\\r" && btn.disabled === true, "누르면 보이던 프로젝트·언어 칸·저장소와 함께 보냄 · 두 번 못 누름");
     for (const st of ["bootstrap-blocked", "state-lock-blocked", "state-invalid"]) { US.sMapPrep({ mapPrep: { ...mp, state: st } }); ok(/멈췄어요/.test(els.mapPrepLine.children[0].textContent) && els.mapPrepLine.children.some((c) => c.tag === "button"), st + " 도 멈춤 설명과 버튼"); }
     global.sOn = () => "on"; global.sLines = () => 0;
+    global.rulePendingOf = new Function("T", require("./_rf-prelude.js").pendingPrelude() + "\nreturn rulePendingOf;")((ko) => ko); // [2026-11-22] 수칙서 줄 '제안 대기' 한 출처(산출물 실물) — 이 시험은 그 줄을 보지 않지만 sRules 가 부른다
     US.sRules({ mapPrep: mp });
     ok(/^지도 준비 멈춤 — 펼쳐서 다시 시도 · /.test(els.vsMapSum.textContent) && els.vsMapSum.classList.contains("act"), "지도 담당 줄이 접혀 있어도 요약에 멈춤(할 일 색)");
     US.sRules({ mapPrep: null });

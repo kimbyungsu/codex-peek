@@ -20,4 +20,13 @@ function rulesMarkPrelude(outSrc) {
   if (a < 0 || b < a) throw new Error("rf prelude: 표식 함수 조각을 산출물에서 찾지 못함");
   return seatPrelude(src) + src.slice(a, b) + "\n";
 }
-module.exports = { rulesMarkPrelude, seatPrelude, get RFP() { if (cached === null) cached = rulesMarkPrelude(); return cached; } };
+// [2026-11-22] 수칙서 제안 대기 한 출처(rulePendingOf·rulePendingKindName — extension.ts 웹뷰 스크립트 decideActs 바로 뒤)를 산출물에서 그대로 꺼낸다.
+// 개요(src/ui-shell.ts)·검증 설정(src/ui-setup.ts)·수칙 흐름 카드가 같은 스크립트 범위에서 부르는 실물이다.
+function pendingPrelude(outSrc) {
+  const src = outSrc || fs.readFileSync(path.join(__dirname, "..", "out", "extension.js"), "utf8");
+  const pick = (head) => { const s0 = src.indexOf(head); if (s0 < 0) return ""; let i = src.indexOf("{", s0), d = 0; for (; i < src.length; i++) { if (src[i] === "{") d++; else if (src[i] === "}") { d--; if (d === 0) return src.slice(s0, i + 1); } } return ""; };
+  const a = pick("function rulePendingOf(d){"), b = pick("function rulePendingKindName(kind){");
+  if (!a || !b) throw new Error("rf prelude: 제안 대기 함수를 산출물에서 찾지 못함");
+  return a + "\n" + b + "\n";
+}
+module.exports = { rulesMarkPrelude, seatPrelude, pendingPrelude, get RFP() { if (cached === null) cached = rulesMarkPrelude(); return cached; } };

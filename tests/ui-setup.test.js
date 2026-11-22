@@ -65,6 +65,7 @@ function stage(lang, o) {
   global.el = (tag, cls, text) => { const e = mkEl(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   global.document = { createElement: mkEl };
   global.setTimeout = (f) => { timers.push(f); return 1; };
+  global.rulePendingOf = new Function("T", require("./_rf-prelude.js").pendingPrelude(outExt) + "\nreturn rulePendingOf;")(global.T); // 제안 대기 한 출처(산출물 실물)
   delete global.cardDirtyNow; delete global.cardM;
   return { byId, timers, flush: () => { while (timers.length) timers.shift()(); } };
 }
@@ -120,9 +121,13 @@ console.log("[2] 규칙과 수칙 줄 요약 — 접힌 채로 보이는 한 줄
   SU.renderSetupV2(D());
   ok(txt(s.byId.vsImplSum) === "4줄 · 답마다 준수 표시 · 항상 넣음", "구현 규칙=빈 줄 빼고 4줄 · 준수 표시 · 넣는 시점 " + txt(s.byId.vsImplSum));
   ok(txt(s.byId.vsCodexSum) === "비어 있음 · 기본 검증 원칙만 붙어요", "Codex 규칙 비었을 때");
-  ok(txt(s.byId.vsRbSum) === "항상 적용 19 · 관련될 때 2 · 제안 대기 1" && txt(s.byId.vsMapSum) === "의미 보강 · 자동 보강 다시 시도", "수칙서 수 · 지도 담당(3트랙 — 정찰 담당은 '정찰도 함께' 줄로 옮겨 요약에서 빠짐 · UI-REDESIGN §6-1)");
+  ok(txt(s.byId.vsRbSum) === "항상 적용 19 · 관련될 때 2 · 제안 대기 0" && txt(s.byId.vsMapSum) === "의미 보강 · 자동 보강 다시 시도", "수칙서 수 · 지도 담당(3트랙 — 정찰 담당은 '정찰도 함께' 줄로 옮겨 요약에서 빠짐 · UI-REDESIGN §6-1) · 후보 목록이 없으면 제안 대기 0(정리 담당 수 1을 쓰지 않음)");
+  // [2026-11-22 사용자 지적] 제안 대기=후보 상자의 판단 대기 전체 — 사용자 말 후보 10건이 있으면 정리 담당 수(0)와 무관하게 그 수(종전: 정리 담당만 세어 0)
+  { const s2 = stage("ko"); const cands = Array.from({ length: 10 }, () => ({ kind: "user-constraint", status: "proposed" })).concat([{ kind: "curator" }, { kind: "user-constraint", status: "adopted" }, { kind: "reseat", status: "declined" }]);
+    SU.renderSetupV2(D({ rulesFlow: Object.assign({}, RF, { proposals: { pending: 0, max: 6 } }), envelope: { cands } }));
+    ok(txt(s2.byId.vsRbSum) === "항상 적용 19 · 관련될 때 2 · 제안 대기 11", "★제안 대기=판단 대기 후보 전체(사용자 말 10 + 상태 없는 정리 담당 1 · 승인 대기·안 올림은 빼고) — 정리 담당 수 0 이어도 " + txt(s2.byId.vsRbSum)); }
   s = stage("ko", { c1: "", k1: false, im: "plan", c2: "가\n나", k2: true, sm: "off" });
-  SU.renderSetupV2(D({ rulesFlow: { core: { st: "none" }, proposals: { pending: 2 } } }));
+  SU.renderSetupV2(D({ rulesFlow: { core: { st: "none" }, proposals: { pending: 0 } }, envelope: { gen0: true, cands: [{ kind: "user-constraint", status: "proposed" }, { kind: "user-constraint" }] } }));
   ok(txt(s.byId.vsImplSum) === "비어 있음 · 준수 표시 안 함 · 플랜 모드 때만" && txt(s.byId.vsCodexSum) === "2줄 · 검증 답에 준수 표시 · 검증 때마다 붙어요" && txt(s.byId.vsRbSum) === "승인된 수칙서 없음 · 제안 대기 2" && txt(s.byId.vsMapSum) === "3트랙일 때만 써요", "빈 규칙 · Codex 2줄 · 수칙서 없음 · 2트랙");
   s = stage("ko"); SU.renderSetupV2(D({ rulesFlow: null }));
   ok(txt(s.byId.vsRbSum) === "–", "수칙서 자료가 없으면 지어내지 않음");

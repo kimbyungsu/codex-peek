@@ -59,6 +59,9 @@
 //   '이 프로젝트에만 적용'·'모든 프로젝트 공통' 상자와 그 풀이(마우스를 올리면 보이는 글) 4짝을 넣고, 상자와 같은 뜻을 되풀이하던 도우미 제목 설명의
 //   ' — 전역 설정(모든 프로젝트 공통)' 꼬리를 뺌(그 한 짝만 제자리 교체 · Codex 정찰 카드 본문의 '전역 설정(모든 프로젝트 공통)이고…'는 그대로) — 마크업 341→345.
 //   검증 2회차 보완(폴더 없는 창)으로 화면 함수 advScope 가 상자 글을 '이 프로젝트에만 적용'/'열린 프로젝트 없음 — …'으로 바꿔 쓰는 새 글자 2짝을 붙임(사라진 글자 없음 · 1,833→1,835).
+// - 2026-11-22 수칙서 '제안 대기' 숫자(사용자 지적: 사용자 말 후보가 10건인데 0): 수칙 흐름 카드 제안 칸 '건 승인 대기 — …' 한 짝을 '건 판단 대기 — …'로 바꿈
+//   (정리 담당 제안만 세던 수를 후보 상자의 판단 대기 전체로 — 사라진 것은 이 한 짝뿐). 같이 종류별 내역(사용자 말·정리 담당·칸 다시 보기·구현 담당 상신·
+//   예전 직접 입력·고친 실수)·'종류: '·정리 담당 상한 줄의 새 글자 9짝을 붙임(1,835→1,844 · 마크업 345 그대로).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -119,7 +122,7 @@ console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
   ok(markupAll.length === 345, `마크업 목록은 345개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1835, `화면 코드 목록은 1835개(지금 ${fixed.code.texts.length})`);
+  ok(fixed.code.texts.length === 1844, `화면 코드 목록은 1844개(지금 ${fixed.code.texts.length})`);
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "여섯 화면 모두 목록에 있음(정찰 탭 포함)");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;

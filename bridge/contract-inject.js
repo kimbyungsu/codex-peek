@@ -203,6 +203,9 @@ process.stdin.on("end", () => {
       workspace: ws,
     });
   } catch { /* 진행표시는 best-effort — 실패해도 훅 동작 막지 않음 */ }
+  else try { // [2026-11-22] 알림 차례도 진행 기록을 이 차례 것으로 — 검증 단계는 그대로 · 작업 단계는 시각·대화만 새로 · 끝난 상태면 작업중(회차 유지). 규칙=contract-lib noticeTurnPhase
+    require("./contract-lib.js").noticeTurnPhase(ws, "claude-working", hook.session_id || process.env.CLAUDE_CODE_SESSION_ID || "");
+  } catch { /* 진행표시는 best-effort */ }
 
   let parts = [];
   let dlvPlan = null; // 전달 계획(try 밖에서도 finalize가 읽는다)

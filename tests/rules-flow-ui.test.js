@@ -36,7 +36,7 @@ const el = (tag, cls, text) => { const e = mkEl(tag); if (cls) e.className = cls
 const rfSrc = between(OUT, "function rfWhen(ts){", "function decideActs(d){");
 function rfApi($) {
   // [RULEBOOK-SEATS 3-6] 칸 이름표 함수(seatName·seatEffect)=실제 화면 스크립트 범위의 함수 — 산출물에서 꺼내고 정본 표를 붙인다(tests/_rf-prelude.js 와 같은 방식)
-  return new Function("T", "$", "document", "el", require("./_rf-prelude.js").seatPrelude(OUT) + rfSrc + "\nreturn { renderRulesMap, renderRulesFlow, rfCuratorWhen, rfHelpers, rfMarks, rfArmCo, rfArmModel };")(T, $, document, el);
+  return new Function("T", "$", "document", "el", require("./_rf-prelude.js").seatPrelude(OUT) + require("./_rf-prelude.js").pendingPrelude(OUT) + rfSrc + "\nreturn { renderRulesMap, renderRulesFlow, rfCuratorWhen, rfHelpers, rfMarks, rfArmCo, rfArmModel };")(T, $, document, el);
 }
 const MAP_IDS = ["rfmClsWho", "rfmClsModel", "rfmSelWho", "rfmSelModel", "rfmImpl", "rfmImplWho", "rfmCurWho", "rfmCurSrc", "rfmCurWhen", "scUse", "dsUse"];
 const nc0 = { tickK: 10, tickCount: 2, unusedDays: 30, lastTickTs: "", th: { oosRepeat: 2, lineage: 3, selOver: 3 } };
@@ -118,6 +118,30 @@ t("개요 '수칙 흐름' — 제안함 칸에 옛 '훅 K회마다' 설명 없�
   assert.ok(/^⚙ 별도 1회 실행 · Claude · Claude Code 기본 모델 — 운용 모드\(클로드-코덱스\)를 따름 · 고를 수 없음$/.test(cu[0]), cu[0]);
   assert.ok(/^언제 도나: 검증 묶음 마감 2\/10회 · /.test(cu[1]) && /아직 검사 없음$/.test(cu[1]), cu[1]);
   assert.ok(/신호가 없으면 부르지 않아요/.test(cu[2]) && !/비용 없음/.test(cu.join("|")), "옛 '(비용 없음)' 제거 — 정리 담당은 호출이 있음 " + cu[2]);
+});
+
+t("[2026-11-22 사용자 지적 '제안 대기가 0'] 수칙 흐름 제안 칸=후보 상자의 판단 대기 전체 · 종류별 내역 · 정리 담당 n/6 은 따로", () => {
+  const run = (cands, prop) => {
+    const cells = {}; ["rfCore", "rfArchive", "rfProposals", "rfCurator", "ovRulesFlow"].forEach((id) => { const c = mkEl("div"); const body = mkEl("div"); c.querySelector = () => body; c.body = body; cells[id] = c; });
+    const api = rfApi((id) => cells[id] || null);
+    const d = baseD({ mode: "claude-codex", track: 2, impl: "self", curator: { arm: "self", source: "mode" } });
+    d.rulesFlow.core = { st: "ok", count: { supportedEnv: 0, alwaysBlocker: 0, outOfScope: 0, judgingMethod: 0, total: 0 }, injectedChars: 0 }; d.rulesFlow.archive = { state: "none" };
+    d.rulesFlow.curator = { lastTs: "", running: false, metrics: { adoptRate: 0, proposedTotal: 0, adopted: 0, declined: 0, archiveSize: 0, selOverCount: 0, unusedCount: 0 }, lastItems: [] };
+    d.rulesFlow.proposals = Object.assign({}, d.rulesFlow.proposals, prop);
+    d.envelope = { cands };
+    api.renderRulesFlow(d);
+    return cells.rfProposals.body.kids.map(textOf);
+  };
+  // 이 프로젝트 실측과 같은 모양 — 사용자 말 10건 · 정리 담당 제안 0(종전 화면: '지금 제안 없음')
+  const ten = Array.from({ length: 10 }, () => ({ kind: "user-constraint", status: "proposed" }));
+  const a = run(ten, { pending: 0, max: 6 });
+  assert.ok(/^10 건 판단 대기/.test(a[0]) && a[1] === "종류: 사용자 말 10" && a.some((x) => /^정리 담당 제안 0\/6/.test(x)) && !a.some((x) => /지금 제안 없음/.test(x)), "★사용자 말 10건=판단 대기 10 · 정리 담당 0/6 따로 " + JSON.stringify(a));
+  // 코덱드라이버 실측 모양 — 사용자 말 10 · 정리 담당 4 · 칸 다시 보기 1 · 승인 대기(adopted)·안 올림은 빼고 · 예전 종류도 내역에
+  const mix = ten.concat([{ kind: "curator" }, { kind: "curator" }, { kind: "curator" }, { kind: "curator" }, { kind: "reseat", status: "proposed" }, { kind: "rule-manual" }, { kind: "user-direct" }, { kind: "resolved-blocker" }, { kind: "user-constraint", status: "adopted" }, { kind: "curator", status: "declined" }]);
+  const b = run(mix, { pending: 4, max: 6 });
+  assert.ok(/^18 건 판단 대기/.test(b[0]) && b[1] === "종류: 사용자 말 10 · 정리 담당 4 · 칸 다시 보기 1 · 구현 담당 상신 1 · 예전 직접 입력 1 · 고친 실수 1" && b.some((x) => /^정리 담당 제안 4\/6/.test(x)), "종류별 내역(후보 카드 여섯 갈래)·합계=내역 합 · 정리 담당 4/6 " + JSON.stringify(b));
+  const c = run([], { pending: 0, max: 6 });
+  assert.ok(c[0] === "지금 제안 없음" && c.some((x) => /^정리 담당 제안 0\/6/.test(x)) && c.some((x) => /들어오는 곳: 사용자 말/.test(x)), "후보가 없으면 '지금 제안 없음' " + JSON.stringify(c));
 });
 
 // ── ③ 2트랙 잔류 결함 — 3트랙 카드 조각(연결 상태 줄·탐색 담당·의미 보강 줄) 실행 ──

@@ -8,6 +8,7 @@ declare function T(ko: string, en: string): string;
 declare function el(tag: string, cls?: string | null, text?: string | null): any;
 declare function $(id: string): any;
 declare function decideActs(d: any): any[];
+declare function rulePendingOf(d: any): { n: number; kinds: Array<{ kind: string; n: number }> }; // extension.ts 웹뷰 스크립트(decideActs 바로 뒤) — 수칙서 제안 대기 한 출처
 declare function obModel(d: any): any;
 declare function vGoRound(camp: string | null, no: number | null): void;
 declare function lblVM(vm: string): string;
@@ -282,12 +283,12 @@ export function ovProjectRows(d: any): void {
     const rf = d.rulesFlow;
     if (!rf) { rs.textContent = T("자료 없음", "No data"); rs.className = "ps"; }
     else {
-      const core = rf.core || {}, arc = rf.archive || {}, pr = rf.proposals || {};
+      const core = rf.core || {}, arc = rf.archive || {}, pn = rulePendingOf(d).n; // 제안 대기=후보 상자와 같은 판단 대기 수(정리 담당만이 아님)
       const total = core.st === "absent" ? 0 : (core.count && Number.isFinite(core.count.total) ? core.count.total : 0);
       const broken = arc.state === "broken" || core.st === "mismatch" || core.st === "corrupt";
       rs.textContent = broken ? T("수칙 파일 확인 필요 — 펼쳐서 보기", "Rule files need a check — expand")
         : (core.st === "absent" ? T("아직 수칙서 없음", "No rulebook yet") : T("항상 적용 " + total, "always-on " + total))
-          + " · " + T("관련될 때 " + (arc.count || 0), "when relevant " + (arc.count || 0)) + " · " + T("제안 대기 " + (pr.pending || 0), "pending " + (pr.pending || 0));
+          + " · " + T("관련될 때 " + (arc.count || 0), "when relevant " + (arc.count || 0)) + " · " + T("제안 대기 " + pn, "pending " + pn);
       rs.className = "ps" + (broken ? " act" : "");
     }
   }

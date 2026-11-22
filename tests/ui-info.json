@@ -2184,10 +2184,6 @@
     "no selection record for this repository yet — from the next verification"
    ],
    [
-    "건 승인 대기 — 승인·안 올림은 검증 설정의 제안함",
-    "pending — approve / decline in the proposal box (Verify Settings)"
-   ],
-   [
     "지금 제안 없음",
     "no proposals right now"
    ],
@@ -8746,6 +8742,46 @@
    [
     "열린 프로젝트 없음 — 폴더를 연 창에서 정해요",
     "No project open — set this in a window with a folder open"
+   ],
+   [
+    "정리 담당",
+    "curator"
+   ],
+   [
+    "건 판단 대기 — 승인·안 올림은 검증 설정의 제안함",
+    "awaiting your call — approve / decline in the proposal box (Verify Settings)"
+   ],
+   [
+    "종류: ",
+    "kinds: "
+   ],
+   [
+    "정리 담당 제안 ",
+    null
+   ],
+   [
+    " — 이 수가 차면 정리 담당은 새 제안을 미뤄요(다른 제안에는 상한 없음)",
+    "curator proposals "
+   ],
+   [
+    "사용자 말",
+    "your words"
+   ],
+   [
+    "칸 다시 보기",
+    "seat review"
+   ],
+   [
+    "구현 담당 상신",
+    "raised by the implementer"
+   ],
+   [
+    "예전 직접 입력",
+    "former direct input"
+   ],
+   [
+    "고친 실수",
+    "fixed mistakes"
    ]
   ]
  }

@@ -383,6 +383,38 @@ function implementerId(ws) {
   const a = readCodexActive();
   return a && (!ws || normWs(a.workspace || "") === normWs(ws)) ? (a.codexSession || "") : "";
 }
+// [2026-11-22 · 검증 blocker(Codex↔Codex 반영중 배지)] 검증 경로가 적는 진행 기록의 대화 = 이 검증을 낸 구현 담당 대화.
+// 내구 작업이면 작업 기록에 묶인 값(Claude=constraintCtx.sessionId · Codex↔Codex=implementerSession)을 먼저 쓰고, 아니면 implementerId(ws).
+// 확장 computeLiveStage 는 작업 단계(반영중 등)를 차례 기록 주인(claude:/codex:<대화>)과 맞대 보므로, Claude 대화 번호만 쓰던 claudeId() 로는
+// Codex↔Codex 에서 빈 값이 돼 차례가 열려 있어도 45분 뒤 배지가 숨었다.
+function phaseSessionFor(ws) {
+  try {
+    if (process.env.CODEX_BRIDGE_JOB_PROMPT_FILE) {
+      const r = readCanonicalEnvJob(ws || configWs());
+      const j = r && r.ok ? r.job : null;
+      const s = j ? ((j.constraintCtx && typeof j.constraintCtx.sessionId === "string" && j.constraintCtx.sessionId) || (typeof j.implementerSession === "string" && j.implementerSession) || "") : "";
+      if (s) return s;
+    }
+  } catch { /* 작업 기록 판독 실패=아래 */ }
+  return implementerId(ws);
+}
+// [2026-11-22 · 검증 2회차 blocker] '검증 요청' 진행 기록의 작업 번호 — 내구 작업이면 그 작업 번호, 직접 실행이면 null(앞 기록의 번호가 병합 승계되지 않게 늘 적는다).
+// 알림 차례(contract-lib noticeTurnPhase → verifyRunningFor)가 이 검증이 실제로 도는지 그 작업 하나로 확인한다.
+function phaseJobIdFor(ws) {
+  try {
+    if (process.env.CODEX_BRIDGE_JOB_PROMPT_FILE) {
+      const r = readCanonicalEnvJob(ws || configWs());
+      if (r && r.ok && r.job && typeof r.job.id === "string" && r.job.id) return r.job.id;
+    }
+  } catch { /* 판독 실패=null */ }
+  return null;
+}
+// [검증 4회차 blocker] 직접 실행 검증(작업 번호 없음)의 '검증 요청' 진행 기록에 그 실행의 마감 — 시작 때 확정한 제한(minimumCallerTimeoutMs)+1분 여유.
+// 검증 도중 대시보드 대기시간을 줄여도 화면이 그 실행이 도는 동안(contract-lib verifyJobState) 배지를 유지하게 한다. 내구 작업은 작업 기록의 마감을 쓰므로 null(앞 값 승계 안 함).
+function phaseDeadlineFor(ws) {
+  if (phaseJobIdFor(ws)) return null;
+  try { return new Date(Date.now() + minimumCallerTimeoutMs() + 60 * 1000).toISOString(); } catch { return null; }
+}
 // (구 workspace()=CLAUDE_PROJECT_DIR||cwd 제거: configWs(연 폴더, 설정 기준)와 process.cwd()(execCwd, 실행 기준)로 분리됨.)
 // 검증 증명 기록 — 실제로 Codex가 성공(exit 0·비어있지 않은 응답)했을 때만 호출한다(cmdAsk의 성공 분기들).
 // 한 Claude 세션당 1파일(최신 성공만 보존). verify-guard는 '이번 사용자 발화/변경 이후 ts + status/exit/answerChars'로 인정(workspace는 V1에서 게이트 제외 — 같은 세션 키로 격리).
@@ -4355,7 +4387,7 @@ function reserveVerifyBudgetGate(ws, durableEnv, contractSnap, harnessModeSnap, 
   // '이전 값+1'은 매 판 1이 된다(장부와 다른 숫자를 두 곳에서 셈 — P10의 화면판). 화면 회차=캠페인 장부의 예약 서수(res.n)만 쓴다.
   // 미집계·무제한이면 서수 권위가 없으므로 종전처럼 '이전 값+1'(가시화용 진행 표시일 뿐 회차 권위 아님 — p12-budget 가시화 계약 유지).
   const roundShown = (res && res.tracked === true && Number.isFinite(Number(res.n))) ? Number(res.n) : ((readPhase(ws).round || 0) + 1);
-  try { writePhase("codex-verifying", { round: roundShown, session: claudeId(), workspace: ws }); } catch { /* 진행표시 best-effort — [4a] 회차도 ws별 기록 기준(타 프로젝트 회차 승계 차단) */ }
+  try { writePhase("codex-verifying", { round: roundShown, session: phaseSessionFor(ws), workspace: ws, jobId: phaseJobIdFor(ws), deadlineAt: phaseDeadlineFor(ws) }); } catch { /* 진행표시 best-effort — [4a] 회차도 ws별 기록 기준(타 프로젝트 회차 승계 차단) */ }
   return { proceed: true, res };
 }
 // 포맷 계층(⑻) — formatForClaude 소비자 stdout 전용 안내(raw answer·proof·rollout 불변). 무제한·침묵·중간 왕복="".
@@ -5233,11 +5265,11 @@ async function cmdAsk(rest) {
     attempt.markCallStart();
     const r9 = runClaudeVerifier(promptText);
     if (!r9.ok) {
-      try { writePhase("claude-working", { session: claudeId(), workspace: ws }); } catch { /* best-effort */ }
+      try { writePhase("claude-working", { session: phaseSessionFor(ws), workspace: ws }); } catch { /* best-effort */ }
       die(tB(`Claude 검증자 실행 실패: `, `Claude verifier failed: `) + `${r9.error?.message || ""}\n${String(r9.stderr || "").slice(-800)}`);
     }
     attempt.answered();
-    try { writePhase("rejudging", { session: claudeId(), workspace: ws }); } catch { /* best-effort */ }
+    try { writePhase("rejudging", { session: phaseSessionFor(ws), workspace: ws }); } catch { /* best-effort */ }
     const vSess = "claude:" + (r9.sessionId || askId); // proof '메타데이터'(저장 키 아님 — 설계 blocker③)
     finishVerifyRun(r9.answer, vSess, langSnap === "en" ? `# Verifier: Claude (stateless) ${askId}` : `# 검증자: Claude(무상태) ${askId}`, budgetGate, attempt, askId, attCarrier, promptText, "Claude");
     return;
@@ -5292,7 +5324,7 @@ async function cmdAsk(rest) {
     attempt.markCallStart(); // duration=모델 호출 직전부터(7차 [보완])
     const { answer, error, status, stderr } = runCodex(["resume", link.codexSession, ...mArgs, ...(net ? netArgs() : [])], promptText);
     if (error || !answer || (typeof status === "number" && status !== 0)) {
-      try { writePhase("claude-working", { session: claudeId(), workspace: ws }); } catch { /* best-effort */ } // ask 실패 → 진행표시 codex-verifying 잔존 방지(Claude로 복귀)
+      try { writePhase("claude-working", { session: phaseSessionFor(ws), workspace: ws }); } catch { /* best-effort */ } // ask 실패 → 진행표시 codex-verifying 잔존 방지(Claude로 복귀)
       // [회차 환급 2026-09-04] 답이 한 글자도 오지 않은 실패(스폰·네트워크)는 왕복이 아니다 — 방금 예약한 서수를 되돌린다(캠페인당 VERIFY_REFUND_MAX회 유계).
       // 답이 있는데 status≠0인 판(보류·실패 판정)은 환급하지 않는다. 환급 결과는 job 파일·stderr에 남겨 사용자가 본다.
       let refundNote9 = "";
@@ -5307,7 +5339,7 @@ async function cmdAsk(rest) {
     }
     attempt.answered(); // 답 수신(이후 예외=proof-rejected 매핑)
     try { postflightDelivery(link.codexSession, attCarrier, callStartIso9, rolloutFile9); } catch { /* 판독 실패=계획기가 다음 판 재전송 */ } // [§4-B ②] 검증 도중 압축 검사(postflight)
-    try { writePhase("rejudging", { session: claudeId(), workspace: ws }); } catch { /* best-effort */ } // 검증 답 수신 → Claude 반영중
+    try { writePhase("rejudging", { session: phaseSessionFor(ws), workspace: ws }); } catch { /* best-effort */ } // 검증 답 수신 → Claude 반영중
     finishVerifyRun(answer, link.codexSession, `${langSnap === "en" ? "# Linked session" : "# 연결 세션"} ${link.codexSession} (${link.via})`, budgetGate, attempt, askId, attCarrier, promptText, "Codex");
     return;
   }
@@ -5387,11 +5419,11 @@ async function cmdAsk(rest) {
       // '생기지 않았을 수도 있음'보다 고아 세션 증식 방지가 우선이며, 수동 link가 성공하면 recordLink가 해제한다.
       if (!earlyLinked) updateLinks((o) => { o.autoNewFailed = o.autoNewFailed || {}; o.autoNewFailed[wsKey] = true; });
     }
-    try { writePhase("claude-working", { session: claudeId(), workspace: ws }); } catch { /* best-effort */ } // ask 실패 → 진행표시 정리(Claude로 복귀)
+    try { writePhase("claude-working", { session: phaseSessionFor(ws), workspace: ws }); } catch { /* best-effort */ } // ask 실패 → 진행표시 정리(Claude로 복귀)
     die(tB(`Codex 새 세션 ${earlyLinked ? `(연결됨 ${earlyLinked}) ` : ""}실패: `, `Codex new session ${earlyLinked ? `(linked ${earlyLinked}) ` : ""}failed: `) + `${error?.message || ""}\n${stderr.slice(-500)}\n` + (earlyLinked ? tB("(세션은 연결됐으니 다시 검증하면 그 세션을 이어갑니다.)", "(the session is linked — re-verifying continues it.)") : tB("(세션 파일이 생겼다면 'find'→'link <id>'로 연결하세요.)", "(if a session file appeared, link it via 'find' → 'link <id>'.)")));
   }
   attempt.answered(); // 답 수신(이후 예외=proof-rejected 매핑)
-  try { writePhase("rejudging", { session: claudeId(), workspace: ws }); } catch { /* best-effort */ } // 검증 답 수신 → Claude 반영중
+  try { writePhase("rejudging", { session: phaseSessionFor(ws), workspace: ws }); } catch { /* best-effort */ } // 검증 답 수신 → Claude 반영중
   let id = earlyLinked;
   if (!id) { const nid = resolveNew(); if (nid && recordLink(nid)) id = nid; } // 즉시연결 못했으면 지금 찾아 연결
   if (id) {
