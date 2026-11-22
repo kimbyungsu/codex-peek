@@ -2181,10 +2181,20 @@ function writeMapReadinessGuarded(provider, rec, currentFpFn) {
     // 전체 서명이라 증명 강도는 최신 1건 검사와 동일하고, 컨테이너 세대(probeVer) 리셋 시 이력도 함께
     // 소멸한다. 같은 지문의 새 레코드(성공/실패 불문)는 이력의 그 지문을 대체(최신 증거 우선).
     const histAll = cur.hist && typeof cur.hist === "object" && !Array.isArray(cur.hist) ? { ...cur.hist } : {};
-    let hp = Array.isArray(histAll[provider]) ? histAll[provider].filter((h) => h && typeof h.fp === "string" && !(rec && h.fp === rec.fp)) : [];
-    if (prev && prev.ok === true && typeof prev.fp === "string" && (!rec || prev.fp !== rec.fp)) {
+    // [2단계 묶음 1-나 · 3-2] 일시 거절(설정 문제가 아닌 실패)은 그 지문의 성공 이력을 지우지 않는다 — 이력은 '이 설정으로 된 적이 있다'는 증거이고,
+    // 담당이 잠깐 거절한 것은 설정 판정이 아니다. 같은 지문의 직전 성공도 이력으로 옮겨 둔다. 설정 문제 실패·새 성공은 종전대로 그 지문을 대체.
+    const transientFail9 = !!(rec && rec.ok !== true && readinessFailKind(rec) === "transient");
+    let hp = Array.isArray(histAll[provider]) ? histAll[provider].filter((h) => h && typeof h.fp === "string" && !(rec && h.fp === rec.fp && !transientFail9)) : [];
+    if (prev && prev.ok === true && typeof prev.fp === "string" && (!rec || prev.fp !== rec.fp || transientFail9)) {
       hp = hp.filter((h) => h.fp !== prev.fp);
       hp.push({ ok: true, fp: prev.fp, probedAt: prev.probedAt });
+    }
+    // [1-나 · 구현 검증 1판 blocker 2] 일시 거절 뒤의 그 지문 이력은 '성공했던 적 있음 + 그 뒤 일시 거절'로 바꿔 둔다(ok:false · okAt=성공 시각 · failKind transient).
+    // 다른 지문의 성공이 최신이 된 뒤 이 지문으로 돌아와도 옛 성공이 준비 증거로 되살아나지 않고 '담당 일시 거절'로 읽힌다. 그 지문의 새 성공·설정 문제 실패는 위 규칙대로 이 항목을 대체.
+    // 지문 없는 일시 거절(도우미 버전 확인 실패 — 어느 설정의 실패인지 모름)은 직전 성공 지문에 표식(그 설정이었을 가능성이 가장 큼 · 보수적으로 다시 점검하게).
+    if (transientFail9) {
+      const failFp9 = typeof rec.fp === "string" ? rec.fp : (prev && prev.ok === true && typeof prev.fp === "string" ? prev.fp : null);
+      if (failFp9) hp = hp.map((h) => (h.fp === failFp9 && h.ok === true ? { ok: false, fp: h.fp, okAt: h.probedAt, probedAt: rec.probedAt || new Date().toISOString(), failKind: "transient" } : h));
     }
     histAll[provider] = hp.slice(-8); // 담당별 이력 상한(현실적 설정 순환 커버 — 밀려난 지문 복귀는 유계 자동 재점검 1회)
     next.hist = histAll;
@@ -2224,12 +2234,19 @@ function readAutoReprobeLedger() {
 }
 // done 만료 판정 재료(7차): 그 점검이 남긴 증명(최신 레코드 또는 지문별 이력)이 아직 살아있는가.
 // 증명이 교체·이력 밀림·세대(probeVer) 리셋으로 사라졌으면 done의 거부 근거도 사라진 것 — 재점검이 정당.
+// [2단계 묶음 1-나 · 3-2] 준비 기록의 실패 성질 — 'config'(실행 자체를 못 함: 명령줄·키 없음 등)만 설정 문제, 그 밖과 칸 없는 옛 기록은 일시 거절로 읽는다
+// (옛 '점검 실패'가 영구로 남지 않게 — 설계 3-2 첫 줄).
+function readinessFailKind(rec) { return rec && rec.failKind === "config" ? "config" : "transient"; }
 function readinessProvesFp(provider, fp) {
   if (!provider || !fp) return false;
   const raw = readMapReadinessRaw();
   if (!raw || raw.probeVer !== MAP_PROBE_VER) return false;
   const r = raw[provider];
   if (r && r.ok === true && r.fp === fp) return true;
+  if (r && r.fp === fp && r.ok !== true) return false; // [1-나] 같은 지문의 최신이 실패면 증명 아님(일시 거절이 이력을 지우지 않게 된 뒤에도 '증명 살아 있음'으로 재점검을 막지 않게)
+  // [1-나 · 구현 검증 2판 blocker] 최신이 지문 없는 실패(도우미 버전 확인 실패 등 — 어느 설정의 실패인지 모름)면 어느 지문도 증명 아님 —
+  // 준비 판정(mapReadinessView)이 이때 어떤 지문도 이력에서 복원하지 않는 것과 같은 증거 기준(화면은 미준비인데 완료 예약이 재점검을 막는 어긋남 방지).
+  if (r && r.ok !== true && typeof r.fp !== "string") return false;
   const hl = raw.hist && Array.isArray(raw.hist[provider]) ? raw.hist[provider] : [];
   return hl.some((h) => h && h.ok === true && h.fp === fp);
 }
@@ -2275,6 +2292,18 @@ function autoReprobeState(key) {
   const t = Number.isSafeInteger(e.tries) && e.tries >= 1 ? e.tries : 1;
   if (age < AUTO_REPROBE_TTL_MS) return "open";
   return t >= AUTO_REPROBE_MAX_TRIES ? "blocked" : "open";
+}
+// [2단계 묶음 1-나 · 3-2] 일시 거절로 끝난 점검의 정산 — '완료'로 닫지 않고 예약을 지운다(다음 계기에 다시 예약 · 시도 수 1부터).
+// 예약 상한(3회)은 '끝나지 않고 죽은 실행' 회수 상한으로만 쓰고 실패 결과 수로 쓰지 않는다. 빠른 반복은 담당 상태의 다시 시도 시각(5·10·20·40·60분)이 막는다.
+function settleAutoReprobeTransient(key) {
+  if (!key || typeof key !== "string") return false;
+  const r = autoReprobeLedgerOp(() => {
+    const cur = readAutoReprobeLedger();
+    const next = cur.filter((e) => !(e && e.sig === key));
+    if (next.length === cur.length) return "ok";
+    return atomicWrite(AUTO_REPROBE_FILE, JSON.stringify(next)) ? "ok" : "io";
+  });
+  return !!(r.ok && r.result === "ok");
 }
 // 실행 완료 확정 — 이걸 찍어야 예약이 영구가 된다(자식 정상 종료 시에만 호출·크래시는 TTL 승계).
 function completeAutoReprobe(key) {
@@ -2370,31 +2399,41 @@ function mapReadinessView(opts) {
     if (!r) return { ok: false, reason: "not-probed" };
     if (!verOk) return { ok: false, reason: "probe-ver-changed" };
     // 지문별 이력 복원 재료(7차): '이 지문 그대로' 성공한 증명이 보존돼 있으면 설정 복귀=즉시 준비됨(재과금 0).
-    // 같은 지문의 최신 레코드(성공/실패)는 이력의 그 지문을 대체하므로(write 쪽 규칙) 실패를 성공으로 되살릴 일 없음.
+    // 같은 지문의 새 성공·설정 문제 실패는 이력의 그 지문을 대체하고, 일시 거절은 그 지문 이력을 '성공 뒤 일시 거절'로 바꾸므로(write 쪽 규칙) 실패를 성공으로 되살릴 일 없음.
+    // [1-나 · 구현 검증 1판 blocker 2] 이력의 그 지문 항목: 성공(ok) 또는 '성공 뒤 일시 거절'(failKind transient) — 뒤엣것은 준비됨이 아니라 담당 일시 거절로 복원
     const hist9 = (fp) => {
       const hl = rec.hist && Array.isArray(rec.hist[p]) ? rec.hist[p] : [];
-      return hl.find((x) => x && x.ok === true && x.fp === fp) || null;
+      return hl.find((x) => x && x.fp === fp && (x.ok === true || x.failKind === "transient")) || null;
     };
+    const fromHist9 = (h) => (h.ok === true ? { ok: true, probedAt: h.probedAt, restored: true } : { ok: false, reason: "provider-transient", transient: true, failKind: "transient", probedAt: h.probedAt, restored: true });
     if (r.ok !== true) {
-      // 최신이 '다른 지문'의 실패라도 현재 지문의 성공 증명이 살아있으면 복원 — 타 설정의 실패가 현 설정을 가리지 않음
-      if (typeof fpNow === "string" && r[fpKey] !== fpNow) { const h = hist9(fpNow); if (h) return { ok: true, probedAt: h.probedAt, restored: true }; }
-      return { ok: false, reason: "probe-failed", probedAt: r.probedAt, detail: r.detail };
+      // 최신이 '다른 지문'의 실패라도 현재 지문의 성공 증명이 살아있으면 복원 — 타 설정의 실패가 현 설정을 가리지 않음.
+      // [1-나 · 구현 검증 1판 blocker 1] 지문 없는 실패(도우미 버전 확인 실패 — 어느 설정의 실패인지 모름)는 '다른 설정의 실패'가 아니라 지금 상태의 실패 — 복원 근거로 쓰지 않는다.
+      const fpKnown9 = typeof r[fpKey] === "string";
+      if (fpKnown9 && typeof fpNow === "string" && r[fpKey] !== fpNow) { const h = hist9(fpNow); if (h) return fromHist9(h); }
+      // [1-나] 지금 지문을 만들 수 없음(명령줄·키 없음)=설정 문제. 단 지문 없는 일시 거절은 지금 지문이 없는 까닭이 그 거절 자체(버전 확인 실패)일 수 있어 일시 거절로 둔다(다시 점검이 성질을 가린다)
+      if (fpNow === null && !(!fpKnown9 && readinessFailKind(r) === "transient")) return { ok: false, reason: "config-missing", probedAt: r.probedAt };
+      // [2단계 묶음 1-나 · 3-2] 설정 문제 실패만 '준비 안 됨'(사람 몫) — 일시 거절(칸 없는 옛 기록 포함)은 '담당 일시 거절'로, 경로는 담당 상태를 따른다(routable)
+      if (readinessFailKind(r) === "config") return { ok: false, reason: "probe-failed", failKind: "config", probedAt: r.probedAt, detail: r.detail };
+      return { ok: false, reason: "provider-transient", transient: true, failKind: "transient", probedAt: r.probedAt, detail: r.detail };
     }
     if (fpNow === null) return { ok: false, reason: "config-missing" };
     if (fpNow !== undefined && r[fpKey] !== fpNow) {
       const h = hist9(fpNow);
-      if (h) return { ok: true, probedAt: h.probedAt, restored: true };
+      if (h) return fromHist9(h);
       return { ok: false, reason: "config-changed", probedAt: r.probedAt };
     }
     return { ok: true, probedAt: r.probedAt };
   };
   // self 재대조 지문도 호출자 주입(1차 blocker② — CLI 버전 성분은 spawn이 필요해 뷰가 직접 못 만든다:
   // 호스트가 캐시된 버전+어댑터 힌트로 selfExecFp를 계산해 준다. 미주입=재대조 생략·기록 상태만).
-  const self9 = judge("self", o.selfFpNow, "fp");
-  const economy = judge("economy", economyConfigFp(), "fp");
+  // [2단계 묶음 1-나] routable=경로 판단에서 이 담당을 골라도 되는가 — 준비됨 또는 담당 일시 거절(부를지는 호출 전 판단 providerCallGate 가 정함).
+  const rt9 = (x) => Object.assign(x, { routable: x.ok === true || x.transient === true });
+  const self9 = rt9(judge("self", o.selfFpNow, "fp"));
+  const economy = rt9(judge("economy", economyConfigFp(), "fp"));
   // precision: 호출자가 현재 execFp를 주입하면 재대조·미주입(undefined)이면 지문 재대조 생략(기록 상태만 — CLI 등 실행 해석 부재 환경)
-  const precision = judge("precision", o.precisionFpNow, "fp");
-  const auto = economy.ok && precision.ok ? { ok: true } : { ok: false, reason: !economy.ok ? "economy-not-ready" : "precision-not-ready" };
+  const precision = rt9(judge("precision", o.precisionFpNow, "fp"));
+  const auto = economy.ok && precision.ok ? { ok: true, routable: true } : { ok: false, reason: !economy.ok ? "economy-not-ready" : "precision-not-ready", routable: economy.routable && precision.routable };
   return { damaged, self: self9, economy, precision, auto };
 }
 // 실효 뷰: raw=명시 선택(현재 슬롯 우선·부재 시 반대 언어 슬롯 상속·그래도 없으면 null=미지정) /
@@ -6988,7 +7027,7 @@ function formatForClaude(answer, lang, profile, machine, rejudgeSnap) {
     : `${body}\n\n---\n[Claude 처리 안내 — 색 라벨이 아니라 다음 행동]\nCodex 선언: ${verdictLine || "(표지 줄 없음)"}${machineLine}\n처리 의무: ${action}${rjBlock}`;
 }
 
-module.exports = { anchoredClaudeWs, appendStatsLocked, selectorPageSchema, appendIntegrityEventOnce, clearIntegrityOnce, INTEGRITY_ONCE_FILE, openFindingsFromRows, dispositionsFromRows, undisposedOpenFindingsFromRows, JUDGE_CHOICES, judgeFileFor, readJudgeRequired, addJudgeRequired, judgeRequiredPending, resolveJudgeRequired, DECISIONS_DIR, DECISION_ORIGINS, DECISION_CREATE_ORIGINS, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, DECISION_STATUSES, DECISION_DELEGATE_KEY, decisionsFileFor, decisionIdFor, decisionIdKeyFor, readDecisions, appendDecisionRows, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, DECISION_TEMPLATE_DEFAULTS, DECISION_TEMPLATE_SLOTS, validateDecisionTemplate, loadDecisionTemplate, saveDecisionTemplate, decisionTemplateLabels, repoKeyOf, constraintRepoKeyFor, residualFileFor, readResidual, addResidual, removeResidualItems, residualJobFor, residualPending, envelopeApprovedCopyFileFor, readEnvelopeApprovedCopy, envelopeDriftView, restoreEnvelopeApproved, VERIFIER_PROVIDERS, normVerifierProvider, BASE_PROFILE_AXIS, verifierFormatDirective, verifierBaselineFor, ASK_SHAPE_SECTIONS, askShapeCheck, askShapeNotice, appendAskShape, loadContract, patchContractFields, buildInjection, buildVerifyDirective, buildScoutDirective, rankScoutItems, changedFilesFor, computeScoutHealthMini, scoutHealthLine, scoutCouplingAttach, HEALTH_MIN_SAMPLE, SCOUT_FORMAT_VERSION, scoutBaselineDefaultFor, scoutBaselineFileFor, loadScoutBaseline, saveScoutBaseline, resetScoutBaseline, buildScoutPreface, scoutPromptSignature, extractMapHighlights, extractMapPatches, buildScoutAttach, resolveScoutRepo, withFileLockStrict, withRoleLock, ledgerCouplingCandidates, ledgerItemId, miniLedgerEntries, mapLooksValid, nonGitChangedSince, ledgerSig, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, ledgerEventsFileFor, LEDGER_EVENTS_DIR, LEDGER_EVENTS_CAP, LEDGER_EVENTS_TRIM_AT, scoutMapStatus, wsKeyFor, BACKLOG_DIR, backlogFileFor, normBacklogTitle, normBacklogFile, backlogId, foldBacklogRaw, readBacklog, backlogAdd, backlogSetStatus, backlogClearDone, updateContractPatch, withContractLockV10, quarantineContractLock, parseLockToken, SCOUTS_DIR, SCOUT_ADVICE_DIR, VERIFY_MODES, HARNESS_MODES, normHarnessMode, VERIFY_PROFILES, normVerifyProfile, normCodexVerifyProfile, effectiveVerifyProfile, normVerifyBudget, normCodexVerifyBudget, effectiveVerifyBudget, readVerifyEnvelope, ARCHIVE_FILE, ARCHIVE_ITEM_MAX, readVerifyEnvelopeArchive, validEnvelopeArchiveInner, normEnvelopeTarget, envelopeTargetDef, setContractHashAllSlots, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, ENVELOPE_FILE, ENVELOPE_PROPOSED_DIR, ENVELOPE_TRANS_DIR, envelopeProposedFileFor, envelopeTransWalFileFor, envelopeTransLockFileFor, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, discardEnvelopeProposalRestoring, draftEnvelopeRevision, setEnvelopeHashAllSlots, stampEnvelopeAllSlots, envelopeTransState, applyEnvelopeTransition, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, ENVELOPE_CANDIDATES_DIR, ENVELOPE_CANDIDATE_STATUSES, envelopeCandidatesFileFor, envelopeCandidateId, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, memoryCandidatePlan, draftEnvelopeCandidate, ruleProposeCandidate, directRuleCandidate, MEMORY_CANDIDATE_PENDING_MAX, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, SELECTOR_PAGE_ITEMS, SELECTOR_PAGE_TIMEOUT_MS, SELECTOR_PARALLEL, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, selectorDeadlineMsFor, buildSelectorPages, buildSelectorPagePrompt, parseSelectorPageOutput, selectorUnion, SELECTOR_USAGE_DIR, appendSelectorUsage, readSelectorUsage, SELECTOR_DIFF_MAX, selectorScopeMaterial, implementerEnvelopeInject, previewGateDecision, envelopeDraftDiff, CONSTRAINT_TURNS_DIR, CONSTRAINT_USAGE_DIR, readConstraintUsage, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, turnAnchorOf, constraintTurnFileFor, writeConstraintTurnSnapshot, appendConstraintUsage, constraintTurnContext, constraintAdd, effectiveSubmittedRow, effectiveCandidateAxis, candidateNeedsRewrite, ucKeepFields, FINDINGS_MARKERS_V2, FINDING_ORIGINS, VERIFY_FINDINGS_DIR, findingsLedgerFileFor, readFindingsLedger, appendFindingsLedger, deriveRoundType, openFindingsFor, newFindingId, FINDING_DISPOSITIONS, dispositionsFor, relabelApplies, relabelLanded, dispositionSeqKey, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, envelopeFreezeFileFor, judgeAdmission, CAMPAIGN_DIR, CAMPAIGN_CORRUPT_DIR, CAMPAIGN_HISTORY_DAYS, campaignFileFor, campaignHistoryFileFor, claudeCampaignAnchor, reserveVerifyCampaign, findCampaignInHistory, verifyCampaignProgress, BASE_CORE, BASE_CORE_EN, FINDINGS_MARKERS, normFindingTag, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, SCOUT_MODES, SCOUT_GATES, SCOUT_ARMS, normScoutGate, normScoutMode, normScoutArm, scoutArmView, deepseekKeyPresent, SCOUT_CODEX_FILE, readScoutCodexPrefs, saveScoutCodexPrefs, scoutCodexArgs, MAP_MODES, normMapMode, mapModeView, codexScoutExecArgs, codexScoutExecEnv, TOOL_EXEC_ENV, CODEX_SCOUT_ADAPTER_VER, MAP_READINESS_FILE, MAP_READINESS_VER, MAP_PROBE_VER, readMapReadinessRaw, writeMapReadinessGuarded, economyConfigFp, economyConfigFpFrom, readEconomySnapshot, DS_SNAPSHOT_ENV, selfAdapterSha, selfExecFp, precisionExecFp, precisionExecFpFrom, readPrecisionConfigSnapshot, codexScoutExecArgsFromSnapshot, claimAutoReprobe, completeAutoReprobe, autoReprobeState, AUTO_REPROBE_FILE, AUTO_REPROBE_TTL_MS, AUTO_REPROBE_MAX_TRIES, mapReadinessView, readScoutTargetEvidence, appendScoutTargetEvidence, detectScoutTargetDrift, gitTopLevelFor, changedEntriesFor, scoutEvidenceFileFor, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, ASKS_INFLIGHT_DIR, INFLIGHT_TTL_MS, askActiveFileFor, readAskActive, SESSION_LEASES_DIR, sessionLeaseFileFor, readSessionLease, acquireSessionLease, releaseSessionLease, setSessionLeaseChild, clearSessionLease, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, ASK_ACTIVE_DIR, SCOUT_TARGET_EVIDENCE_DIR, EVIDENCE_KEEP, CONTRACT_FILE, CONTRACTS_DIR, contractFileFor, normWs, currentWs, configWs, codexActiveFileFor, writeCodexActive, readCodexActive, registerCodexImplementer, CODEX_ACTIVE_DIR, CODEX_ACTIVE_FILE, BRIDGE, BRIDGE_DIR, BASE_DEFAULTS, BASE_DEFAULTS_EN, baseDefaultsFor, baseDirectiveFileFor, BASE_DIRECTIVE_FILE, loadBaseDirective, saveBaseDirective, resetBaseDirective, LANG_FILE, LANGS, loadLang, saveLang, verifyTimeoutMin, atomicWrite, readUtf8Memo, utf8MemoStats, INTEGRITY_FILE, readIntegrityEvents, appendIntegrityEvent, ackIntegrityEvents, supersedeIntegrity, withIntegrityLock, PHASE_FILE, phaseFileFor, noticeTurnPhase, verifyRunningFor, verifyJobState, readPhase, writePhase, PROOFS_DIR, ATTEMPTS_DIR, ACTIVE_DIR, PROOF_TTL_MS, ATTEMPTS_TTL_MS, ACTIVE_TTL_MS, cleanupOldState, maybeCleanupState, extractVerdict, authoritativeVerdict, findingsBlockRange, formatForClaude, normRejudgeSnap, safeLoadRejudge, REJUDGE_SNAP_MAX, appendVerdict, trimVerdicts, appendAttachUsage, trimAttachUsage, ATTACH_USAGE_FILE, appendScoutUsage, trimScoutUsage, SCOUT_USAGE_FILE, STATS_DIR, VERDICTS_FILE };
+module.exports = { anchoredClaudeWs, appendStatsLocked, selectorPageSchema, appendIntegrityEventOnce, clearIntegrityOnce, INTEGRITY_ONCE_FILE, openFindingsFromRows, dispositionsFromRows, undisposedOpenFindingsFromRows, JUDGE_CHOICES, judgeFileFor, readJudgeRequired, addJudgeRequired, judgeRequiredPending, resolveJudgeRequired, DECISIONS_DIR, DECISION_ORIGINS, DECISION_CREATE_ORIGINS, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, DECISION_STATUSES, DECISION_DELEGATE_KEY, decisionsFileFor, decisionIdFor, decisionIdKeyFor, readDecisions, appendDecisionRows, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, DECISION_TEMPLATE_DEFAULTS, DECISION_TEMPLATE_SLOTS, validateDecisionTemplate, loadDecisionTemplate, saveDecisionTemplate, decisionTemplateLabels, repoKeyOf, constraintRepoKeyFor, residualFileFor, readResidual, addResidual, removeResidualItems, residualJobFor, residualPending, envelopeApprovedCopyFileFor, readEnvelopeApprovedCopy, envelopeDriftView, restoreEnvelopeApproved, VERIFIER_PROVIDERS, normVerifierProvider, BASE_PROFILE_AXIS, verifierFormatDirective, verifierBaselineFor, ASK_SHAPE_SECTIONS, askShapeCheck, askShapeNotice, appendAskShape, loadContract, patchContractFields, buildInjection, buildVerifyDirective, buildScoutDirective, rankScoutItems, changedFilesFor, computeScoutHealthMini, scoutHealthLine, scoutCouplingAttach, HEALTH_MIN_SAMPLE, SCOUT_FORMAT_VERSION, scoutBaselineDefaultFor, scoutBaselineFileFor, loadScoutBaseline, saveScoutBaseline, resetScoutBaseline, buildScoutPreface, scoutPromptSignature, extractMapHighlights, extractMapPatches, buildScoutAttach, resolveScoutRepo, withFileLockStrict, withRoleLock, ledgerCouplingCandidates, ledgerItemId, miniLedgerEntries, mapLooksValid, nonGitChangedSince, ledgerSig, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, ledgerEventsFileFor, LEDGER_EVENTS_DIR, LEDGER_EVENTS_CAP, LEDGER_EVENTS_TRIM_AT, scoutMapStatus, wsKeyFor, BACKLOG_DIR, backlogFileFor, normBacklogTitle, normBacklogFile, backlogId, foldBacklogRaw, readBacklog, backlogAdd, backlogSetStatus, backlogClearDone, updateContractPatch, withContractLockV10, quarantineContractLock, parseLockToken, SCOUTS_DIR, SCOUT_ADVICE_DIR, VERIFY_MODES, HARNESS_MODES, normHarnessMode, VERIFY_PROFILES, normVerifyProfile, normCodexVerifyProfile, effectiveVerifyProfile, normVerifyBudget, normCodexVerifyBudget, effectiveVerifyBudget, readVerifyEnvelope, ARCHIVE_FILE, ARCHIVE_ITEM_MAX, readVerifyEnvelopeArchive, validEnvelopeArchiveInner, normEnvelopeTarget, envelopeTargetDef, setContractHashAllSlots, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, ENVELOPE_FILE, ENVELOPE_PROPOSED_DIR, ENVELOPE_TRANS_DIR, envelopeProposedFileFor, envelopeTransWalFileFor, envelopeTransLockFileFor, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, discardEnvelopeProposalRestoring, draftEnvelopeRevision, setEnvelopeHashAllSlots, stampEnvelopeAllSlots, envelopeTransState, applyEnvelopeTransition, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, ENVELOPE_CANDIDATES_DIR, ENVELOPE_CANDIDATE_STATUSES, envelopeCandidatesFileFor, envelopeCandidateId, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, memoryCandidatePlan, draftEnvelopeCandidate, ruleProposeCandidate, directRuleCandidate, MEMORY_CANDIDATE_PENDING_MAX, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, SELECTOR_PAGE_ITEMS, SELECTOR_PAGE_TIMEOUT_MS, SELECTOR_PARALLEL, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, selectorDeadlineMsFor, buildSelectorPages, buildSelectorPagePrompt, parseSelectorPageOutput, selectorUnion, SELECTOR_USAGE_DIR, appendSelectorUsage, readSelectorUsage, SELECTOR_DIFF_MAX, selectorScopeMaterial, implementerEnvelopeInject, previewGateDecision, envelopeDraftDiff, CONSTRAINT_TURNS_DIR, CONSTRAINT_USAGE_DIR, readConstraintUsage, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, turnAnchorOf, constraintTurnFileFor, writeConstraintTurnSnapshot, appendConstraintUsage, constraintTurnContext, constraintAdd, effectiveSubmittedRow, effectiveCandidateAxis, candidateNeedsRewrite, ucKeepFields, FINDINGS_MARKERS_V2, FINDING_ORIGINS, VERIFY_FINDINGS_DIR, findingsLedgerFileFor, readFindingsLedger, appendFindingsLedger, deriveRoundType, openFindingsFor, newFindingId, FINDING_DISPOSITIONS, dispositionsFor, relabelApplies, relabelLanded, dispositionSeqKey, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, envelopeFreezeFileFor, judgeAdmission, CAMPAIGN_DIR, CAMPAIGN_CORRUPT_DIR, CAMPAIGN_HISTORY_DAYS, campaignFileFor, campaignHistoryFileFor, claudeCampaignAnchor, reserveVerifyCampaign, findCampaignInHistory, verifyCampaignProgress, BASE_CORE, BASE_CORE_EN, FINDINGS_MARKERS, normFindingTag, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, SCOUT_MODES, SCOUT_GATES, SCOUT_ARMS, normScoutGate, normScoutMode, normScoutArm, scoutArmView, deepseekKeyPresent, SCOUT_CODEX_FILE, readScoutCodexPrefs, saveScoutCodexPrefs, scoutCodexArgs, MAP_MODES, normMapMode, mapModeView, codexScoutExecArgs, codexScoutExecEnv, TOOL_EXEC_ENV, CODEX_SCOUT_ADAPTER_VER, MAP_READINESS_FILE, MAP_READINESS_VER, MAP_PROBE_VER, readMapReadinessRaw, writeMapReadinessGuarded, economyConfigFp, economyConfigFpFrom, readEconomySnapshot, DS_SNAPSHOT_ENV, selfAdapterSha, selfExecFp, precisionExecFp, precisionExecFpFrom, readPrecisionConfigSnapshot, codexScoutExecArgsFromSnapshot, claimAutoReprobe, completeAutoReprobe, settleAutoReprobeTransient, readinessFailKind, autoReprobeState, AUTO_REPROBE_FILE, AUTO_REPROBE_TTL_MS, AUTO_REPROBE_MAX_TRIES, mapReadinessView, readScoutTargetEvidence, appendScoutTargetEvidence, detectScoutTargetDrift, gitTopLevelFor, changedEntriesFor, scoutEvidenceFileFor, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, ASKS_INFLIGHT_DIR, INFLIGHT_TTL_MS, askActiveFileFor, readAskActive, SESSION_LEASES_DIR, sessionLeaseFileFor, readSessionLease, acquireSessionLease, releaseSessionLease, setSessionLeaseChild, clearSessionLease, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, ASK_ACTIVE_DIR, SCOUT_TARGET_EVIDENCE_DIR, EVIDENCE_KEEP, CONTRACT_FILE, CONTRACTS_DIR, contractFileFor, normWs, currentWs, configWs, codexActiveFileFor, writeCodexActive, readCodexActive, registerCodexImplementer, CODEX_ACTIVE_DIR, CODEX_ACTIVE_FILE, BRIDGE, BRIDGE_DIR, BASE_DEFAULTS, BASE_DEFAULTS_EN, baseDefaultsFor, baseDirectiveFileFor, BASE_DIRECTIVE_FILE, loadBaseDirective, saveBaseDirective, resetBaseDirective, LANG_FILE, LANGS, loadLang, saveLang, verifyTimeoutMin, atomicWrite, readUtf8Memo, utf8MemoStats, INTEGRITY_FILE, readIntegrityEvents, appendIntegrityEvent, ackIntegrityEvents, supersedeIntegrity, withIntegrityLock, PHASE_FILE, phaseFileFor, noticeTurnPhase, verifyRunningFor, verifyJobState, readPhase, writePhase, PROOFS_DIR, ATTEMPTS_DIR, ACTIVE_DIR, PROOF_TTL_MS, ATTEMPTS_TTL_MS, ACTIVE_TTL_MS, cleanupOldState, maybeCleanupState, extractVerdict, authoritativeVerdict, findingsBlockRange, formatForClaude, normRejudgeSnap, safeLoadRejudge, REJUDGE_SNAP_MAX, appendVerdict, trimVerdicts, appendAttachUsage, trimAttachUsage, ATTACH_USAGE_FILE, appendScoutUsage, trimScoutUsage, SCOUT_USAGE_FILE, STATS_DIR, VERDICTS_FILE };
 module.exports.codexImplementerSession = codexImplementerSession;
 module.exports.codexImplementerSnapshot = codexImplementerSnapshot;
 // P-6 회수 영수증 계약(설계 v5.1)
@@ -7779,9 +7818,23 @@ function providerExecIdentity(file, env) {
   } catch { /* 해석 실패=이름 그대로 */ }
   return normWs(f);
 }
+// [2단계 묶음 1-나] 스크립트 진입점(.js 등)을 '지금 도는 실행기'(node · VS Code 의 Electron 등)로 띄우는 실행 형태는 실행기가 호출 자리마다
+// 다르다(훅=node · 확장이 띄운 실행기=VS Code) — 같은 설치인데 칸이 갈려 한 기능의 일시 거절을 다른 기능이 못 봤다(1-나 조사).
+// 칸 열쇠에서는 실행기 대신 스크립트 경로를 실행 파일로 본다(실행 자체는 그대로 · 열쇠 재료만).
+const PROVIDER_SCRIPT_RE = /\.(c|m)?js$/i;
+const PROVIDER_RUNNER_RE = /^(node|electron|code|code - insiders|codium|cursor|windsurf)(\.exe)?$/i;
+function providerInvNorm(inv) {
+  const file = inv && inv.file ? String(inv.file) : "";
+  const args = inv && Array.isArray(inv.args) ? inv.args.map((a) => String(a)) : [];
+  let runner = false;
+  try { runner = !!file && (normWs(file) === normWs(process.execPath) || PROVIDER_RUNNER_RE.test(path.basename(file))); } catch { runner = false; }
+  if (runner && args.length && PROVIDER_SCRIPT_RE.test(args[0])) return { file: args[0], args: args.slice(1) };
+  return { file, args };
+}
 function codexProviderKey(inv, homeOverride, env) {
-  const file = inv && inv.file ? String(inv.file) : "codex";
-  const args = inv && Array.isArray(inv.args) ? inv.args.join(" ") : "";
+  const n = providerInvNorm(inv && inv.file ? inv : { file: "codex", args: inv && Array.isArray(inv.args) ? inv.args : [] });
+  const file = n.file || "codex";
+  const args = n.args.join(" ");
   const home = homeOverride ? String(homeOverride) : codexProviderHome(env);
   return providerSlotKey("codex", crypto.createHash("sha1").update(providerExecIdentity(file, env) + "|" + args + "|" + normWs(home)).digest("hex"));
 }
@@ -7808,7 +7861,8 @@ function economyCallContext(baseEnv) {
 function claudeHelperProviderKey(inv, env) {
   if (!inv || !inv.file) return providerSlotKey("claude-helper", null);
   const e = env || process.env;
-  return providerSlotKey("claude-helper", crypto.createHash("sha1").update(normWs(String(inv.file)) + "|" + (Array.isArray(inv.args) ? inv.args.join(" ") : "") + "|" + normWs(String(e.CLAUDE_CONFIG_DIR || ""))).digest("hex"));
+  const n = providerInvNorm(inv); // [1-나] 스크립트 진입점=스크립트 경로로(실행기 차이로 칸이 갈리지 않게)
+  return providerSlotKey("claude-helper", crypto.createHash("sha1").update(normWs(String(n.file)) + "|" + n.args.join(" ") + "|" + normWs(String(e.CLAUDE_CONFIG_DIR || ""))).digest("hex"));
 }
 // 실패 성질 분류(범주 규칙): 실행 파일을 못 찾음·키 없음·설정 판독 실패·띄우기 자체 실패 → config, 그 밖 → transient.
 function classifyProviderFailure(o) {
@@ -7900,4 +7954,25 @@ function providerSlotView(key, nowMs, state) {
     nextTryAt: s.nextTryAt || null, failKind: s.failKind || null, failDetail: s.failDetail || "", failStreak: Number(s.failStreak) || 0,
     lastOkAt: s.lastOkAt || null, lastOkFeature: s.lastOkFeature || "", lastFailAt: s.lastFailAt || null, lastFailFeature: s.lastFailFeature || "", since: s.since || null, fp: s.fp || null };
 }
-Object.assign(module.exports, { PROVIDER_STATE_FILE, PROVIDER_STATE_VER, PROVIDER_KINDS, PROVIDER_FAIL_KINDS, PROVIDER_LADDER_MIN, PROVIDER_DETAIL_MAX, PROVIDER_SLOTS_MAX, redactProviderDetail, providerKindOf, providerSlotKey, codexProviderHome, providerExecIdentity, codexProviderKey, economyProviderKey, economyCallContext, claudeHelperProviderKey, classifyProviderFailure, readProviderState, providerLadderMs, recordProviderOutcome, recordProviderCall, providerSlotView }); // [2단계 묶음 1-가] 담당 상태 한 곳
+// [2단계 묶음 1-나 · AUTO-NEED-STATE 3-1 '읽는 곳'] 자동으로 담당을 부르는 자리의 호출 전 판단 — 그 칸이 '일시 거절 · 다음 시도 시각 전'이면
+// 부르지 않고 필요를 그대로 둔다(빠른 반복 · 한도 중 실패 수 쌓기 없음). 설정 문제(config)는 여기서 막지 않는다(각 기능의 준비 판정이 이미 다룸).
+// 판독 실패·이상한 열쇠=부른다(fail-open — 기록 파일 문제로 기능이 멈추지 않게). 사람이 부르는 검증·다시 시도는 이 판단을 쓰지 않는다.
+// 그 종류(codex · economy · claude-helper)의 칸 가운데 '일시 거절 · 다시 시도 시각 전'인 칸이 하나라도 있나 — 없으면 호출 자리가 칸 열쇠
+// 계산(실행 파일 해석 · 도우미 고르기)을 건너뛰고 바로 부른다(평소 비용 0 · 기록 판독 실패=없음으로 봄).
+function providerKindWaiting(kind, nowMs) {
+  try {
+    const st = readProviderState();
+    if (!st || !st.slots) return false;
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    return Object.keys(st.slots).some((k) => providerKindOf(k) === kind && providerSlotView(k, now, st).waiting);
+  } catch { return false; }
+}
+function providerCallGate(key, nowMs) {
+  try {
+    if (typeof key !== "string" || !key || key.indexOf("|") < 0) return { wait: false, state: "unknown" };
+    const v = providerSlotView(key, nowMs);
+    if (v.waiting) return { wait: true, state: v.state, nextTryAt: v.nextTryAt, failStreak: v.failStreak, lastFailFeature: v.lastFailFeature };
+    return { wait: false, state: v.state };
+  } catch { return { wait: false, state: "unknown" }; }
+}
+Object.assign(module.exports, { PROVIDER_STATE_FILE, PROVIDER_STATE_VER, PROVIDER_KINDS, PROVIDER_FAIL_KINDS, PROVIDER_LADDER_MIN, PROVIDER_DETAIL_MAX, PROVIDER_SLOTS_MAX, redactProviderDetail, providerKindOf, providerSlotKey, codexProviderHome, providerExecIdentity, providerInvNorm, codexProviderKey, economyProviderKey, economyCallContext, claudeHelperProviderKey, classifyProviderFailure, readProviderState, providerLadderMs, recordProviderOutcome, recordProviderCall, providerSlotView, providerKindWaiting, providerCallGate }); // [2단계 묶음 1-가·1-나] 담당 상태 한 곳

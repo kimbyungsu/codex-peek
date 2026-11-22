@@ -328,6 +328,20 @@ function fbOut(where, cl, fb, o) {
   if (where !== "stop" || !(cl && cl.ok) || !fb) return o;
   return { ...o, action: "hold", fallbackHold: true, text: o.notice + "\n" + T("(정찰 단계는 끝났습니다 — 위 기계 후보를 참고해 확인한 뒤 검증을 요청하거나(검증이 켜져 있으면) 답을 끝내세요. 이 안내로 다시 막지 않습니다.)", "(The scout stage is closed — check the machine candidates above, then request verification (if it is on) or finish the reply. This notice will not block again.)") };
 }
+// [2단계 묶음 1-나] 정찰 담당 칸의 호출 전 판단 — 실제 호출 자리(scout-providers)와 같은 해석으로 칸 열쇠를 만든다. 그 종류의 대기 칸이 없으면 해석을 건너뜀(평소 비용 0).
+// deps.providerGate=시험 주입(arm → { wait, nextTryAt }). 판단 실패=부른다(fail-open).
+function providerWaitFor(arm, deps) {
+  if (deps && typeof deps.providerGate === "function") { try { return deps.providerGate(arm) || { wait: false }; } catch { return { wait: false }; } }
+  const kind = arm === "codex" ? "codex" : arm === "deepseek" ? "economy" : arm === "self" ? "claude-helper" : "";
+  if (!kind || !CL.providerKindWaiting(kind)) return { wait: false };
+  let key = "";
+  try {
+    if (kind === "codex") key = CL.codexProviderKey(require(path.join(__dirname, "codex-bridge.js")).resolveCodex());
+    else if (kind === "economy") key = CL.economyProviderKey().key;
+    else { const rz = require(path.join(__dirname, "claude-helper.js")).resolveClaudeHelperSync(process.env, Date.now() + 20000); key = rz && rz.ok && rz.inv ? CL.claudeHelperProviderKey(rz.inv, process.env) : ""; }
+  } catch { key = ""; }
+  return key ? CL.providerCallGate(key) : { wait: false };
+}
 function gate(ws, ctx, where, deps) {
   const n = needScout(ws, ctx, deps && deps.contract);
   if (!n.need) {
@@ -344,6 +358,19 @@ function gate(ws, ctx, where, deps) {
     const cl = closeStage(ctx, "not-ready", { arm, reason: why, ...(fb ? fb.rec : {}) });
     const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "not-ready", reason: why, arm } };
     return fbOut(where, cl, fb, { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰 담당(" + armLabel(ws, c, arm) + ")이 준비되지 않아(" + why + ") 이번 턴은 정찰하지 못했습니다 — 대시보드에서 담당을 바꾸거나 준비해 주세요. '결과 없음' 1번으로 셉니다.", "[No scout result] The scout (" + armLabel(ws, c, arm) + ") is not ready (" + why + "), so this turn was not scouted — switch or prepare it on the dashboard. Counted as one 'no result'.") + (cl.ok && fb ? "\n" + fb.text : "") });
+  }
+  // [2단계 묶음 1-나 · AUTO-NEED-STATE 3-1 '읽는 곳'] 정찰 담당이 일시 거절 중(다시 시도 시각 전)이면 이번 턴은 새로 부르지 않는다 —
+  // 이미 띄운 작업은 아래에서 끝까지 따라간다. '결과 없음'으로 세지 않는다(MISS_KINDS 밖 — 담당 한도 중 실패 수 쌓기 없음).
+  if (!turn.jobId) {
+    const pg = providerWaitFor(arm, deps);
+    if (pg && pg.wait) {
+      const hm = hmOf(pg.nextTryAt);
+      const why = T("담당 일시 거절 · 다음 시도 " + hm, "provider briefly refusing · next try " + hm);
+      const fb = fallbackNote(turn.target, null, "provider-wait", why, deps);
+      const cl = closeStage(ctx, "provider-wait", { arm, reason: why, nextTryAt: pg.nextTryAt || null, ...(fb ? fb.rec : {}) });
+      const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "provider-wait", reason: why, arm } };
+      return fbOut(where, cl, fb, { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰 담당(" + armLabel(ws, c, arm) + ")이 잠시 거절 중이라(다음 시도 " + hm + ") 이번 턴은 정찰을 부르지 않았습니다 — 그 시각 뒤 다음 기회에 하네스가 다시 부릅니다. '결과 없음'으로 세지 않습니다.", "[No scout result] The scout (" + armLabel(ws, c, arm) + ") is briefly refusing (next try " + hm + "), so it was not called this turn — the harness calls it again at the next opportunity after that time. Not counted as 'no result'.") + (cl.ok && fb ? "\n" + fb.text : "") });
+    }
   }
   let job = turn.jobId ? jobView(readJob(turn.jobId)) : null;
   if (n.started && !job) job = { id: String(turn.jobId), arm, state: "failed", error: { key: "job-record-missing" } }; // 시작한 작업 기록이 사라짐 — 새로 띄우지 않고 실패로 마감
@@ -413,7 +440,7 @@ function stageNote(turn) {
   const at = String(s.at || "").replace("T", " ").slice(0, 16);
   if (s.by === "skip") return T("[정찰 건너뜀] 이번 턴은 코드가 바뀌었지만 구현 담당이 정찰을 건너뛰었습니다 — 사유: \"" + String(s.reason || "") + "\"(" + at + " UTC). 정찰 결과 없이 검증합니다 — 사유가 실제 변경과 맞는지도 봐 주세요.",
     "[Scout skipped] Code changed this turn but the implementer skipped the scout — reason: \"" + String(s.reason || "") + "\" (" + at + " UTC). Verifying without a scout result — please also check whether the reason fits the actual change.");
-  const why = s.by === "not-ready" ? T("정찰 담당 준비 안 됨", "scout not ready") : s.by === "failed" ? T("정찰 실행 실패", "scout run failed") : T("구현 담당이 결과를 받지 않음", "the implementer did not receive the result");
+  const why = s.by === "not-ready" ? T("정찰 담당 준비 안 됨", "scout not ready") : s.by === "failed" ? T("정찰 실행 실패", "scout run failed") : s.by === "provider-wait" ? T("정찰 담당이 잠시 거절 중이라 부르지 않음", "the scout is briefly refusing, so it was not called") : T("구현 담당이 결과를 받지 않음", "the implementer did not receive the result");
   return T("[정찰 결과 없음] 이번 턴은 코드가 바뀌었지만 정찰 결과가 없습니다(" + why + (s.reason ? " · " + s.reason : "") + "). 정찰 결과 없이 검증합니다.",
     "[No scout result] Code changed this turn but there is no scout result (" + why + (s.reason ? " · " + s.reason : "") + "). Verifying without a scout result.");
 }

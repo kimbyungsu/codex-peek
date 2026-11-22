@@ -37,8 +37,10 @@ function selfTarget(o) {
   return { target: rz.inv.file, args: [...(rz.inv.args || []), "--version"], shell: !!rz.inv.viaShell, env: e2, why: "" };
 }
 
-// self — claude --version+어댑터 지문 결속. 반환 ver=null이면 호출자는 버전 캐시를 반드시 null로 리셋
+// self — claude --version+어댑터 지문 결속. 반환 ver=null이면 호출자는 버전 캐시를 null로 리셋
 // (2차 blocker②: 실패 후 이전 캐시가 살아 있으면 view 재대조가 옛 성공을 '준비됨'으로 되살린다).
+// [2단계 묶음 1-나 · 구현 검증 1판 blocker 1] 단 rec.failKind "transient"(버전 확인이 잠깐 실패)면 호출자는 캐시를 둔다 — 옛 성공 부활은
+// 준비 판정이 막는다(지문 없는 실패는 복원 근거 아님 · 직전 성공 지문 이력에 일시 거절 표식). 지우면 '설정 없음'으로 보이고 재점검 열쇠가 바뀐다.
 function probeSelf(opts) {
   const o = opts || {};
   const startedAt = new Date().toISOString(); // 늦은-패자 규칙 입력(4차 [주의] — 실행 전 캡처)
@@ -53,15 +55,18 @@ function probeSelf(opts) {
   const okS = !!ver && fp !== null;
   // [2단계 묶음 1-가] 담당 상태 한 곳 — 버전 확인은 띄우기만 확인하므로 '설정 문제'만 풀고(evidence launch) '일시 거절'은 풀지 못한다.
   // 실행 파일을 못 고른 경우는 그 까닭이 설정 문제(명령줄 없음·너무 오래됨·셸 경유뿐)일 때만 남긴다 — 기능 확인 시간 초과·취소는 하네스 쪽 사정(구현 검증 2회차 blocker).
+  let pkS = null; // [1-나 · 구현 검증 1판 blocker 3] 이 점검이 기록한 담당 칸 열쇠 — 자동 재점검이 그 칸의 다시 시도 시각으로 간격을 잡는다
   try {
     const env9 = o.env || process.env;
     const launched9 = Number.isSafeInteger(rv.pid) && rv.pid > 0;
-    if (t.target) CL.recordProviderCall(CL.claudeHelperProviderKey({ file: t.target, args: (t.args || []).slice(0, -1) }, env9), "readiness", { ok: !!ver, evidence: "launch", launched: launched9, spawnErrorCode: rv.error && rv.error.code, detail: (rv.error && (rv.error.code || rv.error.message)) || `exit=${rv.status}`, startedAt });
-    else if (selfWhyIsConfig(t.why)) CL.recordProviderCall(CL.claudeHelperProviderKey(null, env9), "readiness", { ok: false, launched: false, cliMissing: true, detail: t.why || "cli-not-found", startedAt });
+    if (t.target) { pkS = CL.claudeHelperProviderKey({ file: t.target, args: (t.args || []).slice(0, -1) }, env9); CL.recordProviderCall(pkS, "readiness", { ok: !!ver, evidence: "launch", launched: launched9, spawnErrorCode: rv.error && rv.error.code, detail: (rv.error && (rv.error.code || rv.error.message)) || `exit=${rv.status}`, startedAt }); }
+    else if (selfWhyIsConfig(t.why)) { pkS = CL.claudeHelperProviderKey(null, env9); CL.recordProviderCall(pkS, "readiness", { ok: false, launched: false, cliMissing: true, detail: t.why || "cli-not-found", startedAt }); }
   } catch { /* 기록 실패=점검 결과 무영향 */ }
-  const rec = { ok: okS, probedAt: new Date().toISOString(), startedAt, fp, cliVer: ver || "", detail: okS ? "" : !ver ? ((rv.error && rv.error.message) || `exit=${rv.status}`) : "adapter-missing" };
+  // [2단계 묶음 1-나 · 3-2] 실패 성질 — 실행 파일을 못 고름(설정 까닭)·띄우기 자체 실패·어댑터 없음=설정 문제, 그 밖(비정상 종료·시간 초과·기능 확인 시간 초과 등)=일시 거절
+  const fkS = okS ? undefined : !t.target ? (selfWhyIsConfig(t.why) ? "config" : "transient") : !ver ? CL.classifyProviderFailure({ launched: Number.isSafeInteger(rv.pid) && rv.pid > 0, spawnErrorCode: rv.error && rv.error.code }) : "config";
+  const rec = { ok: okS, probedAt: new Date().toISOString(), startedAt, fp, cliVer: ver || "", detail: okS ? "" : !ver ? ((rv.error && rv.error.message) || `exit=${rv.status}`) : "adapter-missing", ...(fkS ? { failKind: fkS } : {}) };
   const w = CL.writeMapReadinessGuarded("self", rec, () => CL.selfExecFp(ver, o.adapterHint));
-  return { rec, write: w, ver };
+  return { rec, write: w, ver, providerKey: typeof pkS === "string" ? pkS : null };
 }
 // economy — 브릿지 capability 명령을 node로 실행(호출자가 nodeBin·env 주입 — 확장은 Electron이라
 // ELECTRON_RUN_AS_NODE=1을 env에 실어야 한다: 2차 blocker③). 성공=exit 0 '그리고' stdout capability-ok
@@ -78,10 +83,12 @@ function probeEconomy(opts) {
   const rc = spawnSync(o.nodeBin || process.execPath, [path.join(o.bridgeDir || __dirname, "deepseek-bridge.js"), "capability"], { encoding: "utf8", timeout: 150000, windowsHide: true, env: { ...(o.env || process.env), [CL.DS_SNAPSHOT_ENV]: snapE.raw === null ? "" : String(snapE.raw) } });
   const okE = !rc.error && rc.status === 0 && /capability-ok/.test(String(rc.stdout || ""));
   // [2단계 묶음 1-가] 담당 상태 한 곳 — 점검도 실제 호출이라 성공=담당 회복 · 실패=일시 거절(키 없음은 위에서 건너뜀 — 경제형을 안 쓰는 사람에게 설정 문제 칸을 만들지 않음)
-  try { const ek9 = CL.economyProviderKey(snapE); CL.recordProviderCall(ek9.key, "readiness", { ok: okE, launched: true, configMissing: !!ek9.keyMissing, detail: String(rc.stderr || rc.stdout || ((rc.error && (rc.error.code || rc.error.message)) || "")).trim().slice(-200), startedAt, secrets: ek9.secrets }); } catch { /* 기록 실패=점검 결과 무영향 */ }
-  const rec = { ok: okE, probedAt: new Date().toISOString(), startedAt, fp: fpE, detail: okE ? "" : String(rc.stdout || rc.stderr || ((rc.error && rc.error.message) || "")).trim().slice(-160) };
+  let pkE = null; // [1-나 · 구현 검증 1판 blocker 3] 기록한 담당 칸 열쇠(자동 재점검 간격 재료)
+  try { const ek9 = CL.economyProviderKey(snapE); pkE = ek9.key; CL.recordProviderCall(ek9.key, "readiness", { ok: okE, launched: true, configMissing: !!ek9.keyMissing, detail: String(rc.stderr || rc.stdout || ((rc.error && (rc.error.code || rc.error.message)) || "")).trim().slice(-200), startedAt, secrets: ek9.secrets }); } catch { /* 기록 실패=점검 결과 무영향 */ }
+  const fkE = okE ? undefined : CL.classifyProviderFailure({ launched: Number.isSafeInteger(rc.pid) && rc.pid > 0, spawnErrorCode: rc.error && rc.error.code }); // [1-나 · 3-2] 키는 있음(위에서 확인) — 띄우기 자체 실패만 설정 문제
+  const rec = { ok: okE, probedAt: new Date().toISOString(), startedAt, fp: fpE, detail: okE ? "" : String(rc.stdout || rc.stderr || ((rc.error && rc.error.message) || "")).trim().slice(-160), ...(fkE ? { failKind: fkE } : {}) };
   const w = CL.writeMapReadinessGuarded("economy", rec, () => CL.economyConfigFp());
-  return { rec, write: w };
+  return { rec, write: w, providerKey: typeof pkE === "string" ? pkE : null };
 }
 // precision — 실제 정찰과 동일 조립(공용 빌더)·빈 임시 cwd·소형 프롬프트. 비용은 codex-probe로 문자수 기록.
 function probePrecision(opts) {
@@ -112,10 +119,12 @@ function probePrecision(opts) {
   } finally { try { fs.rmSync(tmpC, { recursive: true, force: true }); } catch { /* 무해 */ } }
   if (callId && launched) recordReadiness("codex", callId, inLen, outLen);
   // [2단계 묶음 1-가] 담당 상태 한 곳 — 정밀형 점검은 실제 Codex 호출(성공=담당 회복 · 실행 파일 없음=설정 문제 · 그 밖 실패=일시 거절)
-  try { if (inv) CL.recordProviderCall(CL.codexProviderKey(inv, null, o.env || process.env), "readiness", { ok: okP, launched, cliMissing: !callId, spawnErrorCode: errCode, detail: callId ? detP : "cli-not-found", startedAt }); } catch { /* 기록 실패=점검 결과 무영향 */ }
-  const rec = { ok: okP, probedAt: new Date().toISOString(), startedAt, fp: fpP, detail: detP };
+  let pkP = null; // [1-나 · 구현 검증 1판 blocker 3] 기록한 담당 칸 열쇠(자동 재점검 간격 재료)
+  try { if (inv) { pkP = CL.codexProviderKey(inv, null, o.env || process.env); } if (pkP) CL.recordProviderCall(pkP, "readiness", { ok: okP, launched, cliMissing: !callId, spawnErrorCode: errCode, detail: callId ? detP : "cli-not-found", startedAt }); } catch { /* 기록 실패=점검 결과 무영향 */ }
+  const fkP = okP ? undefined : CL.classifyProviderFailure({ launched, spawnErrorCode: errCode, cliMissing: !callId }); // [1-나 · 3-2] 담당 상태 기록과 같은 분류
+  const rec = { ok: okP, probedAt: new Date().toISOString(), startedAt, fp: fpP, detail: detP, ...(fkP ? { failKind: fkP } : {}) };
   const w = CL.writeMapReadinessGuarded("precision", rec, () => CL.precisionExecFp(inv));
-  return { rec, write: w };
+  return { rec, write: w, providerKey: typeof pkP === "string" ? pkP : null };
 }
 
 // [2단계 묶음 1-가] 버전 확인 점검이 실행 파일을 못 고른 까닭이 '설정 문제'인가(명령줄 없음·너무 오래됨·셸 경유뿐) — 그 밖(기능 확인 시간 초과·취소)은 하네스 쪽 사정

@@ -93,7 +93,14 @@ const MP = require(path.join(ROOT, "bridge", "map-probe.js"));
   const rp3 = MP.probePrecision({ inv: { file: process.execPath, args: [stubBad], how: "test" }, prompt: "p" });
   ok(rp3.rec.ok === false && rp3.write.ok === true, "같은 설정의 '방금 실패'는 기록(이전 성공을 덮음 — 화면에서 준비됨으로 잔존 금지)");
   const vP2 = CL.mapReadinessView({ precisionFpNow: "whatever" });
-  ok(vP2.precision.ok === false && vP2.precision.reason === "probe-failed", "실패 기록 후 뷰=probe-failed(이전 성공 잔존 소멸)");
+  // [2단계 묶음 1-나 · 3-2] 띄운 뒤 비정상 종료=일시 거절 — 준비됨 아님(이전 성공 잔존 소멸)은 그대로, 판정은 '담당 일시 거절'(설정 판정 아님)
+  ok(rp3.rec.failKind === "transient", "[1-나] 띄운 뒤 비정상 종료 실패=성질 일시 거절로 기록");
+  ok(vP2.precision.ok === false && vP2.precision.reason === "provider-transient" && vP2.precision.routable === true, "실패 기록 후 뷰=담당 일시 거절(이전 성공 잔존 소멸 · 경로는 담당 상태가 정함)");
+  // 설정 문제(실행 파일 없음)는 '점검 실패'(사람 몫) 그대로
+  const rpMiss = MP.probePrecision({ inv: { file: path.join(tmpHome, "no-such-codex.exe"), args: [], how: "test" }, prompt: "p" });
+  ok(rpMiss.rec.ok === false && rpMiss.rec.failKind === "config", "[1-나] 실행 파일 없음=성질 설정 문제로 기록");
+  const vPm = CL.mapReadinessView({ precisionFpNow: "whatever" });
+  ok(vPm.precision.ok === false && vPm.precision.reason === "probe-failed" && vPm.precision.routable === false, "[1-나] 설정 문제 실패=점검 실패(사람 몫 · 경로로 고르지 않음)");
   // 3차 [주의] 다중 창 경합: 창 A가 구 설정으로 점검 시작(지연) → 창 B가 설정 변경 후 성공 기록 → A의 늦은
   // 실패는 구 세대 지문이므로 폐기(최신 성공을 실패로 오판·자동형 불필요 차단 방지). 지문 null 실패는 예외 기록.
   const wOkNow = CL.writeMapReadinessGuarded("precision", { ok: true, probedAt: "T-B", fp: "FP-NEW" }, () => "FP-NEW");

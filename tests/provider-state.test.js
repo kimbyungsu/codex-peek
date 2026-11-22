@@ -407,6 +407,222 @@ t("[12] 배선 소스 확인 — 담당을 부르는 자리마다 결과 기록�
   assert.ok(!ch.includes("deepseek") && !ch.includes("loadContract"), "도우미 실행기에 교차 담당·설정 판독 경로 없음(기존 계약 유지)");
 });
 
+// ── [2단계 묶음 1-나-1 · AUTO-NEED-STATE 3-1 '읽는 곳' · 3-2 준비 점검] ──
+t("[13] 칸 열쇠 — 스크립트 진입점을 node 로 띄우든 VS Code 실행기로 띄우든 같은 칸(1-나 조사: 훅=node · 확장이 띄운 실행기=Code.exe)", () => {
+  const js = path.join(HOME, "codex-entry.js");
+  const viaNode = CL.codexProviderKey({ file: "C:\\Program Files\\nodejs\\node.exe", args: [js] });
+  const viaCode = CL.codexProviderKey({ file: "C:\\Users\\x\\VSCode\\Code.exe", args: [js] });
+  const viaSelf = CL.codexProviderKey({ file: process.execPath, args: [js] });
+  assert.strictEqual(viaNode, viaCode, "node 와 Code.exe 실행기가 같은 칸");
+  assert.strictEqual(viaNode, viaSelf, "지금 실행기와도 같은 칸");
+  assert.notStrictEqual(viaNode, CL.codexProviderKey({ file: "C:\\tools\\codex.exe", args: [] }), "다른 실행 파일=다른 칸");
+  assert.notStrictEqual(CL.codexProviderKey({ file: "C:\\tools\\node.exe", args: ["exec"] }), viaNode, "스크립트가 아닌 인자는 그대로(실행 파일 이름이 node 여도)");
+  const h1 = CL.claudeHelperProviderKey({ file: "C:\\Program Files\\nodejs\\node.exe", args: [path.join(HOME, "cli.js")] }, {});
+  const h2 = CL.claudeHelperProviderKey({ file: "D:\\VSCode\\Code.exe", args: [path.join(HOME, "cli.js")] }, {});
+  assert.strictEqual(h1, h2, "도우미 Claude 도 같은 규칙");
+});
+
+t("[14] 호출 전 판단 — 일시 거절·시각 전만 기다림 · 시각이 지나면 부름 · 설정 문제·성공·모르는 칸·판독 실패는 부름(fail-open)", () => {
+  reset();
+  const now = Date.now();
+  CL.recordProviderOutcome(K, "scout", false, "transient", "429", { now: now - 60000 });
+  const g1 = CL.providerCallGate(K, now);
+  assert.strictEqual(g1.wait, true, "다시 시도 시각 전=기다림");
+  assert.ok(typeof g1.nextTryAt === "string" && Date.parse(g1.nextTryAt) > now, "다음 시도 시각을 돌려줌");
+  assert.strictEqual(CL.providerCallGate(K, now + 6 * MIN).wait, false, "시각이 지나면 부름");
+  assert.strictEqual(CL.providerKindWaiting("codex", now), true, "그 종류에 대기 칸이 있음");
+  assert.strictEqual(CL.providerKindWaiting("economy", now), false, "다른 종류는 없음");
+  CL.recordProviderOutcome(K, "enrich", true, null, "", { now });
+  assert.strictEqual(CL.providerCallGate(K, now + 1000).wait, false, "어느 기능이든 성공=회복 → 부름");
+  CL.recordProviderOutcome(K, "scout", false, "config", "cli-not-found", { now: now + 2000 });
+  assert.strictEqual(CL.providerCallGate(K, now + 3000).wait, false, "설정 문제는 여기서 막지 않음(각 기능 준비 판정이 다룸)");
+  assert.strictEqual(CL.providerCallGate("", now).wait, false, "빈 열쇠=부름");
+  assert.strictEqual(CL.providerCallGate(CL.providerSlotKey("codex", "zz"), now).wait, false, "모르는 칸=부름");
+  fs.writeFileSync(CL.PROVIDER_STATE_FILE, "{ broken");
+  assert.strictEqual(CL.providerCallGate(K, now).wait, false, "판독 실패=부름(fail-open)");
+  assert.strictEqual(CL.providerKindWaiting("codex", now), false, "판독 실패=대기 칸 없음으로");
+  reset();
+});
+
+t("[15] 준비 판정 — 설정 문제 실패만 '점검 실패', 일시 거절·성질 칸 없는 옛 기록은 '담당 일시 거절'(경로로 고를 수 있음) · 성공 이력 보존", () => {
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  const t0 = "2026-11-21T10:00:00.000Z", t1 = "2026-11-21T10:05:00.000Z";
+  assert.ok(CL.writeMapReadinessGuarded("precision", { ok: true, probedAt: t0, startedAt: t0, fp: "FP1" }, () => "FP1").ok);
+  assert.ok(CL.writeMapReadinessGuarded("precision", { ok: false, probedAt: t1, startedAt: t1, fp: "FP1", detail: "exit=1", failKind: "transient" }, () => "FP1").ok);
+  const v1 = CL.mapReadinessView({ precisionFpNow: "FP1" }).precision;
+  assert.strictEqual(v1.ok, false); assert.strictEqual(v1.reason, "provider-transient"); assert.strictEqual(v1.routable, true);
+  const raw = JSON.parse(fs.readFileSync(CL.MAP_READINESS_FILE, "utf8"));
+  // [구현 검증 1판 blocker 2] 성공 사실은 남기되(okAt) 그 뒤 일시 거절 표식 — 준비 증거(ok)로는 쓰지 않음
+  assert.ok((raw.hist.precision || []).some((h) => h.fp === "FP1" && h.okAt === t0 && h.ok === false && h.failKind === "transient"), "일시 거절은 같은 지문의 성공 사실을 지우지 않음(성공 시각 보존 + 뒤에 일시 거절 표식)");
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  assert.ok(CL.completeAutoReprobe("precision:FP1"), "그 지문의 완료 예약");
+  assert.strictEqual(CL.autoReprobeState("precision:FP1"), "open", "같은 지문의 최신이 실패면 완료 예약이 재점검을 막지 않음(이력 보존 뒤에도)");
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  assert.ok(CL.writeMapReadinessGuarded("precision", { ok: false, probedAt: "2026-11-21T10:06:00.000Z", startedAt: "2026-11-21T10:06:00.000Z", fp: "FP1", detail: "x" }, () => "FP1").ok);
+  assert.strictEqual(CL.mapReadinessView({ precisionFpNow: "FP1" }).precision.reason, "provider-transient", "성질 칸 없는 실패=일시 거절로 읽음");
+  const raw2 = JSON.parse(fs.readFileSync(CL.MAP_READINESS_FILE, "utf8"));
+  assert.ok((raw2.hist.precision || []).some((h) => h.fp === "FP1" && h.okAt === t0 && h.failKind === "transient"), "일시 거절이 두 번 이어져도(직전 기록도 실패) 그 지문의 성공 사실이 남음");
+  assert.ok(CL.writeMapReadinessGuarded("precision", { ok: false, probedAt: "2026-11-21T10:07:00.000Z", startedAt: "2026-11-21T10:07:00.000Z", fp: "FP1", detail: "cli-not-found", failKind: "config" }, () => "FP1").ok);
+  const v3 = CL.mapReadinessView({ precisionFpNow: "FP1" }).precision;
+  assert.strictEqual(v3.reason, "probe-failed"); assert.strictEqual(v3.routable, false, "설정 문제=경로로 고르지 않음(사람 몫)");
+  const raw3 = JSON.parse(fs.readFileSync(CL.MAP_READINESS_FILE, "utf8"));
+  assert.ok(!(raw3.hist.precision || []).some((h) => h.fp === "FP1"), "설정 문제 실패는 그 지문 이력을 대체(종전 규칙)");
+  assert.strictEqual(CL.mapReadinessView({ precisionFpNow: null }).precision.reason, "config-missing", "지금 지문을 만들 수 없으면 설정 없음");
+  const va = CL.mapReadinessView({ precisionFpNow: "FP1" });
+  assert.strictEqual(va.auto.routable, false, "자동형 routable=두 담당 모두 routable 일 때만");
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+});
+
+t("[16] 자동 재점검 예약 — 일시 거절 정산은 예약을 지움(시도 상한에 안 셈) · 다른 예약은 그대로", () => {
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  assert.strictEqual(CL.claimAutoReprobe("precision:FPX"), true);
+  assert.strictEqual(CL.claimAutoReprobe("economy:FPY"), true);
+  assert.strictEqual(CL.settleAutoReprobeTransient("precision:FPX"), true);
+  const led = JSON.parse(fs.readFileSync(CL.AUTO_REPROBE_FILE, "utf8"));
+  assert.ok(!led.some((e) => e.sig === "precision:FPX"), "일시 거절 정산=예약 지움");
+  assert.ok(led.some((e) => e.sig === "economy:FPY" && e.state === "started"), "다른 예약 무관");
+  assert.strictEqual(CL.claimAutoReprobe("precision:FPX"), true, "다음 계기에 다시 예약(시도 1부터)");
+  assert.strictEqual(JSON.parse(fs.readFileSync(CL.AUTO_REPROBE_FILE, "utf8")).find((e) => e.sig === "precision:FPX").tries, 1);
+  assert.strictEqual(CL.settleAutoReprobeTransient("nope:Z"), true, "없는 예약=할 일 없음");
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+});
+
+t("[17] 준비 점검 기록에 실패 성질 — 실행 파일 없음=설정 문제 · 띄운 뒤 비정상 종료=일시 거절", () => {
+  const MP = require("../bridge/map-probe.js");
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  const miss = MP.probePrecision({ inv: { file: path.join(HOME, "no-such-codex.exe"), args: [] }, prompt: "p" });
+  assert.strictEqual(miss.rec.ok, false); assert.strictEqual(miss.rec.failKind, "config");
+  const bad = path.join(HOME, "codex-exit2.js"); fs.writeFileSync(bad, "process.exit(2);");
+  const r2 = MP.probePrecision({ inv: { file: process.execPath, args: [bad] }, prompt: "p" });
+  assert.strictEqual(r2.rec.ok, false); assert.strictEqual(r2.rec.failKind, "transient");
+  const mpb = fs.readFileSync(path.join(ROOT, "bridge", "map-probe-batch.js"), "utf8");
+  assert.strictEqual(mpb.split("...(r.rec.failKind ? { failKind: r.rec.failKind } : {})").length - 1, 3, "묶음 실행기가 세 담당의 성질을 넘김(확장 정산 재료)");
+  // [구현 검증 1판 blocker 3] 점검이 기록한 담당 칸 열쇠를 돌려줌 — 자동 재점검이 그 칸의 다시 시도 시각으로 간격을 잡는 재료
+  assert.strictEqual(r2.providerKey, CL.codexProviderKey({ file: process.execPath, args: [bad] }, null, process.env), "기록한 칸 열쇠 반환");
+  assert.strictEqual(CL.providerCallGate(r2.providerKey).wait, true, "그 칸이 일시 거절 · 다시 시도 시각 전(점검 실패가 칸에 기록됨)");
+  assert.strictEqual(typeof miss.providerKey, "string"); assert.strictEqual(CL.providerCallGate(miss.providerKey).wait, false, "설정 문제 칸은 기다림 아님");
+  assert.strictEqual(mpb.split("...(r.providerKey ? { providerKey: r.providerKey } : {})").length - 1, 3, "묶음 실행기가 세 담당의 칸 열쇠를 넘김");
+  assert.strictEqual(mpb.split("...(r.rec.startedAt ? { startedAt: r.rec.startedAt } : {})").length - 1, 3, "묶음 실행기가 세 담당의 점검 시작 시각을 넘김(정산 전 회복 판단 재료 · 2판 blocker)");
+  assert.ok(typeof r2.rec.startedAt === "string" && CL.providerSlotView(r2.providerKey).lastFailAt >= r2.rec.startedAt, "칸의 실패 시각이 점검 시작 시각 뒤(이 점검의 사건으로 판별 가능)");
+  reset();
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+});
+
+t("[18] 읽는 쪽 배선 — 정찰 관문 · 보강 호출 직전 · 검증 대기 첫 요청 · 실행 진입부 routable", () => {
+  const rd = (f) => fs.readFileSync(path.join(ROOT, "bridge", f), "utf8");
+  const sa = rd("scout-auto.js");
+  assert.ok(/if \(!turn\.jobId\) \{\s*\n\s*const pg = providerWaitFor\(arm, deps\);/.test(sa), "정찰: 아직 띄운 작업이 없을 때만 판단(띄운 작업은 끝까지 따라감)");
+  assert.ok(sa.includes('closeStage(ctx, "provider-wait"') && sa.includes('const MISS_KINDS = ["failed", "not-ready", "cap"];'), "정찰: '담당 일시 거절' 갈래로 마감 · 결과 없음으로 세지 않음");
+  const me = rd("map-enrich.js");
+  const iGate = me.indexOf("const pg9 = enrichProviderGate(o, provider);"), iMk = me.indexOf("const mk = fencedUpdateEnrichJob(repo, env.fence, (j) => {\n    if (!j || j.phase !== \"open\") return null;\n    attemptId = j.attempts.length;");
+  assert.ok(iGate > 0 && iMk > iGate, "보강: 시도 기록을 만들기 전에 판단(시도·보류 없이 다음 실행이 다시 판단)");
+  assert.ok(me.includes('return { outcome: "noop", reason: "provider-waiting", provider, nextTryAt: pg9.nextTryAt || null };'), "보강: 기다림 결과=noop provider-waiting");
+  assert.ok(me.includes('const readiness = { selfReady: rv.self.routable === true, economyReady: rv.economy.routable === true, precisionReady: rv.precision.routable === true, autoReady: rv.auto.routable === true };'), "보강: 실행 진입부 준비=routable(일시 거절이 '준비 안 됨' 보류를 만들지 않음)");
+  assert.ok(me.includes('if (triggerKind === "initial") { const vg9 = verifierCallGate(o); if (vg9 && vg9.wait) continue; }'), "검증 대기: 자동 첫 요청만 판단(사람 다시 시도·새 연결은 막지 않음)");
+  assert.ok(/const vg9 = verifierCallGate\(o\); if \(vg9 && vg9\.wait\) \{ if \(!priorDeferred\)/.test(me), "보강 적용 중 첫 판정 요청도 판단");
+  assert.ok(me.includes('"provider-waiting"]; // provider-waiting=[2단계 묶음 1-나]'), "검증 대기 이유 목록에 provider-waiting");
+});
+
+t("[19] 보강 기다림 결과는 멈춤 경보를 닫지도 키우지도 않음(기다림 시계·작업 단계 도달 아님)", () => {
+  const EW = require("../bridge/enrich-wait.js");
+  const r = { outcome: "noop", reason: "provider-waiting" };
+  assert.strictEqual(EW.isWaitResult(r), false, "대기표 기다림 시계 아님");
+  assert.strictEqual(EW.reachedJobStage(r), false, "작업 단계 도달로 세지 않음(경보 정리 근거 아님)");
+});
+
+t("[20] 설정 순환(B 성공 → B 일시 거절 → C 성공 → B 복귀)에도 B 의 최신 실패가 우선 — 옛 성공이 준비 증거로 되살아나지 않음(구현 검증 1판 blocker 2)", () => {
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  const w = (rec, fp) => assert.ok(CL.writeMapReadinessGuarded("precision", rec, () => fp).ok);
+  w({ ok: true, probedAt: "2026-11-21T11:00:00.000Z", startedAt: "2026-11-21T11:00:00.000Z", fp: "B" }, "B");
+  w({ ok: false, probedAt: "2026-11-21T11:05:00.000Z", startedAt: "2026-11-21T11:05:00.000Z", fp: "B", detail: "exit=1", failKind: "transient" }, "B");
+  w({ ok: true, probedAt: "2026-11-21T11:10:00.000Z", startedAt: "2026-11-21T11:10:00.000Z", fp: "C" }, "C");
+  const vB = CL.mapReadinessView({ precisionFpNow: "B" }).precision;
+  assert.strictEqual(vB.ok, false, "B 복귀=준비됨 아님");
+  assert.strictEqual(vB.reason, "provider-transient"); assert.strictEqual(vB.routable, true, "B 의 마지막 사건(일시 거절) 그대로 — 경로로는 고를 수 있음");
+  assert.strictEqual(CL.mapReadinessView({ precisionFpNow: "C" }).precision.ok, true, "C(최신 성공)는 준비됨");
+  assert.ok(CL.completeAutoReprobe("precision:B"));
+  assert.strictEqual(CL.autoReprobeState("precision:B"), "open", "B 의 완료 예약이 있어도 증명 아님(재점검 열림)");
+  assert.ok(CL.completeAutoReprobe("precision:C"));
+  assert.strictEqual(CL.autoReprobeState("precision:C"), "blocked", "C 는 증명 살아 있음(대조군)");
+  // 실패 기록이 최신인 채로 다른 지문의 실패가 와도 같음(다른 갈래 — 최신 레코드가 실패)
+  w({ ok: false, probedAt: "2026-11-21T11:15:00.000Z", startedAt: "2026-11-21T11:15:00.000Z", fp: "C", detail: "exit=1", failKind: "transient" }, "C");
+  assert.strictEqual(CL.mapReadinessView({ precisionFpNow: "B" }).precision.reason, "provider-transient", "최신이 다른 지문의 실패여도 B 는 일시 거절로 복원(준비됨 아님)");
+  // B 의 새 성공은 표식을 지움 → 그 뒤 다른 지문으로 갔다 와도 준비됨으로 복원
+  w({ ok: true, probedAt: "2026-11-21T11:20:00.000Z", startedAt: "2026-11-21T11:20:00.000Z", fp: "B" }, "B");
+  w({ ok: true, probedAt: "2026-11-21T11:25:00.000Z", startedAt: "2026-11-21T11:25:00.000Z", fp: "D" }, "D");
+  const vB2 = CL.mapReadinessView({ precisionFpNow: "B" }).precision;
+  assert.strictEqual(vB2.ok, true); assert.strictEqual(vB2.restored, true, "새 성공 뒤엔 종전처럼 즉시 복원(재과금 0)");
+  // 표식이 생기기 전 규칙으로 쓰인 기록(최신=B 일시 거절인데 이력엔 B 성공 그대로)도 증명 아님 — 같은 지문 최신 실패 방어선
+  w({ ok: false, probedAt: "2026-11-21T11:30:00.000Z", startedAt: "2026-11-21T11:30:00.000Z", fp: "B", detail: "exit=1", failKind: "transient" }, "B");
+  const rawL = JSON.parse(fs.readFileSync(CL.MAP_READINESS_FILE, "utf8"));
+  rawL.hist.precision = (rawL.hist.precision || []).map((h) => (h.fp === "B" ? { ok: true, fp: "B", probedAt: h.okAt || h.probedAt } : h));
+  fs.writeFileSync(CL.MAP_READINESS_FILE, JSON.stringify(rawL));
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  assert.ok(CL.completeAutoReprobe("precision:B"));
+  assert.strictEqual(CL.autoReprobeState("precision:B"), "open", "옛 모양 이력의 B 성공도 최신 B 실패 앞에선 증명 아님");
+  assert.strictEqual(CL.mapReadinessView({ precisionFpNow: "B" }).precision.reason, "provider-transient", "화면도 같은 판정");
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+});
+
+t("[21] 도우미의 지문 없는 일시 거절 — '설정 없음'으로 바뀌지 않고, 이전 버전을 기억한 다른 창에서도 준비됨으로 되살아나지 않음(구현 검증 1판 blocker 1)", () => {
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  assert.ok(CL.writeMapReadinessGuarded("self", { ok: true, probedAt: "2026-11-21T12:00:00.000Z", startedAt: "2026-11-21T12:00:00.000Z", fp: "SX" }, () => "SX").ok);
+  // probeSelf 의 버전 확인 실패(시간 초과·비정상 종료) = fp:null · failKind transient
+  assert.ok(CL.writeMapReadinessGuarded("self", { ok: false, probedAt: "2026-11-21T12:05:00.000Z", startedAt: "2026-11-21T12:05:00.000Z", fp: null, cliVer: "", detail: "ETIMEDOUT", failKind: "transient" }, () => null).ok);
+  const vNull = CL.mapReadinessView({ selfFpNow: null }).self;
+  assert.strictEqual(vNull.reason, "provider-transient", "지금 지문 없음이어도 그 까닭이 이 일시 거절일 수 있어 '설정 없음'으로 바꾸지 않음");
+  assert.strictEqual(vNull.routable, true);
+  const vOld = CL.mapReadinessView({ selfFpNow: "SX" }).self;
+  assert.strictEqual(vOld.ok, false, "이전 버전을 기억한 창=옛 성공으로 준비됨 복원 안 함");
+  assert.strictEqual(vOld.reason, "provider-transient");
+  assert.ok(CL.completeAutoReprobe("self:SX"));
+  assert.strictEqual(CL.autoReprobeState("self:SX"), "open", "그 버전 지문의 완료 예약이 재점검을 막지 않음(직전 성공 지문에 일시 거절 표식)");
+  // 다른 버전(SY) 성공이 최신이 된 뒤에도 SX 는 준비됨으로 복원되지 않음
+  assert.ok(CL.writeMapReadinessGuarded("self", { ok: true, probedAt: "2026-11-21T12:10:00.000Z", startedAt: "2026-11-21T12:10:00.000Z", fp: "SY" }, () => "SY").ok);
+  assert.strictEqual(CL.mapReadinessView({ selfFpNow: "SX" }).self.reason, "provider-transient");
+  assert.strictEqual(CL.mapReadinessView({ selfFpNow: "SY" }).self.ok, true);
+  // 지문 없는 '설정 문제' 실패(명령줄 없음)는 종전대로 사람 몫
+  assert.ok(CL.writeMapReadinessGuarded("self", { ok: false, probedAt: "2026-11-21T12:15:00.000Z", startedAt: "2026-11-21T12:15:00.000Z", fp: null, detail: "cli-not-found", failKind: "config" }, () => null).ok);
+  assert.strictEqual(CL.mapReadinessView({ selfFpNow: null }).self.reason, "config-missing");
+  const vCfgOld = CL.mapReadinessView({ selfFpNow: "SY" }).self;
+  assert.strictEqual(vCfgOld.ok, false, "지문 없는 실패는 '다른 설정의 실패'가 아님 — 옛 성공 복원 근거 아님");
+  assert.strictEqual(vCfgOld.reason, "probe-failed");
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+});
+
+t("[21b] 최신이 지문 없는 실패면 준비 화면과 완료 예약이 같은 기준 — 이력에 남은 다른 버전의 옛 성공도 증명 아님(구현 검증 2판 blocker)", () => {
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  const w = (rec, fp) => assert.ok(CL.writeMapReadinessGuarded("self", rec, () => fp).ok);
+  w({ ok: true, probedAt: "2026-11-21T13:00:00.000Z", startedAt: "2026-11-21T13:00:00.000Z", fp: "C" }, "C");
+  w({ ok: true, probedAt: "2026-11-21T13:05:00.000Z", startedAt: "2026-11-21T13:05:00.000Z", fp: "B" }, "B");
+  w({ ok: false, probedAt: "2026-11-21T13:10:00.000Z", startedAt: "2026-11-21T13:10:00.000Z", fp: null, detail: "ETIMEDOUT", failKind: "transient" }, null);
+  const vC = CL.mapReadinessView({ selfFpNow: "C" }).self;
+  assert.strictEqual(vC.ok, false); assert.strictEqual(vC.reason, "provider-transient", "C 를 기억한 창의 화면=미준비(담당 일시 거절)");
+  assert.ok(CL.completeAutoReprobe("self:C"));
+  assert.strictEqual(CL.autoReprobeState("self:C"), "open", "C 의 완료 예약이 있어도 재점검 열림(화면과 같은 기준)");
+  assert.strictEqual(CL.claimAutoReprobe("self:C"), true, "실제 예약도 잡힘");
+  // 지문 있는 새 성공이 최신이 되면 종전대로 — 이력의 C 성공은 다시 증명
+  w({ ok: true, probedAt: "2026-11-21T13:15:00.000Z", startedAt: "2026-11-21T13:15:00.000Z", fp: "D" }, "D");
+  assert.strictEqual(CL.mapReadinessView({ selfFpNow: "C" }).self.ok, true, "D 성공 뒤 C 복귀=준비됨(이력 복원)");
+  assert.ok(CL.completeAutoReprobe("self:C"));
+  assert.strictEqual(CL.autoReprobeState("self:C"), "blocked", "그때는 증명 살아 있음(화면과 같은 기준)");
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+});
+
+t("[22] 확장 배선 — 도우미 일시 거절은 버전 기억 유지(두 경로) · 지문 없는 일시 거절 정산 · 간격=담당 칸", () => {
+  const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
+  assert.ok(ext.includes('if (r && r.self && "ver" in r.self && (r.self.ver || r.self.failKind !== "transient")) cachedClaudeVer = r.self.ver || null;'), "자동 경로: 일시 거절이면 버전 기억 유지");
+  assert.ok(ext.includes('if (rs.ver || !rs.rec || rs.rec.failKind !== "transient") cachedClaudeVer = rs.ver;'), "수동 경로: 같은 규칙");
+  assert.ok(ext.includes("paceTransientReprobe(key, r, CLs); }"), "일시 거절 정산 뒤 간격을 담당 칸에 맡김");
+  assert.ok(/if \(typeof CLs\.providerKindWaiting === "function" && !CLs\.providerKindWaiting\(kind\)\) return false;\s*\n\s*const memo = reprobeSlotOf\.get/.test(ext), "종류 대기 칸이 없으면 열쇠 해석 전에 끝냄");
+});
+
 (async () => {
   for (const [name, fn] of pending) {
     try { await fn(); n++; console.log("  통과 " + name); }

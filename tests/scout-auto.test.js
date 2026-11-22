@@ -532,6 +532,24 @@ console.log("[6] 준비 안 됨");
   ok(SA.readTurn(ctx).stage.by === "not-ready" && SA.readStats(r).consecutiveMiss === 1, "준비 안 됨=결과 없음 1번(L-4)");
 }
 
+console.log("[6b] 담당 일시 거절 — 새로 부르지 않음 · '결과 없음'으로 세지 않음 · 대기가 아니면 띄움(이미 띄운 작업 따라가기는 배선 시험 provider-state [18])");
+{
+  const r = mkRepo(); writeContract(r, { scoutMode: "on", scoutArm: "codex" });
+  const ctx = newCtx("sess-pw");
+  SA.markTurnStart(r, ctx);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 9;\n");
+  let spawned = 0;
+  const g = SA.gate(r, ctx, "stop", { spawnJob: () => { spawned++; }, readiness: { ready: true, eff: "codex" }, providerGate: (arm) => ({ wait: arm === "codex", nextTryAt: "2099-01-01T03:04:00.000Z" }) });
+  ok(g.action === "pass" && spawned === 0 && /잠시 거절 중/.test(g.notice) && /\[정찰 결과 없음\]/.test(g.note) && /잠시 거절 중이라 부르지 않음/.test(g.note), "담당 일시 거절 → 막지 않고 정찰 안 띄움 · 안내 + 검증 요청 한 줄");
+  ok(SA.readTurn(ctx).stage.by === "provider-wait" && SA.readStats(r).consecutiveMiss === 0, "'담당 일시 거절' 갈래로 마감 · 결과 없음으로 세지 않음(한도 중 실패 수 쌓기 없음)");
+  const ctx2 = newCtx("sess-pw2");
+  SA.markTurnStart(r, ctx2);
+  fs.writeFileSync(path.join(r, "a.js"), "module.exports = 10;\n");
+  let spawned2 = 0;
+  SA.gate(r, ctx2, "stop", { spawnJob: () => { spawned2++; }, readiness: { ready: true, eff: "codex" }, providerGate: () => ({ wait: false }) });
+  ok(spawned2 === 1, "대기가 아니면 지금처럼 띄움");
+}
+
 console.log("[7] 검증 증명 결속");
 {
   const r = mkRepo(); writeContract(r, { scoutMode: "on" });

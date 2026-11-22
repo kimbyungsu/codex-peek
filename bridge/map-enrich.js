@@ -930,7 +930,7 @@ function jobKeyOf(mapId, authorityHash, decisionContextHash) {
 // 새 source 세대가 와도 확인 대기 사유·호출 세대가 사라지지 않는다. 일반 tick은 이 장부를 읽기만 하며 외부
 // verifier 재호출을 열지 않는다.
 const DEFERRED_PHASES = ["waiting", "calling", "answered", "uncertain", "settled", "stale"];
-const DEFERRED_REASONS = ["no-verifier", "inconclusive", "uncertain-call", "answered", "cas-stale", "settled"];
+const DEFERRED_REASONS = ["no-verifier", "inconclusive", "uncertain-call", "answered", "cas-stale", "settled", "provider-waiting"]; // provider-waiting=[2단계 묶음 1-나] 판정 담당(Codex)이 일시 거절 중이라 첫 요청을 미룸
 const DEFERRED_TERMINAL_KEEP_MS = 60 * 24 * 60 * 60 * 1000;
 function validateDeferred(d) {
   if (!d || typeof d !== "object" || Array.isArray(d) || d.schema !== "enrich-deferred-v1" || !Array.isArray(d.records)) return "root";
@@ -1774,6 +1774,7 @@ function retryDeferredResolutions(repo, o, env, topo, triggerKind, linkGeneratio
     if (!resolution) {
       const selected = triggerKind === "manual" || (triggerKind === "link" && rec.reason === "no-verifier") || (triggerKind === "initial" && rec.history.length === 0);
       if (!selected) continue;
+      if (triggerKind === "initial") { const vg9 = verifierCallGate(o); if (vg9 && vg9.wait) continue; } // [2단계 묶음 1-나] 자동 첫 요청만 — 판정 담당 일시 거절 중이면 이번엔 부르지 않음(기록 그대로)
       if (env.p10) env.p10.touch(rec.jobKey, rec.jobRunId);
       const beg = beginDeferredCall(repo, rec, triggerKind, linkGeneration);
       if (!beg.ok || beg.action === "conflict") continue;
@@ -2312,6 +2313,37 @@ function computeSourceFp(repo, queue, changed, MR, screen) { // screen(2026-10-2
   } catch { return null; }
 }
 
+// [2단계 묶음 1-나 · AUTO-NEED-STATE 3-1 '읽는 곳'] 자동 보강이 부르려는 담당이 '일시 거절 · 다시 시도 시각 전'이면 부르지 않는다.
+// 칸 열쇠는 실제 호출 자리(enrich-providers · claude-helper)와 같은 해석으로 만든다. 그 종류의 대기 칸이 하나도 없으면 해석을 건너뛴다(평소 비용 0).
+// o.providerGate / o.verifierGate = 시험 주입(provider → { wait, nextTryAt }). 판단 실패=부른다(fail-open).
+function enrichProviderKey(provider) {
+  try {
+    if (provider === "precision") return CL.codexProviderKey(require(path.join(__dirname, "codex-bridge.js")).resolveCodex());
+    if (provider === "economy") return CL.economyProviderKey().key;
+    if (provider === "self") {
+      const CH9 = require(path.join(__dirname, "claude-helper.js"));
+      const rz = CH9.resolveClaudeHelperSync(process.env, Date.now() + 45000);
+      return rz && rz.ok && rz.inv ? CL.claudeHelperProviderKey(rz.inv, process.env) : "";
+    }
+  } catch { /* 열쇠를 못 만듦=부른다 */ }
+  return "";
+}
+const ENRICH_PROVIDER_KIND = { precision: "codex", economy: "economy", self: "claude-helper" };
+function enrichProviderGate(o, provider) {
+  if (o && typeof o.providerGate === "function") { try { return o.providerGate(provider) || { wait: false }; } catch { return { wait: false }; } }
+  const kind = ENRICH_PROVIDER_KIND[provider];
+  if (!kind || !CL.providerKindWaiting(kind)) return { wait: false };
+  const key = enrichProviderKey(provider);
+  return key ? CL.providerCallGate(key) : { wait: false };
+}
+// 검증 대기 장부의 판정 요청(항상 Codex — enrich-providers askVerifierResolution)도 같은 판단 — 자동 계기(첫 요청)에서만 쓰고, 사람의 다시 시도·새 연결은 막지 않는다.
+function verifierCallGate(o) {
+  if (o && typeof o.verifierGate === "function") { try { return o.verifierGate() || { wait: false }; } catch { return { wait: false }; } }
+  if (!CL.providerKindWaiting("codex")) return { wait: false };
+  const key = enrichProviderKey("precision");
+  return key ? CL.providerCallGate(key) : { wait: false };
+}
+
 // attempt 루프 — decideRoute 재호출(실패 플래그 관측 후)·승격은 표가 결정(라우터 7행=정확 1회)
 function driveAttempts(repo, o, env, st) {
   const { MRt, log, park } = env;
@@ -2408,6 +2440,13 @@ function runAttempt(repo, o, env, st, provider) {
   const baseRef9 = excerptBaseRefFor(repo, env.queue, { head: st.srcHead }); // 묶음 2: 발췌 창 기준점(관문·스냅샷·프롬프트·재검사·변환이 같은 커밋 id — 별칭 없음·시도에 영속)
   const cfg9 = excerptCfgFor(o.ws, o.slot); // 묶음 3: 발췌 범위 옵션 — o 는 새 작업이면 호출자, 재개면 작업에 동결된 주체(resumeJob 이 o.ws/o.slot 을 configWs/slot 으로 바꿔 넘긴다 · ab-1)
   if (!answerableInput(repo, st.topo, st.changed, { baseRef: baseRef9, cfg: cfg9, sel: st.sel })) return park((j) => j && { ...j, phase: "parked", parkedReason: "input-doc-only", finishedAt: nowIso() }, "input-doc-only", { provider, jobKey: st.jobKey });
+  // [2단계 묶음 1-나 · 3-1] 담당이 일시 거절 중(다시 시도 시각 전)이면 부르지 않고 필요를 그대로 둔다 — 시도 기록을 만들기 전이라 작업은 '열림'인 채로 남고,
+  // 다음 실행이 같은 자리(resumeJob 시도 없음 갈래)에서 다시 판단한다. 보류·실패로 세지 않음(한도 중 실패 수 쌓기 없음 · 기다림 시계·멈춤 경보 무영향).
+  const pg9 = enrichProviderGate(o, provider);
+  if (pg9 && pg9.wait) {
+    log({ route: provider, reason: "provider-waiting", outcome: "wait", provider, jobKey: st.jobKey, nextTryAt: pg9.nextTryAt || null });
+    return { outcome: "noop", reason: "provider-waiting", provider, nextTryAt: pg9.nextTryAt || null };
+  }
   // attempt 생성(phase running — 호출 '전' 기록: uncertain-call 감사 재료)
   let attemptId = -1;
   // 묶음 4(사용자 결정 D4 B · D4-2 ㄱ): 새 시도 바로 앞 시도(attempts 의 마지막 원소)가 답 거부 단계로 실패했으면 그 기계 분류 요약을 이번 호출에
@@ -2957,6 +2996,8 @@ function applyOnePatch(repo, o, env, ctx) {
     let res = saved || (priorDeferred && priorDeferred.phase === "answered" ? priorDeferred.resolution : null) || null;
     if (!res) {
       const meta = { mapId: job.mapId, patchId: patch.patchId, opHash: opH, jobKey: job.jobKey, jobRunId: jobRunIdOf(job), attemptId, itemIndex: at9 && at9.cursor ? at9.cursor.nextIndex : 0, framing };
+      // [2단계 묶음 1-나 · 3-1] 판정 담당(Codex)이 일시 거절 중이면 첫 요청을 부르지 않고 대기 기록만 남긴다(이력 없음 — 첫 요청 자격 유지)
+      { const vg9 = verifierCallGate(o); if (vg9 && vg9.wait) { if (!priorDeferred) { const ew9 = ensureDeferredWaiting(repo, meta, "provider-waiting"); if (!ew9.ok) return { parkReason: "deferred-" + (ew9.reason || "write") }; } return { done: true, applied: false, pendingOnly: true, deferred: true, deferredReason: "provider-waiting" }; } } // 기록이 이미 있으면(첫 요청 자격이 남은 대기 기록 포함) 그대로 두고 이번엔 부르지 않음
       const beg = beginDeferredCall(repo, meta, "initial", "");
       if (!beg.ok) return { parkReason: "deferred-" + (beg.reason || "write") };
       if (beg.action === "answered") res = beg.record && beg.record.resolution;
@@ -3132,7 +3173,8 @@ function cliMain(argv) {
   let precisionFpNow;
   try { const inv = require(path.join(__dirname, "codex-bridge.js")).resolveCodex(); precisionFpNow = CL.precisionExecFp(inv); } catch { precisionFpNow = undefined; }
   const rv = CL.mapReadinessView({ precisionFpNow });
-  const readiness = { selfReady: rv.self.ok === true, economyReady: rv.economy.ok === true, precisionReady: rv.precision.ok === true, autoReady: rv.auto.ok === true };
+  // [2단계 묶음 1-나 · 3-2] 경로 판단의 '준비'=준비됨 또는 담당 일시 거절(routable) — 일시 거절은 '준비 안 됨' 보류를 만들지 않고, 부를지는 호출 직전 판단(enrichProviderGate)이 담당 상태로 정한다
+  const readiness = { selfReady: rv.self.routable === true, economyReady: rv.economy.routable === true, precisionReady: rv.precision.routable === true, autoReady: rv.auto.routable === true };
   // 어댑터·verifier 로드(repo 실행 전용 — 부재는 실행기가 adapter-missing park로 정직 처리)
   let adapters = {}, askVerifier;
   try {

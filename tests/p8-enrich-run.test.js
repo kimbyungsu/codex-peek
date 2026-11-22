@@ -1767,5 +1767,21 @@ console.log("[10] 진행 장부 자기치유 — 깨진 작업·동의·확인 �
   }
 }
 
+console.log("[1-나] 담당 일시 거절 대기 — 부르지 않고 작업은 열린 채(시도·보류 없음) · 대기가 풀리면 다음 실행이 같은 작업을 이어 부름");
+{
+  const { ws, nodeId } = setup("pwait");
+  ME.grantEnrichConsent(ws, { ws, slot: "ko", selfAuto: true, paidMode: null });
+  let called = 0;
+  const ad = (c) => { called++; return goodAdapter(nodeId)(c); };
+  const r1 = ME.runEnrich(ws, base(ws, { adapters: { self: ad }, providerGate: (p) => ({ wait: p === "self", nextTryAt: "2099-01-01T00:00:00.000Z" }) }));
+  ok(r1.outcome === "noop" && r1.reason === "provider-waiting" && r1.provider === "self" && called === 0, "대기 중=부르지 않음(noop provider-waiting · 담당 이름·다음 시도 시각)");
+  const j1 = ME.readEnrichJob(ws).job;
+  ok(!!j1 && j1.phase === "open" && j1.attempts.length === 0 && !j1.parkedReason, "작업은 열린 채 · 시도 기록 없음 · 보류 사유 없음(한도 중 실패 수 쌓기 없음)");
+  const logRows = fs.readFileSync(ME.ROUTE_LOG, "utf8").trim().split("\n").map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+  ok(logRows.some((x) => x.reason === "provider-waiting" && x.outcome === "wait" && x.provider === "self"), "실행 기록에 '담당 대기' 한 줄(무엇을 왜 안 불렀는지)");
+  const r2 = ME.runEnrich(ws, base(ws, { adapters: { self: ad }, providerGate: () => ({ wait: false }) }));
+  ok(r2.outcome === "applied" && called === 1, "대기가 풀리면 다음 실행이 같은 작업을 이어 부름(applied · 호출 1회)");
+}
+
 console.log("\n결과: " + pass + " 통과 / " + fail + " 실패");
 process.exit(fail ? 1 : 0);

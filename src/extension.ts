@@ -761,7 +761,7 @@ export function enrichHumanActionNeeded(job: any, readiness: any, consent: any):
   const m = /^(self|economy|precision|auto)-not-ready$/.exec(p);
   if (m) {
     const rd = (readiness || {})[m[1]] || null;
-    if (rd && rd.ok === true) return null; // ready-heal 임박(다음 발동에서 자동 재개)
+    if (rd && (rd.ok === true || rd.routable === true)) return null; // ready-heal 임박(다음 발동에서 자동 재개) · [2단계 묶음 1-나] 담당 일시 거절(routable)=실행기가 담당 상태로 기다렸다 잇는다(사람 몫 아님)
     if (enrichReprobeAlive(rd)) return null; // 자동 재점검 경로 생존(실제로 열린 경우만 — 묶음 4 검증 1판 blocker)
     if (m[1] === "auto" && enrichAutoSubsReprobable(readiness)) return null; // 자동형: 하위 담당의 자동 재점검 경로 생존(묶음 4)
     return "probe";
@@ -791,7 +791,7 @@ export function enrichNextAuto(job: any, readiness: any, consent: any): string {
   const m = /^(self|economy|precision|auto)-not-ready$/.exec(p);
   if (m) {
     const rd = (readiness || {})[m[1]] || null;
-    if (rd && rd.ok === true) return "next-check";
+    if (rd && (rd.ok === true || rd.routable === true)) return "next-check"; // [1-나] 담당 일시 거절도 다음 발동에서 담당 상태로 판단
     if (enrichReprobeAlive(rd)) return "after-reprobe";
     if (m[1] === "auto" && enrichAutoSubsReprobable(readiness)) return "after-reprobe";
     return "none";
@@ -1097,6 +1097,30 @@ let mapProbeBusy = false; // 단일-flight(P6b 계보와 같은 규범 — 겹�
 // 만료 후에는 전역 장부(claimAutoReprobe)가 다시 권위로 판정한다 — 잠금 접촉은 키당 10분에 1회로 유계.
 const autoReprobeTried = new Map<string, number>(); // key → 항목 만료 시각(ms)
 const AUTO_RETRIED_TTL_MS = 10 * 60 * 1000;
+// [2단계 묶음 1-나 · 구현 검증 1판 blocker 3] 일시 거절로 끝난 재점검의 간격은 담당 칸이 맡는다 — 재점검 열쇠 → 그 점검이 기록한 담당 칸 열쇠.
+// 정산 때 그 칸이 '일시 거절 · 다시 시도 시각 전'이면 창 소음 차단(10분)을 풀고 여기 적어 둔다. 그러면 maybeAutoReprobe 가 그 칸의 다시 시도 시각(5·10·20·40·60분)에 맞춰,
+// 다른 기능이 담당을 먼저 회복시키면 바로 다시 점검한다. 칸 기록이 없는 실패(도우미 고르기 시간 초과 등)는 10분 소음 차단을 그대로 둔다(빠른 반복 방지).
+const reprobeSlotOf = new Map<string, string>();
+function paceTransientReprobe(key: string, r: any, CLs: any): void {
+  try {
+    const k = key.slice(0, key.indexOf(":"));
+    const pk = r && r[k] && typeof r[k].providerKey === "string" ? r[k].providerKey : "";
+    if (!pk || !CLs || typeof CLs.providerCallGate !== "function") return;
+    // [1-나 · 구현 검증 2판 blocker] 칸이 지금 대기 중이거나, 이 점검을 시작한 뒤의 사건(성공·실패)이 칸에 있으면 그 칸이 간격을 맡는다 —
+    // 정산 전에 다른 기능이 담당을 회복시킨 경우(칸 ok · 이 점검 뒤 성공)도 10분 항목을 풀어 다음 상태 계산에서 바로 다시 점검한다.
+    // 칸에 이 점검 뒤 사건이 없으면(칸 기록 유실 — 잠금 실패 등) 칸이 간격을 맡을 수 없으니 10분 항목 유지(빠른 반복 방지).
+    let paced = CLs.providerCallGate(pk).wait === true;
+    if (!paced && typeof CLs.providerSlotView === "function") {
+      const st0 = typeof r[k].startedAt === "string" ? r[k].startedAt : "";
+      const v = CLs.providerSlotView(pk);
+      paced = !!st0 && !!v && [v.lastOkAt, v.lastFailAt].some((t: any) => typeof t === "string" && t >= st0);
+    }
+    if (!paced) return;
+    autoReprobeTried.delete(key);
+    reprobeSlotOf.set(key, pk);
+    if (reprobeSlotOf.size > 40) { const first = reprobeSlotOf.keys().next().value; if (first !== undefined) reprobeSlotOf.delete(first); }
+  } catch { /* 간격 재료 없음=10분 소음 차단 유지 */ }
+}
 function triedRecently(key: string): boolean {
   const t = autoReprobeTried.get(key);
   if (t === undefined) return false;
@@ -1131,10 +1155,34 @@ function annotateAutoReprobe(ws: string | null, rv: any): void {
 function maybeAutoReprobe(ws: string | null, rv: any): void {
   try {
     if (!ws || !rv || mapProbeBusy) return;
-    const AUTO = new Set(["config-changed", "probe-ver-changed"]);
-    const need0 = [...probeTargetsFor(ws)].filter((k) => (rv as any)[k] && !(rv as any)[k].ok && AUTO.has(String((rv as any)[k].reason || "")));
-    if (!need0.length) return;
+    // [2단계 묶음 1-나 · AUTO-NEED-STATE 3-2] 계기: 설정 바뀜 · 점검 계약 개정 + 담당 일시 거절(담당이 회복됐거나 다시 시도 시각이 지남) +
+    // 고른 담당의 점검 기록 없음(지금 설정 지문을 만들 수 있을 때만 — 키·명령줄이 없으면 점검할 것이 없다). 유료 담당(정밀형·경제형)은 그 담당 칸이
+    // 일시 거절 · 다시 시도 시각 전이면 재점검도 미룬다(담당 상태 한 곳 — 빠른 반복은 간격 5·10·20·40·60분이 막는다).
+    const AUTO = new Set(["config-changed", "probe-ver-changed", "provider-transient", "not-probed"]);
     const CLs: any = bridgeLib();
+    // [1-나 · 구현 검증 1판 blocker 3] 그 종류 대기 칸이 없으면 열쇠 해석(실행 파일 해석·키 읽기)을 건너뛴다(providerKindWaiting) ·
+    // 지난 일시 거절을 기록한 칸(reprobeSlotOf)이 아직 대기면 미룸 · 도우미는 칸 열쇠 계산(도우미 고르기)이 무거워 기억한 칸만 본다.
+    const waiting9 = (k: string): boolean => {
+      try {
+        if (!CLs || typeof CLs.providerCallGate !== "function") return false;
+        const kind = k === "precision" ? "codex" : k === "economy" ? "economy" : "claude-helper";
+        if (typeof CLs.providerKindWaiting === "function" && !CLs.providerKindWaiting(kind)) return false;
+        const memo = reprobeSlotOf.get(autoReprobeKeyOf(k, CLs));
+        if (memo && CLs.providerCallGate(memo).wait === true) return true;
+        if (k === "self") return false;
+        const key = k === "precision" ? CLs.codexProviderKey(codexInvForProbe()) : CLs.economyProviderKey().key;
+        return !!key && CLs.providerCallGate(key).wait === true;
+      } catch { return false; }
+    };
+    const fpOk9 = (k: string): boolean => { try { return !/:null$/.test(autoReprobeKeyOf(k, CLs)); } catch { return false; } };
+    const need0 = [...probeTargetsFor(ws)].filter((k) => {
+      const e9 = (rv as any)[k];
+      if (!e9 || e9.ok || !AUTO.has(String(e9.reason || ""))) return false;
+      if (e9.reason === "not-probed" && !fpOk9(k)) return false;
+      return !waiting9(k);
+    });
+    if (!need0.length) return;
+    const reasons9: Record<string, string> = {}; for (const k of need0) reasons9[k] = String((rv as any)[k].reason || "");
     if (!CLs || typeof CLs.claimAutoReprobe !== "function") return; // 구 배포본=자동 없음(기존 수동 경로 그대로)
     const need: string[] = [], keys: string[] = [];
     for (const k of need0) {
@@ -1146,7 +1194,7 @@ function maybeAutoReprobe(ws: string | null, rv: any): void {
       // null이면 지도에 안 넣는다 — 다음 상태 계산에서 재시도(일시 장애가 영구 억제로 굳는 것 금지)
     }
     if (!need.length) return;
-    runAutoProbeDetached(ws, need, keys); // 비동기 자식(호스트 무정지) — 성공하면 다음 상태 푸시에서 자동 복귀·실패는 probe-failed로 남아 기존 경로가 안내
+    runAutoProbeDetached(ws, need, keys, reasons9); // 비동기 자식(호스트 무정지) — 성공하면 다음 상태 푸시에서 자동 복귀·실패는 probe-failed로 남아 기존 경로가 안내
   } catch { /* 자동 편의 실패=기존 수동 경로 그대로(기능 저하 없음) */ }
 }
 // 자동 재점검 실행부(3차 blocker② ab-6): probe는 spawnSync 기반이라 확장 호스트에서 직접 돌리면
@@ -1162,16 +1210,22 @@ function maybeAutoReprobe(ws: string | null, rv: any): void {
 // 자동 대상이 아니라 루프 없음. skipped(자식 시점 설정 없음)는 확정하지 않음 — 설정이 되돌아오면
 // TTL·시도 상한 안에서 재점검. 저장 실패·크래시·킬·파손 응답=미기록 — 예약은 started로 남고 창 Set에서도
 // 회수해, 이 창 포함 어느 창이든 TTL 후 시도 상한 안에서 자동 승계한다.
-function autoProbeSettlement(need: string[], keys: string[], code: number | null, r: any): { complete: string[]; release: string[] } {
-  const complete: string[] = [], release: string[] = [];
+// [2단계 묶음 1-나 · 3-2] 일시 거절로 끝난 점검(기록은 지문 일치로 남았지만 실패 · 성질이 설정 문제가 아님)은 '완료'로 닫지 않고 transient 로 나눈다 —
+// 호출자가 예약을 지워(settleAutoReprobeTransient) 다음 계기(담당 회복·다시 시도 시각)에 다시 예약된다. 예약 상한은 '끝나지 않고 죽은 실행' 회수에만.
+function autoProbeSettlement(need: string[], keys: string[], code: number | null, r: any): { complete: string[]; release: string[]; transient: string[] } {
+  const complete: string[] = [], release: string[] = [], transient: string[] = [];
   need.forEach((k, idx) => {
     const e = code === 0 && r ? (r as any)[k] : null;
     const bound = !!(e && e.write && e.write.ok === true && typeof e.fp === "string" && keys[idx] === k + ":" + e.fp);
-    (bound ? complete : release).push(keys[idx]);
+    // [1-나 · 구현 검증 1판 blocker 1] 지문 없는 일시 거절(도우미 버전 확인 실패 — 지문을 만들 재료가 그 실패로 없음)도 이 실행이 기록한 일시 거절이면 transient(예약 지움).
+    // 완료(done) 확정은 종전대로 지문 일치만 — 지문 없는 결과로 예약을 영구히 닫지 않는다.
+    const unboundTransient = !!(e && e.write && e.write.ok === true && e.ok !== true && e.fp == null && e.failKind === "transient");
+    if ((bound && e.ok !== true && e.failKind !== "config") || unboundTransient) transient.push(keys[idx]);
+    else (bound ? complete : release).push(keys[idx]);
   });
-  return { complete, release };
+  return { complete, release, transient };
 }
-function runAutoProbeDetached(ws: string | null, need: string[], keys: string[]): void {
+function runAutoProbeDetached(ws: string | null, need: string[], keys: string[], reasons?: Record<string, string>): void {
   const releaseAll = () => { for (const key of keys) autoReprobeTried.delete(key); }; // 실행 미도달=창 Set 회수(TTL 승계를 이 창도 받는다 — 4차 blocker①)
   if (mapProbeBusy) { releaseAll(); return; }
   mapProbeBusy = true; // 수동 점검과 겹침 방지 — 자식 종료 시 해제
@@ -1197,7 +1251,9 @@ function runAutoProbeDetached(ws: string | null, need: string[], keys: string[])
       try {
         let r: any = null;
         if (code === 0) { try { r = JSON.parse(out); } catch { r = null; } }
-        if (r && r.self && "ver" in r.self) cachedClaudeVer = r.self.ver || null; // probeSelf 계약: 실패=null 리셋
+        // probeSelf 계약: 실패=null 리셋. [1-나 · 구현 검증 1판 blocker 1] 단 일시 거절(버전 확인이 잠깐 실패)은 버전이 바뀌었다는 증거가 아니라 기억을 둔다 —
+        // 지우면 지금 지문이 없어져 '설정 없음'으로 보이고 재점검 열쇠도 바뀐다. 옛 성공이 되살아나는 것은 준비 판정(지문 없는 실패는 복원 근거 아님 · 이력 표식)이 막는다.
+        if (r && r.self && "ver" in r.self && (r.self.ver || r.self.failKind !== "transient")) cachedClaudeVer = r.self.ver || null;
         // 담당별 정산(4차 blocker①②): 기록 남은 키만 done 확정, 미기록 키는 창 Set 회수 — 크래시·킬·저장
         // 실패가 '완료'로 굳지 않고, 예약(started)이 TTL 후 자동 승계된다(사람 클릭 불필요).
         const st = autoProbeSettlement(need, keys, code, r);
@@ -1209,6 +1265,8 @@ function runAutoProbeDetached(ws: string | null, need: string[], keys: string[])
           if (!done9) autoReprobeTried.delete(key);
         }
         for (const key of st.release) autoReprobeTried.delete(key);
+        for (const key of st.transient) { try { if (CLs && CLs.settleAutoReprobeTransient) CLs.settleAutoReprobeTransient(key); } catch { /* 정산 실패=예약 started 그대로(TTL 승계) */ } paceTransientReprobe(key, r, CLs); } // 간격=담당 칸(칸 기록 없으면 창 Set 10분 유지)
+        for (const key of st.complete) reprobeSlotOf.delete(key);
         if (code !== 0 || !r) return; // 크래시·킬·파손 응답 — 위 정산에서 회수 완료
         const notes = need.map((k) => {
           const e = r ? r[k] : null;
@@ -1216,7 +1274,9 @@ function runAutoProbeDetached(ws: string | null, need: string[], keys: string[])
           if (e.skipped) return k + ": " + tE("설정 없음(건너뜀)", "not configured (skipped)");
           return k + ": " + (e.ok && e.write && e.write.ok ? "OK" : String(e.detail || e.err || (e.write && e.write.reason) || tE("실패", "failed")).slice(0, 120));
         });
-        vscode.window.showInformationMessage(tE("설정 변경을 감지해 준비 점검을 자동으로 다시 했어요 — ", "Config change detected — readiness was re-checked automatically: ") + notes.join(" · "));
+        // [1-나] 담당 일시 거절·점검 기록 없음 계기로 다시 했는데 여전히 실패뿐이면 알리지 않는다(몇 분마다 같은 알림 방지 — 상태는 화면 준비 줄이 말함)
+        const quiet9 = need.every((k) => { const rs = reasons ? reasons[k] : ""; const e = r ? r[k] : null; return (rs === "provider-transient" || rs === "not-probed") && !(e && e.ok && e.write && e.write.ok); });
+        if (!quiet9) vscode.window.showInformationMessage(tE("준비 점검을 자동으로 다시 했어요 — ", "Readiness was re-checked automatically: ") + notes.join(" · "));
         maybeSpawnEnrichExt(ws, "probe"); // 수동 경로와 동일한 후속(P8 발동 ⓑ — 게이트·동의는 함수 내부)
         vscode.commands.executeCommand("codexBridge.refresh");
       } catch { /* 표시 실패=다음 상태 푸시가 복귀를 보여줌 */ }
@@ -1271,7 +1331,7 @@ async function runMapProbeFromUi(ws: string | null, only?: Set<string>, slotLang
     // self — 무과금. 버전 캐시는 '실패 포함' 그대로 반영(2차 blocker②: 실패 후 이전 캐시가 살아 있으면 옛 성공이 '준비됨'으로 잔존).
     if (want.has("self")) try {
       const rs = MP.probeSelf({ adapterHint: selfAdapterHintExt() });
-      cachedClaudeVer = rs.ver; // null이면 null로 리셋 — view 재대조(selfFpNow)도 즉시 미준비로 뒤집힘
+      if (rs.ver || !rs.rec || rs.rec.failKind !== "transient") cachedClaudeVer = rs.ver; // null이면 null로 리셋 — view 재대조(selfFpNow)도 즉시 미준비로 뒤집힘 · [1-나] 일시 거절은 기억 유지(자동 경로와 같은 규칙)
       const detS = rs.rec.detail === "adapter-missing" ? tE("보강 어댑터 파일을 찾지 못했어요 — 설치가 온전하지 않을 수 있어요(재설치 후 다시 점검)", "the enrichment adapter file was not found — the install may be incomplete (reinstall, then re-check)") : rs.rec.detail;
       notes.push("self: " + (rs.write.ok ? (rs.rec.ok ? "OK" : detS) : wNote(rs.write)));
     } catch (e: any) { notes.push("self: " + String(e && e.message)); }
@@ -4939,7 +4999,7 @@ type ScoutMapItem = { ts: string | null; arm: string; model: string | null; usag
 // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록 — 브릿지 scout-auto.js 가 대상 저장소별로 남긴 stats 파일(결과 없음 연속 횟수·마지막 전달·최근 20개) 판독.
 type ScoutAutoRec = { ts: string; kind: string; reason: string | null; highCount: number | null; arm: string | null; basisChanged?: number; basisUnknown?: boolean; fallback?: { sent: number; total: number } }; // [§13-9] 정찰 실패·건너뜀 때 기계 후보를 대신 보낸 수
 type ScoutAutoView = { consecutiveMiss: number; lastDelivered: { ts: string; arm: string | null; highCount: number } | null; recent: ScoutAutoRec[] };
-const SCOUT_AUTO_KINDS = ["delivered", "skip", "failed", "not-ready", "cap"];
+const SCOUT_AUTO_KINDS = ["delivered", "skip", "failed", "not-ready", "cap", "provider-wait"]; // provider-wait=[2단계 묶음 1-나] 담당 일시 거절이라 부르지 않음(결과 없음으로 세지 않음)
 function readScoutAutoExt(ws: string | null): ScoutAutoView | null {
   if (!ws) return null;
   try {
@@ -9879,7 +9939,7 @@ class Dashboard {
           const btns={}; let mmCur=mm.raw; // 재클릭 판정=명시 선택 기준(미지정≠명시 self — scoutArmClick 교훈 동형)
           const note=document.createElement("div"); note.className="muted"; note.style.marginTop="3px";
           const rdOf=function(p){ return (rd&&rd[p])?rd[p]:{ok:false,reason:"not-probed"}; };
-          const reasonT=function(r){ if(!r) return ""; const m={"state-damaged":((d.bridgeStale&&d.bridgeStale.stale)?T("이 창의 판독기가 이전 판이라 준비 상태를 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인","this window's reader is the previous version and cannot read the readiness state — reload the window and check again"):T("상태 파일을 읽지 못해요 — 손상 여부 확인·재점검 필요","state file could not be read — check for damage and re-check")),"not-probed":T("준비 점검 전","not checked yet"),"probe-ver-changed":T("점검 계약 개정 — 재점검 필요","check contract changed — re-check"),"probe-failed":T("점검 실패","check failed"),"config-missing":T("설정 없음","not configured"),"config-changed":T("설정 변경됨 — 재점검 필요","config changed — re-check"),"economy-not-ready":T("경제형 미준비","economy not ready"),"precision-not-ready":T("정밀형 미준비","precision not ready")}; return m[r.reason]||r.reason||""; };
+          const reasonT=function(r){ if(!r) return ""; const m={"state-damaged":((d.bridgeStale&&d.bridgeStale.stale)?T("이 창의 판독기가 이전 판이라 준비 상태를 읽지 못해요 — 창을 다시 로드한 뒤 다시 확인","this window's reader is the previous version and cannot read the readiness state — reload the window and check again"):T("상태 파일을 읽지 못해요 — 손상 여부 확인·재점검 필요","state file could not be read — check for damage and re-check")),"not-probed":T("준비 점검 전","not checked yet"),"probe-ver-changed":T("점검 계약 개정 — 재점검 필요","check contract changed — re-check"),"probe-failed":T("점검 실패","check failed"),"provider-transient":T("담당 일시 거절 — 다시 시도 시각에 스스로 이어가요","provider briefly refusing — continues on its own at the next try time"),"config-missing":T("설정 없음","not configured"),"config-changed":T("설정 변경됨 — 재점검 필요","config changed — re-check"),"economy-not-ready":T("경제형 미준비","economy not ready"),"precision-not-ready":T("정밀형 미준비","precision not ready")}; return m[r.reason]||r.reason||""; };
           const setOn9=function(){ const cur9=(mmCur===null?"self":mmCur); for(const k in btns) btns[k].classList.toggle("on", k===cur9); };
           const mk=function(mode,label,sub,dis,title){ const b=document.createElement("button"); b.type="button"; b.appendChild(document.createTextNode(label)); const sm=document.createElement("small"); sm.textContent=sub; b.appendChild(sm); b.disabled=!!dis; if(dis) b.style.opacity=".55"; if(title) b.title=title;
             b.addEventListener("click", function(){ if(dis) return; if(mmCur===mode){ note.textContent=T("이미 선택돼 있어요 ✓","Already selected ✓"); return; }
@@ -10388,6 +10448,7 @@ class Dashboard {
             +(r.basisChanged>0?T(" · 받을 때 바뀐 파일 "+r.basisChanged+"개"," · "+r.basisChanged+" file(s) changed by delivery"):r.basisUnknown?T(" · 받을 때 상태 확인 못 함"," · state at delivery unchecked"):"") // [묶음 C §8-4] 자료를 모으기 시작한 뒤 손댄 코드·설정 파일
           : r.kind==="skip" ? T("건너뜀 — 사유 \\""+(r.reason||"")+"\\"","skipped — reason \\""+(r.reason||"")+"\\"")
           : r.kind==="not-ready" ? T("결과 없음(정찰 담당 준비 안 됨"+(r.reason?" · "+r.reason:"")+")","no result (scout not ready"+(r.reason?" · "+r.reason:"")+")")
+          : r.kind==="provider-wait" ? T("부르지 않음(정찰 담당이 잠시 거절 중"+(r.reason?" · "+r.reason:"")+")","not called (the scout is briefly refusing"+(r.reason?" · "+r.reason:"")+")")
           : r.kind==="failed" ? (function(){ const w9=failWhy(r.reason); return T("결과 없음(실행 실패"+(w9?" · "+w9:"")+")","no result (run failed"+(w9?" · "+w9:"")+")"); })()
           : T("결과 없음(결과를 받지 않고 턴이 끝남)","no result (the turn ended without receiving it)");
         const row=(k,v)=>{ const r=document.createElement("div"); r.className="sbrow"; const b=document.createElement("b"); b.textContent=k; r.appendChild(b); r.appendChild(document.createTextNode(" "+v)); wrap.appendChild(r); return r; };
