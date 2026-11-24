@@ -294,6 +294,7 @@ const ENRICH_ADAPTERS = {
     const ek9 = CL.economyCallContext(process.env); const startedAt9 = new Date().toISOString();
     const r = spawnSync(process.execPath, [bridge, "enrich"], { input: buildEnrichPrompt(ctx), encoding: "utf8", timeout: 6 * 60 * 1000, windowsHide: true, env: { ...ek9.env, CODEX_BRIDGE_USAGE_CONTEXT: usageEnv } });
     CL.recordProviderCall(ek9.key, "enrich", { ok: !r.error && r.status === 0, launched: true, configMissing: !!(ek9.keyMissing || ek9.unreadable), detail: ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200), startedAt: startedAt9, secrets: ek9.secrets });
+    if (!r.error && r.status === 0) { try { CL.noteReadinessFromCall("economy", ek9.fp, () => CL.economyConfigFp(), "enrich", startedAt9); } catch { /* 증거 기록 실패=보강 결과 무영향 */ } } // [2단계 묶음 1-나-2] 실제 호출 성공=준비 증거(같은 지문 최신 실패일 때만)
     if (r.error && r.error.code === "ETIMEDOUT") return { ok: false, failureKind: "call-timeout", detail: "timeout " + String(r.error.message || "") + " " + String(r.stderr || "").slice(-200) }; // [묶음 C §8-5] 시간 상한 만료 표지로만(종료 신호·출력 문구로 가르지 않음)
     if (r.error || r.status !== 0) return { ok: false, ...(String(r.stderr || "").includes("enrich-shape-fail") ? { failureKind: "result-invalid" } : {}), detail: ((r.error && r.error.message) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200) };
     return parseResult(r.stdout);

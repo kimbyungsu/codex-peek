@@ -216,7 +216,9 @@ fs.writeFileSync(FAKE_CODEX, [
 ].join("\n"));
 const EMPTY_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "pstate-nopath-"));
 const withEnv = (vars, fn) => {
-  const saved = {}; for (const k of Object.keys(vars)) { saved[k] = process.env[k]; if (vars[k] === null) delete process.env[k]; else process.env[k] = vars[k]; }
+  // 원래 값을 모두 먼저 저장한 뒤 바꾼다(Windows 는 PATH·Path 가 같은 변수라, 하나씩 저장·변경하면 둘째 이름이 바뀐 값을 저장해 복원 뒤에도 남았다)
+  const saved = {}; for (const k of Object.keys(vars)) saved[k] = process.env[k];
+  for (const k of Object.keys(vars)) { if (vars[k] === null) delete process.env[k]; else process.env[k] = vars[k]; }
   try { return fn(); } finally { for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } }
 };
 
@@ -398,7 +400,7 @@ t("[12] 배선 소스 확인 — 담당을 부르는 자리마다 결과 기록�
   const mp = rd("map-probe.js");
   assert.strictEqual(count(mp, "CL.recordProviderCall("), 4, "준비 점검 세 담당(버전 확인은 띄운 경우·설정 문제 경우 두 자리)"); assert.strictEqual(count(mp, ', "readiness", {'), 4, "준비 점검 기능 이름"); assert.ok(mp.includes('evidence: "launch"'), "버전 확인=띄우기만 확인");
   const ep = rd("enrich-providers.js");
-  assert.ok(ep.includes('CL.recordProviderCall(ek9.key, "enrich"') && count(ep, 'CL.recordProviderCall(pk9, "enrich"') === 2 && count(ep, '"enrich-adjudicate"') === 2 && ep.includes('flow: "enrich"'), "보강 경제형·정밀형·충돌 판정·도우미");
+  assert.ok(ep.includes('CL.recordProviderCall(ek9.key, "enrich"') && count(ep, 'CL.recordProviderCall(pk9, "enrich"') === 2 && count(ep, 'CL.recordProviderCall(CL.codexProviderKey(inv), "enrich-adjudicate"') === 2 && ep.includes('flow: "enrich"'), "보강 경제형·정밀형·충돌 판정·도우미");
   assert.ok(rd("selector-runner.js").includes('CL.recordProviderCall(pk9, "selector"'), "서고 선별 Codex 팔");
   assert.ok(rd("curation.js").includes('CL.recordProviderCall(ek9.key, "curation"'), "정리 담당 경제형");
   const ch = rd("claude-helper.js");
@@ -621,6 +623,165 @@ t("[22] 확장 배선 — 도우미 일시 거절은 버전 기억 유지(두 �
   assert.ok(ext.includes('if (rs.ver || !rs.rec || rs.rec.failKind !== "transient") cachedClaudeVer = rs.ver;'), "수동 경로: 같은 규칙");
   assert.ok(ext.includes("paceTransientReprobe(key, r, CLs); }"), "일시 거절 정산 뒤 간격을 담당 칸에 맡김");
   assert.ok(/if \(typeof CLs\.providerKindWaiting === "function" && !CLs\.providerKindWaiting\(kind\)\) return false;\s*\n\s*const memo = reprobeSlotOf\.get/.test(ext), "종류 대기 칸이 없으면 열쇠 해석 전에 끝냄");
+});
+
+t("[23] 실제 호출 성공은 준비 증거(경제형만) — 같은 지문의 최신 실패만 성공으로 · 처음 보는 지문·다른 지문·이미 준비됨은 그대로 · 호출 중 설정이 바뀌면 버림 · 정밀형·도우미는 대상 아님(1-나-2 · 3-2 · §7 구현 담당 변경)", () => {
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  const w = (prov, rec, fp) => assert.ok(CL.writeMapReadinessGuarded(prov, rec, () => fp).ok);
+  const base = Date.now() + 3600000; // 기록 시각은 실제 지금 시각으로 찍히므로 시험 시각은 그 뒤로(늦게 끝난 옛 실패 규칙에 걸리지 않게)
+  const at = (m) => new Date(base + m * 60000).toISOString();
+  const rd = () => JSON.parse(fs.readFileSync(CL.MAP_READINESS_FILE, "utf8"));
+  assert.strictEqual(CL.noteReadinessFromCall("economy", "EX", () => "EX", "scout", at(1)).reason, "not-latest", "기록 없는 지문=점검이 맡음");
+  w("economy", { ok: false, probedAt: at(2), startedAt: at(2), fp: "EX", detail: "exit=1", failKind: "transient" }, "EX");
+  assert.strictEqual(CL.noteReadinessFromCall("economy", "EY", () => "EY", "scout", at(3)).reason, "not-latest", "다른 지문의 호출 성공은 최신 기록을 덮지 않음");
+  assert.strictEqual(CL.noteReadinessFromCall("economy", "EX", () => "EZ", "scout", at(3)).reason, "fp-mismatch", "호출 중 설정이 바뀌면 버림");
+  // 정밀형은 같은 지문의 최신 실패여도 대상 아님 — 호출 때 띄운 파일과 지금 파일이 같다는 증명을 하지 않고, 회복은 담당 칸 회복 뒤 자동 재점검(실제 점검)이 맡음
+  w("precision", { ok: false, probedAt: at(2), startedAt: at(2), fp: "PX", detail: "exit=1", failKind: "transient" }, "PX");
+  const beforeP = fs.readFileSync(CL.MAP_READINESS_FILE, "utf8");
+  assert.strictEqual(CL.noteReadinessFromCall("precision", "PX", () => "PX", "scout", at(3)).reason, "skip", "정밀형=대상 아님(같은 지문의 최신 실패여도)");
+  assert.strictEqual(fs.readFileSync(CL.MAP_READINESS_FILE, "utf8"), beforeP, "정밀형 호출 성공은 준비 기록을 건드리지 않음");
+  assert.strictEqual(CL.noteReadinessFromCall("self", "SX", () => "SX", "enrich", at(3)).reason, "skip", "도우미는 대상 아님");
+  const r1 = CL.noteReadinessFromCall("economy", "EX", () => "EX", "scout", at(4));
+  assert.ok(r1.ok, JSON.stringify(r1));
+  assert.strictEqual(rd().economy.ok, true, "같은 지문의 일시 거절 → 실제 호출 성공으로 준비됨");
+  assert.strictEqual(rd().economy.via, "call:scout"); assert.strictEqual(rd().economy.startedAt, at(4));
+  assert.strictEqual(rd().precision.ok, false, "정밀형 기록은 그대로(실패)");
+  const before = fs.readFileSync(CL.MAP_READINESS_FILE, "utf8");
+  assert.strictEqual(CL.noteReadinessFromCall("economy", "EX", () => "EX", "enrich", at(5)).reason, "already-ok", "이미 준비됨=쓰지 않음");
+  assert.strictEqual(fs.readFileSync(CL.MAP_READINESS_FILE, "utf8"), before, "평소 쓰기 0");
+  // 설정 문제 실패도 같은 지문의 실제 호출 성공이면 풀림(실행이 됐다는 증거 — 경제형은 실행 파일이 없고 설정 파일·키 지문만)
+  w("economy", { ok: false, probedAt: at(6), startedAt: at(6), fp: "EC", detail: "unreadable", failKind: "config" }, "EC");
+  assert.ok(CL.noteReadinessFromCall("economy", "EC", () => "EC", "enrich", at(7)).ok);
+  assert.strictEqual(rd().economy.ok, true, "설정 문제 실패도 같은 규칙");
+  // 잠금 안에서 다시 확인 — 빠른 판단 뒤 최신 기록이 바뀌었으면 쓰지 않음
+  w("economy", { ok: false, probedAt: at(8), startedAt: at(8), fp: "EY", detail: "exit=1", failKind: "transient" }, "EY");
+  assert.strictEqual(CL.writeMapReadinessGuarded("economy", { ok: true, probedAt: at(9), startedAt: at(4), fp: "EX" }, () => "EX", { onlyIfLatestFp: true }).reason, "not-latest");
+  assert.strictEqual(rd().economy.fp, "EY", "다른 지문의 최신 실패 보존");
+  // 다른 판(점검 계약 세대)의 파일=건드리지 않음(세대 바뀌면 파일 전체를 새로 시작하므로)
+  const raw2 = rd(); raw2.probeVer = -1; fs.writeFileSync(CL.MAP_READINESS_FILE, JSON.stringify(raw2));
+  assert.strictEqual(CL.noteReadinessFromCall("economy", "EY", () => "EY", "scout", at(10)).reason, "not-latest");
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+});
+
+t("[24] 배선 — 정밀형(Codex) 호출 성공은 준비 기록을 건드리지 않고 담당 칸만 회복(그 뒤 자동 재점검이 지금 파일로 다시 점검) · 실행 인자는 공용 빌더 그대로 · 경제형 자리만 증거 기록(1-나-2 · §7 구현 담당 변경)", () => {
+  reset();
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  const SP = require("../bridge/scout-providers.js");
+  const MP = require("../bridge/map-probe.js");
+  const CB = require("../bridge/codex-bridge.js");
+  withEnv({ CODEX_BIN: FAKE_CODEX }, () => {
+    const inv = CB.resolveCodex();
+    const fp = CL.precisionExecFp(inv);
+    const key = CL.codexProviderKey(inv);
+    withEnv({ FAKE_CODEX_MODE: "limit" }, () => assert.strictEqual(MP.probePrecision({ inv }).rec.ok, false));
+    assert.strictEqual(CL.mapReadinessView({ precisionFpNow: fp }).precision.reason, "provider-transient");
+    assert.strictEqual(CL.providerCallGate(key).wait, true, "(전제) 점검의 일시 거절=담당 칸 대기");
+    const before = fs.readFileSync(CL.MAP_READINESS_FILE, "utf8");
+    withEnv({ FAKE_CODEX_MODE: "ok" }, () => assert.strictEqual(SP.PROVIDERS.codex.invoke({ preface: "", md: "m" }).ok, true));
+    assert.strictEqual(fs.readFileSync(CL.MAP_READINESS_FILE, "utf8"), before, "정찰 성공은 준비 기록을 건드리지 않음(띄운 파일=지금 파일 증명을 하지 않음)");
+    assert.strictEqual(CL.mapReadinessView({ precisionFpNow: fp }).precision.reason, "provider-transient", "화면은 지금 파일로 다시 점검하기 전까지 담당 일시 거절");
+    assert.strictEqual(CL.providerCallGate(key).wait, false, "담당 칸은 회복 — 자동 재점검이 곧바로 돌 조건(map-mode-autoprobe [13])");
+    assert.strictEqual(CL.providerKindWaiting("codex"), false, "Codex 종류 대기 칸 없음");
+    withEnv({ FAKE_CODEX_MODE: "ok" }, () => assert.strictEqual(MP.probePrecision({ inv }).rec.ok, true));
+    assert.strictEqual(CL.mapReadinessView({ precisionFpNow: fp }).precision.ok, true, "다시 점검(지금 파일을 직접 띄움)이 준비됨으로");
+  });
+  const rd = (f) => fs.readFileSync(path.join(ROOT, "bridge", f), "utf8");
+  const sp = rd("scout-providers.js"), ep = rd("enrich-providers.js");
+  assert.ok(sp.includes('CL.noteReadinessFromCall("economy", ek9.fp, () => CL.economyConfigFp(), "scout", startedAt9)'), "정찰 경제형=증거 기록");
+  assert.ok(ep.includes('CL.noteReadinessFromCall("economy", ek9.fp, () => CL.economyConfigFp(), "enrich", startedAt9)'), "보강 경제형=증거 기록");
+  assert.ok(!sp.includes('noteReadinessFromCall("precision"') && !ep.includes('noteReadinessFromCall("precision"'), "정밀형 호출 자리에는 증거 기록 없음");
+  assert.ok(sp.includes("[...inv.args, ...CL.codexScoutExecArgs(outFile)]"), "정찰 Codex 실행 인자=공용 빌더 그대로");
+  assert.strictEqual(ep.split("[...(inv.args || []), ...CL.codexScoutExecArgs(outF)]").length, 3, "보강·충돌 판정 Codex 실행 인자=공용 빌더 그대로(두 곳)");
+  for (const n of ["codexScoutCallPlan", "precisionCallFpNow", "execFileStamp", "execFileIdentity"]) assert.ok(!(n in CL), "걷어낸 실행 파일 대조 함수 없음: " + n);
+  withEnv({ DEEPSEEK_API_KEY: "sk-test-not-real-0001" }, () => {
+    const ek = CL.economyCallContext(process.env);
+    assert.ok(typeof ek.fp === "string" && ek.fp.length > 0, "키가 있으면 호출 문맥에 지문");
+    assert.strictEqual(ek.fp, CL.economyConfigFp(), "경제형 호출 문맥의 지문=준비 지문(같은 판독)");
+    assert.ok(!String(ek.fp).includes("sk-test-not-real-0001"), "지문에 키 원문 없음");
+  });
+  assert.strictEqual(CL.economyCallContext(process.env).fp, null, "키 없음=지문 없음(증거 기록 안 함)");
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  reset();
+});
+
+t("[25] 설정 문제 다시 보기 — 실행 파일이 없던 같은 경로에 생기면 지문은 그대로여도 다시 보기 점검이 풀어 줌 · 그대로면 띄우지 않고 같은 설정 문제(1-나-2 · 3-1)", () => {
+  if (process.platform !== "win32") return; // 가짜 실행 파일=.cmd
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  const MP = require("../bridge/map-probe.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pstate-later-"));
+  const cmd = path.join(dir, "codex.cmd");
+  const inv = { file: cmd, args: [], shell: true };
+  const fp0 = CL.precisionExecFp(inv);
+  const r1 = MP.probePrecision({ inv, prompt: "p" });
+  assert.strictEqual(r1.rec.ok, false); assert.strictEqual(r1.rec.failKind, "config", "실행 파일 없음=설정 문제(띄우지 않음)");
+  assert.strictEqual(CL.mapReadinessView({ precisionFpNow: fp0 }).precision.reason, "probe-failed");
+  const r1b = MP.probePrecision({ inv, prompt: "p" });
+  assert.strictEqual(r1b.rec.failKind, "config", "조건이 그대로면 다시 봐도 같은 설정 문제");
+  fs.writeFileSync(cmd, '@"' + process.execPath + '" "' + FAKE_CODEX + '" %*\r\n'); // 사람이 같은 경로에 설치
+  assert.strictEqual(CL.precisionExecFp(inv), fp0, "지문은 그대로(설정 바뀜 계기로는 못 잡는 경우)");
+  const r2 = withEnv({ FAKE_CODEX_MODE: "ok" }, () => MP.probePrecision({ inv, prompt: "p" }));
+  assert.strictEqual(r2.rec.ok, true, JSON.stringify(r2.rec));
+  assert.strictEqual(CL.mapReadinessView({ precisionFpNow: fp0 }).precision.ok, true, "다시 보기 점검이 풀어 줌");
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  reset();
+});
+
+t("[26] 설정 문제 다시 보기 간격 — 다시 보기 시각 전엔 어느 창도 예약하지 않고 그 시각을 알려 줌 · 시각 뒤엔 시도 1부터 열림 · 증명이 살아 있으면 종전대로 거부(1-나-2)", () => {
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+  assert.ok(CL.markAutoReprobeRecheck("precision:PC"));
+  const out = {};
+  assert.strictEqual(CL.claimAutoReprobe("precision:PC", out), null, "다시 보기 시각 전=기다림");
+  assert.ok(out.retryAt && Date.parse(out.retryAt) > Date.now() + 9 * 60000 && Date.parse(out.retryAt) <= Date.now() + CL.AUTO_REPROBE_RECHECK_MS, "기다릴 시각(10분 뒤)을 알려 줌");
+  assert.strictEqual(CL.autoReprobeState("precision:PC"), "open", "막힌 상태가 아님(시간이 지나면 스스로 다시)");
+  const led = JSON.parse(fs.readFileSync(CL.AUTO_REPROBE_FILE, "utf8"));
+  led.find((e) => e.sig === "precision:PC").recheckAfter = new Date(Date.now() - 1000).toISOString(); fs.writeFileSync(CL.AUTO_REPROBE_FILE, JSON.stringify(led));
+  assert.strictEqual(CL.claimAutoReprobe("precision:PC"), true, "시각 뒤=다시 예약");
+  assert.strictEqual(JSON.parse(fs.readFileSync(CL.AUTO_REPROBE_FILE, "utf8")).find((e) => e.sig === "precision:PC").tries, 1, "끝난 실행이라 죽은 실행 상한에 안 셈");
+  assert.ok(CL.writeMapReadinessGuarded("precision", { ok: true, probedAt: "2026-11-24T11:00:00.000Z", fp: "PC" }, () => "PC").ok);
+  assert.ok(CL.markAutoReprobeRecheck("precision:PC"));
+  assert.strictEqual(CL.claimAutoReprobe("precision:PC"), false, "증명이 살아 있으면 종전대로 거부");
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  try { fs.unlinkSync(CL.MAP_READINESS_FILE); } catch { /* 없음 */ }
+});
+
+t("[28] 예약 번호 — 늦게 끝난 앞 창의 정산(지움·완료·다시 보기)이 그 사이 다른 창이 넘겨받은 예약을 건드리지 않음 · 번호 없는 옛 호출은 종전대로(1-나-2 · 구현 검증 1판 blocker)", () => {
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  const K = "self:null";
+  const o1 = {}; assert.strictEqual(CL.claimAutoReprobe(K, o1), true); assert.ok(/^[0-9a-f]{12}$/.test(o1.claimId), "예약 번호를 돌려줌");
+  const age = () => { const led = JSON.parse(fs.readFileSync(CL.AUTO_REPROBE_FILE, "utf8")); led.find((e) => e.sig === K).ts = new Date(Date.now() - 11 * 60000).toISOString(); fs.writeFileSync(CL.AUTO_REPROBE_FILE, JSON.stringify(led)); };
+  age(); // 앞 창 결과가 늦음(절전 복귀 등) — TTL 이 지나 다른 창이 넘겨받음
+  const o2 = {}; assert.strictEqual(CL.claimAutoReprobe(K, o2), true); assert.notStrictEqual(o2.claimId, o1.claimId);
+  const entry = () => JSON.parse(fs.readFileSync(CL.AUTO_REPROBE_FILE, "utf8")).find((e) => e.sig === K);
+  assert.strictEqual(CL.settleAutoReprobeTransient(K, o1.claimId), false, "앞 창의 지움=건드리지 않음");
+  assert.ok(entry() && entry().state === "started" && entry().claimId === o2.claimId, "둘째 창 예약 그대로");
+  assert.strictEqual(CL.completeAutoReprobe(K, o1.claimId), false, "앞 창의 완료=건드리지 않음");
+  assert.strictEqual(CL.markAutoReprobeRecheck(K, undefined, o1.claimId), false, "앞 창의 다시 보기=건드리지 않음");
+  assert.ok(entry().state === "started" && entry().claimId === o2.claimId && entry().tries === 2);
+  assert.strictEqual(CL.claimAutoReprobe(K, {}), null, "셋째 창=둘째 창 진행 중이라 기다림(앞 창 정산이 예약을 지우지 않았으므로)");
+  assert.ok(CL.markAutoReprobeRecheck(K, undefined, o2.claimId), "제 번호의 정산은 됨");
+  assert.strictEqual(entry().state, "done");
+  // [2판 blocker] 새 예약이 먼저 정산돼 지워진 뒤 앞 창의 늦은 정산=되살리지 않음(정상 도우미의 다음 점검을 10분 막지 않게)
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  const p1 = {}; assert.strictEqual(CL.claimAutoReprobe(K, p1), true);
+  age();
+  const p2 = {}; assert.strictEqual(CL.claimAutoReprobe(K, p2), true);
+  assert.ok(CL.settleAutoReprobeTransient(K, p2.claimId), "둘째 창 성공=예약 지움");
+  assert.strictEqual(entry(), undefined);
+  assert.strictEqual(CL.markAutoReprobeRecheck(K, undefined, p1.claimId), false, "앞 창의 늦은 다시 보기=지워진 예약을 되살리지 않음");
+  assert.strictEqual(CL.completeAutoReprobe(K, p1.claimId), false, "앞 창의 늦은 완료=되살리지 않음");
+  assert.strictEqual(entry(), undefined, "장부에 그 열쇠 없음 그대로");
+  assert.strictEqual(CL.claimAutoReprobe(K, {}), true, "셋째 창=바로 예약(10분 기다리지 않음)");
+  // 번호 없는 옛 호출의 완료는 종전대로 재등록
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  assert.ok(CL.completeAutoReprobe("precision:PR"));
+  assert.ok(JSON.parse(fs.readFileSync(CL.AUTO_REPROBE_FILE, "utf8")).some((e) => e.sig === "precision:PR" && e.state === "done"), "옛 호출=밀려난 뒤 완료 재등록(종전)");
+  // 번호 없이 부르는 옛 호출=종전대로(바꿈)
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
+  assert.strictEqual(CL.claimAutoReprobe("precision:PQ"), true);
+  assert.ok(CL.settleAutoReprobeTransient("precision:PQ"));
+  assert.ok(!JSON.parse(fs.readFileSync(CL.AUTO_REPROBE_FILE, "utf8")).some((e) => e.sig === "precision:PQ"), "옛 호출=종전대로 지움");
+  try { fs.unlinkSync(CL.AUTO_REPROBE_FILE); } catch { /* 없음 */ }
 });
 
 (async () => {

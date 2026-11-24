@@ -1175,26 +1175,35 @@ function maybeAutoReprobe(ws: string | null, rv: any): void {
       } catch { return false; }
     };
     const fpOk9 = (k: string): boolean => { try { return !/:null$/.test(autoReprobeKeyOf(k, CLs)); } catch { return false; } };
+    // [2단계 묶음 1-나-2 · 3-1 '설정 문제의 기회 확인'] 설정 문제 실패(probe-failed)와 도우미의 '지금 지문 없음'(config-missing — 도우미 버전은 버전 확인 점검만 앎)도
+    // 다시 점검한다. 점검 자체가 띄우기 전 조건(실행 파일·도우미 실재)을 먼저 보므로 조건이 그대로면 AI 호출 없이 같은 결과를 다시 기록하고(알림 없음),
+    // 같은 경로에 실행 파일이 생기는 등 조건이 채워졌으면 실제 점검이 된다(지문이 그대로여도). 간격은 예약 장부의 다시 보기 시각(10분 · 창 여럿이어도 하나).
+    // 화면의 사람 몫 판정은 그대로 둔다(설정은 사람이 고치고, 고치면 하네스가 스스로 이어받음).
+    const RECHECK9 = (k: string, rs: string): boolean => rs === "probe-failed" || (k === "self" && rs === "config-missing");
     const need0 = [...probeTargetsFor(ws)].filter((k) => {
       const e9 = (rv as any)[k];
-      if (!e9 || e9.ok || !AUTO.has(String(e9.reason || ""))) return false;
+      if (!e9 || e9.ok) return false;
+      const rs9 = String(e9.reason || "");
+      if (!AUTO.has(rs9) && !RECHECK9(k, rs9)) return false;
       if (e9.reason === "not-probed" && !fpOk9(k)) return false;
       return !waiting9(k);
     });
     if (!need0.length) return;
     const reasons9: Record<string, string> = {}; for (const k of need0) reasons9[k] = String((rv as any)[k].reason || "");
     if (!CLs || typeof CLs.claimAutoReprobe !== "function") return; // 구 배포본=자동 없음(기존 수동 경로 그대로)
-    const need: string[] = [], keys: string[] = [];
+    const need: string[] = [], keys: string[] = [], claimIds: string[] = [];
     for (const k of need0) {
       const key = autoReprobeKeyOf(k, CLs);
       if (triedRecently(key)) continue;
-      const c = CLs.claimAutoReprobe(key); // true=획득 / false=확정 거부(done+증명 생존·시도 상한) / null=일시(진행 중[TTL 이내]·잠금 불가)
-      if (c === true) { autoReprobeTried.set(key, Date.now() + AUTO_RETRIED_TTL_MS); need.push(k); keys.push(key); }
+      const out9: any = {};
+      const c = CLs.claimAutoReprobe(key, out9); // true=획득 / false=확정 거부(done+증명 생존·시도 상한) / null=일시(진행 중[TTL 이내]·잠금 불가·설정 문제 다시 보기 시각 전)
+      if (c === true) { autoReprobeTried.set(key, Date.now() + AUTO_RETRIED_TTL_MS); need.push(k); keys.push(key); claimIds.push(typeof out9.claimId === "string" ? out9.claimId : ""); } // [1-나-2] 예약 번호=정산까지(같은 예약일 때만 바꿈)
       else if (c === false) autoReprobeTried.set(key, Date.now() + AUTO_RETRIED_TTL_MS);
+      else if (out9.retryAt) { const t9 = Date.parse(String(out9.retryAt)); if (Number.isFinite(t9) && t9 > Date.now()) autoReprobeTried.set(key, t9); } // [1-나-2] 다시 보기 시각까지 잠금을 두드리지 않음
       // null이면 지도에 안 넣는다 — 다음 상태 계산에서 재시도(일시 장애가 영구 억제로 굳는 것 금지)
     }
     if (!need.length) return;
-    runAutoProbeDetached(ws, need, keys, reasons9); // 비동기 자식(호스트 무정지) — 성공하면 다음 상태 푸시에서 자동 복귀·실패는 probe-failed로 남아 기존 경로가 안내
+    runAutoProbeDetached(ws, need, keys, reasons9, claimIds); // 비동기 자식(호스트 무정지) — 성공하면 다음 상태 푸시에서 자동 복귀·실패는 probe-failed로 남아 기존 경로가 안내
   } catch { /* 자동 편의 실패=기존 수동 경로 그대로(기능 저하 없음) */ }
 }
 // 자동 재점검 실행부(3차 blocker② ab-6): probe는 spawnSync 기반이라 확장 호스트에서 직접 돌리면
@@ -1206,26 +1215,41 @@ function maybeAutoReprobe(ws: string | null, rv: any): void {
 // '기록 실존(write.ok===true)' 그리고 '자식이 실제 점검·저장한 지문(e.fp)이 예약 키와 일치'다.
 // 부모가 키를 만든 뒤 자식이 설정을 다시 판독하기까지 설정이 바뀌면(B→C) 자식은 C를 점검·저장하는데,
 // 지문 대조 없이 B 키를 done으로 굳히면 설정이 B로 돌아왔을 때 자동 복귀가 다시 영구 고착된다
-// (실행·증명 결속 원칙을 예약 완료에도 동일 적용). 실패 '기록'도 지문 일치면 확정 — probe-failed는
-// 자동 대상이 아니라 루프 없음. skipped(자식 시점 설정 없음)는 확정하지 않음 — 설정이 되돌아오면
+// (실행·증명 결속 원칙을 예약 완료에도 동일 적용). 설정 문제 실패 '기록'은 다시 보기 시각을 단 완료(아래 recheck — 1-나-2 ·
+// 반복은 그 시각 간격으로만). skipped(자식 시점 설정 없음)는 확정하지 않음 — 설정이 되돌아오면
 // TTL·시도 상한 안에서 재점검. 저장 실패·크래시·킬·파손 응답=미기록 — 예약은 started로 남고 창 Set에서도
 // 회수해, 이 창 포함 어느 창이든 TTL 후 시도 상한 안에서 자동 승계한다.
 // [2단계 묶음 1-나 · 3-2] 일시 거절로 끝난 점검(기록은 지문 일치로 남았지만 실패 · 성질이 설정 문제가 아님)은 '완료'로 닫지 않고 transient 로 나눈다 —
 // 호출자가 예약을 지워(settleAutoReprobeTransient) 다음 계기(담당 회복·다시 시도 시각)에 다시 예약된다. 예약 상한은 '끝나지 않고 죽은 실행' 회수에만.
-function autoProbeSettlement(need: string[], keys: string[], code: number | null, r: any): { complete: string[]; release: string[]; transient: string[] } {
-  const complete: string[] = [], release: string[] = [], transient: string[] = [];
+// [1-나-2 · 구현 검증 1판 blocker] 정산할 열쇠의 예약 번호(maybeAutoReprobe 가 예약을 얻을 때 받은 번호 · 같은 순서) — 없으면 undefined(옛 호출=번호 확인 없음)
+function claimIdFor(keys: string[], claimIds: string[] | undefined, key: string): string | undefined {
+  const i = keys.indexOf(key);
+  const c = claimIds && i >= 0 ? claimIds[i] : "";
+  return typeof c === "string" && c ? c : undefined;
+}
+// [2단계 묶음 1-나-2 · 3-1] 설정 문제로 끝난 점검(이 실행이 기록 · 지문 일치 또는 지문 없음 — 도우미를 못 고름·어댑터 없음 등)은 recheck — '완료'로 닫고
+// 다시 보기 시각을 단다(markAutoReprobeRecheck). 그 시각 뒤에 다시 점검하며, 점검이 띄우기 전 조건을 먼저 보므로 조건이 그대로면 AI 호출이 없다.
+function autoProbeSettlement(need: string[], keys: string[], code: number | null, r: any): { complete: string[]; release: string[]; transient: string[]; recheck: string[] } {
+  const complete: string[] = [], release: string[] = [], transient: string[] = [], recheck: string[] = [];
   need.forEach((k, idx) => {
     const e = code === 0 && r ? (r as any)[k] : null;
     const bound = !!(e && e.write && e.write.ok === true && typeof e.fp === "string" && keys[idx] === k + ":" + e.fp);
     // [1-나 · 구현 검증 1판 blocker 1] 지문 없는 일시 거절(도우미 버전 확인 실패 — 지문을 만들 재료가 그 실패로 없음)도 이 실행이 기록한 일시 거절이면 transient(예약 지움).
     // 완료(done) 확정은 종전대로 지문 일치만 — 지문 없는 결과로 예약을 영구히 닫지 않는다.
     const unboundTransient = !!(e && e.write && e.write.ok === true && e.ok !== true && e.fp == null && e.failKind === "transient");
-    if ((bound && e.ok !== true && e.failKind !== "config") || unboundTransient) transient.push(keys[idx]);
+    const configDone = !!(e && e.write && e.write.ok === true && e.ok !== true && e.failKind === "config" && (bound || e.fp == null));
+    // [1-나-2] '지금 지문 없음' 열쇠(도우미 버전을 모르는 새 창 — 열쇠가 '…:null')로 잡은 점검이 성공해 기록됐으면 예약을 지운다(지운 목록으로) — 끝난 실행을
+    // 'started' 로 남기면 창을 여럿 열 때 죽은 실행 상한(3회)에 닿아 뒤 창의 자동 점검이 막힌다. 이 창은 이제 버전을 알아 지문이 생긴다.
+    const nullKeyOk = !!(e && e.write && e.write.ok === true && e.ok === true && keys[idx] === k + ":null");
+    if ((bound && e.ok !== true && e.failKind !== "config") || unboundTransient || nullKeyOk) transient.push(keys[idx]);
+    else if (configDone) recheck.push(keys[idx]);
     else (bound ? complete : release).push(keys[idx]);
   });
-  return { complete, release, transient };
+  return { complete, release, transient, recheck };
 }
-function runAutoProbeDetached(ws: string | null, need: string[], keys: string[], reasons?: Record<string, string>): void {
+function runAutoProbeDetached(ws: string | null, need: string[], keys: string[], reasons?: Record<string, string>, claimIds?: string[]): void {
+  // [1-나-2 · 구현 검증 1판 blocker] 이 실행이 얻은 예약 번호 — 정산(완료·지움·다시 보기)은 이 번호로 같은 예약일 때만 장부를 바꾼다(늦게 끝난 결과가 다른 창이 넘겨받은 예약을 덮지 않게)
+  const cidOf = (key: string): string | undefined => claimIdFor(keys, claimIds, key);
   const releaseAll = () => { for (const key of keys) autoReprobeTried.delete(key); }; // 실행 미도달=창 Set 회수(TTL 승계를 이 창도 받는다 — 4차 blocker①)
   if (mapProbeBusy) { releaseAll(); return; }
   mapProbeBusy = true; // 수동 점검과 겹침 방지 — 자식 종료 시 해제
@@ -1261,12 +1285,19 @@ function runAutoProbeDetached(ws: string | null, need: string[], keys: string[],
           // 완료 '장부 기록'까지 성공해야 창 Set 유지(6차 blocker: 잠금 경합 등으로 done 기록이 실패하면
           // 장부는 started인데 Set만 남아, 설정이 떠났다 이 지문으로 복귀했을 때 이 창의 TTL 재예약이 영구 차단).
           let done9 = false;
-          try { done9 = !!(CLs && CLs.completeAutoReprobe && CLs.completeAutoReprobe(key)); } catch { done9 = false; }
+          try { done9 = !!(CLs && CLs.completeAutoReprobe && CLs.completeAutoReprobe(key, cidOf(key))); } catch { done9 = false; }
           if (!done9) autoReprobeTried.delete(key);
         }
         for (const key of st.release) autoReprobeTried.delete(key);
-        for (const key of st.transient) { try { if (CLs && CLs.settleAutoReprobeTransient) CLs.settleAutoReprobeTransient(key); } catch { /* 정산 실패=예약 started 그대로(TTL 승계) */ } paceTransientReprobe(key, r, CLs); } // 간격=담당 칸(칸 기록 없으면 창 Set 10분 유지)
+        for (const key of st.transient) { try { if (CLs && CLs.settleAutoReprobeTransient) CLs.settleAutoReprobeTransient(key, cidOf(key)); } catch { /* 정산 실패=예약 started 그대로(TTL 승계) */ } paceTransientReprobe(key, r, CLs); } // 간격=담당 칸(칸 기록 없으면 창 Set 10분 유지)
         for (const key of st.complete) reprobeSlotOf.delete(key);
+        // [1-나-2] 설정 문제로 끝난 점검=다시 보기 시각을 단 완료(옛 실행부면 종전 완료) · 창 Set 도 그 시각까지 · 기록 실패면 회수(TTL 승계)
+        for (const key of st.recheck) {
+          let ok9 = false;
+          try { ok9 = !!(CLs && (typeof CLs.markAutoReprobeRecheck === "function" ? CLs.markAutoReprobeRecheck(key, undefined, cidOf(key)) : CLs.completeAutoReprobe && CLs.completeAutoReprobe(key, cidOf(key)))); } catch { ok9 = false; }
+          if (ok9) autoReprobeTried.set(key, Date.now() + (Number(CLs && CLs.AUTO_REPROBE_RECHECK_MS) || AUTO_RETRIED_TTL_MS)); else autoReprobeTried.delete(key);
+          reprobeSlotOf.delete(key);
+        }
         if (code !== 0 || !r) return; // 크래시·킬·파손 응답 — 위 정산에서 회수 완료
         const notes = need.map((k) => {
           const e = r ? r[k] : null;
@@ -1275,9 +1306,11 @@ function runAutoProbeDetached(ws: string | null, need: string[], keys: string[],
           return k + ": " + (e.ok && e.write && e.write.ok ? "OK" : String(e.detail || e.err || (e.write && e.write.reason) || tE("실패", "failed")).slice(0, 120));
         });
         // [1-나] 담당 일시 거절·점검 기록 없음 계기로 다시 했는데 여전히 실패뿐이면 알리지 않는다(몇 분마다 같은 알림 방지 — 상태는 화면 준비 줄이 말함)
-        const quiet9 = need.every((k) => { const rs = reasons ? reasons[k] : ""; const e = r ? r[k] : null; return (rs === "provider-transient" || rs === "not-probed") && !(e && e.ok && e.write && e.write.ok); });
+        // [1-나-2] 설정 문제 다시 보기(probe-failed · 도우미 config-missing)도 같음 — 풀렸을 때(성공)만 알리고, 그때만 보강을 이어서 띄운다(그대로면 바뀐 것이 없음)
+        const QUIET9 = new Set(["provider-transient", "not-probed", "probe-failed", "config-missing"]);
+        const quiet9 = need.every((k) => { const rs = reasons ? reasons[k] : ""; const e = r ? r[k] : null; return QUIET9.has(rs) && !(e && e.ok && e.write && e.write.ok); });
         if (!quiet9) vscode.window.showInformationMessage(tE("준비 점검을 자동으로 다시 했어요 — ", "Readiness was re-checked automatically: ") + notes.join(" · "));
-        maybeSpawnEnrichExt(ws, "probe"); // 수동 경로와 동일한 후속(P8 발동 ⓑ — 게이트·동의는 함수 내부)
+        if (!quiet9) maybeSpawnEnrichExt(ws, "probe"); // 수동 경로와 동일한 후속(P8 발동 ⓑ — 게이트·동의는 함수 내부)
         vscode.commands.executeCommand("codexBridge.refresh");
       } catch { /* 표시 실패=다음 상태 푸시가 복귀를 보여줌 */ }
     });

@@ -109,6 +109,7 @@ const PROVIDERS = {
       const r = spawnSync(process.execPath, args, { input: md, encoding: "utf8", timeout: 5 * 60 * 1000, windowsHide: true, env: { ...ek9.env, CODEX_BRIDGE_USAGE_CONTEXT: usageContext } });
       const stderrPass = String(r.stderr || ""); // usage/오류 안내 통과 전달(키 원문은 브릿지가 애초에 안 찍음)
       CL.recordProviderCall(ek9.key, "scout", { ok: !r.error && r.status === 0, launched: true, configMissing: !!(ek9.keyMissing || ek9.unreadable), detail: ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + stderrPass.slice(-200), startedAt: startedAt9, secrets: ek9.secrets });
+      if (!r.error && r.status === 0) { try { CL.noteReadinessFromCall("economy", ek9.fp, () => CL.economyConfigFp(), "scout", startedAt9); } catch { /* 증거 기록 실패=정찰 결과 무영향 */ } } // [1-나-2] 실제 호출 성공=준비 증거(같은 지문 최신 실패일 때만)
       if (r.error || r.status !== 0) return { ok: false, key: "call-failed", detail: (r.error && r.error.message) || `exit=${r.status}`, stderrPass };
       const um = stderrPass.match(/\[usage\] in=(\d+) out=(\d+)(?: \((.+?)\))?/);
       return { ok: true, map: String(r.stdout || "").trim(), usage: um ? { in: Number(um[1]), out: Number(um[2]), model: um[3] || null } : null, stderrPass, rawStdout: String(r.stdout || "") };

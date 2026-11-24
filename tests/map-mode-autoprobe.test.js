@@ -129,8 +129,9 @@ console.log("[7] 지문 변경=자동 재점검(fp당 1회) — 사람 클릭 �
   const fn = b > 0 ? ext.slice(b, e) : "";
   ok(fn.length > 0, "maybeAutoReprobe 존재");
   // [2단계 묶음 1-나 · AUTO-NEED-STATE 3-2] 자동 대상=설정 변경·계약 개정 + 담당 일시 거절 + 고른 담당의 점검 기록 없음(지금 지문이 있을 때만) —
-  // 설정 문제 실패(probe-failed)는 여전히 자동 대상 아님(사람 몫) · 유료 담당은 담당 칸이 일시 거절·시각 전이면 미룸
-  ok(fn.includes('"config-changed"') && fn.includes('"probe-ver-changed"') && fn.includes('"provider-transient"') && fn.includes('"not-probed"') && !fn.includes('"probe-failed"'), "자동 대상=설정 변경·계약 개정·담당 일시 거절·점검 기록 없음(설정 문제 실패는 사람 몫)");
+  // [1-나-2] 설정 문제 실패(probe-failed)·도우미 지금 지문 없음(config-missing)은 '다시 보기' 계기(간격=예약 장부 다시 보기 시각 · 화면 사람 몫 판정은 그대로) · 유료 담당은 담당 칸이 일시 거절·시각 전이면 미룸
+  ok(fn.includes('const AUTO = new Set(["config-changed", "probe-ver-changed", "provider-transient", "not-probed"]);'), "자동 대상=설정 변경·계약 개정·담당 일시 거절·점검 기록 없음");
+  ok(fn.includes('const RECHECK9 = (k: string, rs: string): boolean => rs === "probe-failed" || (k === "self" && rs === "config-missing");') && fn.includes("if (!AUTO.has(rs9) && !RECHECK9(k, rs9)) return false;"), "[1-나-2] 설정 문제 실패·도우미 지문 없음=다시 보기 계기(경제형 키 없음은 아님)");
   ok(/e9\.reason === "not-probed" && !fpOk9\(k\)/.test(fn) && /!\/:null\$\/\.test\(autoReprobeKeyOf\(k, CLs\)\)/.test(fn), "점검 기록 없음은 지금 설정 지문을 만들 수 있을 때만(키·명령줄 없음=점검할 것 없음)");
   ok(/return !waiting9\(k\);/.test(fn) && /CLs\.providerCallGate\(key\)\.wait === true/.test(fn) && /k === "precision" \? CLs\.codexProviderKey\(codexInvForProbe\(\)\) : CLs\.economyProviderKey\(\)\.key/.test(fn) && /if \(k === "self"\) return false;/.test(fn), "유료 담당은 담당 칸이 일시 거절·다시 시도 시각 전이면 재점검도 미룸(담당 상태 한 곳)");
   ok(fn.includes("triedRecently(key)"), "창 내 빠른 경로 — 상태 계산마다 잠금 파일을 두드리지 않음");
@@ -140,10 +141,10 @@ console.log("[7] 지문 변경=자동 재점검(fp당 1회) — 사람 클릭 �
   // 묶음 4: 열쇠 만들기를 autoReprobeKeyOf 로 뺐다(예약 상태 표시 annotateAutoReprobe 와 같은 열쇠) — 담당별(k+':'+fp) 뜻은 그대로
   ok(/for \(const k of need0\) \{\s*\n\s*const key = autoReprobeKeyOf\(k, CLs\);/.test(fn) && /function autoReprobeKeyOf\(k: string, CLs: any\): string \{\s*\n\s*return k \+ ":" \+/.test(ext), "예약 키=담당별(k+':'+fp) — 조합 문자열 키 폐기");
   ok(!/\.join\("\|"\)/.test(fn), "need 조합 키 잔재 0");
-  const iClaim = fn.indexOf("CLs.claimAutoReprobe(key)");
-  const iRun = fn.indexOf("runAutoProbeDetached(ws, need, keys, reasons9)");
+  const iClaim = fn.indexOf("CLs.claimAutoReprobe(key, out9)");
+  const iRun = fn.indexOf("runAutoProbeDetached(ws, need, keys, reasons9, claimIds)");
   ok(iClaim > 0 && iRun > iClaim, "전역 예약 성공 후에만 자동 실행(예약이 실행보다 먼저)");
-  ok(/if \(c === true\) \{ autoReprobeTried\.set\(key, Date\.now\(\) \+ AUTO_RETRIED_TTL_MS\); need\.push\(k\); keys\.push\(key\); \}\s*\n\s*else if \(c === false\) autoReprobeTried\.set\(key, Date\.now\(\) \+ AUTO_RETRIED_TTL_MS\);/.test(fn), "true=실행·false=확정 거부만 시한부 기록 — null(잠금 일시 불가)은 다음 틱 재시도(영구 억제 금지)");
+  ok(/if \(c === true\) \{ autoReprobeTried\.set\(key, Date\.now\(\) \+ AUTO_RETRIED_TTL_MS\); need\.push\(k\); keys\.push\(key\); claimIds\.push\(typeof out9\.claimId === "string" \? out9\.claimId : ""\); \}[^\n]*\n\s*else if \(c === false\) autoReprobeTried\.set\(key, Date\.now\(\) \+ AUTO_RETRIED_TTL_MS\);/.test(fn) && fn.includes("else if (out9.retryAt) {"), "true=실행·false=확정 거부만 시한부 기록 — null(잠금 일시 불가)은 다음 틱 재시도(영구 억제 금지) · [1-나-2] 설정 문제 다시 보기 시각 전이면 그 시각까지만");
   ok(fn.includes('typeof CLs.claimAutoReprobe !== "function"'), "구 배포본(예약 함수 없음)=자동 진입 자체를 안 함(기존 수동 경로 무회귀)");
   ok(fn.includes("probeTargetsFor(ws)") && iRun > 0, "고른 담당의 필요분만 재점검");
   ok(/maybeAutoReprobe\(ws, rv9\); annotateAutoReprobe\(ws, rv9\); return rv9;/.test(ext), "computeState 결속 — 상태 계산 때 자동 발동(묶음 4: 같은 준비 뷰에 '실제로 열림' 표시가 뒤따름)");
@@ -232,16 +233,16 @@ console.log("[10] 자동 실행=비동기 자식(호스트 무정지·3차 block
   ok(fn.length > 0, "자동 실행부 존재(수동 경로와 분리)");
   ok(/spawn\(process\.execPath, \[runner\], \{ windowsHide: true, stdio: \["pipe", "pipe", "ignore"\]/.test(fn) && !fn.includes("spawnSync") && !/MP\.probe/.test(fn), "비동기 자식 spawn — 호스트에서 동기 probe 0(ab-6)");
   // 4차 blocker①②: 완료 확정은 배치 exit 0이 아니라 '담당별 정산' — 기록 남은 키만 done, 미기록은 창 Set 회수
-  ok(fn.includes("autoProbeSettlement(need, keys, code, r)") && /for \(const key of st\.complete\)[\s\S]{0,300}completeAutoReprobe\(key\)/.test(fn), "정산 결과의 complete만 done 확정(전 키 일괄 확정 폐기)");
+  ok(fn.includes("autoProbeSettlement(need, keys, code, r)") && /for \(const key of st\.complete\)[\s\S]{0,300}completeAutoReprobe\(key, cidOf\(key\)\)/.test(fn), "정산 결과의 complete만 done 확정(전 키 일괄 확정 폐기) · [1-나-2] 이 실행의 예약 번호로");
   // 6차 blocker: 완료 '장부 기록' 실패(잠금 경합 등)=Set 회수 — done 기록 성공(true)만 창 Set 유지
-  ok(/done9 = !!\(CLs && CLs\.completeAutoReprobe && CLs\.completeAutoReprobe\(key\)\); \} catch \{ done9 = false; \}\s*\n\s*if \(!done9\) autoReprobeTried\.delete\(key\);/.test(fn), "완료 기록 실패·예외=창 Set 회수(장부 started와 Set의 불일치 고착 금지)");
+  ok(/done9 = !!\(CLs && CLs\.completeAutoReprobe && CLs\.completeAutoReprobe\(key, cidOf\(key\)\)\); \} catch \{ done9 = false; \}\s*\n\s*if \(!done9\) autoReprobeTried\.delete\(key\);/.test(fn), "완료 기록 실패·예외=창 Set 회수(장부 started와 Set의 불일치 고착 금지)");
   ok(/for \(const key of st\.release\) autoReprobeTried\.delete\(key\);/.test(fn) && fn.includes('child.on("error", () => { clearTimeout(killer); releaseAll(); finish(); })'), "미기록·크래시=창 Set 회수 — 단일 창도 TTL 승계 수령(영구 고착 금지)");
   ok(fn.includes("if (code !== 0 || !r) return;"), "크래시·킬·파손 응답=완료 표식 없음(예약 TTL 승계로 자동 복귀)");
   ok(/setTimeout\(\(\) => \{ try \{ child\.kill\(\); \} catch \{[^}]*\} \}, 6 \* 60 \* 1000\)/.test(fn), "자식 킬 타이머 6분(행 방지 — 예약 TTL 10분보다 짧게)");
   ok(fn.includes("mapProbeBusy = true") && fn.includes("const finish = () => { if (!done) { done = true; mapProbeBusy = false; } }"), "수동 점검과 겹침 방지(단일-flight) — 종료 시 해제");
   ok(fn.includes("준비 점검을 자동으로 다시 했어요") && fn.includes("Readiness was re-checked automatically"), "자동 실행 결과 알림(과금 투명성·ko/en)");
-  ok(/const quiet9 = need\.every\(\(k\) => \{ const rs = reasons \? reasons\[k\] : ""; const e = r \? r\[k\] : null; return \(rs === "provider-transient" \|\| rs === "not-probed"\) && !\(e && e\.ok && e\.write && e\.write\.ok\); \}\);/.test(fn) && fn.includes("if (!quiet9) vscode.window.showInformationMessage("), "[1-나] 일시 거절·기록 없음 계기로 다시 했는데 여전히 실패뿐이면 알리지 않음(몇 분마다 같은 알림 방지) — 설정 변경 계기·성공은 알림");
-  ok(/for \(const key of st\.transient\) \{ try \{ if \(CLs && CLs\.settleAutoReprobeTransient\) CLs\.settleAutoReprobeTransient\(key\); \}/.test(fn), "[1-나] 일시 거절로 끝난 재점검=예약 지움(완료로 닫지 않음 · 시도 상한에 안 셈)");
+  ok(fn.includes('const QUIET9 = new Set(["provider-transient", "not-probed", "probe-failed", "config-missing"]);') && fn.includes('const quiet9 = need.every((k) => { const rs = reasons ? reasons[k] : ""; const e = r ? r[k] : null; return QUIET9.has(rs) && !(e && e.ok && e.write && e.write.ok); });') && fn.includes("if (!quiet9) vscode.window.showInformationMessage(") && fn.includes('if (!quiet9) maybeSpawnEnrichExt(ws, "probe");'), "[1-나·1-나-2] 일시 거절·기록 없음·설정 문제 다시 보기로 다시 했는데 여전히 실패뿐이면 알리지 않고 보강도 다시 띄우지 않음(바뀐 것 없음) — 설정 변경 계기·성공은 알림");
+  ok(/for \(const key of st\.transient\) \{ try \{ if \(CLs && CLs\.settleAutoReprobeTransient\) CLs\.settleAutoReprobeTransient\(key, cidOf\(key\)\); \}/.test(fn) && fn.includes("const cidOf = (key: string): string | undefined =>") && ext.includes("runAutoProbeDetached(ws, need, keys, reasons9, claimIds);"), "[1-나] 일시 거절로 끝난 재점검=예약 지움(완료로 닫지 않음 · 시도 상한에 안 셈)");
   ok(fn.includes('maybeSpawnEnrichExt(ws, "probe")'), "수동 경로와 동일한 후속(자동 보강 발동 ⓑ)");
   ok(fn.includes("if (!fs.existsSync(runner)) { releaseAll(); finish(); return; }"), "구 설치본(실행기 부재)=자동 양보+창 Set 회수(수동 경로 그대로)");
   // 배포 목록 두 정본(install.js·hook-setup.ts) 모두에 실행기 편입 — 설치본 부재로 자동이 조용히 죽는 것 방지
@@ -259,7 +260,9 @@ console.log("[10b] 정산 기능 실행 — 저장 실패=done 금지·창 회�
   const s1 = fnS(["precision"], ["precision:P"], 0, { precision: { ok: true, fp: "P", write: { ok: false, reason: "lock-timeout" } } });
   ok(s1.complete.length === 0 && s1.release.join() === "precision:P", "저장 실패=예약 미확정+창 Set 회수(TTL 승계로 자동 복귀 유지)");
   const s2 = fnS(["precision"], ["precision:P"], 0, { precision: { ok: false, detail: "x", fp: "P", failKind: "config", write: { ok: true } } });
-  ok(s2.complete.join() === "precision:P" && s2.release.length === 0 && s2.transient.length === 0, "설정 문제 실패 '기록'(지문 일치)=확정(probe-failed는 자동 대상 아님 — 루프 없음)");
+  ok(s2.recheck.join() === "precision:P" && s2.complete.length === 0 && s2.release.length === 0 && s2.transient.length === 0, "[1-나-2] 설정 문제 실패 '기록'(지문 일치)=다시 보기 시각을 단 완료(반복은 그 간격으로만 — 무한 반복 없음)");
+  const s2m = fnS(["precision"], ["precision:P"], 0, { precision: { ok: false, detail: "x", fp: "Q", failKind: "config", write: { ok: true } } });
+  ok(s2m.release.join() === "precision:P" && s2m.recheck.length === 0, "[1-나-2] 다른 지문의 설정 문제 실패=회수(그 열쇠를 닫지 않음)");
   // [2단계 묶음 1-나 · 3-2] 일시 거절(성질 칸 없음=옛 실행기 포함)로 끝난 점검은 완료로 닫지 않는다 — 예약을 지워 담당 회복·다시 시도 시각에 다시
   const s2t = fnS(["precision"], ["precision:P"], 0, { precision: { ok: false, detail: "x", fp: "P", failKind: "transient", write: { ok: true } } });
   ok(s2t.complete.length === 0 && s2t.release.length === 0 && s2t.transient.join() === "precision:P", "[1-나] 일시 거절 실패 기록=transient(완료 아님 · 예약 지움 대상)");
@@ -269,7 +272,9 @@ console.log("[10b] 정산 기능 실행 — 저장 실패=done 금지·창 회�
   const s2u = fnS(["self"], ["self:SX"], 0, { self: { ok: false, fp: null, failKind: "transient", detail: "ETIMEDOUT", write: { ok: true } } });
   ok(s2u.transient.join() === "self:SX" && s2u.complete.length === 0 && s2u.release.length === 0, "[1-나] 지문 없는 일시 거절 기록=transient(release 아님)");
   const s2v = fnS(["self"], ["self:SX"], 0, { self: { ok: false, fp: null, failKind: "config", write: { ok: true } } });
-  ok(s2v.release.join() === "self:SX" && s2v.transient.length === 0, "[1-나] 지문 없는 설정 문제 실패=종전대로 회수");
+  ok(s2v.recheck.join() === "self:SX" && s2v.transient.length === 0 && s2v.release.length === 0, "[1-나-2] 지문 없는 설정 문제 실패(도우미 못 고름 등)=다시 보기 시각을 단 완료(죽은 실행 상한에 안 셈)");
+  const s2k = fnS(["self"], ["self:null"], 0, { self: { ok: true, fp: "SY", write: { ok: true } } });
+  ok(s2k.transient.join() === "self:null" && s2k.complete.length === 0 && s2k.release.length === 0, "[1-나-2] 지문 없음 열쇠로 잡은 점검이 성공=예약 지움(끝난 실행을 started 로 남기지 않음 — 창 여럿에서 상한에 막히지 않게)");
   const s2w = fnS(["self"], ["self:SX"], 0, { self: { ok: false, fp: null, failKind: "transient", write: { ok: false, reason: "lock" } } });
   ok(s2w.release.join() === "self:SX", "[1-나] 기록 실패면 지문 없는 일시 거절도 회수(기록 실존이 전제)");
   const s2x = fnS(["self"], ["self:SX"], 0, { self: { ok: false, fp: null, write: { ok: true } } });
@@ -412,6 +417,58 @@ console.log("[13] 일시 거절 정산 뒤 간격=담당 칸(다시 시도 시�
   slotWait = false;
   envS.maybeAutoReprobe("D:/x", { self: { ok: false, reason: "provider-transient" } });
   ok(runsS.length === 1 && runsS[0] === "self:SX", "도우미: 칸이 풀리면 바로 재점검");
+}
+
+console.log("[14] 설정 문제 다시 보기(1-나-2) — 설정 문제 실패·도우미 지금 지문 없음은 계기 · 경제형 키 없음은 아님 · 다시 보기 시각 전이면 그 시각까지 창이 잠금을 안 두드림(maybeAutoReprobe 실행)");
+{
+  const CL = require(path.join(ROOT, "bridge", "contract-lib.js"));
+  const b = outSrc.indexOf("const autoReprobeTried");
+  const e = outSrc.indexOf("\nfunction autoProbeSettlement");
+  const runs = [], claims = [];
+  let claimRet = true, retryAt = null;
+  const fake = Object.assign({}, CL, {
+    providerKindWaiting: () => false,
+    economyConfigFp: () => null,
+    claimAutoReprobe: (key, out) => { claims.push(key); if (retryAt && out) out.retryAt = retryAt; return claimRet; },
+  });
+  const mk = new Function("bridgeLib", "probeTargetsFor", "precisionFpNowExt", "selfFpNowExt", "runAutoProbeDetached", "codexInvForProbe",
+    "let mapProbeBusy=false;\n" + outSrc.slice(b, e) + "\nreturn { maybeAutoReprobe, autoReprobeTried };");
+  const envOf = (targets, selfFp) => mk(() => fake, () => new Set(targets), () => "fpC", () => selfFp, (ws, need, keys) => { runs.push(keys.join()); }, () => ({ file: "codex" }));
+  const eP = envOf(["precision"], "SX");
+  eP.maybeAutoReprobe("D:/x", { precision: { ok: false, reason: "probe-failed" } });
+  ok(runs.at(-1) === "precision:fpC", "설정 문제 실패=다시 보기 점검(점검이 띄우기 전 조건을 먼저 봄)");
+  const eS = envOf(["self"], null);
+  eS.maybeAutoReprobe("D:/x", { self: { ok: false, reason: "config-missing" } });
+  ok(runs.at(-1) === "self:null", "도우미 지금 지문 없음(버전 모름)=다시 보기 점검 — 버전을 아는 길이 버전 확인 점검뿐");
+  const nR = runs.length;
+  const eE = envOf(["economy"], "SX");
+  eE.maybeAutoReprobe("D:/x", { economy: { ok: false, reason: "config-missing" } });
+  ok(runs.length === nR, "경제형 키 없음(config-missing)은 계기 아님 — 점검할 것이 없음");
+  // 다시 보기 시각 전: 예약 함수가 기다림(null)+시각을 알려 주면 창 항목을 그 시각까지 — 그 사이 잠금 접촉 0
+  claimRet = null; retryAt = new Date(Date.now() + 8 * 60000).toISOString();
+  const eW = envOf(["precision"], "SX");
+  eW.maybeAutoReprobe("D:/x", { precision: { ok: false, reason: "probe-failed" } });
+  ok(eW.autoReprobeTried.get("precision:fpC") === Date.parse(retryAt), "다시 보기 시각까지 창 항목");
+  const nC = claims.length;
+  eW.maybeAutoReprobe("D:/x", { precision: { ok: false, reason: "probe-failed" } });
+  ok(claims.length === nC && runs.length === nR, "그 시각 전엔 예약 장부 잠금을 두드리지 않음·실행 없음");
+  // 시각을 알려 주지 않는 일시 불가(잠금 경합 등)는 종전대로 다음 상태 계산에서 다시
+  retryAt = null;
+  const eN = envOf(["precision"], "SX");
+  eN.maybeAutoReprobe("D:/x", { precision: { ok: false, reason: "probe-failed" } });
+  ok(!eN.autoReprobeTried.has("precision:fpC"), "시각 없는 일시 불가=창 항목 없음(다음 상태 계산에서 재시도)");
+  // [구현 검증 1판 blocker] 예약 번호가 정산까지 — maybeAutoReprobe 가 받은 번호를 실행부에 넘기고, 실행부는 열쇠별 번호를 고름
+  const runsC = [];
+  const fakeC = Object.assign({}, fake, { claimAutoReprobe: (key, out) => { if (out) out.claimId = "cid-" + key; return true; } });
+  const mkC = new Function("bridgeLib", "probeTargetsFor", "precisionFpNowExt", "selfFpNowExt", "runAutoProbeDetached", "codexInvForProbe",
+    "let mapProbeBusy=false;\n" + outSrc.slice(b, e) + "\nreturn { maybeAutoReprobe };");
+  mkC(() => fakeC, () => new Set(["self", "precision"]), () => "fpC", () => null, (ws, need, keys, rs, cids) => { runsC.push({ keys, cids }); }, () => ({ file: "codex" }))
+    .maybeAutoReprobe("D:/x", { self: { ok: false, reason: "config-missing" }, precision: { ok: false, reason: "probe-failed" } });
+  ok(runsC.length === 1 && JSON.stringify(runsC[0].cids) === JSON.stringify(runsC[0].keys.map((k) => "cid-" + k)), "얻은 예약 번호를 열쇠 순서대로 실행부에 넘김");
+  const bF = outSrc.indexOf("function claimIdFor("); const eF = outSrc.indexOf("\n}", bF);
+  const claimIdFor = new Function(outSrc.slice(bF, eF + 2) + "\nreturn claimIdFor;")();
+  ok(claimIdFor(["a", "b"], ["c1", "c2"], "b") === "c2" && claimIdFor(["a"], ["c1"], "z") === undefined && claimIdFor(["a"], undefined, "a") === undefined && claimIdFor(["a"], [""], "a") === undefined, "실행부의 열쇠별 예약 번호 고르기(없으면 번호 확인 없는 옛 호출)");
+  ok(ext.includes("for (const key of st.recheck) {") && ext.includes('typeof CLs.markAutoReprobeRecheck === "function" ? CLs.markAutoReprobeRecheck(key, undefined, cidOf(key)) : CLs.completeAutoReprobe && CLs.completeAutoReprobe(key, cidOf(key))') && ext.includes("if (ok9) autoReprobeTried.set(key, Date.now() + (Number(CLs && CLs.AUTO_REPROBE_RECHECK_MS) || AUTO_RETRIED_TTL_MS)); else autoReprobeTried.delete(key);"), "설정 문제 정산=다시 보기 시각을 단 완료(옛 실행부면 종전 완료) · 창 항목도 그 시각까지 · 기록 실패면 회수");
 }
 
 console.log(`결과: ${pass} 통과 / ${fail} 실패`);
