@@ -62,9 +62,11 @@ function buildHarnessPatch(repo, topo, spec) {
   const pol = mp.policyStateFor(repo, topo.mapId);
   if (idx.st === "error" || pol.st !== "ok") return { ok: false, error: "state-read" };
   const { ah } = mp.authorityOf(pm.mapHashOf(topo), idx);
+  let basis9;
+  try { basis9 = mp.patchBasisFor(repo, topo); } catch (e) { if (e && e.code === "GIT_UNCERTAIN") return { ok: false, error: "git 조회 불가 — 다음에 다시", uncertain: true }; throw e; } // [4-가-1] 기준을 만들지 않음(실패로 받음 · 다음 실행에서 다시)
   const b = {
     schema: "map-patch-v2", patchId: crypto.randomUUID(), mapId: topo.mapId,
-    basis: mp.patchBasisFor(repo, topo), baseMapHash: pm.mapHashOf(topo),
+    basis: basis9, baseMapHash: pm.mapHashOf(topo),
     baseAuthorityHash: ah, baseDecisionContextHash: pm.decisionContextHashOf(ah, pol.pfh),
     baseDirtyFp: "", operation: spec.operation, payload: spec.payload, readSet: {},
     rationale: spec.rationale, evidence: spec.evidence, provider: spec.provider || HARNESS_PROVIDER, detectedBy: spec.detectedBy,

@@ -238,7 +238,7 @@ console.log("[11] job 스키마 — rotationPartial 닫힌 모양·배선·배�
   ok(src.includes("MRot.factPass(repo, o.ws || repo, { job:") && src.indexOf("MRot.factPass(") < src.indexOf("const lk = MR.withMapLock(repo, () => {"), "실행 시작 통과가 topology 캡처 앞");
   ok(src.includes("rot9 = MRot9.rotateBeforeAdd(repo, o.ws || repo, { patch, topo: topoNow.topo") && src.includes('parkedReason: "rotation-partial"'), "add_node 직전 교체 훅·부분 상태 보류");
   const mp = fs.readFileSync(path.join(__dirname, "..", "bridge", "map-pipeline.js"), "utf8");
-  ok(mp.includes('e9.kind === "git" && !gitCommitExists(repo, e9.ref)'), "적용기: git 근거 커밋 실존 검사");
+  ok(mp.includes('if (!e9 || e9.kind !== "git") continue;') && mp.includes("const ce9 = gitCommitExistsEx(repo, e9.ref);") && mp.includes('if (!ce9) return { fail: "git 근거 커밋 미실존('), "적용기: git 근거 커밋 실존 검사(git 이 없다고 답함=만료 · 답을 못 받음=다음에 다시 — 4-가-1)");
   const ts = fs.readFileSync(path.join(__dirname, "..", "src", "project-map.ts"), "utf8");
   ok(ts.includes('"doc", "git", "scan"] as const') && ts.includes("const factKind = FACT_DETECTED_BY.includes(dby) ? FACT_EVIDENCE_KIND[dby] : undefined;"), "정본: EVIDENCE_KINDS git(·scan — 묶음 3-나) · 사실 표식↔근거 종류 결속 관문");
   ok(fs.readFileSync(path.join(__dirname, "..", "install.js"), "utf8").includes('"map-rotation.js"') && fs.readFileSync(path.join(__dirname, "..", "src", "hook-setup.ts"), "utf8").includes('"map-rotation.js"') && fs.readFileSync(path.join(__dirname, "..", "bridge", "map-cutover.js"), "utf8").includes('"map-rotation.js"'), "배포 목록 3사본 편입");

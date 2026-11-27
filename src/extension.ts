@@ -7834,6 +7834,8 @@ class Dashboard {
     "resolution-out-of-scope": ["돌아온 결정이 이번 범위를 벗어났어요","the returned decision was outside this scope"],
     // [PERF-UI-RULES-FIXES §5 (다)] 시작 단계 멈춤(작업 기록을 바꾸지 않음) — 카드 '시작하지 못함' 줄·0회 이유에 쓰인다
     "map-lock": ["다른 작업이 지도를 쓰는 중이라 시작하지 못했어요 — 다음 실행 때 다시 시도해요(끝난 프로그램이 남긴 잠금은 스스로 정리해요)","another task was using the map, so it could not start — it tries again on the next run (locks left by programs that ended are cleared automatically)"],
+    "read-uncertain": ["지도 작업 기록을 잠깐 읽지 못해 이번 실행은 멈췄어요 — 다음 실행에서 다시 해요","the map work records could not be read for a moment, so this run stopped — the next run tries again"],
+    "git-uncertain": ["git 조회가 잠깐 답하지 않아 이번 실행은 멈췄어요 — 다음 실행에서 다시 해요","a git query did not answer for a moment, so this run stopped — the next run tries again"], // [4-가-1]
     "pipeline-wal": ["지도 변경이 중간에 멈춘 흔적이 있어 그 정리를 먼저 기다려요","an interrupted map change is pending, so it waits for that to be settled first"],
     "queue-damaged": ["자동 보강 대기표를 읽지 못했어요(손상 여부 확인이 필요해요)","the auto-enrich queue could not be read (check for damage)"],
     "topology-absent": ["지도가 아직 없어요","there is no map yet"],

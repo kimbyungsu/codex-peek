@@ -481,6 +481,7 @@ function staleConflictChoice(repo, mapId, rec, reason) {
   const pending = pendingRecordFor(repo, mapId, rec.supersedePatchId);
   if (pending.st === "ok" && (pending.data.lifecycle === "proposed" || pending.data.lifecycle === "classified")) {
     const ex = MP.expirePendingPatch(repo, mapId, rec.supersedePatchId, rec.expectedOpHash, "superseded");
+    if (!ex.ok && (ex.reason === "busy" || ex.reason === "lock")) return { ok: false, reason: ex.reason, retryable: true, record: rec }; // [4-가-1] 일시(잠금·사용 중·조회 불가)=재시도 — 위임 정리(구 pending 종결)와 같은 규칙
     if (!ex.ok && ex.reason !== "idempotent") return parkConflictChoice(repo, rec, "낡은 정책 제안 정리 실패: " + (ex.error || ex.reason));
   }
   const next = { ...rec, phase: "stale" };
@@ -494,13 +495,14 @@ function recoverClaimedConflict(repo, mapId, rec, pending) {
   const activeFile = decisionId ? path.join(MP.dirsFor(repo, mapId).wal, decisionId + ".json") : null;
   if (!activeFile || !fs.existsSync(activeFile)) return { ok: true, action: "retry-apply" };
   const rows = MP.recoverWal(repo, mapId);
-  const row = rows.find((x) => x.decisionId === decisionId);
+  const row = rows.find((x) => x.decisionId === decisionId) || rows.find((x) => x.decisionId === "-"); // [4-가-1] '-'=저장소 전체 행(정본 잠금 실패 등 — 성질 칸으로 판정)
   if (!row) return { ok: false, action: "park", reason: "활성 적용 기록의 복구 결과 부재" };
   if (row.verdict === "recovered") return { ok: true, action: "retry-apply" };
   if (row.verdict === "stale-expired" || row.verdict === "not-started") {
     const ab = MP.abortWal(repo, mapId, decisionId);
-    return ab.ok ? { ok: true, action: "retry-apply" } : { ok: false, action: "park", reason: row.verdict + " 뒤 abort 실패: " + ab.error };
+    return ab.ok ? { ok: true, action: "retry-apply" } : ab.transient ? { ok: false, action: "retry", retryable: true, reason: row.verdict + " 뒤 abort 일시 실패: " + ab.error } : { ok: false, action: "park", reason: row.verdict + " 뒤 abort 실패: " + ab.error }; // [4-가-1] 일시=보류 아님
   }
+  if (row.kind === "transient") return { ok: false, action: "retry", retryable: true, reason: "적용 기록 복구 일시 실패: " + row.reason }; // [4-가-1] 일시=보류 아님
   return { ok: false, action: "park", reason: "적용 기록 복구=" + row.verdict + ": " + row.reason };
 }
 
@@ -522,7 +524,7 @@ function resumeConflictRecord(repo, mapId, rec, opts) {
       return staleConflictChoice(repo, mapId, rec, "보류된 정책 제안이 이미 종결되어 새 선택 세대가 필요함");
     if (parkedPending.st === "ok" && parkedPending.data.lifecycle === "claimed") {
       const recovered = recoverClaimedConflict(repo, mapId, rec, parkedPending.data);
-      if (!recovered.ok) return { ok: false, reason: "parked-retry-blocked", detail: recovered.reason, record: rec };
+      if (!recovered.ok) return recovered.retryable ? { ok: false, reason: "parked-retry-transient", retryable: true, detail: recovered.reason, record: rec } : { ok: false, reason: "parked-retry-blocked", detail: recovered.reason, record: rec };
       parkedPending = pendingRecordFor(repo, mapId, rec.supersedePatchId);
     }
     if (parkedPending.st !== "ok" && parkedPending.st !== "absent")
@@ -540,7 +542,7 @@ function resumeConflictRecord(repo, mapId, rec, opts) {
     const proposed = MP.proposePatch(repo, rec.patchCanonical);
     if (!proposed.ok) return proposed.stage === "conflict"
       ? staleConflictChoice(repo, mapId, rec, "같은 정책 제안 ID의 다른 내용")
-      : { ok: false, reason: "propose-" + (proposed.stage || "failed"), detail: (proposed.errors || []).join("; ") };
+      : { ok: false, reason: "propose-" + (proposed.stage || "failed"), detail: (proposed.errors || []).join("; "), ...(proposed.stage === "uncertain" ? { retryable: true } : {}) };
     const wr = writeConflictChoice(repo, { ...rec, phase: "patch-proposed" });
     if (!wr.ok || o.stopAfterPhase === "patch-proposed") return wr.ok ? { ok: true, stopped: true, record: wr.record } : wr;
     rec = wr.record;
@@ -549,7 +551,7 @@ function resumeConflictRecord(repo, mapId, rec, opts) {
   let pending = pendingRecordFor(repo, mapId, rec.supersedePatchId);
   if (pending.st === "absent") {
     const proposed = MP.proposePatch(repo, rec.patchCanonical);
-    if (!proposed.ok) return { ok: false, reason: "repropose-" + (proposed.stage || "failed") };
+    if (!proposed.ok) return { ok: false, reason: "repropose-" + (proposed.stage || "failed"), ...(proposed.stage === "uncertain" ? { retryable: true } : {}) };
     pending = pendingRecordFor(repo, mapId, rec.supersedePatchId);
   }
   if (pending.st !== "ok" || PM.opHashOf(pending.data.patch) !== rec.expectedOpHash)
@@ -568,7 +570,7 @@ function resumeConflictRecord(repo, mapId, rec, opts) {
   if (pending.data.lifecycle === "resolved" || pending.data.lifecycle === "resolved-noop") return finishConflictChoice(repo, rec);
   if (pending.data.lifecycle === "claimed") {
     const recovered = recoverClaimedConflict(repo, mapId, rec, pending.data);
-    if (!recovered.ok) return parkConflictChoice(repo, rec, recovered.reason);
+    if (!recovered.ok) return recovered.retryable ? { ok: false, reason: "recover-transient", retryable: true, detail: recovered.reason } : parkConflictChoice(repo, rec, recovered.reason);
   }
 
   const fresh = currentConflictMatches(repo, mapId, rec);
@@ -578,7 +580,7 @@ function resumeConflictRecord(repo, mapId, rec, opts) {
   });
   if (applied.ok) return finishConflictChoice(repo, rec);
   if (applied.reasonCode === "already-applied") return finishConflictChoice(repo, rec);
-  if (applied.reasonCode === "wal-active" || applied.reasonCode === "claim-busy" || applied.reasonCode === "lock" || applied.reasonCode === "write-failed")
+  if (applied.reasonCode === "wal-active" || applied.reasonCode === "claim-busy" || applied.reasonCode === "lock" || applied.reasonCode === "write-failed" || applied.reasonCode === "probe-uncertain")
     return { ok: false, reason: applied.reasonCode, retryable: true, detail: applied.error };
   if (applied.reasonCode === "cas-stale") return staleConflictChoice(repo, mapId, rec, applied.error);
   return parkConflictChoice(repo, rec, applied.error || applied.reasonCode || "정책 적용 실패");
@@ -702,7 +704,7 @@ function delegatedDecisionFor(repo, rec, attempt) {
 function buildDelegationPatch(repo, ctx, oldPatch, attemptIds, selected) {
   const draft = JSON.parse(JSON.stringify(oldPatch));
   draft.patchId = attemptIds.patchId;
-  draft.basis = MP.patchBasisFor(repo, ctx.topo);
+  try { draft.basis = MP.patchBasisFor(repo, ctx.topo); } catch (e) { if (e && e.code === "GIT_UNCERTAIN") return { ok: false, reason: "git-uncertain", retryable: true, detail: String(e.message || "") }; throw e; } // [4-가-1]
   draft.baseMapHash = PM.mapHashOf(ctx.topo);
   draft.baseAuthorityHash = ctx.ah;
   draft.baseDecisionContextHash = ctx.dch;
@@ -769,13 +771,14 @@ function recoverClaimedDelegation(repo, mapId, rec, attempt, pending) {
   const activeFile = decisionId ? path.join(MP.dirsFor(repo, mapId).wal, decisionId + ".json") : null;
   if (!activeFile || !fs.existsSync(activeFile)) return { ok: true, action: "retry-apply" };
   const rows = MP.recoverWal(repo, mapId);
-  const row = rows.find((x) => x.decisionId === decisionId);
+  const row = rows.find((x) => x.decisionId === decisionId) || rows.find((x) => x.decisionId === "-"); // [4-가-1] '-'=저장소 전체 행
   if (!row) return { ok: false, reason: "활성 WAL 복구 결과 부재" };
   if (row.verdict === "recovered") return { ok: true, action: "reenter" };
   if (row.verdict === "stale-expired" || row.verdict === "not-started") {
     const ab = MP.abortWal(repo, mapId, decisionId);
-    return ab.ok ? { ok: true, action: "retry-apply", recoveryVerdict: row.verdict } : { ok: false, reason: row.verdict + " 뒤 abort 실패: " + ab.error };
+    return ab.ok ? { ok: true, action: "retry-apply", recoveryVerdict: row.verdict } : ab.transient ? { ok: false, retryable: true, reason: row.verdict + " 뒤 abort 일시 실패: " + ab.error } : { ok: false, reason: row.verdict + " 뒤 abort 실패: " + ab.error }; // [4-가-1]
   }
+  if (row.kind === "transient") return { ok: false, retryable: true, reason: "WAL 복구 일시 실패: " + String(row.reason || "") }; // [4-가-1] 일시=보류 아님
   return { ok: false, reason: "WAL 복구=" + row.verdict + ": " + String(row.reason || "") };
 }
 
@@ -841,7 +844,7 @@ function resumeDelegationRecord(repo, mapId, rec, opts, fence) {
   if (pending.st !== "ok") return parkDelegation(repo, rec, attempt, "분류 뒤 replacement 판독 실패");
   if (pending.data.lifecycle === "claimed") {
     const rr = recoverClaimedDelegation(repo, mapId, rec, attempt, pending.data);
-    if (!rr.ok) return parkDelegation(repo, rec, attempt, rr.reason);
+    if (!rr.ok) return rr.retryable ? { ok: false, reason: "recover-transient", retryable: true, detail: rr.reason, record: rec } : parkDelegation(repo, rec, attempt, rr.reason);
     pending = pendingRecordFor(repo, mapId, attempt.replacementPatchId);
     if (rr.action === "reenter" && pending.st === "ok" && (pending.data.lifecycle === "resolved" || pending.data.lifecycle === "resolved-noop")) {
       const d3 = delegatedDecisionFor(repo, rec, attempt);
@@ -862,7 +865,7 @@ function resumeDelegationRecord(repo, mapId, rec, opts, fence) {
     return d4.ok ? finishDelegation(repo, mapId, rec, attempt, d4.decisionId) : parkDelegation(repo, rec, attempt, d4.reason);
   }
   if (applied.reasonCode === "cas-stale") return staleDelegation(repo, rec, attempt, applied.error);
-  if (["wal-active", "claim-busy", "lock", "write-failed"].includes(applied.reasonCode))
+  if (["wal-active", "claim-busy", "lock", "write-failed", "probe-uncertain"].includes(applied.reasonCode))
     return { ok: false, reason: applied.reasonCode, retryable: true, detail: applied.error, record: rec };
   return parkDelegation(repo, rec, attempt, applied.error || applied.reasonCode || "위임 적용 실패");
 }
@@ -878,19 +881,22 @@ function driveDelegation(repo, mapId, oldPatchId, selected, opts) {
     if (rec && rec.attempts[rec.attempts.length - 1].phase === "parked" && opts && opts.explicitRetry) {
       const prior = rec.attempts[rec.attempts.length - 1];
       const aw = MP.activePipelineWalFor(repo);
+      if (aw.st === "uncertain") return { ok: false, reason: "parked-retry-transient", retryable: true, record: rec }; // [4-가-1] 서랍 지금 못 읽음=일시
       if (aw.st === "unreadable") return { ok: false, reason: "wal-corrupt", record: rec };
       if (aw.st === "active") {
         const rows = MP.recoverWal(repo, mapId);
         const ownPending = pendingRecordFor(repo, mapId, prior.replacementPatchId);
         const ownDecisionId = ownPending.st === "ok" && ownPending.data.claim && ownPending.data.claim.decisionId;
-        const ownRow = rows.find((x) => x.decisionId === ownDecisionId);
+        const ownRow = rows.find((x) => x.decisionId === ownDecisionId) || rows.find((x) => x.decisionId === "-"); // [4-가-1] '-'=저장소 전체 행
+        if (ownRow && ownRow.kind === "transient") return { ok: false, reason: "parked-retry-transient", retryable: true, detail: String(ownRow.reason || ""), record: rec }; // [4-가-1] 일시=막힘 아님
         if (ownRow && (ownRow.verdict === "conflict" || ownRow.verdict === "hard-reject"))
           return { ok: false, reason: "parked-retry-blocked", detail: ownRow.verdict + ": " + String(ownRow.reason || ""), record: rec };
         for (const row of rows.filter((x) => x.verdict === "stale-expired" || x.verdict === "not-started")) {
           const ab = MP.abortWal(repo, mapId, row.decisionId);
-          if (!ab.ok) return { ok: false, reason: "parked-retry-abort", detail: ab.error, record: rec };
+          if (!ab.ok) return { ok: false, reason: "parked-retry-abort", detail: ab.error, record: rec, ...(ab.transient ? { retryable: true } : {}) }; // [4-가-1] 일시 표지
         }
         const after = MP.activePipelineWalFor(repo);
+        if (after.st === "uncertain") return { ok: false, reason: "parked-retry-transient", retryable: true, record: rec }; // [4-가-1] 재확인 지금 못 읽음=일시
         if (after.st !== "none") return { ok: false, reason: "parked-retry-wal-active", record: rec };
         if (ownRow && ownRow.verdict === "recovered") {
           const dd = delegatedDecisionFor(repo, rec, prior);
@@ -907,6 +913,7 @@ function driveDelegation(repo, mapId, oldPatchId, selected, opts) {
             return dd.ok ? finishDelegation(repo, mapId, rec, prior, dd.decisionId)
               : { ok: false, reason: "parked-retry-decision", detail: dd.reason, record: rec };
           }
+          if (retried.reasonCode === "probe-uncertain") return { ok: false, reason: "parked-retry-transient", retryable: true, detail: retried.error, record: rec }; // [4-가-1]
           if (retried.reasonCode !== "cas-stale") return { ok: false, reason: "parked-retry-apply", detail: retried.error, record: rec };
           const st = staleDelegation(repo, rec, prior, retried.error);
           if (!st.record) return st;
@@ -1484,7 +1491,9 @@ function recordPolicyConflictChoice(repo, mapId, input, opts) {
         || (ctx.pol.revocations || []).some((x) => x.rec.revocationId === ids.policyId)
         || fs.existsSync(path.join(repo, "project-map", "decisions", ids.decisionId + ".json"))
         || fs.existsSync(path.join(MP.dirsFor(repo, mapId).pending, ids.patchId + ".json"))) return { ok: false, reason: "id-collision" };
-      const built = buildSupersedePatch(repo, ctx, { ...current, cardId: card.cardId }, decision, inheritancePolicyId, ids);
+      let built;
+      try { built = buildSupersedePatch(repo, ctx, { ...current, cardId: card.cardId }, decision, inheritancePolicyId, ids); }
+      catch (e) { if (e && e.code === "GIT_UNCERTAIN") return { ok: false, reason: "git-uncertain", retryable: true, detail: String(e.message || "") }; throw e; } // [4-가-1] 기준 조회 불가=다음에 다시
       if (!built.ok) return built;
       const record = {
         cardId: card.cardId,

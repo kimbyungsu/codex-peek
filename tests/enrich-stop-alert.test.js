@@ -191,7 +191,7 @@ console.log("[4] (다) 카드·'0회인 이유'가 같은 사실(산출물 실�
     pick(outSrc, "function failureText("), pick(outSrc, "function failureAdvice("), pick(outSrc, "function parkReasonText("), pick(outSrc, "function nextAutoText("), pick(outSrc, "function enrichParkLines(")].join("\n");
   const W = new Function("T", webSrc + "\nreturn { parkReasonText };")((ko) => ko);
   const WE = new Function("T", webSrc + "\nreturn { parkReasonText };")((ko, en) => en);
-  for (const k of ["map-lock", "pipeline-wal", "queue-damaged", "topology-absent", "topology-unreadable", "topology-invalid", "job-damaged", "decision-index", "policy-frontier", "consent-damaged", "no-consent", "invalid-mode", "job-write"]) {
+  for (const k of ["map-lock", "pipeline-wal", "git-uncertain", "read-uncertain", "queue-damaged", "topology-absent", "topology-unreadable", "topology-invalid", "job-damaged", "decision-index", "policy-frontier", "consent-damaged", "no-consent", "invalid-mode", "job-write"]) {
     const t = W.parkReasonText(k, {}), te = WE.parkReasonText(k, {});
     ok(t !== k && /[가-힣]/.test(t) && !/[가-힣]/.test(te) && te !== k, "시작 단계 사유를 쉬운 말로(" + k + " → " + t.slice(0, 30) + "…)");
   }

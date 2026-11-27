@@ -35,26 +35,50 @@ function readJson3(f) {
 const fileSha = (f) => { try { return sha1(fs.readFileSync(f, "utf8")); } catch { return null; } };
 // 3분기 지문 판독(14차 #3 — ENOENT만 부재, 그 외=unreadable로 표면화)
 const fileSha3 = (f) => { try { return { st: "ok", hash: sha1(fs.readFileSync(f, "utf8")) }; } catch (e) { return e && e.code === "ENOENT" ? { st: "absent" } : { st: "unreadable" }; } };
+// [4-가-1 ①] 근거 대조 전용 판독 — 파일 시스템이 그 자리의 꼴로 답한 것(없음 ENOENT · 폴더임 EISDIR · 위 마디가 파일임 ENOTDIR)은 '답함'(지금처럼 바뀜으로),
+// 그 밖(사용 중 · 권한 · 열린 파일 수 · 입출력 오류 등 — 지금 못 읽음)만 조회 불가. 오류 종류 목록은 '꼴로 답함'의 범주이고 사건별 예외가 아니다.
+const FS_SHAPE_ANSWER = new Set(["ENOENT", "ENOTDIR", "EISDIR"]);
+const evidenceSha3 = (f) => { try { return { st: "ok", hash: sha1(fs.readFileSync(f, "utf8")) }; } catch (e) { return e && FS_SHAPE_ANSWER.has(e.code) ? { st: "absent" } : { st: "unreadable" }; } };
 
 // ── identity(§B — 1-29) ─────────────────────────────────────────────────────────
-function gitInfo(repo) {
-  const g = (args) => { try { const r = spawnSync("git", ["-c", "safe.directory=*", "-C", repo, ...args], { encoding: "utf8", timeout: 3000, windowsHide: true }); return r.status === 0 ? String(r.stdout || "").trim() : null; } catch { return null; } };
-  const head = g(["rev-parse", "HEAD"]);
-  if (!head) return null;
-  const branch = g(["rev-parse", "--abbrev-ref", "HEAD"]);
-  const common = g(["rev-parse", "--git-common-dir"]);
-  const fmt = g(["rev-parse", "--show-object-format"]) || "sha1";
-  return {
-    head, branch: branch === "HEAD" ? null : branch,
+// [2단계 묶음 4-가-1 · H-3 최소 방어] git 판독을 세 갈래로: ok(명령이 0 으로 끝남) · no(git 이 돌아 0 아닌 값으로 끝남 — git 이 답한 부재·거부) ·
+// uncertain(띄우기 실패 · 시간 초과 · 신호로 끝남 — 답을 못 받음). git 이 답했으면 그 답대로(지금과 같음), 답을 못 받았을 때만 '조회 불가'로 —
+// 조회 불가를 '없음'으로 읽어 되돌릴 수 없는 거부·영구 만료·다른 이름공간으로 가지 않게 한다. 띄우는 함수는 시험에서만 바꿔 끼운다(__setGitSpawnForTest).
+const GIT_SPAWN_DEFAULT = (repo, args, opts) => spawnSync("git", ["-c", "safe.directory=*", "-C", repo, ...args], { timeout: 3000, windowsHide: true, ...(opts || {}) });
+let gitSpawn = GIT_SPAWN_DEFAULT;
+function __setGitSpawnForTest(fn) { gitSpawn = typeof fn === "function" ? fn : GIT_SPAWN_DEFAULT; } // 시험 전용 — 제품 경로는 부르지 않음
+function gitRun(repo, args, opts) {
+  let r;
+  try { r = gitSpawn(repo, args, opts); } catch { return { st: "uncertain" }; }
+  if (!r || r.error || r.signal || typeof r.status !== "number") return { st: "uncertain" };
+  return r.status === 0 ? { st: "ok", out: String(r.stdout || "").trim() } : { st: "no", status: r.status };
+}
+// gitInfoEx: { st:"ok", info } | { st:"none" }(git 이 HEAD 없음을 답함 — git 아님 · 첫 커밋 전) | { st:"uncertain" }
+function gitInfoEx(repo) {
+  const g = (args) => gitRun(repo, args, { encoding: "utf8" });
+  const h = g(["rev-parse", "HEAD"]);
+  if (h.st === "uncertain") return { st: "uncertain" };
+  if (h.st !== "ok" || !h.out) return { st: "none" };
+  const b = g(["rev-parse", "--abbrev-ref", "HEAD"]);
+  const c = g(["rev-parse", "--git-common-dir"]);
+  const f = g(["rev-parse", "--show-object-format"]);
+  if (b.st === "uncertain" || c.st === "uncertain" || f.st === "uncertain") return { st: "uncertain" };
+  const branch = b.st === "ok" ? b.out : null; // git 이 답한 실패는 지금처럼(분리 상태로 읽음)
+  const common = c.st === "ok" ? c.out : null;
+  const fmt = (f.st === "ok" && f.out) || "sha1";
+  return { st: "ok", info: {
+    head: h.out, branch: branch === "HEAD" ? null : branch,
     gitCommonReal: common ? realOf(path.isAbsolute(common) ? common : path.join(repo, common)) : null,
     oidFormat: fmt === "sha256" ? "sha256" : "sha1",
-    isAncestor: (old) => { const r = spawnSync("git", ["-c", "safe.directory=*", "-C", repo, "merge-base", "--is-ancestor", old, "HEAD"], { timeout: 3000, windowsHide: true }); return r.status === 0; },
-  };
+    // 조상 검사: true · false(git 이 아니라고 답함 — 지금과 같음) · null(답을 못 받음 = 조회 불가)
+    isAncestor: (old) => { const r = gitRun(repo, ["merge-base", "--is-ancestor", old, "HEAD"]); return r.st === "ok" ? true : r.st === "no" ? false : null; },
+  } };
 }
 // [묶음 3-나 U-3] 하네스 전수 스캔 근거(scan)의 파일 사실 — 저장소 안 상대 경로만 · 경로 마디마다 lstat(링크 추종 없음).
 // 저장소 뿌리부터 한 마디씩 내려가며 확인한다: 중간 마디가 심볼릭 링크·junction 이면 저장소 밖일 수 있어 '모름'(구현 검증 1판 blocker —
 // 마지막 마디만 lstat 하면 상위 junction 을 따라 저장소 밖 파일의 없음/있음으로 칸이 내려가고 올라갔다), 중간 마디가 폴더가 아니면 '모름'.
-// 반환 "absent"(그 마디에서 파일 시스템이 직접 ENOENT) | "file"(일반 파일) | "other"(폴더·링크 등) | "unreadable"(권한·링크 경유·경계 이탈 — 모름)
+// 반환 "absent"(그 마디에서 파일 시스템이 직접 ENOENT) | "file"(일반 파일) | "other"(폴더·링크 등) | "unreadable"(링크 경유·경계 이탈 — 모름) |
+// "uncertain"([4-가-1] 그 마디를 지금 못 읽음 — 사용 중·권한 등 · 사실 판정 안 함: 적용은 다음에 다시 · 회전 후보는 이번에 건너뜀)
 function scanFactOf(repo, rel) {
   if (!PM.isScanEvidenceRef(rel)) return "unreadable";
   const parts = String(rel).split("/");
@@ -62,29 +86,48 @@ function scanFactOf(repo, rel) {
   for (let i = 0; i < parts.length; i++) {
     cur = path.join(cur, parts[i]);
     let st;
-    try { st = fs.lstatSync(cur); } catch (e) { return e && e.code === "ENOENT" ? "absent" : "unreadable"; }
+    try { st = fs.lstatSync(cur); } catch (e) { return e && e.code === "ENOENT" ? "absent" : (e && FS_SHAPE_ANSWER.has(e.code)) ? "unreadable" : "uncertain"; } // [4-가-1] 지금 못 읽음(사용 중·권한 등)=uncertain(꼴로 답함과 따로)
     if (st.isSymbolicLink()) return "unreadable"; // 링크·junction 경유=저장소 경계 판정 불가
     if (i < parts.length - 1) { if (!st.isDirectory()) return "unreadable"; continue; }
     return st.isFile() ? "file" : "other";
   }
   return "unreadable";
 }
-function gitCommitExists(repo, ref) {
+// 근거 커밋 실존: true · false(git 이 없다고 답함 · 꼴이 커밋 번호 아님) · null(답을 못 받음 = 조회 불가 — 4-가-1)
+function gitCommitExistsEx(repo, ref) {
   if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/i.test(String(ref || ""))) return false;
-  try { const r = spawnSync("git", ["-c", "safe.directory=*", "-C", repo, "cat-file", "-e", ref + "^{commit}"], { timeout: 3000, windowsHide: true }); return r.status === 0; } catch { return false; }
+  const r = gitRun(repo, ["cat-file", "-e", ref + "^{commit}"]);
+  return r.st === "ok" ? true : r.st === "no" ? false : null;
 }
+// git 조회 불가 — 이름공간·기원을 'git 아님'으로 잘못 정하지 않도록 판정을 멈춘다(호출자는 이번 일을 그만두고 다음에 다시 · fail-closed).
+class GitUncertainError extends Error { constructor(what) { super("git 조회 불가 — " + what + "(다음에 다시)"); this.code = "GIT_UNCERTAIN"; } }
 function canonicalIdentityFor(repo) {
   const phys = realOf(repo);
-  const gi = gitInfo(repo);
+  const gx = gitInfoEx(repo);
+  // [4-가-1] 조회 불가를 'git 아님'으로 읽으면 다른 이름공간(작업 기록 폴더)을 돌려줘 실제 활성 수정 기록을 놓친다 — 이름을 정하지 않는다
+  if (gx.st === "uncertain") throw new GitUncertainError("작업 기록 폴더 이름");
+  const gi = gx.st === "ok" ? gx.info : null;
   const nsRaw = gi ? phys + NUL + (gi.gitCommonReal || "") + NUL + (gi.branch !== null ? gi.branch : "detached:" + gi.head) : phys + NUL + "nogit";
   return { physKey: phys, nsKey: sha1(nsRaw).slice(0, 16), git: gi };
 }
-function localOriginFor(repo) {
-  const gi = gitInfo(repo);
-  return gi ? { kind: "git", worktreeReal: realOf(repo), gitCommonReal: gi.gitCommonReal || "" } : { kind: "historyless", rootReal: realOf(repo) };
+// 작업 폴더 기원: { st:"ok", origin } | { st:"uncertain" }(git 조회 불가 — 4-가-1)
+function localOriginForEx(repo, gxIn) {
+  const gx = gxIn || gitInfoEx(repo);
+  if (gx.st === "uncertain") return { st: "uncertain" };
+  const gi = gx.st === "ok" ? gx.info : null;
+  return { st: "ok", origin: gi ? { kind: "git", worktreeReal: realOf(repo), gitCommonReal: gi.gitCommonReal || "" } : { kind: "historyless", rootReal: realOf(repo) } };
 }
-function patchBasisFor(repo, topo) {
-  const gi = gitInfo(repo);
+function localOriginFor(repo) {
+  const ox = localOriginForEx(repo);
+  if (ox.st !== "ok") throw new GitUncertainError("작업 폴더 기원"); // 제안 기록에 틀린 기원을 남기지 않음(나중 대조에서 되돌릴 수 없는 거부가 됨)
+  return ox.origin;
+}
+// [4-가-1 ②] git 조회 불가면 기준을 만들지 않는다(GitUncertainError) — 답을 못 받은 판독이 '이력 없음' 기준으로 저장되면, git 이 다시 답할 때
+// 대조(casCheck)가 'historyless basis인데 현재 git'으로 되돌릴 수 없는 거부를 한다(구현 검증 1회차). gxIn=호출자가 이미 읽은 git 판독(같은 판독으로 결속).
+function patchBasisFor(repo, topo, gxIn) {
+  const gx = gxIn || gitInfoEx(repo);
+  if (gx.st === "uncertain") throw new GitUncertainError("패치 기준");
+  const gi = gx.st === "ok" ? gx.info : null;
   if (gi) return { kind: "git", ref: gi.branch !== null ? { type: "branch", name: gi.branch } : { type: "detached", head: gi.head }, baseHead: gi.head, oidFormat: gi.oidFormat };
   return { kind: "historyless", basisFp: PM.mapHashOf(topo), inventoryFp: PM.opHashOf(topo.inventory) };
 }
@@ -96,6 +139,9 @@ function patchBasisFor(repo, topo) {
 // 새 저장소) git 폴더 위치를 다시 묻는다 — 위치는 사슬이 같은 동안 기억하고, HEAD 를 못 읽게 되면 그때도 다시 묻는다. 계산 결과는 실제 상태와
 // 맞을 때만 기억한다(git 판독이 잠깐 실패해 나온 대체 이름을 정상 이름처럼 기억하지 않게 — 검증 1판 blocker f-2859bf61). 최신 커밋이 필요한
 // 용도(canonicalIdentityFor 의 git 정보·patchBasisFor 등)는 이 기억을 쓰지 않는다.
+// [4-가-1] 한 번의 적용·복구·취소 동안 저장소 키를 고정(withNsPinned) — 선점 뒤·정본 잠금 안에서 git 을 다시 묻지 않아, 조회 불가가 선점을 남기는 길을 구조로 없앤다
+// (구현 검증 3회차: 되돌리기·만료 기록 자리의 재계산이 연속 실패하면 선점이 남았다). 갈래 이동은 대조(casCheck)가 새로 읽은 git 판독으로 따로 거부한다.
+const NS_PIN = new Map(); // 실제 경로 → 고정된 nsKey
 const NSKEY_MEMO = new Map(); // 실제 경로 → { chain('.git' 사슬), dirs({gitDir, commonDir}|null), sig, nsKey }
 function gitDirsOf(repo) {
   try {
@@ -180,6 +226,7 @@ function identityMatchesFiles(dirs, gi) {
 }
 function nsKeyFor(repo) {
   const phys = realOf(repo);
+  { const pin9 = NS_PIN.get(phys); if (pin9) return pin9; } // [4-가-1] 고정 중이면 그 값(새 조회 없음)
   const chain = dotgitChainSigOf(phys);
   let m = NSKEY_MEMO.get(phys);
   if (!m || chain === null || m.chain !== chain) { m = { chain, dirs: /[df]/.test(String(chain)) ? gitDirsOf(repo) : null, sig: null, nsKey: null }; NSKEY_MEMO.set(phys, m); } // '.git' 있음/없음이 바뀜=git 위치를 다시 물음
@@ -201,6 +248,23 @@ function nsKeyFor(repo) {
   return id.nsKey;
 }
 
+// 고정된 저장소 키가 지금도 맞나 — 정본 잠금 안에서 기억·고정 없이 새로 계산해 대조("ok" | "uncertain" | "moved"). 고정 뒤 잠금 전에 갈래가 바뀌면
+// 이전 갈래의 수정 기록을 지금 작업 트리 상태로 옮기거나 마저 적용하지 않게(구현 검증 4회차) — 취소·복구는 '다음에 다시'로 돌려준다.
+function nsPinCheck(repo) {
+  const pin = NS_PIN.get(realOf(repo));
+  if (!pin) return "ok";
+  let id;
+  try { id = canonicalIdentityFor(repo); } catch (e) { if (e && e.code === "GIT_UNCERTAIN") return "uncertain"; throw e; }
+  return id.nsKey === pin ? "ok" : "moved";
+}
+function withNsPinned(repo, fn) {
+  const phys = realOf(repo);
+  const ns = nsKeyFor(repo); // 조회 불가면 여기서 멈춤(GitUncertainError — 선점 전 · 내보내기 감싸기가 결과로)
+  const prev = NS_PIN.get(phys);
+  NS_PIN.set(phys, ns);
+  try { return fn(); } finally { if (prev === undefined) NS_PIN.delete(phys); else NS_PIN.set(phys, prev); }
+}
+
 // ── 서랍(§B) ─────────────────────────────────────────────────────────────────
 function pipeRootFor(repo) { return path.join(BRIDGE_DIR, "map-pipeline", nsKeyFor(repo)); }
 function pipeDirFor(repo, mapId) { return path.join(pipeRootFor(repo), mapId); }
@@ -217,12 +281,12 @@ function listJson(dir) { try { return fs.readdirSync(dir).filter((f) => f.endsWi
 function activePipelineWalFor(repo) {
   const root = pipeRootFor(repo);
   let mapIds;
-  try { mapIds = fs.readdirSync(root); } catch (e) { return e && e.code === "ENOENT" ? { st: "none" } : { st: "unreadable" }; }
+  try { mapIds = fs.readdirSync(root); } catch (e) { return e && e.code === "ENOENT" ? { st: "none" } : (e && FS_SHAPE_ANSWER.has(e.code)) ? { st: "unreadable" } : { st: "uncertain" }; } // [4-가-1] 지금 못 읽음=uncertain(손상 아님)
   const found = [];
   for (const m of mapIds) {
     const walDir = path.join(root, m, "wal");
     let items;
-    try { items = fs.readdirSync(walDir).filter((f) => f.endsWith(".json")); } catch (e) { if (e && e.code === "ENOENT") continue; return { st: "unreadable" }; }
+    try { items = fs.readdirSync(walDir).filter((f) => f.endsWith(".json")); } catch (e) { if (e && e.code === "ENOENT") continue; return (e && FS_SHAPE_ANSWER.has(e.code)) ? { st: "unreadable" } : { st: "uncertain" }; }
     for (const f of items) found.push({ mapId: m, decisionId: f.replace(/\.json$/, ""), file: path.join(walDir, f) });
   }
   return found.length ? { st: "active", items: found } : { st: "none" };
@@ -258,13 +322,14 @@ function captureDirRaw(dir) {
 const DECISION_VERDICT_MEMO = new Map(); // 이름 → { key, errs }
 function decisionIndexFromCapture(cap, mapId) {
   if (cap.st === "absent") return { st: "none" };
-  if (cap.st !== "ok") return { st: "error", error: "decisions/ 판독 실패" };
+  if (cap.st !== "ok") return { st: "error", transient: true, error: "decisions/ 판독 실패" }; // [4-가-1] 서랍 지금 못 읽음=일시(손상과 나눔)
   const files = cap.files.filter((f) => f.name.endsWith(".json") && !f.name.includes(path.sep) && !f.name.startsWith("legacy"));
   if (!files.length) return { st: "none" };
   const projections = [];
   for (const f of files) {
     let d = null;
-    if (f.st === "ok") { try { d = JSON.parse(f.raw); } catch { d = null; } }
+    if (f.st !== "ok") return { st: "error", transient: true, error: "decision 파일 판독 불가(" + f.name + ")" }; // [4-가-1] 지금 못 읽음=일시(손상 아님)
+    try { d = JSON.parse(f.raw); } catch { d = null; }
     if (d === null) return { st: "error", error: "decision 파일 손상(" + f.name + ")" }; // 조용한 skip 금지(§C-3)
     const vk = f.key ? f.name + "|" + f.key : null;
     const vh = vk ? DECISION_VERDICT_MEMO.get(f.name) : null;
@@ -283,12 +348,13 @@ function decisionIndexFor(repo, mapId) {
 }
 function policyStateFromCapture(cap, mapId) {
   if (cap.st === "absent") return { st: "ok", policies: [], revocations: [], frontier: [], pfh: PM.policyFrontierHashOf([], []) }; // 부재도 frontier·pfh 완전체(빈 frontier 명시 주입 계약)
-  if (cap.st !== "ok") return { st: "error", error: "policies/ 판독 실패" };
+  if (cap.st !== "ok") return { st: "error", transient: true, error: "policies/ 판독 실패" }; // [4-가-1] 서랍 지금 못 읽음=일시
   const policies = [], revocations = [];
   for (const fc of cap.files) {
     const f = fc.name;
     let r = null;
-    if (fc.st === "ok") { try { r = { data: JSON.parse(fc.raw), raw: fc.raw }; } catch { r = null; } }
+    if (fc.st !== "ok") return { st: "error", transient: true, error: "정책 파일 판독 불가(" + f + ")" }; // [4-가-1] 지금 못 읽음=일시(손상 아님)
+    try { r = { data: JSON.parse(fc.raw), raw: fc.raw }; } catch { r = null; }
     if (r === null) return { st: "error", error: "정책 파일 손상(" + f + ")" };
     if (f.endsWith(".revoke.json")) {
       const errs = PM.validatePolicyRevocation(r.data);
@@ -373,8 +439,17 @@ function policyAppliesToPatch(policy, patch, disposition, topo) {
   return { ok: true };
 }
 function buildReadSetFor(topo, patch, ctx) {
-  // ctx: { idx: DecisionIndexState, pol: policyState, fileHashOf(ref)→hash|null }
+  // ctx: { idx: DecisionIndexState, pol: policyState, fileHashOf(ref)→hash|null, fileHash3Of?(ref)→{st,hash} }
+  // [4-가-1] fileHash3Of 가 있으면(판정 경로) '못 읽음'을 '없음'과 나눠 따로 모은다 — 잠깐 못 읽은 근거를 '바뀜'으로 판정하지 않게(만든 묶음 값은 지금과 같음)
   const rs = {};
+  const uncertain9 = [];
+  const hashOfRef9 = (ref) => {
+    if (typeof ctx.fileHash3Of !== "function") return ctx.fileHashOf(ref);
+    const r = ctx.fileHash3Of(ref);
+    if (r && r.st === "ok") return r.hash;
+    if (!r || r.st !== "absent") uncertain9.push(ref);
+    return null;
+  };
   const op = patch.operation;
   const rules = PM.READSET_RULES[op];
   const pl = patch.payload || {};
@@ -398,7 +473,7 @@ function buildReadSetFor(topo, patch, ctx) {
     if (op === "add_node") addNodeAnchors(pl.node);
     if (op === "split_node") for (const nn of pl.newNodes || []) addNodeAnchors(nn);
     if (op === "merge_node") { addNodeAnchors(find(pl.survivorId)); for (const ab of pl.absorbed || []) { if (ab && ab.anchorsTo) addNodeAnchors(find(ab.anchorsTo)); if (ab && ab.evidenceTo) addNodeAnchors(find(ab.evidenceTo)); } } // 1차 blocker③: 외부 destination node의 기존 anchor 포함
-    rs.files = [...refs].sort().map((ref) => ({ ref, contentHash: ctx.fileHashOf(ref) || sha1("__missing__" + ref) }));
+    rs.files = [...refs].sort().map((ref) => ({ ref, contentHash: hashOfRef9(ref) || sha1("__missing__" + ref) }));
     if (!rs.files.length) delete rs.files;
   }
   if (rules.A === "required") {
@@ -416,7 +491,7 @@ function buildReadSetFor(topo, patch, ctx) {
   if (rules.N === "required") {
     const negs = [];
     const absent = (key) => ({ kind: "absent", key, fingerprint: sha1("absent:" + key + ":" + String(!find(key.split(":").pop()))) });
-    const dirInvOf = (rel) => { try { const dir = path.isAbsolute(rel) ? rel : path.join(ctx.repoRoot || "", rel); return sha1(JSON.stringify(fs.readdirSync(dir).sort())); } catch { return sha1("__nodir__" + rel); } };
+    const dirInvOf = (rel) => { try { const dir = path.isAbsolute(rel) ? rel : path.join(ctx.repoRoot || "", rel); return sha1(JSON.stringify(fs.readdirSync(dir).sort())); } catch (e) { if (typeof ctx.fileHash3Of === "function" && !(e && FS_SHAPE_ANSWER.has(e.code))) uncertain9.push("dir:" + rel); return sha1("__nodir__" + rel); } };
     if (op === "add_node") {
       negs.push(absent("node:" + ((pl.node || {}).id || "")));
       for (const an of ((pl.node || {}).anchors || [])) negs.push({ kind: "dir-inventory", key: "dir:" + path.dirname(an.path), fingerprint: dirInvOf(path.dirname(an.path)) }); // §D: anchors 디렉터리 인벤토리
@@ -480,6 +555,7 @@ function buildReadSetFor(topo, patch, ctx) {
     if (wanted.size) rs.policies.revocationAbsent = [...wanted].sort().filter((id) => !(pol.revocations || []).some((r) => r.rec.targetPolicyId === id));
     if (rs.policies.revocationAbsent && !rs.policies.revocationAbsent.length) delete rs.policies.revocationAbsent;
   }
+  if (uncertain9.length) Object.defineProperty(rs, "uncertainRefs", { value: uncertain9.slice(), enumerable: false }); // 비교·직렬화에 안 들어감
   return rs;
 }
 // read-set 대조(§D CAS 재검사): 제안의 readSet과 현재 재계산의 카테고리별 canonical 비교.
@@ -492,20 +568,30 @@ function readSetIntact(topo, patch, ctx) {
     if (want === undefined) continue;
     if (PM.canonicalJsonOf(want) !== PM.canonicalJsonOf(now[c] === undefined ? null : now[c])) bad.push(c);
   }
-  return { intact: bad.length === 0, broken: bad };
+  const unc = Array.isArray(now.uncertainRefs) ? now.uncertainRefs : [];
+  return { intact: bad.length === 0 && unc.length === 0, broken: bad, ...(unc.length ? { uncertain: unc } : {}) }; // [4-가-1] 못 읽은 근거=조회 불가(파손 아님)
 }
 
 // ── CAS 판정(§D — 2단: hard boundary → 재검사 신호 → read-set) ─────────────────────
 function casCheck(repo, patch, topo, ctx, pendingOrigin) {
-  const origin = localOriginFor(repo);
+  // [4-가-1] git·기원·근거 판독을 답을 못 받으면 'uncertain'(조회 불가) — 호출자는 되돌릴 수 없는 거부·만료 대신 다음에 다시
+  const gx = ctx.gitEx || (ctx.git ? { st: "ok", info: ctx.git } : { st: "none" });
+  if (gx.st === "uncertain") return { disposition: "uncertain", reason: "git 조회 불가" };
+  const ox = localOriginForEx(repo, gx);
+  if (ox.st !== "ok") return { disposition: "uncertain", reason: "작업 폴더 기원 조회 불가" };
+  const origin = ox.origin;
   if (PM.canonicalJsonOf(origin) !== PM.canonicalJsonOf(pendingOrigin)) return { disposition: "hard-reject", reason: "ExecutionOrigin 불일치(worktree/root 이동)" };
-  const gi = ctx.git;
+  const gi = gx.st === "ok" ? gx.info : null;
   const b = patch.basis;
   if (b.kind === "git") {
     if (!gi) return { disposition: "hard-reject", reason: "git basis인데 현재 비-git" };
     if (b.ref.type === "branch" && gi.branch !== b.ref.name) return { disposition: "hard-reject", reason: "branch 이탈" };
     if (b.ref.type === "detached" && (gi.branch !== null || gi.head !== b.ref.head)) return { disposition: "hard-reject", reason: "detached identity 이탈" };
-    if (gi.head !== b.baseHead && !gi.isAncestor(b.baseHead)) return { disposition: "hard-reject", reason: "non-ancestor(reset/rebase — 전진만 재기반)" };
+    if (gi.head !== b.baseHead) {
+      const anc = gi.isAncestor(b.baseHead);
+      if (anc === null) return { disposition: "uncertain", reason: "git 조상 조회 불가" };
+      if (!anc) return { disposition: "hard-reject", reason: "non-ancestor(reset/rebase — 전진만 재기반)" };
+    }
   } else if (gi) return { disposition: "hard-reject", reason: "historyless basis인데 현재 git" };
   // 재검사 신호(불일치=read-set 재검사 진입): head 전진 / 3해시
   const mapHash = PM.mapHashOf(topo);
@@ -517,6 +603,7 @@ function casCheck(repo, patch, topo, ctx, pendingOrigin) {
     || patch.baseMapHash !== mapHash || patch.baseAuthorityHash !== ah || patch.baseDecisionContextHash !== dch;
   // read-set은 drift 무관 '항상' 대조(12차 #2 — evidence/anchor 파일만 바뀌는 E 파손은 해시 신호에 안 잡힘)
   const rsChk = readSetIntact(topo, patch, ctx);
+  if (rsChk.uncertain) return { disposition: "uncertain", reason: "근거 판독 불가(" + rsChk.uncertain.slice(0, 3).join(",") + ")" }; // [4-가-1] 못 읽음≠바뀜
   if (!rsChk.intact) return { disposition: "stale-expired", broken: rsChk.broken }; // 파손=자동 정리(1-10 ①)
   if (!drift) return { disposition: "proceed", current: { mapHash, ah, dch } };
   return { disposition: "rebase", current: { mapHash, ah, dch } }; // read-set 보존=재기반(base 갱신 후 진행)
@@ -527,6 +614,9 @@ function pendingFileFor(repo, mapId, patchId) { return path.join(dirsFor(repo, m
 function proposePatch(repo, patch) {
   const errs = PM.validatePatchV2(patch);
   if (errs.length) return { ok: false, stage: "schema", errors: errs };
+  // [4-가-1] 기원을 잠금 전에 정한다 — git 조회 불가면 틀린 기원을 기록하지 않고 '조회 불가'로 돌려줌(호출자는 다음에 다시)
+  const ox7 = localOriginForEx(repo);
+  if (ox7.st !== "ok") return { ok: false, stage: "uncertain", reasonCode: "probe-uncertain", errors: ["git 조회 불가 — 작업 폴더 기원(다음에 다시)"] };
   ensureDirs(repo, patch.mapId);
   const w7 = withNsLock(repo, patch.mapId, () => { // 원자 멱등(14차 #7 — 동시 propose의 덮어쓰기 차단)
     const f = pendingFileFor(repo, patch.mapId, patch.patchId);
@@ -535,7 +625,7 @@ function proposePatch(repo, patch) {
       if (cur.st === "ok" && cur.data.patch && PM.opHashOf(cur.data.patch) === PM.opHashOf(patch)) return { ok: true, idempotent: true };
       return { ok: false, stage: "conflict", errors: ["같은 patchId의 다른 내용 — 멱등 위장 금지"] };
     }
-    const rec = { schema: "map-pending-v2", lifecycle: "proposed", patch, localOrigin: localOriginFor(repo), proposedAt: new Date().toISOString() };
+    const rec = { schema: "map-pending-v2", lifecycle: "proposed", patch, localOrigin: ox7.origin, proposedAt: new Date().toISOString() };
     return CL.atomicWrite(f, JSON.stringify(rec, null, 1)) ? { ok: true } : { ok: false, stage: "write", errors: ["pending 기록 실패"] };
   });
   return w7.ok ? w7.result : { ok: false, stage: "lock", errors: [w7.error] };
@@ -726,7 +816,8 @@ function baselineUpdatesFor(patch, decisionId, affectedIds, outTopo) {
 }
 
 // ── apply(§B 클레임+§F 트랜잭션) ────────────────────────────────────────────────
-function applyPatch(repo, mapId, patchId, opts) {
+function applyPatch(repo, mapId, patchId, opts) { return withNsPinned(repo, () => applyPatchPinned(repo, mapId, patchId, opts)); } // [4-가-1] 저장소 키 고정
+function applyPatchPinned(repo, mapId, patchId, opts) {
   const o = opts || {};
   const delegationArg = o.policyDelegation;
   if (delegationArg !== undefined && (!delegationArg || typeof delegationArg !== "object" || Array.isArray(delegationArg)
@@ -750,6 +841,7 @@ function applyPatch(repo, mapId, patchId, opts) {
   const d = ensureDirs(repo, mapId);
   // §B ①′ 사전 검사: 활성 WAL 있으면 claim 자체를 만들지 않음
   const aw = activePipelineWalFor(repo);
+  if (aw.st === "uncertain") return { ok: false, reasonCode: "probe-uncertain", error: "WAL 서랍 판독 일시 실패 — 다음에 다시" }; // [4-가-1] 선점 전 — 재시도
   if (aw.st === "unreadable") return { ok: false, reasonCode: "wal-corrupt", error: "WAL 서랍 판독 불가(fail-closed)" };
   if (aw.st === "active") return { ok: false, reasonCode: "wal-active", error: "활성 WAL 존재 — recoverWal 선행: " + aw.items.map((x) => x.decisionId).join(",") };
   // §B ① 클레임(nsLock — 3대 분기)
@@ -757,7 +849,7 @@ function applyPatch(repo, mapId, patchId, opts) {
   const claim = withNsLock(repo, mapId, () => {
     const f = pendingFileFor(repo, mapId, patchId);
     const pr = readJson3(f);
-    if (pr.st !== "ok") return { ok: false, error: "pending 판독 실패(" + pr.st + ")" };
+    if (pr.st !== "ok") return { ok: false, ...(pr.st === "unreadable" ? { reasonCode: "probe-uncertain" } : {}), error: "pending 판독 실패(" + pr.st + ")" }; // [4-가-1] 지금 못 읽음=일시(구현 검증 7회차)
     const rec = pr.data;
     if (rec.lifecycle === "resolved" || rec.lifecycle === "resolved-noop") return { ok: false, reasonCode: "already-applied", error: "이미 종결(" + rec.lifecycle + ")" };
     if (rec.lifecycle === "expired") return { ok: false, error: "이미 종결(expired)" }; // 코드 미부여 — 소비자는 pending의 영속 expireCode로 분기(P8 상태표 ⑦)
@@ -765,22 +857,26 @@ function applyPatch(repo, mapId, patchId, opts) {
       const cid = rec.claim && rec.claim.decisionId;
       if (cid && fs.existsSync(path.join(d.wal, cid + ".json"))) return { ok: false, reasonCode: "wal-active", error: "진행 중(활성 WAL) — recoverWal" }; // ⓐ
       const cw = cid ? readJson3(path.join(d.walComplete, cid + ".json")) : { st: "absent" };
-      if (cw.st === "invalid" || cw.st === "unreadable") return { ok: false, error: "완료 영수증 손상/판독 불가 — conflict(재선점 금지·18차 #1)" };
+      if (cw.st === "unreadable") return { ok: false, reasonCode: "probe-uncertain", error: "완료 영수증 지금 못 읽음 — 다음에 다시(재선점 안 함)" }; // [4-가-1] 일시(손상과 나눔)
+      if (cw.st === "invalid") return { ok: false, error: "완료 영수증 손상/판독 불가 — conflict(재선점 금지·18차 #1)" };
       if (cw.st === "ok") { // ⓑ/ⓑ′ 완료 영수증 — 전체 검증 후 보충 종결·재적용 금지(18차 #1)
         const wErr = validateWalV2(cw.data, cid + ".json");
         if (wErr) return { ok: false, error: "완료 영수증 WAL 위반(" + wErr + ") — conflict" };
         const cwd = cw.data;
         const decFile = path.join(repo, "project-map", "decisions", cid + ".json");
         const D3r = fileSha3(decFile);
+        if (D3r.st === "unreadable") return { ok: false, reasonCode: "probe-uncertain", error: "결정 파일 지금 못 읽음 — 다음에 다시" }; // [4-가-1]
         if (D3r.st !== "ok" || D3r.hash !== cwd.expectedDecisionFileAfterHash) return { ok: false, error: "완료 영수증과 decision 파일 불일치/부재 — conflict(수동 확인)" };
         if (cwd.policyArtifact) {
           const pfPath = path.join(repo, "project-map", "policies", cwd.policyArtifact.kind === "intent-policy" ? cwd.policyArtifact.policyId + ".json" : cwd.policyArtifact.revocationId + ".revoke.json");
           const Pf3r = fileSha3(pfPath);
+          if (Pf3r.st === "unreadable") return { ok: false, reasonCode: "probe-uncertain", error: "정책 파일 지금 못 읽음 — 다음에 다시" }; // [4-가-1]
           if (Pf3r.st !== "ok" || Pf3r.hash !== cwd.policyArtifact.expectedFileHash) return { ok: false, error: "완료 영수증과 policy 파일 불일치/부재 — conflict(frontier 미반영 종결 차단)" };
         }
         const mkPath = path.join(d.markers, cid + ".json");
         const mk3r = readJson3(mkPath);
-        if (mk3r.st === "invalid" || mk3r.st === "unreadable") return { ok: false, error: "marker 손상 — conflict" };
+        if (mk3r.st === "unreadable") return { ok: false, reasonCode: "probe-uncertain", error: "marker 지금 못 읽음 — 다음에 다시" }; // [4-가-1]
+        if (mk3r.st === "invalid") return { ok: false, error: "marker 손상 — conflict" };
         let markerOk = mk3r.st === "ok" && PM.canonicalJsonOf(mk3r.data) === PM.canonicalJsonOf(cwd.expectedMarker);
         if (!markerOk) { // ⓑ′: 파일 재검증을 통과했으므로 marker 보충 — 쓰기 결과 검사(18차 #2)
           if (!CL.atomicWrite(mkPath, JSON.stringify(cwd.expectedMarker, null, 1))) return { ok: false, reasonCode: "write-failed", error: "marker 보충 실패 — 재시도 필요(종결 안 됨)" };
@@ -800,6 +896,7 @@ function applyPatch(repo, mapId, patchId, opts) {
           const pfName = rec.patch.operation === "revoke_intent_policy" ? ((pl2.revocation || {}).revocationId + ".revoke.json") : ((pl2.policy || {}).policyId + ".json");
           Pf3m = fileSha3(path.join(repo, "project-map", "policies", pfName));
         }
+        if ([D3m, mk3m, Pf3m].some((x) => x.st === "unreadable")) return { ok: false, reasonCode: "probe-uncertain", error: "선점 판정 산출물 지금 못 읽음 — 다음에 다시(재선점 안 함)" }; // [4-가-1] 혼합 판정 전 — 못 읽음은 있음/없음 모름
         if (D3m.st !== "absent" || mk3m.st !== "absent" || Pf3m.st !== "absent") return { ok: false, error: "영수증 소실·산출물 잔존 혼합 상태 — conflict(수동 확인: decisions/" + cid + ")" };
       }
       // ⓒ pre-WAL 사망 회수
@@ -869,10 +966,11 @@ function applyPatch(repo, mapId, patchId, opts) {
   const decisionId = pending.claim.decisionId;
   const patch = pending.patch;
 
-  const rollbackClaim = () => { withNsLock(repo, mapId, () => { const f = pendingFileFor(repo, mapId, patchId); const pr = readJson3(f); if (pr.st === "ok" && pr.data.claim && pr.data.claim.decisionId === decisionId && pr.data.claim.pid === process.pid && pr.data.claim.token === pending.claim.token) { const back = { ...pr.data, lifecycle: "classified" }; delete back.claim; CL.atomicWrite(f, JSON.stringify(back, null, 1)); } }); };
+  const rollbackClaim = () => { try { for (let i9 = 0; i9 < 40; i9++) { const lk9 = withNsLock(repo, mapId, () => { const f = pendingFileFor(repo, mapId, patchId); const pr = readJson3(f); if (pr.st === "ok" && pr.data.claim && pr.data.claim.decisionId === decisionId && pr.data.claim.pid === process.pid && pr.data.claim.token === pending.claim.token) { const back = { ...pr.data, lifecycle: "classified" }; delete back.claim; return CL.atomicWrite(f, JSON.stringify(back, null, 1)) ? true : false; } return true; }); if (lk9.ok && lk9.result !== false) break; try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); } catch { /* 즉시 다시 */ } } } catch (e) { if (!(e && e.code === "GIT_UNCERTAIN")) throw e; } }; // [4-가-1] 이름공간 잠금이 잠깐 잡혀 있으면 ~2초 다시(만료 기록 persistTerminalExpire 와 같은 꼴 · 그보다 긴 경합으로 남은 선점=4-가-2 ③ 회수) // [4-가-1] 되돌리기 자체가 조회 불가면 선점이 남음 — 자기·끝난 프로그램 선점은 적용 함수 재선점(ⓒ)이 거둠
 
   // §B ② withMapLock 트랜잭션(§F-1/F-2)
-  const tx = MR.withMapLock(repo, () => {
+  let tx;
+  try { tx = MR.withMapLock(repo, () => {
     // ⓪ 공통 barrier 재검사(mapLock 안 — 7차 #2·9차 보완①)
     // P3b C-4(구현검증 1차 #1): 권위 상태도 잠금 안 재판정 — 판정~잠금 사이 cutover 전이(어느 방향이든)=중단.
     // blocked=중단(receipt-only 위 topology 변경 금지). 초기 판정과 상이=중단(재실행 시 새 판정으로 진행).
@@ -883,6 +981,7 @@ function applyPatch(repo, mapId, patchId, opts) {
       if ((authIn.st === "v2") !== !!o._authV2) return { fail: "권위 상태가 판정~잠금 사이 변경됨(" + (o._authV2 ? "v2→legacy" : "legacy→v2") + " — cutover 전이) — 재실행하라" };
     }
     const aw2 = activePipelineWalFor(repo);
+    if (aw2.st === "uncertain") return { fail: "WAL 서랍 판독 일시 실패 — 다음에 다시", reasonCode: "probe-uncertain" }; // [4-가-1] 비종결 — 선점 되돌림
     if (aw2.st === "unreadable") return { fail: "WAL 서랍 판독 불가", reasonCode: "wal-corrupt" };
     if (aw2.st === "active") return { fail: "활성 WAL 존재(경쟁) — recoverWal 선행", reasonCode: "wal-active" };
     const rt = MR.readTopoExFor(repo);
@@ -890,9 +989,9 @@ function applyPatch(repo, mapId, patchId, opts) {
     const topo = rt.topo;
     if (topo.mapId !== mapId) return { fail: "mapId 불일치(세대 이탈)" };
     const idx = decisionIndexFor(repo, mapId);
-    if (idx.st === "error") return { fail: idx.error };
+    if (idx.st === "error") return { fail: idx.error, ...(idx.transient ? { reasonCode: "probe-uncertain" } : {}) }; // [4-가-1] 지금 못 읽음=일시(비종결 — 선점 되돌림)
     const pol = policyStateFor(repo, mapId);
-    if (pol.st !== "ok") return { fail: pol.error };
+    if (pol.st !== "ok") return { fail: pol.error, ...(pol.transient ? { reasonCode: "probe-uncertain" } : {}) };
     const delegationIn = delegationArg || null;
     if (delegationIn) {
       const stored = (pol.policies || []).find((x) => x.rec && x.rec.policyId === delegationIn.policyId);
@@ -902,9 +1001,11 @@ function applyPatch(repo, mapId, patchId, opts) {
       const applicable = policyAppliesToPatch(stored.rec, patch, "apply", topo);
       if (!applicable.ok) return { fail: "정책 위임 의미 불일치(" + applicable.reason + ")", reasonCode: "decision-conflict" };
     }
-    const ctx = { idx, pol, git: gitInfo(repo), repoRoot: repo, fileHashOf: (ref) => fileSha(path.isAbsolute(ref) ? ref : path.join(repo, ref)) };
+    const gx9 = gitInfoEx(repo);
+    const ctx = { idx, pol, gitEx: gx9, git: gx9.st === "ok" ? gx9.info : null, repoRoot: repo, fileHashOf: (ref) => fileSha(path.isAbsolute(ref) ? ref : path.join(repo, ref)), fileHash3Of: (ref) => evidenceSha3(path.isAbsolute(ref) ? ref : path.join(repo, ref)) };
     // ① CAS
     let cas = casCheck(repo, patch, topo, ctx, pending.localOrigin);
+    if (cas.disposition === "uncertain") return { fail: "조회 불가: " + cas.reason + " — 다음에 다시", reasonCode: "probe-uncertain" }; // [4-가-1] 만료 아님(선점 되돌림 · 호출자는 재시도)
     if (cas.disposition === "hard-reject") return { fail: "CAS hard-reject: " + cas.reason, terminal: "expired", reasonCode: "hard-reject", expireCode: "hard-reject" };
     if (cas.disposition === "stale-expired") return { fail: "read-set 파손(" + cas.broken.join(",") + ") — stale-expired", terminal: "expired", reasonCode: "cas-stale", expireCode: "cas-stale" };
     const vrIn = pending.classification === "verifier-resolved" && o.verifierResolution ? o.verifierResolution : null;
@@ -914,7 +1015,7 @@ function applyPatch(repo, mapId, patchId, opts) {
       // verifier-resolved로 기록되는 경로 차단(base 불일치=거부·재제안+재해소 요구). terminal 아님(expire는
       // 호출자의 rev 전진 규약 소관 — P2가 임의 종결하지 않는다).
       if (vrIn) return { fail: "verifier 해소 경로 rebase 금지 — base 불일치(재제안+재해소 필요)", reasonCode: "cas-stale" };
-      livePatch = { ...patch, basis: patchBasisFor(repo, topo), baseMapHash: cas.current.mapHash, baseAuthorityHash: cas.current.ah, baseDecisionContextHash: cas.current.dch };
+      livePatch = { ...patch, basis: patchBasisFor(repo, topo, gx9), baseMapHash: cas.current.mapHash, baseAuthorityHash: cas.current.ah, baseDecisionContextHash: cas.current.dch };
       const ve2 = PM.validatePatchV2(livePatch);
       if (ve2.length) return { fail: "재기반 사본 검증 실패: " + ve2[0] };
     }
@@ -922,12 +1023,19 @@ function applyPatch(repo, mapId, patchId, opts) {
     // 결속되는 경로를 map 잠금 안 현재 지문 대조로 차단. claims⊆evidence는 claim 단계에서 검증 완료.
     if (vrIn) {
       for (const c of vrIn.claims || []) {
-        const now9 = ctx.fileHashOf(c.file);
+        const r9 = ctx.fileHash3Of(c.file);
+        if (r9.st === "unreadable") return { fail: "해소 claim 근거 판독 불가(" + c.file + ") — 다음에 다시", reasonCode: "probe-uncertain" }; // [4-가-1] 못 읽음≠바뀜
+        const now9 = r9.st === "ok" ? r9.hash : null;
         if (!now9 || now9 !== c.contentHash) return { fail: "해소 claim 지문 불일치(" + c.file + ") — 근거가 바뀜(재해소 필요)", reasonCode: "decision-conflict" };
       }
     }
     // [§B2 (2)] git 근거=커밋 실존 검사(하네스 사실 통로의 근거 실증 — 파일 근거의 실존 검사와 같은 자리)
-    for (const e9 of (livePatch.evidence || [])) if (e9 && e9.kind === "git" && !gitCommitExists(repo, e9.ref)) return { fail: "git 근거 커밋 미실존(" + String(e9.ref).slice(0, 12) + ")", terminal: "expired", reasonCode: "hard-reject", expireCode: "hard-reject" };
+    for (const e9 of (livePatch.evidence || [])) {
+      if (!e9 || e9.kind !== "git") continue;
+      const ce9 = gitCommitExistsEx(repo, e9.ref);
+      if (ce9 === null) return { fail: "git 근거 커밋 조회 불가(" + String(e9.ref).slice(0, 12) + ") — 다음에 다시", reasonCode: "probe-uncertain" }; // [4-가-1] 답을 못 받음=만료 아님
+      if (!ce9) return { fail: "git 근거 커밋 미실존(" + String(e9.ref).slice(0, 12) + ")", terminal: "expired", reasonCode: "hard-reject", expireCode: "hard-reject" };
+    }
     // [묶음 3-나 U-3] scan 근거=적용 잠금 안 파일 사실 재확인(git 근거의 커밋 실존 검사와 같은 자리): 대상은 file 칸·첫 앵커=근거 경로 ·
     // 내림(→deprecated)=지금 없음(ENOENT) · 올림(→active)=지금 일반 파일. 어긋나면 만료(제안 시점 사실이 적용 시점에 성립하지 않음).
     for (const e9 of (livePatch.evidence || [])) {
@@ -936,6 +1044,7 @@ function applyPatch(repo, mapId, patchId, opts) {
       const tgt9 = (topo.nodes || []).find((n) => n && n.id === livePatch.targetId);
       const anchor9 = tgt9 && tgt9.entityType === "file" && Array.isArray(tgt9.anchors) && tgt9.anchors[0] ? String(tgt9.anchors[0].path || "").replace(/\\/g, "/") : null;
       const fact9 = scanFactOf(repo, e9.ref);
+      if (fact9 === "uncertain") return { fail: "scan 근거 조회 불가(" + String(e9.ref).slice(0, 80) + ") — 다음에 다시", reasonCode: "probe-uncertain" }; // [4-가-1] 지금 못 읽음=사실 불일치 아님
       const ok9 = anchor9 === e9.ref && ((to9 === "deprecated" && fact9 === "absent") || (to9 === "active" && fact9 === "file"));
       if (!ok9) return { fail: "scan 근거 사실 불일치(" + String(e9.ref).slice(0, 80) + " — 지금 " + fact9 + (anchor9 === e9.ref ? "" : " · 대상 앵커 불일치") + ")", terminal: "expired", reasonCode: "hard-reject", expireCode: "hard-reject" };
     }
@@ -1079,7 +1188,14 @@ function applyPatch(repo, mapId, patchId, opts) {
       catch (e) { freshnessBaseline = { ok: false, wrote: 0, skipped: 0, stale: 0, reason: "exception: " + String(e && e.message).slice(0, 60) }; }
     }
     return { done: true, decisionId, mapHashAfter, authorityHashAfter: ahAfter, freshnessBaseline };
-  });
+  }); } catch (e) {
+    if (!(e && e.code === "GIT_UNCERTAIN")) throw e;
+    // [4-가-1] 선점 뒤 정본 잠금 안에서 저장소 키 조회 불가(구현 검증 2회차): 이 결정의 내구 산출물(수정 기록 · 완료 영수증 · 결정 파일)이 하나도 없으면
+    // 선점을 되돌려 '분류됨'으로(호출자가 다시 분류·적용할 수 있게) · 하나라도 있으면 그대로 둔다(복구·완료 영수증 보충 소관 — 되돌리면 다시 적용될 수 있음).
+    const durable9 = [path.join(d.wal, decisionId + ".json"), path.join(d.walComplete, decisionId + ".json"), path.join(repo, "project-map", "decisions", decisionId + ".json")].some((x) => fs.existsSync(x));
+    if (!durable9) rollbackClaim();
+    return { ok: false, reasonCode: "probe-uncertain", error: String(e.message || "git 조회 불가") + (durable9 ? " — 내구 산출물이 있어 선점 유지(복구 소관)" : "") };
+  }
   if (!tx.ok) { rollbackClaim(); return { ok: false, reasonCode: "lock", error: "정본 잠금 실패: " + (tx.error || "") }; }
   const r = tx.result;
   if (r.fail) {
@@ -1097,7 +1213,9 @@ function applyPatch(repo, mapId, patchId, opts) {
   }
   // §B ③ 종결(nsLock — 결과 검사: 17차 #3. durable은 완료됐으므로 실패=finalizePending 미종결로 정직 보고,
   // 재시도는 claimed 분기의 완료 영수증 판정이 보충 종결한다)
-  const fin = withNsLock(repo, mapId, () => { const f = pendingFileFor(repo, mapId, patchId); const pr = readJson3(f); if (pr.st !== "ok") return false; return CL.atomicWrite(f, JSON.stringify({ ...pr.data, lifecycle: "resolved", resolvedAt: new Date().toISOString() }, null, 1)); });
+  let fin;
+  try { fin = withNsLock(repo, mapId, () => { const f = pendingFileFor(repo, mapId, patchId); const pr = readJson3(f); if (pr.st !== "ok") return false; return CL.atomicWrite(f, JSON.stringify({ ...pr.data, lifecycle: "resolved", resolvedAt: new Date().toISOString() }, null, 1)); });
+  } catch (e) { if (!(e && e.code === "GIT_UNCERTAIN")) throw e; fin = { ok: false }; } // [4-가-1] 종결 기록 자리 조회 불가=종결 미완(적용은 끝남 · 다음 적용이 완료 영수증으로 보충)
   const finalized = fin.ok && fin.result === true;
   return { ok: true, decisionId: r.decisionId, mapHashAfter: r.mapHashAfter, authorityHashAfter: r.authorityHashAfter, ...(r.freshnessBaseline ? { freshnessBaseline: r.freshnessBaseline } : {}), ...(finalized ? {} : { finalizePending: true, warn: "적용은 완결·pending 종결만 실패 — apply 재호출이 영수증으로 보충 종결" }) };
 }
@@ -1180,7 +1298,11 @@ function validateWalV2(w, fname) {
 // 임시 파일이 남는다(2026-09-17 실사고: topology.json.17696.tmp). 죽은 pid 의 것만 지우고, 살아 있는 pid 는
 // 쓰는 중일 수 있어 두되 나이 상한(기본 30분 — pid 재사용 대비)을 넘기면 지운다. 복구(recoverWal) 때 정본 잠금 아래에서 돈다.
 const STALE_TMP_RE = /\.(\d+)\.tmp$/;
+// [4-가-1 ④] opts.onlyCanonical: 하네스가 쓰는 정본 두 파일(topology.json · MAP.md)의 임시 꼴만 정리 — 프로그램이 부르는 복구용.
+// 사람이 부르는 복구 명령(scope-map recover)은 지금처럼 '.<숫자>.tmp' 전부(주인 끝남 또는 오래됨)를 정리한다.
+const CANONICAL_TMP_RE = /^(?:topology\.json|MAP\.md)\.(\d+)\.tmp$/;
 function sweepStaleTmp(repo, opts = {}) {
+  // opts.onlyPids(Set): 그 번호의 프로그램이 쓴 임시 꼴만(복구 중인 수정 기록의 선점 주인 — 소유 확인 · 구현 검증 1회차 [주의])
   const dir = path.join(repo, "project-map");
   const maxAgeMs = Number.isFinite(opts.maxAgeMs) && opts.maxAgeMs >= 0 ? opts.maxAgeMs : 30 * 60000;
   const now = Date.now();
@@ -1188,9 +1310,10 @@ function sweepStaleTmp(repo, opts = {}) {
   let names = [];
   try { names = fs.readdirSync(dir); } catch { return { removed, kept }; }
   for (const n of names) {
-    const m = STALE_TMP_RE.exec(n);
+    const m = (opts.onlyCanonical ? CANONICAL_TMP_RE : STALE_TMP_RE).exec(n);
     if (!m) continue;
     const pid = Number(m[1]);
+    if (opts.onlyPids && !opts.onlyPids.has(pid)) continue;
     const f = path.join(dir, n);
     let age = 0;
     try { age = now - fs.statSync(f).mtimeMs; } catch { continue; }
@@ -1200,40 +1323,68 @@ function sweepStaleTmp(repo, opts = {}) {
   }
   return { removed, kept };
 }
-function recoverWal(repo, mapId) {
-  const lk = MR.withMapLock(repo, () => recoverWalInLock(repo, mapId));
-  if (!lk.ok) return [{ decisionId: "-", verdict: "conflict", reason: "정본 잠금 실패" }];
-  return lk.result;
+// [4-가-1 ③] 결과 행에 성질 칸(kind): 충돌·거부 행은 'transient'(잠금·판독·쓰기 실패·git 조회 불가 — 다음에 다시) 또는 'conflict'(형식 위반·변조·순서 위반·
+// 외부 유입·재적용 불일치 — 실제 충돌). 자동 경로는 이 칸으로만 판정한다(이유 문장을 대조하지 않음). opts.sweep="broad" 는 사람 명령 전용(④).
+function recoverWal(repo, mapId, opts) { return withNsPinned(repo, () => recoverWalPinned(repo, mapId, opts)); } // [4-가-1] 저장소 키 고정
+function recoverWalPinned(repo, mapId, opts) {
+  const o = opts || {};
+  const lk = MR.withMapLock(repo, () => recoverWalInLock(repo, mapId, o));
+  if (!lk.ok) return [{ decisionId: "-", verdict: "conflict", kind: "transient", reason: "정본 잠금 실패" + (lk.error ? "(" + String(lk.error).slice(0, 120) + ")" : "") }];
+  return (lk.result || []).map((r) => (r && (r.verdict === "conflict" || r.verdict === "hard-reject") && !r.kind ? { ...r, kind: "conflict" } : r));
 }
-function recoverWalInLock(repo, mapId) {
+function recoverWalInLock(repo, mapId, opts) {
+  const o = opts || {};
+  { const pv = nsPinCheck(repo); if (pv !== "ok") return [{ decisionId: "-", verdict: "conflict", kind: "transient", reason: pv === "uncertain" ? "git 조회 불가(작업 기록 폴더 재확인) — 다음에 다시" : "작업 갈래가 바뀜(작업 기록 폴더 재확인) — 다음에 다시" }]; } // [4-가-1] 잠금 안 재확인
   const d = ensureDirs(repo, mapId);
   const out = [];
-  try { sweepStaleTmp(repo); } catch { /* 청소 실패는 복구를 막지 않는다 */ }
-  for (const f of listJson(d.wal)) {
+  // [4-가-1 ④] 프로그램 복구는 '그 수정 기록 소유가 확인된' 임시 파일만: 활성 기록마다 그 기록을 선점한 대기 항목의 주인 번호(claim.pid)를 모아,
+  // 그 번호로 정본 두 파일(topology.json · MAP.md)에 쓴 임시 꼴만 정리(주인 끝남 또는 오래됨 조건 그대로). 주인을 못 찾은 임시 파일은 남긴다(무해 — 사람 명령이 넓게 정리).
+  try {
+    let opt9 = {};
+    if (o.sweep !== "broad") {
+      const walIds9 = new Set(listJson(d.wal).map((x) => x.replace(/\.json$/, "")));
+      const owners9 = new Set();
+      if (walIds9.size) for (const pf of listJson(d.pending)) { const pr9 = readJson3(path.join(d.pending, pf)); if (pr9.st === "ok" && pr9.data.lifecycle === "claimed" && pr9.data.claim && walIds9.has(pr9.data.claim.decisionId) && Number.isInteger(pr9.data.claim.pid)) owners9.add(pr9.data.claim.pid); }
+      opt9 = { onlyCanonical: true, onlyPids: owners9 };
+    }
+    sweepStaleTmp(repo, opt9);
+  } catch { /* 청소 실패는 복구를 막지 않는다 */ }
+  let walFiles9;
+  try { walFiles9 = listJson(d.wal); } catch (e) { return [{ decisionId: "-", verdict: "conflict", kind: "transient", reason: "WAL 서랍 판독 불가(" + String(e && e.code || "error") + ") — 다음에 다시" }]; } // [4-가-1] 서랍 열거 일시 실패=저장소 전체 일시 행
+  for (const f of walFiles9) {
     const wf = path.join(d.wal, f);
     const wr = readJson3(wf);
-    if (wr.st !== "ok") { out.push({ decisionId: f, verdict: "conflict", reason: "WAL " + wr.st + "(fail-closed)" }); continue; }
+    if (wr.st !== "ok") { out.push({ decisionId: f.replace(/\.json$/, ""), verdict: "conflict", ...(wr.st === "unreadable" ? { kind: "transient" } : {}), reason: "WAL " + wr.st + "(fail-closed)" }); continue; }
     const w = wr.data;
     const walShapeErr = validateWalV2(w, f);
-    if (walShapeErr) { out.push({ decisionId: f, verdict: "conflict", reason: "WAL 스키마 위반: " + walShapeErr }); continue; }
+    if (walShapeErr) { out.push({ decisionId: f.replace(/\.json$/, ""), verdict: "conflict", reason: "WAL 스키마 위반: " + walShapeErr }); continue; }
     const did = w.decision.decisionId;
-    if (f !== did + ".json" || PM.validateDecisionAny(w.decision).length) { out.push({ decisionId: f, verdict: "conflict", reason: "WAL decision 사본 위반(파일명/스키마)" }); continue; } // 경로 주입 차단(12차 #7)
+    if (f !== did + ".json" || PM.validateDecisionAny(w.decision).length) { out.push({ decisionId: f.replace(/\.json$/, ""), verdict: "conflict", reason: "WAL decision 사본 위반(파일명/스키마)" }); continue; } // 경로 주입 차단(12차 #7)
     // 선행 ⓐ hard boundary(항상)
-    if (PM.canonicalJsonOf(localOriginFor(repo)) !== PM.canonicalJsonOf(w.localOrigin)) { out.push({ decisionId: did, verdict: "hard-reject", reason: "localOrigin 불일치(cross-worktree 복구 금지)" }); continue; }
-    const gi = gitInfo(repo);
+    const gxR = gitInfoEx(repo); // [4-가-1] git·기원 조회 불가=일시(되돌릴 수 없는 거부로 가지 않음)
+    if (gxR.st === "uncertain") { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "git 조회 불가 — 다음에 다시" }); continue; }
+    const oxR = localOriginForEx(repo, gxR);
+    if (oxR.st !== "ok") { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "작업 폴더 기원 조회 불가 — 다음에 다시" }); continue; }
+    if (PM.canonicalJsonOf(oxR.origin) !== PM.canonicalJsonOf(w.localOrigin)) { out.push({ decisionId: did, verdict: "hard-reject", reason: "localOrigin 불일치(cross-worktree 복구 금지)" }); continue; }
+    const gi = gxR.st === "ok" ? gxR.info : null;
     if (w.basis.kind === "git" && gi) { // 상시 hard boundary(13차 #4 — 설계 §G ⓐ)
       if (w.basis.ref.type === "branch" && gi.branch !== w.basis.ref.name) { out.push({ decisionId: did, verdict: "hard-reject", reason: "branch 이탈" }); continue; }
       if (w.basis.ref.type === "detached" && (gi.branch !== null || gi.head !== w.basis.ref.head)) { out.push({ decisionId: did, verdict: "hard-reject", reason: "detached identity 이탈" }); continue; }
-      if (gi.head !== w.basis.baseHead && !gi.isAncestor(w.basis.baseHead)) { out.push({ decisionId: did, verdict: "hard-reject", reason: "non-ancestor(reset/rebase)" }); continue; }
+      if (gi.head !== w.basis.baseHead) {
+        const ancR = gi.isAncestor(w.basis.baseHead);
+        if (ancR === null) { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "git 조상 조회 불가 — 다음에 다시" }); continue; }
+        if (!ancR) { out.push({ decisionId: did, verdict: "hard-reject", reason: "non-ancestor(reset/rebase)" }); continue; }
+      }
     }
     const rt = MR.readTopoExFor(repo);
-    if (rt.st !== "ok") { out.push({ decisionId: did, verdict: "conflict", reason: "topology " + rt.st + " — recoverCorruption 안내" }); continue; }
+    if (rt.st !== "ok") { out.push({ decisionId: did, verdict: "conflict", ...(rt.st === "unreadable" ? { kind: "transient" } : {}), reason: "topology " + rt.st + " — recoverCorruption 안내" }); continue; }
     const T = PM.mapHashOf(rt.topo);
     const M3 = fileSha3(path.join(repo, "project-map", "MAP.md"));
     const decFile = path.join(repo, "project-map", "decisions", did + ".json");
     const D3 = fileSha3(decFile);
     const mkR = readJson3(path.join(d.markers, did + ".json"));
-    if (M3.st === "unreadable" || D3.st === "unreadable" || mkR.st === "unreadable" || mkR.st === "invalid") { out.push({ decisionId: did, verdict: "conflict", reason: "산출물 판독 불가/손상(fail-closed — 14차 #3)" }); continue; }
+    if (M3.st === "unreadable" || D3.st === "unreadable" || mkR.st === "unreadable") { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "산출물 판독 불가(fail-closed — 14차 #3)" }); continue; }
+    if (mkR.st === "invalid") { out.push({ decisionId: did, verdict: "conflict", reason: "산출물 손상(marker 형식 — fail-closed)" }); continue; }
     const M = M3.st === "ok" ? M3.hash : null;
     const D = D3.st === "ok" ? D3.hash : null;
     const K = mkR.st === "ok" ? mkR.data : null;
@@ -1242,11 +1393,11 @@ function recoverWalInLock(repo, mapId) {
     const pol = w.transactionKind === "policy" || w.policyArtifact ? true : false;
     const polFile = w.policyArtifact ? path.join(repo, "project-map", "policies", w.policyArtifact.kind === "intent-policy" ? w.policyArtifact.policyId + ".json" : w.policyArtifact.revocationId + ".revoke.json") : null;
     const Pf3 = polFile ? fileSha3(polFile) : { st: "absent" };
-    if (Pf3.st === "unreadable") { out.push({ decisionId: did, verdict: "conflict", reason: "policy 파일 판독 불가(fail-closed)" }); continue; }
+    if (Pf3.st === "unreadable") { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "policy 파일 판독 불가(fail-closed)" }); continue; }
     const Pf = Pf3.st === "ok" ? Pf3.hash : null;
     let topoAfterForBaseline = rt.topo; // t5만 재적용 결과로 교체(그 외 표 상태는 디스크가 이미 후상태)
     const finish = (steps) => {
-      try { for (const s of steps) s(); } catch (e) { out.push({ decisionId: did, verdict: "conflict", reason: "복구 쓰기 실패: " + (e && e.message) }); return; }
+      try { for (const s of steps) s(); } catch (e) { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "복구 쓰기 실패: " + (e && e.message) }); return; }
       fs.renameSync(wf, path.join(d.walComplete, did + ".json"));
       out.push({ decisionId: did, verdict: "recovered", reason: "roll-forward 완결" });
       // P4-3ⓐ: 복구=그 decisionId를 생성한 apply 전이의 완결 — v3 topology만 기준선 기록(구 v2=주입 gating과
@@ -1274,13 +1425,14 @@ function recoverWalInLock(repo, mapId) {
       if (K && (!D || !Pf)) { out.push({ decisionId: did, verdict: "conflict", reason: "p2: marker 고아" }); continue; }
       if (!D && !Pf && !K) { // p3: frontier read-set 재검사(13차 #2 — 외부 정책 유입 감지)
         const ps3 = policyStateFor(repo, mapId);
+        if (ps3.st !== "ok" && ps3.transient) { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "p3: 정책 상태 지금 못 읽음 — 다음에 다시" }); continue; } // [4-가-1]
         if (ps3.st !== "ok" || ps3.pfh !== w.baselinePolicyFrontierHash) { out.push({ decisionId: did, verdict: "conflict", reason: "p3: frontier가 baseline과 다름(외부 유입) — abort 후 새 prepare" }); continue; }
         finish([writeD, writeP, writeK]); continue;
       }
       if (!D && Pf) { out.push({ decisionId: did, verdict: "conflict", reason: "p4: 순서 위반(D 전 Pf)" }); continue; }
       if (D && !Pf) { // p5: baseline F 확인(12차 #7 — 외부 정책 유입 감지)
         const ps5 = policyStateFor(repo, mapId);
-        if (ps5.st !== "ok") { out.push({ decisionId: did, verdict: "conflict", reason: "p5: 정책 상태 판독 실패" }); continue; }
+        if (ps5.st !== "ok") { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "p5: 정책 상태 판독 실패" }); continue; }
         if (ps5.pfh !== w.baselinePolicyFrontierHash) { out.push({ decisionId: did, verdict: "conflict", reason: "p5: frontier가 baseline과 다름(외부 유입) — read-set 재검사 필요(수동)" }); continue; }
         finish([writeP, writeK]); continue;
       }
@@ -1296,9 +1448,10 @@ function recoverWalInLock(repo, mapId) {
       { // t5 전진(12차 #7 — §G ⓑ): basis·read-set 보존이면 ⑥부터 roll-forward(적용기 재실행은 결정론)
         const idx5 = decisionIndexFor(repo, mapId);
         const pol5 = policyStateFor(repo, mapId);
-        if (idx5.st === "error" || pol5.st !== "ok") { out.push({ decisionId: did, verdict: "conflict", reason: "t5: 상태 판독 실패" }); continue; }
-        const ctx5 = { idx: idx5, pol: pol5, git: gitInfo(repo), repoRoot: repo, fileHashOf: (ref) => fileSha(path.isAbsolute(ref) ? ref : path.join(repo, ref)) };
+        if (idx5.st === "error" || pol5.st !== "ok") { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "t5: 상태 판독 실패" }); continue; }
+        const ctx5 = { idx: idx5, pol: pol5, gitEx: gxR, git: gi, repoRoot: repo, fileHashOf: (ref) => fileSha(path.isAbsolute(ref) ? ref : path.join(repo, ref)), fileHash3Of: (ref) => evidenceSha3(path.isAbsolute(ref) ? ref : path.join(repo, ref)) };
         const cas5 = casCheck(repo, w.patch, rt.topo, ctx5, w.localOrigin);
+        if (cas5.disposition === "uncertain") { out.push({ decisionId: did, verdict: "conflict", kind: "transient", reason: "t5: " + cas5.reason + " — 다음에 다시" }); continue; } // [4-가-1] 못 읽음·조회 불가≠근거 파손(취소 권고로 가지 않음)
         if (cas5.disposition === "hard-reject") { out.push({ decisionId: did, verdict: "hard-reject", reason: "t5: " + cas5.reason }); continue; }
         if (cas5.disposition === "stale-expired") { out.push({ decisionId: did, verdict: "stale-expired", reason: "t5: read-set 파손 — abort 권고" }); continue; }
         if (cas5.disposition === "rebase") { out.push({ decisionId: did, verdict: "not-started", reason: "t5: 기반 전진 — WAL expected가 낡음: abort 후 새 prepare" }); continue; }
@@ -1326,7 +1479,7 @@ function recoverWalInLock(repo, mapId) {
     if (T !== w.expectedTopologyAfterHash) { out.push({ decisionId: did, verdict: "conflict", reason: "t14: 기반 이탈 — recoverCorruption 안내" }); continue; }
     { // t6 선행(14차 #1 — T=after 전체·D 유무 무관): 현재 유효 색인의 '이번 제외분'=baseline 필수
       const idx6 = decisionIndexFor(repo, mapId);
-      if (idx6.st === "error") { out.push({ decisionId: did, verdict: "conflict", reason: "t6: 색인 판독 실패" }); continue; }
+      if (idx6.st === "error") { out.push({ decisionId: did, verdict: "conflict", ...(idx6.transient ? { kind: "transient" } : {}), reason: "t6: 색인 판독 실패" }); continue; } // [4-가-1] 지금 못 읽음=일시
       const curDih = PM.decisionIndexHashOf((idx6.st === "ok" ? idx6.projections : []).filter((x) => x.decisionId !== did).map(PM.adpHashOf));
       if (curDih !== w.baselineDecisionIndexHash) { out.push({ decisionId: did, verdict: "conflict", reason: "t6: 색인 외부 개입(baseline 불일치 — 권위 오염 차단)" }); continue; }
     }
@@ -1341,34 +1494,38 @@ function recoverWalInLock(repo, mapId) {
   }
   return out;
 }
-function abortWal(repo, mapId, decisionId) {
+function abortWal(repo, mapId, decisionId) { return withNsPinned(repo, () => abortWalPinned(repo, mapId, decisionId)); } // [4-가-1] 저장소 키 고정
+function abortWalPinned(repo, mapId, decisionId) {
   const lk = MR.withMapLock(repo, () => abortWalInLock(repo, mapId, decisionId));
-  if (!lk.ok) return { ok: false, error: "정본 잠금 실패" };
+  if (!lk.ok) return { ok: false, transient: true, error: "정본 잠금 실패" }; // [4-가-1] 일시 표지(소비자는 보류 저장 없이 재시도)
   return lk.result;
 }
 function abortWalInLock(repo, mapId, decisionId) {
+  { const pv = nsPinCheck(repo); if (pv !== "ok") return { ok: false, transient: true, error: pv === "uncertain" ? "git 조회 불가(작업 기록 폴더 재확인) — 다음에 다시" : "작업 갈래가 바뀜(작업 기록 폴더 재확인) — 다음에 다시" }; } // [4-가-1] 잠금 안 재확인
   const d = ensureDirs(repo, mapId);
   const wf = path.join(d.wal, decisionId + ".json");
   const wr = readJson3(wf);
-  if (wr.st !== "ok") return { ok: false, error: "활성 WAL 없음/판독 불가(" + wr.st + ")" };
+  if (wr.st !== "ok") return { ok: false, ...(wr.st === "unreadable" ? { transient: true } : {}), error: "활성 WAL 없음/판독 불가(" + wr.st + ")" }; // [4-가-1] 지금 못 읽음=일시
   const w = wr.data;
   { const we = validateWalV2(w, decisionId + ".json"); if (we) return { ok: false, error: "WAL 위반(" + we + ") — abort 불가(복구·abort 동일 신뢰 경계: 16차 #3)" }; }
   const rt = MR.readTopoExFor(repo);
   const T = rt.st === "ok" ? PM.mapHashOf(rt.topo) : null;
-  if (T === null) return { ok: false, error: "topology 판독 불가 — abort 불가(fail-closed)" };
+  if (T === null) return { ok: false, ...(rt.st === "unreadable" ? { transient: true } : {}), error: "topology 판독 불가 — abort 불가(fail-closed)" };
   // 3분기 판독(15차 #3): invalid/unreadable=무조건 거부(ENOENT만 부재 인정)
   const D3 = fileSha3(path.join(repo, "project-map", "decisions", decisionId + ".json"));
   const Pf3 = w.policyArtifact ? fileSha3(path.join(repo, "project-map", "policies", w.policyArtifact.kind === "intent-policy" ? w.policyArtifact.policyId + ".json" : w.policyArtifact.revocationId + ".revoke.json")) : { st: "absent" };
   const M3 = fileSha3(path.join(repo, "project-map", "MAP.md"));
   const mk3 = readJson3(path.join(d.markers, decisionId + ".json"));
-  if (D3.st === "unreadable" || Pf3.st === "unreadable" || M3.st === "unreadable" || mk3.st === "unreadable" || mk3.st === "invalid") return { ok: false, error: "산출물 판독 불가/손상 — abort 거부(fail-closed·15차 #3)" };
+  if (D3.st === "unreadable" || Pf3.st === "unreadable" || M3.st === "unreadable" || mk3.st === "unreadable" || mk3.st === "invalid") return { ok: false, ...(mk3.st !== "invalid" ? { transient: true } : {}), error: "산출물 판독 불가/손상 — abort 거부(fail-closed·15차 #3)" };
   const Mab = M3.st === "ok" ? M3.hash : null;
   const preM = w.transactionKind === "policy" ? (Mab === w.mapMdHashInvariant) : (Mab === w.mapMdBeforeHash || Mab === null);
   const idxAb = decisionIndexFor(repo, mapId);
+  if (idxAb.st === "error" && idxAb.transient) return { ok: false, transient: true, error: "결정 색인 판독 일시 실패 — 다음에 다시" }; // [4-가-1]
   const dihAb = PM.decisionIndexHashOf((idxAb.st === "ok" ? idxAb.projections : []).filter((x) => x.decisionId !== decisionId).map(PM.adpHashOf));
   const pre = (w.transactionKind === "policy" ? (T === w.topologyHashInvariant) : (T === w.topologyBeforeHash)) && preM && idxAb.st !== "error" && dihAb === w.baselineDecisionIndexHash;
   if (!pre || D3.st !== "absent" || Pf3.st !== "absent" || mk3.st !== "absent") return { ok: false, error: "abort 불가 — pre-apply 상태가 아니거나 산출물 존재(§F 조건)" };
-  fs.renameSync(wf, path.join(d.walAborted, decisionId + ".json"));
+  try { fs.renameSync(wf, path.join(d.walAborted, decisionId + ".json")); }
+  catch (e) { return { ok: false, ...(e && e.code === "ENOENT" ? {} : { transient: true }), error: "WAL 보관 이동 실패(" + String(e && e.code || "error") + ")" }; } // [4-가-1] 예외 대신 결과(일시면 다음에 다시)
   return { ok: true };
 }
 
@@ -1437,7 +1594,11 @@ function pipelineGcInLock(repo, mapId) {
   const claimed = new Set();
   for (const f of listJson(d.pending)) { const r = readJson3(path.join(d.pending, f)); if (r.st === "ok" && r.data.lifecycle === "claimed" && r.data.claim) claimed.add(r.data.claim.decisionId); }
   let removed = 0;
-  const gi = gitInfo(repo);
+  const gxG = gitInfoEx(repo);
+  // [4-가-1] git 조회 불가면 이번 정리는 죽은 잠금 회수까지만 하고 아무것도 지우지 않는다(표식·완료 영수증·스냅샷·바인딩 — 다음 정리에).
+  // 저장소가 git 인지부터 모르는 동안 보존 규칙을 고르지 않는다(구현 검증 1회차: 개수 상한도 이 정리의 한 갈래라 함께 미룸).
+  if (gxG.st === "uncertain") return { ok: true, removed: 0, nsRecovered, deferred: "git-uncertain" };
+  const gi = gxG.st === "ok" ? gxG.info : null;
   // 보존 상한(19차 #2 — env>기본 클램프·별도 설정 계층 없음. 근거: C-5 '비-git은 개수 상한'·wal-complete 보존 상한 gc)
   const capRaw = Number(process.env.CODEX_BRIDGE_MAP_GC_KEEP || 200);
   const keepCap = Math.min(Math.max(Number.isFinite(capRaw) ? capRaw : 200, 20), 5000);
@@ -1622,22 +1783,42 @@ function proposeUnique(repo, mapId, semanticKey, buildPatch) {
       if (cur.data.lifecycle === "resolved" || cur.data.lifecycle === "resolved-noop") return { st: "resolved-exists", patchId: patch.patchId }; // 소비자가 evidence 실존으로 already-applied/진단 분기
       return { st: "proposed", patchId: patch.patchId, idempotent: true };
     }
-    const rec = { schema: "map-pending-v2", lifecycle: "proposed", patch, localOrigin: localOriginFor(repo), proposedAt: new Date().toISOString() };
+    const ox8 = localOriginForEx(repo); // [4-가-1] git 조회 불가면 틀린 기원을 기록하지 않음
+    if (ox8.st !== "ok") return { st: "error", reason: "git 조회 불가 — 작업 폴더 기원(다음에 다시)" };
+    const rec = { schema: "map-pending-v2", lifecycle: "proposed", patch, localOrigin: ox8.origin, proposedAt: new Date().toISOString() };
     if (!CL.atomicWrite(f, JSON.stringify(rec, null, 1))) return { st: "error", reason: "pending 기록 실패" };
     return { st: "proposed", patchId: patch.patchId, patch }; // 기록한 그 patch를 반환(구현 2차 #2 — 재생성 금지)
   });
   return w.ok ? w.result : { st: "error", reason: w.error };
 }
 
+// [4-가-1 ②] 저장소 키(작업 기록 폴더 이름) 계산이 git 조회 불가로 멈추면(GitUncertainError) 공개 함수는 예외 대신 그 함수의 정해진 실패 결과를 돌려준다 —
+// 호출자의 재시도 분기를 건너뛰지 않게(구현 검증 1회차). 결과 꼴은 각 함수가 잠금 실패·일시 실패에 쓰던 것(소비자는 지금의 잠금 실패와 같은 길).
+// 선점 뒤 예외로 남은 자기 프로그램·끝난 프로그램의 선점은 적용 함수의 기존 재선점 규칙(pre-WAL 회수 ⓒ)이 거둔다.
+const guardGitUncertain = (fn, onUnc) => function guardedGitUncertain(...args) {
+  try { return fn.apply(this, args); } catch (e) { if (e && e.code === "GIT_UNCERTAIN") return onUnc(String(e.message || "git 조회 불가")); throw e; }
+};
+// 근거 대조 전용 판독(꼴로 답함=absent · 지금 못 읽음=unreadable)을 제안을 다시 만드는 자리가 같은 경계로 쓰게(구현 검증 2회차)
+const evidenceHash3For = (repo, ref) => evidenceSha3(path.isAbsolute(ref) ? ref : path.join(repo, ref));
+const G_PROPOSE = guardGitUncertain(proposePatch, (m) => ({ ok: false, stage: "uncertain", reasonCode: "probe-uncertain", errors: [m] }));
+const G_CLASSIFY = guardGitUncertain(classifyPatch, (m) => ({ ok: false, reasonCode: "probe-uncertain", error: m }));
+const G_APPLY = guardGitUncertain(applyPatch, (m) => ({ ok: false, reasonCode: "probe-uncertain", error: m }));
+const G_RECOVER = guardGitUncertain(recoverWal, (m) => [{ decisionId: "-", verdict: "conflict", kind: "transient", reason: m }]);
+const G_ABORT = guardGitUncertain(abortWal, (m) => ({ ok: false, transient: true, error: m }));
+const G_GC = guardGitUncertain(pipelineGc, (m) => ({ ok: false, error: m }));
+const G_EXPIRE = guardGitUncertain(expirePendingPatch, (m) => ({ ok: false, reason: "lock", uncertain: true, error: m })); // 소비자 모두 'lock'=일시로 받음
+const G_UNIQUE = guardGitUncertain(proposeUnique, (m) => ({ st: "error", reason: m }));
+const G_RECLASS_MARK = guardGitUncertain(markLegacyReclassMark, () => ({ ok: false, reason: "lock" }));
 module.exports = {
   scanFactOf,
   sweepStaleTmp,
-  findPromotions, proposeUnique, expirePendingPatch, persistTerminalExpire, sweepReclassifyNonPolicyIntentChoice, markLegacyReclassMark,
+  findPromotions, proposeUnique: G_UNIQUE, expirePendingPatch: G_EXPIRE, persistTerminalExpire, sweepReclassifyNonPolicyIntentChoice, markLegacyReclassMark: G_RECLASS_MARK,
   guardExcludedFor,
-  canonicalIdentityFor, nsKeyFor, localOriginFor, patchBasisFor, pipeRootFor, dirsFor, ensureDirs, baselineUpdatesFor, captureDirRaw, decisionIndexFromCapture, policyStateFromCapture,
+  evidenceHash3For,
+  canonicalIdentityFor, nsKeyFor, localOriginFor, localOriginForEx, gitInfoEx, gitCommitExistsEx, GitUncertainError, __setGitSpawnForTest, patchBasisFor, pipeRootFor, dirsFor, ensureDirs, baselineUpdatesFor, captureDirRaw, decisionIndexFromCapture, policyStateFromCapture,
   activePipelineWalFor, decisionIndexFor, policyStateFor, authorityOf,
   buildReadSetFor, readSetIntact, casCheck, entityHashOf,
   policyAppliesToPatch,
-  proposePatch, classifyPatch, applyPatch, recoverWal, abortWal, recoverCorruption, pipelineGc, validateWalV2,
+  proposePatch: G_PROPOSE, classifyPatch: G_CLASSIFY, applyPatch: G_APPLY, recoverWal: G_RECOVER, abortWal: G_ABORT, recoverCorruption, pipelineGc: G_GC, validateWalV2,
   DEFAULT_CLASSIFICATION,
 };

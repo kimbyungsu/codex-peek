@@ -728,8 +728,12 @@ function main() {
     const ws2 = mkRepo("tmpsweep2"); setScoutOn(ws2); MB.grantConsent(ws2, "test");
     const t2 = initTopo(ws2);
     const stale2 = path.join(ws2, "project-map", "MAP.md.999998.tmp"); fs.writeFileSync(stale2, "x");
+    // [2단계 4-가-1 ④] 프로그램이 부르는 복구는 '복구 중인 수정 기록을 선점한 주인'의 임시 꼴만 — 활성 기록이 없으면 남긴다(주인 미확인).
+    // 사람 명령(scope-map recover → sweep:"broad")은 지금처럼 넓게 정리한다(정본 잠금 아래).
     const rec = MP.recoverWal(ws2, t2.mapId);
-    ok(Array.isArray(rec) && !fs.existsSync(stale2), "recoverWal 이 청소를 동반(정본 잠금 아래)");
+    ok(Array.isArray(rec) && fs.existsSync(stale2), "프로그램 복구는 주인 미확인 임시 파일을 남김(4-가-1 ④)");
+    const recB = MP.recoverWal(ws2, t2.mapId, { sweep: "broad" });
+    ok(Array.isArray(recB) && !fs.existsSync(stale2), "사람 명령 복구(sweep broad)는 청소를 동반(정본 잠금 아래)");
   }
 
   console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

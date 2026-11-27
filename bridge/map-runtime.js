@@ -337,9 +337,10 @@ function pipelineBarrier(repo) {
     const MP = require(path.join(__dirname, "map-pipeline.js"));
     const aw = MP.activePipelineWalFor(repo);
     if (aw.st === "active") return { blocked: true, reason: "pipeline-recovery-pending", items: aw.items.map((x) => x.decisionId) };
+    if (aw.st === "uncertain") return { blocked: true, reason: "pipeline-wal-uncertain" }; // [4-가-1] 수정 기록 서랍을 지금 못 읽음(일시 — 손상 아님)
     if (aw.st === "unreadable") return { blocked: true, reason: "pipeline-wal-unreadable" };
     return { blocked: false };
-  } catch { return { blocked: true, reason: "pipeline-barrier-error" }; } // resolve 통과 후 예외=전부 fail-closed(내부 의존성 누락 포함 — 14차 #5)
+  } catch (e) { return { blocked: true, reason: e && e.code === "GIT_UNCERTAIN" ? "git-uncertain" : "pipeline-barrier-error" }; } // resolve 통과 후 예외=전부 fail-closed(내부 의존성 누락 포함 — 14차 #5) · [4-가-1] git 조회 불가는 따로(다음 실행에 다시)
 }
 function writeCanonicalLocked(ctx, inLock) {
   const r = withCtxLocks(ctx, () => {
@@ -547,7 +548,7 @@ function runCli(repoArg, cmdArg, extraArgs, opts) {
       const r = MP.applyPatch(repo, mapId, pid, { preCutover: (extraArgs || []).includes("--pre-cutover") });
       console.log(JSON.stringify(r)); return r.ok ? 0 : 1;
     }
-    if (cmd === "recover") { const r = MP.recoverWal(repo, mapId); console.log(JSON.stringify(r, null, 1)); return r.every((x) => x.verdict === "recovered" || x.verdict === "not-started") ? 0 : 1; }
+    if (cmd === "recover") { const r = MP.recoverWal(repo, mapId, { sweep: "broad" }); /* [4-가-1 ④] 사람 명령=지금처럼 넓은 임시 파일 정리 */ console.log(JSON.stringify(r, null, 1)); return r.every((x) => x.verdict === "recovered" || x.verdict === "not-started") ? 0 : 1; }
     if (cmd === "abort") {
       const did = (extraArgs || []).find((x) => /^[0-9a-f-]{36}$/i.test(x));
       if (!did) { console.error("usage: abort <decisionId>"); return 2; }

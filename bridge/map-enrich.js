@@ -1559,6 +1559,7 @@ function p10Reason(result) {
   const r = String((result && result.reason) || "");
   if (!r && result && (result.outcome === "applied" || result.outcome === "settled")) return "none";
   if (r === "pipeline-wal") return "pipeline-blocked";
+  if (r === "git-uncertain" || r === "read-uncertain") return "map-unavailable"; // [4-가-1] git 조회가 잠깐 안 됨(지도 판독 막힘 분류)
   if (r === "map-lock" || r.startsWith("topology-")) return "map-unavailable";
   if (r === "queue-stale") return "queue-stale";
   if (r.includes("deferred-damaged") || r.startsWith("deferred-result")) return "deferred-damaged";
@@ -1695,6 +1696,7 @@ function rebaseLegacyPatch(repo, MP, PM, oldPatch, oldPid, markLegacy = true) {
     const topo = rt.topo;
     const idx = MP.decisionIndexFor(repo, topo.mapId);
     const pol = MP.policyStateFor(repo, topo.mapId);
+    if ((idx.st === "error" && idx.transient) || (pol.st !== "ok" && pol.transient)) return { ok: false, reason: "uncertain" }; // [4-가-1] 지금 못 읽음=다음에 다시
     if (idx.st === "error" || pol.st !== "ok") return { ok: false, reason: "ctx" };
     const { ah } = MP.authorityOf(PM.mapHashOf(topo), idx);
     const np = {
@@ -1706,11 +1708,14 @@ function rebaseLegacyPatch(repo, MP, PM, oldPatch, oldPid, markLegacy = true) {
       ...(oldPatch.targetId ? { targetId: oldPatch.targetId } : {}), ...(oldPatch.targetIds ? { targetIds: oldPatch.targetIds } : {}),
       ...(oldPatch.provider ? { provider: oldPatch.provider } : {}), ...(oldPatch.detectedBy ? { detectedBy: oldPatch.detectedBy } : {}),
     };
-    np.readSet = MP.buildReadSetFor(topo, np, { idx, pol, repoRoot: repo, fileHashOf: (ref) => { try { return sha1(fs.readFileSync(path.join(repo, ref), "utf8")); } catch { return null; } } });
+    const rs9 = MP.buildReadSetFor(topo, np, { idx, pol, repoRoot: repo, fileHashOf: (ref) => { try { return sha1(fs.readFileSync(path.join(repo, ref), "utf8")); } catch { return null; } },
+      ...(typeof MP.evidenceHash3For === "function" ? { fileHash3Of: (ref) => MP.evidenceHash3For(repo, ref) } : {}) });
+    if (rs9.uncertainRefs && rs9.uncertainRefs.length) return { ok: false, reason: "uncertain" }; // [4-가-1] 근거 지금 못 읽음=새 제안을 만들지 않고 다음에 다시(구현 검증 2회차 — 없음 지문으로 교체·만료하지 않게)
+    np.readSet = rs9;
     const pr = MP.proposePatch(repo, np);
-    if (!pr.ok) return { ok: false, reason: "propose" };
+    if (!pr.ok) return { ok: false, reason: pr.stage === "uncertain" ? "uncertain" : "propose" }; // [4-가-1] 조회 불가는 호출자가 낡음으로 닫지 않게 따로
     const cf = MP.classifyPatch(repo, topo.mapId, np.patchId);
-    if (!cf.ok || cf.classification !== "verifier-resolved") return { ok: false, reason: "classify" };
+    if (!cf.ok || cf.classification !== "verifier-resolved") return { ok: false, reason: cf.reasonCode === "probe-uncertain" ? "uncertain" : "classify" };
     // 표지+계보(원자·nsLock — pipeline 정본): 신본이 구 유물을 가리키게(rebasedFrom) — 스윕이 구를 재소비에서
     // 제외·만료 재시도하고, 신본은 미해소 잔류 시 다음 실행 재소비(내구 수렴 — 재재재검증 B2).
     if (markLegacy) {
@@ -1718,7 +1723,7 @@ function rebaseLegacyPatch(repo, MP, PM, oldPatch, oldPid, markLegacy = true) {
       if (!mk.ok) return { ok: false, reason: "mark-" + (mk.reason || "failed") };
     }
     return { ok: true, patch: np };
-  } catch { return { ok: false, reason: "exception" }; }
+  } catch (e) { return { ok: false, reason: (e && e.code === "GIT_UNCERTAIN") ? "uncertain" : "exception" }; } // [4-가-1] 패치 기준 조회 불가=uncertain(낡음으로 닫지 않게)
 }
 function transferDeferredRebase(repo, oldRec, patch, PM) {
   const now = new Date().toISOString(), opHash = PM.opHashOf(patch); let made = null;
@@ -1741,8 +1746,10 @@ function retryDeferredResolutions(repo, o, env, topo, triggerKind, linkGeneratio
   const { MP, PM } = env; const before = deferredSummary(repo, topo.mapId);
   if (before.st !== "ok") return { handled: 0, applied: 0, settled: 0, awaiting: null, error: "deferred-damaged" };
   let handled = 0, applied = 0, settled = 0;
+  let pendDir9;
+  try { pendDir9 = MP.dirsFor(repo, topo.mapId).pending; } catch (e) { if (e && e.code === "GIT_UNCERTAIN") return { handled, applied, settled, awaiting: before.awaiting, error: "git-uncertain" }; throw e; } // [4-가-1] 호출자가 시작 단계 'git 조회 불가' 멈춤으로(다음 실행에서 다시)
   for (let rec of before.records) {
-    const pf = path.join(MP.dirsFor(repo, topo.mapId).pending, rec.patchId + ".json");
+    const pf = path.join(pendDir9, rec.patchId + ".json");
     let pr = null; try { pr = JSON.parse(fs.readFileSync(pf, "utf8")); } catch { continue; }
     if (!pr || !pr.patch || PM.opHashOf(pr.patch) !== rec.opHash) { if (env.p10) env.p10.touch(rec.jobKey, rec.jobRunId); settleDeferred(repo, rec.patchId, "stale", "cas-stale"); continue; }
     if (["resolved", "resolved-noop", "expired"].includes(pr.lifecycle)) {
@@ -1762,7 +1769,7 @@ function retryDeferredResolutions(repo, o, env, topo, triggerKind, linkGeneratio
         const dch = PM.decisionContextHashOf(ah, pol.pfh);
         if (patch.baseDecisionContextHash !== dch) {
           const rb = rebaseLegacyPatch(repo, MP, PM, patch, rec.patchId, false);
-          if (!rb.ok) { settleDeferred(repo, rec.patchId, "stale", "cas-stale"); continue; }
+          if (!rb.ok) { if (rb.reason !== "uncertain") settleDeferred(repo, rec.patchId, "stale", "cas-stale"); continue; } // [4-가-1] 조회 불가=대기로 남겨 다음에 다시
           const tr = transferDeferredRebase(repo, rec, rb.patch, PM); if (!tr.ok) continue;
           MP.expirePendingPatch(repo, topo.mapId, rec.patchId, rec.opHash);
           rec = tr.record; patch = rb.patch;
@@ -1804,7 +1811,7 @@ function retryDeferredResolutions(repo, o, env, topo, triggerKind, linkGeneratio
     if (ap.reasonCode === "cas-stale") {
       const rb = rebaseLegacyPatch(repo, MP, PM, patch, patch.patchId, false);
       if (rb.ok) { const tr = transferDeferredRebase(repo, rec, rb.patch, PM); if (!tr.ok) settleDeferred(repo, patch.patchId, "stale", "cas-stale"); }
-      else settleDeferred(repo, patch.patchId, "stale", "cas-stale");
+      else if (rb.reason !== "uncertain") settleDeferred(repo, patch.patchId, "stale", "cas-stale"); // [4-가-1] 조회 불가=대기로 남겨 다음에 다시
     }
   }
   const after = deferredSummary(repo, topo.mapId);
@@ -1919,7 +1926,7 @@ function runEnrichLocked(repo, o, env) {
   const { MR, MP, PM, MB, MRt, queue, log, park } = env;
   // ③ pipelineBarrier·topology 재대조(잠금 안 캡처만 — 판정·해시는 밖)
   const bar = MR.pipelineBarrier(repo);
-  if (bar.blocked) return park(null, "pipeline-wal");
+  if (bar.blocked) return park(null, bar.reason === "git-uncertain" ? "git-uncertain" : bar.reason === "pipeline-wal-uncertain" ? "read-uncertain" : "pipeline-wal"); // [4-가-1] git 조회 불가는 수정 기록 막힘과 따로
   // [HARNESS-STRUCTURE-2026-09-11 §B2 (2)(3)] 실행 시작 통과(topology 캡처 '전' — 아래 캡처가 최신을 본다): 이전 실행의 교체 부분 상태 보상 재시도 →
   // 저장소에서 사라진·이름 바뀐 파일의 칸을 정규 패치로 내림 → 복귀. 실패는 기록만(실행을 막지 않음). git 기준(basis) 큐에서만.
   let factHead0 = null, factsOk0 = true; // 통과가 본 HEAD(끝점 결속)·전부 적용됐는가(false=완료 시 기준점 전진 금지 → 다음 실행이 다시 먹는다)
@@ -2636,6 +2643,7 @@ function applyItems(repo, o, env, st, attemptId) {
       if (!(ex.ok || ex.reason === "idempotent" || ex.reason === "expired" || (ex.reason === "conflict" && /부재/.test(ex.error || "")))) return park(null, "expire-" + ex.reason);
       if (sup.toRev > 2) return park((jj) => jj && { ...jj, phase: "parked", parkedReason: "rev-exhausted", finishedAt: nowIso() }, "rev-exhausted", { jobKey: j.jobKey }); // 상한 2(v10 ⑦ — cas-stale 반복)
       const convS = convertItem(repo, env, j, a, item, i, sup.toRev);
+      if (!convS.ok && convS.retry) { retries++; if (retries > 5) return park((jj) => jj && { ...jj, phase: "parked", parkedReason: "retry-exhausted", finishedAt: nowIso() }, "retry-exhausted", { jobKey: j.jobKey }); pauseSync(retryPauseMs(retries, o)); continue; } // [4-가-1] 기준 조회 불가=일시
       if (!convS.ok) { const drS = dropItemAtConvert(repo, env, attemptId, i, item, convS, { job: j, attempt: a }); if (drS) return drS; retries = 0; continue; } // 항목 단위 제외
       const itemFilesS = new Set([...(item.evidence || []).map((e) => e.file), ...((item.claims || []).map((c) => c.file))]);
       const extraS = [...new Set([...(a.cursor.evExtra || []), ...((convS.patch.evidence || []).map((e) => e.ref).filter((f) => !itemFilesS.has(f)))])];
@@ -2646,6 +2654,7 @@ function applyItems(repo, o, env, st, attemptId) {
       patch = a.cursor.currentPatch; // 저장본 재투입(2차 blocker① — 재변환하면 같은 patchId 다른 opHash 충돌)
     } else {
       const conv = convertItem(repo, env, j, a, item, i, a.cursor.rev);
+      if (!conv.ok && conv.retry) { retries++; if (retries > 5) return park((jj) => jj && { ...jj, phase: "parked", parkedReason: "retry-exhausted", finishedAt: nowIso() }, "retry-exhausted", { jobKey: j.jobKey }); pauseSync(retryPauseMs(retries, o)); continue; } // [4-가-1] 기준 조회 불가=일시
       if (!conv.ok) { const drN = dropItemAtConvert(repo, env, attemptId, i, item, conv, { job: j, attempt: a }); if (drN) return drN; retries = 0; continue; } // 항목 단위 제외
       const itemFiles = new Set([...(item.evidence || []).map((e) => e.file), ...((item.claims || []).map((c) => c.file))]);
       const extraNow = [...new Set([...(a.cursor.evExtra || []), ...((conv.patch.evidence || []).map((e) => e.ref).filter((f) => !itemFiles.has(f)))])];
@@ -2724,6 +2733,11 @@ function applyItems(repo, o, env, st, attemptId) {
 
 // 변환(순차 — 현재 상태 결속)+인용 실증을 '같은 판독'으로(2차 blocker② TOCTOU): 인용 파일을 한 번 읽어
 // quote 확인과 sha1을 같은 body에서 산출 — 확인과 결속 사이 편집 창 제거. evExtra(범위 밖 인용 확장) 합류.
+// [4-가-1] 패치 기준 계산이 git 조회 불가로 멈추면(GitUncertainError) 변환 실패(항목 제외)가 아니라 재시도로 — 항목을 잃지 않게(구현 검증 1회차)
+function toPatchV2Guarded(item, index, ctx) {
+  try { return toPatchV2(item, index, ctx); }
+  catch (e) { if (e && e.code === "GIT_UNCERTAIN") return { ok: false, retry: true, kind: "uncertain", errors: [String(e.message || "git 조회 불가")] }; throw e; }
+}
 function convertItem(repo, env, j, a, item, index, rev) {
   const { MP } = env;
   const MRr = require(path.join(__dirname, "map-runtime.js"));
@@ -2731,6 +2745,7 @@ function convertItem(repo, env, j, a, item, index, rev) {
   if (topoNow.st !== "ok") return { ok: false, kind: "state", errors: ["topology-" + topoNow.st] };
   const idxNow = MP.decisionIndexFor(repo, topoNow.topo.mapId);
   const polNow = MP.policyStateFor(repo, topoNow.topo.mapId);
+  if ((idxNow.st === "error" && idxNow.transient) || (polNow.st !== "ok" && polNow.transient)) return { ok: false, retry: true, kind: "uncertain", errors: ["state-read(지금 못 읽음)"] }; // [4-가-1] 항목 제외 아님 — 같은 rev 재시도
   if (idxNow.st === "error" || polNow.st !== "ok") return { ok: false, kind: "state", errors: ["state-read"] };
   const bodyCache = new Map(); // file → {sha, body}
   const readOnce = (ref) => {
@@ -2757,7 +2772,7 @@ function convertItem(repo, env, j, a, item, index, rev) {
     }
   }
   const itemEff = evExtra.length ? { ...item, evidence: [...(item.evidence || []), ...evExtra.filter((f) => !(item.evidence || []).some((e) => e.file === f)).map((f) => { const rec = readOnce(f); return { file: f, quote: rec && rec.body ? rec.body.slice(0, 80) : "" }; })] } : item;
-  return toPatchV2(itemEff, index, { repo, topo: topoNow.topo, idx: idxNow, pol: polNow, fileHashOf, jobKey: jobSeedOf(j.jobKey, j.startedAt), attemptId: a.attemptId, rev, provider: a.provider, items: a.results.items, baseRef: a.excerptBase !== undefined ? a.excerptBase : null, excerptCfg: a.excerptCfg }); // excerptCfg=발송 시점 발췌 범위(시도에 영속 · 옛 기록 부재=cfgOrLegacy 가 도입 전 상수로) // items=임시 id 매핑의 순수 입력(해상도 v3) · baseRef=발송 시점 기준 커밋(시도에 영속 — 재개·호출 중 커밋에도 같은 창) · 옛 기록(필드 부재)=첫머리 판독(그때 보낸 발췌와 같은 규칙)
+  return toPatchV2Guarded(itemEff, index, { repo, topo: topoNow.topo, idx: idxNow, pol: polNow, fileHashOf, jobKey: jobSeedOf(j.jobKey, j.startedAt), attemptId: a.attemptId, rev, provider: a.provider, items: a.results.items, baseRef: a.excerptBase !== undefined ? a.excerptBase : null, excerptCfg: a.excerptCfg }); // excerptCfg=발송 시점 발췌 범위(시도에 영속 · 옛 기록 부재=cfgOrLegacy 가 도입 전 상수로) // items=임시 id 매핑의 순수 입력(해상도 v3) · baseRef=발송 시점 기준 커밋(시도에 영속 — 재개·호출 중 커밋에도 같은 창) · 옛 기록(필드 부재)=첫머리 판독(그때 보낸 발췌와 같은 규칙)
 }
 // 변환 단계 결함도 항목 단위(구현 검증 1판 blocker — 결정 D-2026-09-18-enrich-item-gate): payload 안쪽 형태 오류·변환 시점
 // 재실증 실패는 그 항목만 사유와 함께 제외하고 cursor 를 다음 항목으로 넘긴다(종전엔 failAttempt 로 뒤 정상 항목까지 버렸다).
@@ -2953,6 +2968,7 @@ function applyOnePatch(repo, o, env, ctx) {
   const { job, patch, item, attemptId } = ctx;
   const PMx = require(path.join(__dirname, "project-map.js"));
   const pr = MP.proposePatch(repo, patch);
+  if (!pr.ok && pr.stage === "uncertain") return { retry: true }; // [4-가-1] git 조회 불가=일시(보류 아님 · 상한은 호출자)
   if (!pr.ok && pr.stage !== "conflict") return { parkReason: "propose-" + (pr.stage || "failed") };
   if (!pr.ok && pr.stage === "conflict") return { parkReason: "ledger-conflict" }; // 같은 ID 다른 내용=다른 주체(표면화)
   // 별도 확인 대기 장부가 먼저 결론을 적용한 뒤 원 작업이 복구돼도 같은 패치를 다시 판단하지 않는다.
@@ -2963,7 +2979,9 @@ function applyOnePatch(repo, o, env, ctx) {
     settleDeferred(repo, patch.patchId, pending9.expireCode === "cas-stale" ? "stale" : "settled", pending9.expireCode === "cas-stale" ? "cas-stale" : "settled", pending9.expireCode === "cas-stale" ? undefined : "rejected");
     return pending9.expireCode === "cas-stale" ? { revUp: true } : { done: true, applied: false, rejected: true };
   }
-  const cl = pending9 && pending9.lifecycle === "classified"
+  // [4-가-1] '선점됨'으로 남은 항목(앞 시도의 선점을 못 풂 · 끊긴 실행)은 다시 분류하지 않는다 — 분류 함수는 선점된 항목을 거부해 적용에 닿지 못했다(구현 검증 5회차).
+  // 저장된 분류로 적용 함수에 보내 기존 선점 판정(활성 기록 · 완료 영수증 보충 · 혼합 충돌 · 자기·끝난 프로그램 재선점 · 살아 있는 남=claim-busy)이 잇는다(4-가-2 ③ 의 작업 커서 갈래 중 기존 재선점으로 되는 부분).
+  const cl = pending9 && (pending9.lifecycle === "classified" || (pending9.lifecycle === "claimed" && typeof pending9.classification === "string"))
     ? { ok: true, classification: pending9.classification }
     : MP.classifyPatch(repo, job.mapId, patch.patchId);
   if (!cl.ok) return { retry: true }; // 판독·잠금성 실패=일시(상한은 호출자)
@@ -3041,7 +3059,7 @@ function applyOnePatch(repo, o, env, ctx) {
     if (outside.length) return { evExpand: outside };
   }
   if (rc === "wal-active") return { retry: true, recoverFirst: true }; // P2 복구 표면 선행(blocker②)
-  if (["lock", "write-failed", "claim-busy"].includes(rc)) return { retry: true }; // 일시=같은 rev 재시도(상한은 호출자)
+  if (["lock", "write-failed", "claim-busy", "probe-uncertain"].includes(rc)) return { retry: true }; // 일시=같은 rev 재시도(상한은 호출자) · [4-가-1] 조회 불가도 일시
   if (rc === "cas-stale") return { revUp: true };
   if (rc === "already-applied") { settleDeferred(repo, patch.patchId, "settled", "settled", "applied"); return { done: true, applied: true }; }
   if (rc === "hard-reject") return { parkReason: "hard-reject" };
