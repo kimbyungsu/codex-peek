@@ -1040,6 +1040,54 @@ function finishDeferredCall(repo, patchId, token, outcome, resolution) {
   });
   return w.ok ? { ok: true, record: out } : { ok: false, reason: w.reason };
 }
+// [재변환 상한 제외 · 검증 3회차] 한 항목(같은 작업·실행 세대·시도·항목 자리)의 열린 확인 대기 행을 모두 낡음으로 — 확인이 필요한 항목은 재변환 세대마다
+// 패치 번호가 달라 행이 여럿 생긴다(마지막 세대 하나만 정리하면 앞 세대 행이 확인 대기로 남음). 반환=updateDeferred 결과(쓰기 실패=ok:false).
+const DEFERRED_OPEN = ["waiting", "calling", "answered", "uncertain"];
+const sameItemRow = (r, jobKey, jobRunId, attemptId, itemIndex) => r.jobKey === jobKey && r.jobRunId === jobRunId && r.attemptId === attemptId && r.itemIndex === itemIndex;
+// [구현 검증 4회차] 한 항목 자리(같은 작업·실행 세대·시도·항목)의 확인 대기 행 전부(닫힌 행 포함) — 재기반으로 번호가 바뀐 제안도 같은 자리를 이어받는다(transferDeferredRebase). 장부 판독 실패=null
+function itemDeferredRows(repo, jobKey, jobRunId, attemptId, itemIndex) {
+  const r = readDeferred(repo); if (r.st !== "ok") return null;
+  return r.data.records.filter((x) => sameItemRow(x, jobKey, jobRunId, attemptId, itemIndex));
+}
+// [구현 검증 6회차 · 뿌리 막기] 작업 진행 자리가 '재변환 대기(super)'로 쥐고 있는 항목 자리 — 보류된 작업도 포함(다시 시도로 그 자리에서 이어짐). 없으면 null.
+// 이 자리의 확인 대기 행은 시작 단계(retryDeferredResolutions)가 건드리지 않는다: 그 항목은 진행 자리가 곧 옛 제안을 만료하고 다시 만들거나(낮은 세대) 뺀다(상한).
+// 시작 단계가 먼저 새 번호로 다시 만들면(재기반) 진행 자리가 모르는 제안이 생겨, 따로 적용되거나 열린 채 남는다(4~6회차 지적 전부의 출발점).
+function superPendingSlot(repo) {
+  const jr = readEnrichJob(repo);
+  if (jr.st !== "ok" && jr.st !== "absent") return { unreadable: true }; // [7회차] 작업 기록을 지금 못 읽으면 '표식 없음'으로 읽지 않는다 — 호출자가 이번 실행의 확인 대기 처리를 하지 않음
+  if (jr.st !== "ok" || !jr.job || !["open", "parked"].includes(jr.job.phase)) return null;
+  const a = Array.isArray(jr.job.attempts) && jr.job.attempts.length ? jr.job.attempts[jr.job.attempts.length - 1] : null;
+  if (!a || a.phase !== "applying" || !a.cursor || !a.cursor.super) return null;
+  return { jobKey: jr.job.jobKey, jobRunId: jobRunIdOf(jr.job), attemptId: a.attemptId, itemIndex: a.cursor.nextIndex };
+}
+// [구현 검증 7회차] 같은 항목 자리의 다른 번호 제안이 '선점됨'일 때 — 적용을 마친 뒤(지도·결정·완료 영수증까지 기록) 제안 종결만 못 쓰고 끊긴 선점인지 가린다.
+// 그 판정은 적용 함수의 선점 단계가 이미 한다(완료 영수증·결정 파일·표식 대조 → 제안을 적용 완료로 종결 보충 → already-applied — map-pipeline applyPatch 선점 단계 ⓑ).
+// 확인이 필요한 제안(verifier-resolved)에 판정 답 없이 묻는다: 적용 전 선점이면 적용 함수는 아무것도 바꾸지 않고 거절한다(not-classified · 살아 있는 선점=claim-busy · 지금 못 읽음=probe-uncertain).
+// 그 밖의 분류(자동 적용)는 묻지 않는다 — 답 없이도 적용이 실제로 진행될 수 있다. 4-가-2 ③ 의 선점 거두기 함수가 생기면 이 자리는 그 함수로 바꾼다.
+// 반환(8회차 — 세 갈래): "applied"=적용을 마친 선점(종결 보충됨) · "no"=적용 전 선점이거나 묻지 않는 꼴 · "uncertain"=지금은 모름(완료 영수증·제안 파일을 못 읽음 · 종결 보충 쓰기 실패 · 잠금 · 진행 중 기록).
+// 모름을 '적용 안 됨'으로 읽지 않는다(4-가-1 원칙) — 호출자는 그 항목을 끝내지 않고 이번 실행만 멈춘다(다음 실행에서 다시).
+function claimedPatchApplied(repo, MP, mapId, patchId) {
+  let pr;
+  try { pr = JSON.parse(fs.readFileSync(path.join(MP.dirsFor(repo, mapId).pending, patchId + ".json"), "utf8")); }
+  catch (e) { return (e instanceof SyntaxError) || (e && e.code === "ENOENT") ? "no" : "uncertain"; } // 내용이 깨졌거나 없음=묻지 않음 · 그 밖(지금 못 읽음 · git 조회 불가)=모름
+  if (!pr || pr.lifecycle !== "claimed" || pr.classification !== "verifier-resolved") return "no";
+  let ap;
+  try { ap = MP.applyPatch(repo, mapId, patchId, { preCutover: true }); } catch { return "uncertain"; }
+  if (ap && ap.reasonCode === "already-applied") return "applied";
+  if (ap && ["probe-uncertain", "write-failed", "lock", "wal-active"].includes(ap.reasonCode)) return "uncertain";
+  return "no";
+}
+function settleItemDeferred(repo, jobKey, jobRunId, attemptId, itemIndex) {
+  const now = new Date().toISOString();
+  return updateDeferred(repo, (d) => {
+    let ch = false;
+    const records = d.records.map((r) => {
+      if (sameItemRow(r, jobKey, jobRunId, attemptId, itemIndex) && DEFERRED_OPEN.includes(r.phase)) { ch = true; return { ...r, phase: "stale", reason: "cas-stale", callToken: undefined, callTrigger: undefined, resolution: undefined, updatedAt: now }; }
+      return r;
+    });
+    return ch ? { ...d, records } : null;
+  });
+}
 function settleDeferred(repo, patchId, phase, reason, terminalOutcome) {
   const now = new Date().toISOString();
   return updateDeferred(repo, (d) => d.records.some((r) => r.patchId === patchId) ? ({ ...d, records: d.records.map((r) => r.patchId === patchId
@@ -1054,6 +1102,13 @@ function deferredSummary(repo, mapId) {
   const terminalRecords = selected.filter((x) => ["applied", "rejected"].includes(x.terminalOutcome));
   const unattributedRecords = selected.filter((x) => !x.jobRunId);
   return { st: "ok", awaiting: records.length, records, terminalRecords, unattributed: unattributedRecords.length, unattributedRecords };
+}
+// [재변환 상한 제외 · 검증 1회차 주의] 받은 목록(results.items) 안에서 적용 단계에 빠진 항목 수 — 관문에서 빠진 항목(받은 목록 밖)과 나눈다:
+// 적용 단계 제외는 원래 응답 색인 sourceIdx[i] 로 기록되므로 sourceIdx 에 든 색인만 센다(옛 기록에 sourceIdx 가 없으면 변환 단계 제외만).
+function inResultDropCount(a) {
+  const drops = a && Array.isArray(a.droppedItems) ? a.droppedItems : [];
+  if (a && Array.isArray(a.sourceIdx)) { const src = new Set(a.sourceIdx); return drops.filter((d) => d && src.has(d.index)).length; }
+  return drops.filter((d) => d && d.stage === "convert").length;
 }
 function enrichOutcomeSummary(job, deferred) {
   if (!job) return { applied: 0, rejected: 0, awaiting: deferred && deferred.st === "ok" ? deferred.awaiting || 0 : null, investigation: 0, otherAwaiting: 0, unattributed: deferred && deferred.st === "ok" ? deferred.unattributed || 0 : null };
@@ -1074,7 +1129,7 @@ function enrichOutcomeSummary(job, deferred) {
   const itemCount = last && last.results && Array.isArray(last.results.items) ? last.results.items.length : 0;
   const dropped = last && Array.isArray(last.droppedItems) ? last.droppedItems.length : 0; // 1단계 관문에서 항목 단위로 제외된 수(화면 표기)
   return { applied: appliedIds.size, rejected: rejectedIds.size, dropped, awaiting, otherAwaiting, unattributed: deferred && deferred.st === "ok" ? deferred.unattributed || 0 : null,
-    investigation: awaiting === null ? null : Math.max(0, itemCount - appliedIds.size - rejectedIds.size - awaiting) };
+    investigation: awaiting === null ? null : Math.max(0, itemCount - appliedIds.size - rejectedIds.size - awaiting - inResultDropCount(last)) }; // 적용 단계에 빠진 항목은 조사 대기 아님
 }
 
 // ── 결정론 patchId(설계 3·6차 — RFC 4122 name-based·rev 세대 포함·재계산 동일·rebase 불변) ──
@@ -1614,7 +1669,7 @@ function p10JobSnapshot(repo, ref, result) {
     everApplied = applied.size > 0 || !!(prior && prior.everApplied === true);
     const last = [...(current.attempts || [])].reverse().find((a) => a.results && Array.isArray(a.results.items));
     if (result && result.jobKey === ref.jobKey && Number.isSafeInteger(result.investigationPending) && result.investigationPending >= 0) unresolvedBaseItems = result.investigationPending;
-    else unresolvedBaseItems = last ? Math.max(0, last.results.items.length - applied.size - rejected.size) : 0;
+    else unresolvedBaseItems = last ? Math.max(0, last.results.items.length - applied.size - rejected.size - inResultDropCount(last)) : 0;
   } else if (prior && (prior.baselineState === "current-job" || prior.baselineState === "prior-terminal")) {
     baselineState = "prior-terminal"; everApplied = prior.everApplied; unresolvedBaseItems = prior.unresolvedBaseItems;
   }
@@ -1748,7 +1803,10 @@ function retryDeferredResolutions(repo, o, env, topo, triggerKind, linkGeneratio
   let handled = 0, applied = 0, settled = 0;
   let pendDir9;
   try { pendDir9 = MP.dirsFor(repo, topo.mapId).pending; } catch (e) { if (e && e.code === "GIT_UNCERTAIN") return { handled, applied, settled, awaiting: before.awaiting, error: "git-uncertain" }; throw e; } // [4-가-1] 호출자가 시작 단계 'git 조회 불가' 멈춤으로(다음 실행에서 다시)
+  const own9 = superPendingSlot(repo); // 작업 진행 자리가 재변환 대기로 쥔 항목 자리 — 그 행은 진행 자리 몫(여기서 재기반·판정 요청·적용·닫기 없음)
+  if (own9 && own9.unreadable) return { handled: 0, applied: 0, settled: 0, awaiting: before.awaiting, error: "job-damaged" }; // 작업 기록을 못 읽는 실행은 어차피 바로 뒤 관문에서 같은 사유로 끝난다(2040 근처) — 그 전에 어느 행이 진행 자리 몫인지 모른 채 건드리지 않음
   for (let rec of before.records) {
+    if (own9 && sameItemRow(rec, own9.jobKey, own9.jobRunId, own9.attemptId, own9.itemIndex)) continue;
     const pf = path.join(pendDir9, rec.patchId + ".json");
     let pr = null; try { pr = JSON.parse(fs.readFileSync(pf, "utf8")); } catch { continue; }
     if (!pr || !pr.patch || PM.opHashOf(pr.patch) !== rec.opHash) { if (env.p10) env.p10.touch(rec.jobKey, rec.jobRunId); settleDeferred(repo, rec.patchId, "stale", "cas-stale"); continue; }
@@ -2593,8 +2651,12 @@ function applyItems(repo, o, env, st, attemptId) {
     const items = a.results.items;
     if (a.cursor.nextIndex >= items.length) { // 전 item 종결 → attempt done·job done(+수렴용 sourceFp)
       // 변환 단계에서 '전부' 제외됐고 적용 0이면 답 전체가 쓸모없던 것 — 종전처럼 시도 실패로 기록(자동 재시도 대상 유지).
-      const dropsC = (a.droppedItems || []).filter((d) => d && d.stage === "convert");
-      if (items.length > 0 && dropsC.length === items.length && a.cursor.appliedPatchIds.length === 0) {
+      // [재변환 상한 제외] 상한 제외(rev-exhausted — 근거 파일이 작업 중 계속 바뀜)는 답의 결함이 아니므로 '전부 제외=답 실패' 판정에서 뺀다
+      // — 그 항목이 처음부터 없던 것처럼: 분자·분모 모두에서 빼서, 남은 항목이 전부 변환 결함으로 빠지고 적용 0이면 종전처럼 답 실패 · 남은 항목이 없으면 작업 끝남
+      const isRevD = (d) => d && d.stage === "convert" && /^rev-exhausted: /.test(String(d.reason || ""));
+      const revN = (a.droppedItems || []).filter(isRevD).length;
+      const dropsC = (a.droppedItems || []).filter((d) => d && d.stage === "convert" && !isRevD(d));
+      if (items.length - revN > 0 && dropsC.length === items.length - revN && a.cursor.appliedPatchIds.length === 0) {
         const lastD = dropsC[dropsC.length - 1]; const evD = /^evidence-/.test(String(lastD.reason || ""));
         return failAttempt(repo, env, attemptId, { kind: evD ? "evidence" : "schema", ...(evD ? { code: String(lastD.reason).split(":")[0] } : {}), errors: [String(lastD.reason || "")] }, a.provider);
       }
@@ -2608,7 +2670,7 @@ function applyItems(repo, o, env, st, attemptId) {
       const runId9 = jobRunIdOf(j);
       const awaitingVerification = ds9.st === "ok" ? ds9.records.filter((x) => x.jobKey === j.jobKey && runId9 && x.jobRunId === runId9).length : null;
       const rejected = (a.resolutions || []).filter((x) => x.verdict === "reject").length;
-      const investigationPending = awaitingVerification === null ? null : Math.max(0, skipped - awaitingVerification - rejected);
+      const investigationPending = awaitingVerification === null ? null : Math.max(0, skipped - awaitingVerification - rejected - inResultDropCount(a)); // 적용 단계에 빠진 항목은 조사 대기 아님
       // 묶음 2(설계 §3-4): 끝까지 성공한 시도의 보낸 목록을 '보냄'으로 확정 — 완료 기록 '직전'(실패 시도는 여기 닿지 않음 · 반복 안전 · 실패해도 완료는 진행: 보낸 파일이 미처리에 남아 한 번 더 보내질 뿐)
       try { commitCarry(repo, j.mapId, a.excerptSent, log); } catch { /* 비용 쪽 — 완료 진행 */ }
       const wD = fencedUpdateEnrichJob(repo, env.fence, (jj) => jj && { ...jj, phase: "done", finishedAt: nowIso(), ...(srcFp ? { sourceFp: srcFp } : {}), attempts: jj.attempts.map((x) => x.attemptId === attemptId ? { ...x, phase: "done", finishedAt: nowIso(), cursor: { nextIndex: x.cursor.nextIndex, rev: 0, appliedPatchIds: x.cursor.appliedPatchIds } } : x) });
@@ -2633,15 +2695,58 @@ function applyItems(repo, o, env, st, attemptId) {
       // super 전이 재개(ⓑ~ⓒ): expire 확인(멱등) → 재변환(rev=toRev)+rev 전진+super 소거를 한 원자 기록(ⓒ)
       const sup = a.cursor.super;
       const ex = MP.expirePendingPatch(repo, j.mapId, sup.fromPatchId, sup.fromOpHash);
-      if (ex.reason === "busy") return park(null, "expire-busy");
+      // [8회차] 옛 번호가 선점됨(busy): 적용을 마친 뒤 제안 종결만 못 쓰고 끊긴 선점이면 적용 완료로 본다(다른 번호와 같은 판정 — claimedPatchApplied). 모름=이번 실행만 멈춤 · 적용 전 선점=종전대로(expire-busy · 남은 선점 거두기는 4-가-2 ③)
+      const selfProbe = ex.reason === "busy" ? claimedPatchApplied(repo, MP, j.mapId, sup.fromPatchId) : "no";
+      if (ex.reason === "busy" && selfProbe === "uncertain") return park(null, "read-uncertain");
+      if (ex.reason === "busy" && selfProbe !== "applied") return park(null, "expire-busy");
       if (ex.reason === "lock") { retries++; if (retries > 5) return park((jj) => jj && { ...jj, phase: "parked", parkedReason: "retry-exhausted", finishedAt: nowIso() }, "retry-exhausted", { jobKey: j.jobKey }); pauseSync(retryPauseMs(retries, o)); continue; }
-      if (ex.reason === "already-applied") { // 그새 적용 완료 — ⓑ 보충(적용 도장 포함)+super 소거
-        const wS = fencedUpdateEnrichJob(repo, env.fence, (jj) => jj && { ...jj, attempts: jj.attempts.map((x) => x.attemptId === attemptId ? { ...x, cursor: { nextIndex: x.cursor.nextIndex + 1, rev: 0, appliedPatchIds: [...x.cursor.appliedPatchIds, sup.fromPatchId], ...(x.cursor.evExtra ? {} : {}) } } : x) });
+      const selfApplied = ex.reason === "already-applied" || selfProbe === "applied"; // 그새 옛 번호가 적용 완료 — 아래에서 다른 번호까지 맞춘 뒤 적용 보충(ⓑ)+super 소거(7회차: 여기서 바로 넘어가면 같은 자리의 다른 번호 행이 열린 채 남음)
+      if (!selfApplied && !(ex.ok || ex.reason === "idempotent" || ex.reason === "expired" || (ex.reason === "conflict" && /부재/.test(ex.error || "")))) return park(null, "expire-" + ex.reason);
+      // [구현 검증 4회차] 작업 진행 자리는 옛 제안 번호(fromPatchId) 하나만 안다. 재변환 대기를 적은 직후 강제 종료되면 다음 실행 시작 단계(retryDeferredResolutions)가
+      // 같은 항목을 새 번호로 다시 만들고(재기반 · 확인 대기 행이 새 번호로 옮겨 감) 사람의 '확인 대기 다시 시도'가 그것을 적용할 수도 있다 — 그 제안은 진행 자리가 모른다.
+      // 그래서 재변환(어느 세대든)·상한 제외 전에 같은 항목 자리의 다른 번호 제안을 맞춘다: 이미 적용됐으면 적용으로 채우고 다음 항목(다시 만들지도 빼지도 않음) ·
+      // 아직 적용되지 않았으면 ① 그 확인 대기 행을 먼저 낡음으로 닫고 ② 그 제안을 만료한다(따로 노는 제안·확인 대기를 남기지 않음).
+      // [구현 검증 5회차] 순서=행 먼저: 행이 닫히면 그 제안은 어느 길로도 다시 적용되지 않는다(확인 대기 처리는 열린 행만 봄). 만료 먼저면 행 쓰기가 실패했을 때 다음 실행 시작 단계가
+      // '대체됨' 만료를 '기각'으로 닫는다. 대상=열린 행 + 이미 낡음으로 닫힌 행(연달아 재기반된 가운데 번호는 행만 닫히고 제안이 열린 채 남을 수 있음 · 이미 만료면 반복 안전).
+      // 다른 번호 제안의 만료가 안 되는 경우(끝난 프로그램의 선점이 남음·읽기 실패 등)는 이 항목 진행을 막지 않는다 — 행이 닫혀 있어 지도에는 영향이 없고, 남은 선점 거두기는 4-가-2 ③ 몫.
+      const sibRows = itemDeferredRows(repo, j.jobKey, jobRunIdOf(j), attemptId, i);
+      if (sibRows === null) return park(null, "job-write:deferred-damaged");
+      const sibs = sibRows.filter((r) => r.patchId !== sup.fromPatchId);
+      let sibApplied = sibs.find((r) => r.terminalOutcome === "applied") || null, sibLock = false;
+      for (const r of sibs.filter((x) => !x.terminalOutcome)) { // 적용으로 닫힌 번호가 따로 있어도 나머지 번호는 닫고 만료를 요청(6회차 — 가운데 번호가 열린 채 남지 않게)
+        if (DEFERRED_OPEN.includes(r.phase)) {
+          const ssS = settleDeferred(repo, r.patchId, "stale", "cas-stale");
+          if (!ssS.ok) return park(null, "job-write:deferred-" + (ssS.reason || "failed")); // 아무것도 바꾸기 전 — 작업은 열린 채, 다음 실행이 이 자리에서 다시
+        }
+        let exS = MP.expirePendingPatch(repo, j.mapId, r.patchId, r.opHash);
+        for (let t9 = 1; t9 <= 2 && !exS.ok && exS.reason === "conflict" && !/부재/.test(exS.error || ""); t9++) { pauseSync(retryPauseMs(t9, o)); exS = MP.expirePendingPatch(repo, j.mapId, r.patchId, r.opHash); } // 일시 판독·쓰기 실패는 두 번 더 — 그래도 안 되면 막지 않음(행은 이미 닫힘)
+        if (exS.reason === "lock") { sibLock = true; break; }
+        // [구현 검증 7회차] 선점됨(busy)=적용 전에 끊긴 선점일 수도, 지도·완료 영수증까지 쓴 뒤 제안 종결만 못 쓴 선점일 수도 있다 — 적용 함수의 기존 판정(완료 영수증 확인 → 종결 보충)에 한 번 묻는다
+        if (exS.reason === "busy") { const paS = claimedPatchApplied(repo, MP, j.mapId, r.patchId); if (paS === "uncertain") return park(null, "read-uncertain"); if (paS === "applied") exS = { ok: false, reason: "already-applied" }; }
+        // [8회차] 다시 해 봐도 그 제안을 지금 못 읽거나 못 씀 — 적용됐는지 모르는 채로 그 항목을 끝내지 않는다(이번 실행만 멈춤 · 작업 열린 채 · 다음 실행에서 다시). 영구 불일치(번호 지문 다름 · 모르는 상태)는 종전대로 막지 않음
+        if (!exS.ok && exS.reason === "conflict" && /판독 실패\(unreadable\)|쓰기 실패/.test(exS.error || "")) return park(null, "read-uncertain");
+        if (exS.reason === "already-applied" && !sibApplied) sibApplied = r;
+      }
+      if (sibLock) { retries++; if (retries > 5) return park((jj) => jj && { ...jj, phase: "parked", parkedReason: "retry-exhausted", finishedAt: nowIso() }, "retry-exhausted", { jobKey: j.jobKey }); pauseSync(retryPauseMs(retries, o)); continue; }
+      if (selfApplied || sibApplied) { // 그 항목은 이미 적용됨(옛 번호 또는 다른 번호) — 적용 보충 + super 소거. 넘어가기 전에 그 자리의 행을 모두 닫는다: 적용된 번호의 행=적용 · 나머지 열린 행=낡음(끝난 항목에 확인 대기가 남지 않게)
+        const pidS = selfApplied ? sup.fromPatchId : sibApplied.patchId;
+        const sa = settleDeferred(repo, pidS, "settled", "settled", "applied"); // 그 번호의 행이 없으면 무동작
+        if (!sa.ok) return park(null, "job-write:deferred-" + (sa.reason || "failed"));
+        const sr = settleItemDeferred(repo, j.jobKey, jobRunIdOf(j), attemptId, i);
+        if (!sr.ok) return park(null, "job-write:deferred-" + (sr.reason || "failed"));
+        const wS = fencedUpdateEnrichJob(repo, env.fence, (jj) => jj && { ...jj, attempts: jj.attempts.map((x) => x.attemptId === attemptId ? { ...x, cursor: { nextIndex: x.cursor.nextIndex + 1, rev: 0, appliedPatchIds: x.cursor.appliedPatchIds.includes(pidS) ? x.cursor.appliedPatchIds : [...x.cursor.appliedPatchIds, pidS] } } : x) });
         if (!wS.ok) return park(null, "cursor-write:" + wS.reason);
         retries = 0; continue;
       }
-      if (!(ex.ok || ex.reason === "idempotent" || ex.reason === "expired" || (ex.reason === "conflict" && /부재/.test(ex.error || "")))) return park(null, "expire-" + ex.reason);
-      if (sup.toRev > 2) return park((jj) => jj && { ...jj, phase: "parked", parkedReason: "rev-exhausted", finishedAt: nowIso() }, "rev-exhausted", { jobKey: j.jobKey }); // 상한 2(v10 ⑦ — cas-stale 반복)
+      if (sup.toRev > 2) { // 상한 2(v10 ⑦ — cas-stale 반복) · [사용자 결정 2026-11-27] 작업 전체 보류 대신 이 항목만 제외하고 이어 감(옛 판의 rev-exhausted 보류도 '다시 시도'로 여기서 이어짐)
+        // [검증 2·3회차] 이 항목의 모든 세대 확인 대기 행을 지금 낡음으로(다음 실행까지 '확인 대기'로 남지 않게 · 행이 없으면 무동작) — 정리를 못 쓰면 항목을 빼지 않고
+        // 이번 실행만 멈춤 없이 끝낸다(작업은 열린 채 — 다음 실행이 이 자리에서 다시: 정리 → 제외)
+        const sdV = settleItemDeferred(repo, j.jobKey, jobRunIdOf(j), attemptId, i);
+        if (!sdV.ok) return park(null, "job-write:deferred-" + (sdV.reason || "failed"));
+        const drV = dropItemAtConvert(repo, env, attemptId, i, item, { ok: false, kind: "stale", errors: ["같은 항목이 세 번 연달아 낡음(근거 파일이 계속 바뀜) — 이번 보강에서 뺌"] }, { job: j, attempt: a, stage: "rev" });
+        if (drV) return drV;
+        retries = 0; continue;
+      }
       const convS = convertItem(repo, env, j, a, item, i, sup.toRev);
       if (!convS.ok && convS.retry) { retries++; if (retries > 5) return park((jj) => jj && { ...jj, phase: "parked", parkedReason: "retry-exhausted", finishedAt: nowIso() }, "retry-exhausted", { jobKey: j.jobKey }); pauseSync(retryPauseMs(retries, o)); continue; } // [4-가-1] 기준 조회 불가=일시
       if (!convS.ok) { const drS = dropItemAtConvert(repo, env, attemptId, i, item, convS, { job: j, attempt: a }); if (drS) return drS; retries = 0; continue; } // 항목 단위 제외
@@ -2782,7 +2887,9 @@ function dropItemAtConvert(repo, env, attemptId, i, item, conv, ctx) {
   // [묶음 3-가] ctx.stage==="cap": 적용 직전 교체에서 내보낼 후보가 없어(응답 검사 판독 이후 변화) 이 새 칸 항목만 상한 단계로 제외한다 —
   // 답의 결함이 아니므로 작업 전체를 보류하지 않는다(보류하면 지도가 그대로인 동안 같은 작업이 다음 변경까지 막는다). 사유 문구는 응답 검사의 상한 문구와 같은 머리.
   const capDrop = !!(ctx && ctx.stage === "cap");
-  const code = capDrop ? "rotation-no-candidate" : (conv && conv.kind === "evidence" ? (conv.code || "evidence-mismatch") : "convert-invalid");
+  // [사용자 결정 2026-11-27] ctx.stage==="rev": 같은 항목이 세 번 연달아 낡음(근거 파일이 작업 중 계속 바뀜) — 작업 전체 보류 대신 이 항목만 제외(기록 꼴은 변환 단계 제외와 같음 · 사유 코드 rev-exhausted)
+  const revDrop = !!(ctx && ctx.stage === "rev");
+  const code = capDrop ? "rotation-no-candidate" : revDrop ? "rev-exhausted" : (conv && conv.kind === "evidence" ? (conv.code || "evidence-mismatch") : "convert-invalid");
   const reason = capDrop ? String((conv && conv.errors && conv.errors[0]) || "").slice(0, 200) : (code + ": " + ((conv && conv.errors && conv.errors[0]) || "")).slice(0, 200);
   // 원래 응답 색인(확인 검증 blocker): results.items 는 관문에서 압축된 배열이라 cursor 색인 i 를 그대로 적으면 앞서 제외된 항목과 겹친다.
   const orig = a && Array.isArray(a.sourceIdx) && Number.isInteger(a.sourceIdx[i]) ? a.sourceIdx[i] : i;
@@ -3013,7 +3120,7 @@ function applyOnePatch(repo, o, env, ctx) {
     const priorDeferred = deferredRecord(repo, patch.patchId);
     let res = saved || (priorDeferred && priorDeferred.phase === "answered" ? priorDeferred.resolution : null) || null;
     if (!res) {
-      const meta = { mapId: job.mapId, patchId: patch.patchId, opHash: opH, jobKey: job.jobKey, jobRunId: jobRunIdOf(job), attemptId, itemIndex: at9 && at9.cursor ? at9.cursor.nextIndex : 0, framing };
+      const meta = { mapId: job.mapId, patchId: patch.patchId, opHash: opH, jobKey: job.jobKey, jobRunId: jobRunIdOf(job), attemptId, itemIndex: at9 && at9.cursor ? at9.cursor.nextIndex : (ctx.attempt && ctx.attempt.cursor ? ctx.attempt.cursor.nextIndex : 0), framing }; // [8회차] 작업 기록 재판독이 지금 실패해도 항목 자리는 호출자가 쥔 진행 자리로(0 으로 적으면 그 항목을 끝낼 때 이 행을 못 찾아 열린 채 남음)
       // [2단계 묶음 1-나 · 3-1] 판정 담당(Codex)이 일시 거절 중이면 첫 요청을 부르지 않고 대기 기록만 남긴다(이력 없음 — 첫 요청 자격 유지)
       { const vg9 = verifierCallGate(o); if (vg9 && vg9.wait) { if (!priorDeferred) { const ew9 = ensureDeferredWaiting(repo, meta, "provider-waiting"); if (!ew9.ok) return { parkReason: "deferred-" + (ew9.reason || "write") }; } return { done: true, applied: false, pendingOnly: true, deferred: true, deferredReason: "provider-waiting" }; } } // 기록이 이미 있으면(첫 요청 자격이 남은 대기 기록 포함) 그대로 두고 이번엔 부르지 않음
       const beg = beginDeferredCall(repo, meta, "initial", "");
@@ -3205,6 +3312,6 @@ function cliMain(argv) {
   return r.outcome === "applied" || r.outcome === "settled" || r.outcome === "noop" ? 0 : r.outcome === "busy" ? 3 : 1;
 }
 
-module.exports = { slotOf, readEnrichStop, readEnrichStopEx, clearEnrichStop, recordEnrichWait, issueDueWait, autoRetryAttempt, tickEnrichAlive, stallEvOf, closeEnrichAlerts, settleEnrichStop, settleEnrichStopOff, labelKeyOf, stopFileFor, notifyEnrichParked, staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, quoteInFile, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
+module.exports = { slotOf, readEnrichStop, readEnrichStopEx, clearEnrichStop, recordEnrichWait, issueDueWait, autoRetryAttempt, tickEnrichAlive, stallEvOf, closeEnrichAlerts, settleEnrichStop, settleEnrichStopOff, labelKeyOf, stopFileFor, notifyEnrichParked, staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, quoteInFile, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, settleItemDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
 
 if (require.main === module) process.exit(cliMain(process.argv));

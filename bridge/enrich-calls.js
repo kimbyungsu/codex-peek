@@ -38,7 +38,7 @@ function emptyProviders() { return { claude: 0, deepseek: 0, codex: 0 }; }
 const DROP_NOTE_STAGES = ["shape", "id", "cap"];
 const DROP_STAGES_CLOSED = ["shape", "id", "evidence", "cap", "convert"]; // map-enrich DROP_STAGES 와 동형
 const ENRICH_OPS_CLOSED = ["add_evidence", "set_state", "add_anchor", "add_edge", "rewrite_label", "add_node"]; // 출력 계약의 연산 열거
-const DROP_KINDS_CLOSED = ["evidence-mismatch", "evidence-outside", "evidence-unreadable", "evidence-outside-excerpt", "convert-invalid", "schema-invalid", "parse-invalid"]; // 근거·변환 단계의 종류(FAILURE_CODES·detail.kind 어휘)
+const DROP_KINDS_CLOSED = ["evidence-mismatch", "evidence-outside", "evidence-unreadable", "evidence-outside-excerpt", "convert-invalid", "schema-invalid", "parse-invalid", "rev-exhausted"]; // 근거·변환 단계의 종류(FAILURE_CODES·detail.kind 어휘)
 // 형태/id/상한 단계 검증기의 고정 문구(보간 부분을 뺀 머리) — map-enrich itemShapeError·validateEnrichResult 의 문장과 동형. 목록 밖=기타(새 문구가 생겨도 원문이 새지 않는다).
 const SHAPE_NOTES_CLOSED = ["이형", "미지 op", "미지 필드", "evidence[{file,quote}] 필수", "payload 필수", "payload 잉여 키", "targetId 필수", "payload 미지 필드", "payload.edge 필수", "payload.node 필수",
   "add_node: node 스키마 위반", "add_node: entityType=file만 허용", "add_node: anchors는 정확히 1개", "add_node: anchor.kind 불일치", "add_node: 코드 계열 파일만", "add_node: confidence=candidate 강제", "claims strict 위반",
