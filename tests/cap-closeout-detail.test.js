@@ -67,7 +67,7 @@ t("경고 키 누락=그 절 안내에 키 이름", () => {
   const bad = good.replace("verdict-nonclean 빨강은", "이 빨강은");
   const r = VH.validateCapHandoff(bad, ctx);
   assert.strictEqual(r.ok, false);
-  assert.ok(/\[경고등 의미\]: 현재 경고 키 "verdict-nonclean"/.test(String(r.detail)), "detail=" + r.detail);
+  assert.ok(/\[경고등 의미\]: 경고 키 "verdict-nonclean"/.test(String(r.detail)), "detail=" + r.detail);
 });
 t("회차 숫자 불일치=장부 실제값과 함께 명시", () => {
   const bad = good.replace("상한 5/5 소진.", "상한 3/5 소진.");

@@ -12,6 +12,8 @@
 //   no-location         줄 번호 없음(파일 실존만 확인 — 약한 근거)
 //   no-token            상세에 식별자 없음(줄 범위까지만 확인)
 //   unresolved          경로 해석 불가/모호 — 판정 보류(경보 아님 · cry-wolf 방지)
+//   too-large           파일이 상한(CITE_FILE_MAX_BYTES)보다 커서 통째로 읽지 않음 — 확인 못 함(경보 아님 · 일치로도 세지 않음)
+//   unstable            파일은 있으나 읽는 동안 계속 바뀌어 한 판을 얻지 못함 — 확인 못 함(경보 아님 · '파일 없음'이 아님)
 // 경보(alerts)=지적 행(src "finding")의 file-missing·line-out-of-range·token-not-near-line 만. 본문 링크(src "link")는 정보 개수로만
 // (본문 링크의 EOF 초과는 기존 evidence-mismatch 가 담당 — 같은 사건 이중 경보 금지).
 // ab-7: 토큰 원문은 결과에 싣지 않는다 — tokenFp(sha1 8자)만. 토큰은 상세의 백틱 코드 스팬 안 식별자만(따옴표 문자열 내부 제외).
@@ -24,6 +26,89 @@ const IDENT_RE = /[A-Za-z_$][\w$]{2,}/g;
 const LINK_RE = /\(([^()\s]+\.[A-Za-z0-9]+):(\d+)(?:-\d+)?\)/g; // checkCitedEvidence 와 같은 형태(경로.확장자:줄)
 const ALERT_KINDS = ["file-missing", "line-out-of-range", "token-not-near-line"];
 const DEFAULT_WINDOW = 3;
+// [2026-12-01] 인용 파일을 통째로 읽는 크기 상한 — 이보다 큰 파일(대화 기록·로그 등)은 읽지 않고 '확인 못 함'으로 둔다.
+// 근거: 약 290MB 파일을 여러 번 인용한 검증 답에서 인용 검사가 메모리 한도로 죽어 결과가 사라진 사고(codex-bridge.js citedFileView 주석).
+// codex-bridge.js 의 인용 판독도 이 값을 쓴다(한 출처).
+const CITE_FILE_MAX_BYTES = 4 * 1024 * 1024;
+// 파일 신원(장치·파일 번호)과 판(크기·바뀐 시각·상태 바뀐 시각 — 나노초). 큰 정수 조회(bigint)로 얻은 값을 글자로 적는다 —
+// 보통 숫자로 읽으면 큰 파일 번호가 반올림돼 서로 다른 두 파일이 같은 번호로 보일 수 있다(이 PC 실측: …657 이 …656 으로 읽힘).
+// 기억 칸은 경로가 아니라 신원으로 가른다 — 표기(상대·절대·대소문자)가 달라도 같은 파일은 한 칸, 이름만 비슷한 다른 파일은 다른 칸.
+function fileIdOf(st) { return String(st.dev) + ":" + String(st.ino); }
+function fileVerOf(st) { return String(st.size) + ":" + String(st.mtimeNs) + ":" + String(st.ctimeNs); }
+// 상한 안에서만 읽는다 — 크기를 본 뒤 읽는 사이에 파일이 커져도 상한을 넘겨 읽지 않는다(연 파일 손잡이로 크기를 보고, 많아야 상한+1바이트까지만 읽는다).
+// 읽는 동안 파일이 바뀌면(읽기 전과 뒤의 판이 다르면) 앞뒤가 섞인 내용일 수 있어 그대로 쓰지 않고 다시 읽는다(READ_RETRY 번까지).
+// 그래도 계속 바뀌면 unstable(파일은 있으나 한 판을 얻지 못함)로 둔다 — 쓰는 중인 파일의 줄을 맞다·틀리다 하지 않고, '파일 없음'이라고도 하지 않는다.
+// 반환 { st:"ok", text, size, id, ver } | { st:"too-large", size, id } | { st:"unstable" } | { st:"missing" }  (id·ver=실제로 연 그 파일의 신원과 판 — 경로가 아니라 손잡이 기준)
+const READ_RETRY = 3;
+function readFileCappedOnce(file, max) {
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+    const st = fs.fstatSync(fd, { bigint: true });
+    if (!st.isFile()) return { st: "missing" };
+    const size0 = Number(st.size);
+    if (size0 > max) return { st: "too-large", size: size0, id: fileIdOf(st) };
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      const want = Math.min(total === 0 ? size0 + 1 : 1024 * 1024, max + 1 - total);
+      if (want <= 0) break;
+      const b = Buffer.allocUnsafe(want);
+      const n = fs.readSync(fd, b, 0, want, total);
+      if (!n) break;
+      chunks.push(n === want ? b : b.subarray(0, n));
+      total += n;
+    }
+    if (total > max) { let now = total; try { now = Math.max(total, Number(fs.fstatSync(fd, { bigint: true }).size)); } catch { /* 읽은 만큼만 안다 */ } return { st: "too-large", size: now, id: fileIdOf(st) }; } // 읽는 사이 커짐
+    let after = null;
+    try { after = fs.fstatSync(fd, { bigint: true }); } catch { after = null; }
+    if (!after || fileVerOf(after) !== fileVerOf(st)) return { st: "changed" }; // 읽는 동안 바뀜 — 섞인 내용일 수 있다
+    return { st: "ok", text: Buffer.concat(chunks, total).toString("utf8"), size: total, id: fileIdOf(st), ver: fileVerOf(st) };
+  } catch { return { st: "missing" }; }
+  finally { if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* best-effort */ } } }
+}
+function readFileCapped(file, maxBytes) {
+  const max = Number.isInteger(maxBytes) && maxBytes > 0 ? maxBytes : CITE_FILE_MAX_BYTES;
+  for (let i = 0; i < READ_RETRY; i++) {
+    const r = readFileCappedOnce(file, max);
+    if (r.st !== "changed") return r;
+  }
+  return { st: "unstable" }; // 없는 파일(missing)과 구분 — 파일은 있는데 읽는 동안 계속 바뀌어 한 판을 얻지 못함
+}
+// 인용 파일 판독의 한 출처(codex-bridge.js 의 인용 검사·읽기 흔적 검사와 아래 지적 행 대조가 함께 쓴다).
+//  · 접근할 때마다 파일 신원과 판을 다시 보고, 그 신원 칸에 같은 판이 기억돼 있을 때만 앞서 읽은 내용을 다시 쓴다(같은 파일을 인용 수·부르는 함수 수만큼 다시 읽지 않음).
+//  · 기억해 두는 내용의 합에는 상한이 있다(FILE_MEMO_MAX_BYTES) — 넘으면 오래 안 쓴 것부터 버리고, 버린 파일은 다시 필요할 때 한 번 더 읽는다
+//    (기억을 한없이 늘리지 않는 것이 먼저다 — 메모리 한도 사고의 뿌리). 다시 읽어도 같은 판이면 판 표시(ver)가 같다 — 쓰는 쪽은 줄 배열이 아니라 판으로 같음을 본다.
+// 반환 { st:"ok", text, lines, masked, id, ver } | { st:"too-large", size, id } | { st:"unstable" } | { st:"missing" }  (id=파일 신원 · ver=신원+판)
+const FILE_MEMO_MAX_BYTES = 8 * CITE_FILE_MAX_BYTES;
+const _fileMemo = new Map(); // 파일 신원(장치:파일 번호) → { ver, bytes, view }
+function fileView(file, maxBytes) {
+  const max = Number.isInteger(maxBytes) && maxBytes > 0 ? maxBytes : CITE_FILE_MAX_BYTES;
+  let st;
+  try { st = fs.statSync(file, { bigint: true }); } catch { return { st: "missing" }; }
+  if (!st.isFile()) return { st: "missing" };
+  if (Number(st.size) > max) return { st: "too-large", size: Number(st.size), id: fileIdOf(st) };
+  const id0 = fileIdOf(st), ver0 = fileVerOf(st);
+  const hit = _fileMemo.get(id0);
+  if (hit && hit.ver === ver0) { _fileMemo.delete(id0); _fileMemo.set(id0, hit); return hit.view; } // 방금 쓴 것을 뒤로(버릴 때는 오래 안 쓴 것부터)
+  const r = readFileCapped(file, max);
+  if (r.st !== "ok") return r;
+  const view = { st: "ok", text: r.text, lines: r.text.split(/\r?\n/), masked: null, id: r.id, ver: r.id + "@" + r.ver }; // 줄 수는 /\n/ 로 나눈 것과 같다(\r\n 하나에 \n 하나)
+  // 기억은 **실제로 연 파일**의 신원 칸(r.id)에 그 파일의 판(r.ver)으로 적는다 — 경로를 본 뒤 여는 사이에 경로가 다른 파일을 가리키게 됐다면
+  // (링크 바뀜 등) 읽은 내용은 그 다른 파일의 칸에 들어가고, 처음 본 파일의 칸은 건드리지 않는다(한 파일의 내용을 다른 파일의 것으로 다시 쓰지 않는다).
+  const key = r.id;
+  _fileMemo.delete(key);
+  _fileMemo.set(key, { ver: r.ver, bytes: r.size, view });
+  let total = 0;
+  for (const v of _fileMemo.values()) total += v.bytes;
+  for (const k of [..._fileMemo.keys()]) {
+    if (total <= FILE_MEMO_MAX_BYTES) break;
+    if (k === key) continue;
+    total -= _fileMemo.get(k).bytes;
+    _fileMemo.delete(k);
+  }
+  return view;
+}
 
 function realpathSafe(p) { try { return fs.realpathSync.native ? fs.realpathSync.native(p) : fs.realpathSync(p); } catch { return null; } }
 function normKey(p) { return String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase(); }
@@ -92,16 +177,20 @@ function checkOne(src, file, line, detail, opts) {
   const real = realpathSafe(resolved);
   if (!real) { item.kind = "file-missing"; return item; }
   if (!underRoots(real, opts.roots)) { item.kind = "outside-root"; return item; }
-  let text;
-  try { text = fs.readFileSync(real, "utf8"); } catch { item.kind = "file-missing"; return item; }
-  const lines = text.split(/\r?\n/);
-  if (item.line === null) { item.kind = "no-location"; return item; }
+  // 한 출처(fileView) — 같은 파일을 가리키는 지적 행·본문 링크가 여럿이어도 다시 읽지 않고, 행마다 파일이 바뀌었는지는 다시 본다 · 상한을 넘으면 읽지 않는다.
+  const ent = fileView(real, opts.maxBytes);
+  if (ent.st === "missing") { item.kind = "file-missing"; return item; }
+  if (item.line === null) { item.kind = "no-location"; return item; } // 줄 번호 없음=파일 실존만 확인(큰 파일도 실존은 확인됨)
+  if (ent.st === "too-large") { item.kind = "too-large"; item.size = ent.size; return item; } // 확인할 줄이 있는데 읽지 못함
+  if (ent.st === "unstable") { item.kind = "unstable"; return item; } // 읽는 동안 계속 바뀜 — 확인 못 함(없는 파일로 경보하지 않는다)
+  const lines = ent.lines;
   if (item.line > lines.length) { item.kind = "line-out-of-range"; item.total = lines.length; return item; }
   const toks = tokensOf(detail);
   if (!toks.length) { item.kind = "no-token"; return item; }
   const w = Number.isInteger(opts.window) ? opts.window : DEFAULT_WINDOW;
   const lo = Math.max(0, item.line - 1 - w), hi = Math.min(lines.length, item.line + w);
-  const maskedLines = maskStrings(text.replace(/\r\n/g, "\n")).split("\n"); // 파일 전체를 먼저 가림(여러 줄 문자열 포함 · 줄 수 보존) → 창 대조
+  if (!ent.masked) ent.masked = maskStrings(ent.text.replace(/\r\n/g, "\n")).split("\n"); // 파일 전체를 먼저 가림(여러 줄 문자열 포함 · 줄 수 보존) → 창 대조
+  const maskedLines = ent.masked;
   const near = maskedLines.slice(lo, hi).join("\n");
   const hit = toks.find((t) => hasIdentifier(near, t));
   if (hit) { item.kind = "ok"; item.tokenFp = tokenFp(hit); return item; }
@@ -110,7 +199,7 @@ function checkOne(src, file, line, detail, opts) {
 // 입력: { findings:[{file,line,detail,id?,prevId?}], parsedOk?, bodyText, roots:[...], resolvePath:(raw)=>abs|null, window? }
 // 출력: { items, counts, alerts, parsedOk } — alerts=지적 행 불일치만(경보 재료), items 에는 토큰 원문 없음.
 function citationCheck(input) {
-  const opts = { roots: (input && input.roots) || [], resolvePath: input && input.resolvePath, window: input && input.window };
+  const opts = { roots: (input && input.roots) || [], resolvePath: input && input.resolvePath, window: input && input.window, maxBytes: input && input.maxBytes };
   const items = [];
   for (const f of (input && input.findings) || []) {
     if (!f || typeof f !== "object") continue;
@@ -135,7 +224,8 @@ function resolvedByNext(prevEvent, cc) {
     const byLineage = (pid) => (cc.items || []).some((it) => it.src === "finding" && it.kind === "ok" && (it.findingId === pid || it.prevId === pid));
     if (prevIds.every(byLineage)) return "lineage-ok";
   }
-  if (cc.parsedOk && (cc.alerts || []).length === 0) return "recheck-clean";
+  // [2026-12-01] 지적 행 가운데 큰 파일이라 확인하지 못한 것이 있으면 '불일치 0'이 깨끗하다는 뜻이 아니다 — 앞 경보를 풀지 않는다.
+  if (cc.parsedOk && (cc.alerts || []).length === 0 && !(cc.items || []).some((it) => it.src === "finding" && (it.kind === "too-large" || it.kind === "unstable"))) return "recheck-clean";
   return null;
 }
 // 경보 문구 — 파일 이름·줄·판정 종류만(토큰 원문 없음 · ab-7). 앞 3건만 열거.
@@ -163,7 +253,11 @@ function summaryLine(cc, en) {
   const parts = [];
   if (fin.length) parts.push(en ? `findings matched ${ok}/${fin.length} · weak(no line/identifier) ${weak} · mismatched ${mis}` : `지적 행 일치 ${ok}/${fin.length} · 약한 근거(줄·식별자 없음) ${weak} · 불일치 ${mis}`);
   if (links.length) { const bad = links.filter((i) => i.kind === "line-out-of-range" || i.kind === "file-missing").length; parts.push(en ? `body links ${links.length} (line range only · ${bad} beyond EOF)` : `본문 링크 ${links.length}(줄 확인만 · 범위 밖 ${bad})`); }
+  const big = items.filter((i) => i.kind === "too-large").length;
+  if (big) parts.push(en ? `not checked (file too large) ${big}` : `확인 못 함(파일이 큼) ${big}`);
+  const moving = items.filter((i) => i.kind === "unstable").length;
+  if (moving) parts.push(en ? `not checked (file kept changing while read) ${moving}` : `확인 못 함(읽는 동안 계속 바뀜) ${moving}`);
   if (outside) parts.push(en ? `outside-root ${outside} excluded` : `루트 밖 ${outside} 제외`);
   return (en ? "[citation check] " : "[인용 대조] ") + parts.join(" · ");
 }
-module.exports = { citationCheck, resolvedByNext, tokensOf, maskStrings, hasIdentifier, bodyLinks, underRoots, alertDetail, summaryLine, ALERT_KINDS, DEFAULT_WINDOW };
+module.exports = { citationCheck, resolvedByNext, tokensOf, maskStrings, hasIdentifier, bodyLinks, underRoots, alertDetail, summaryLine, ALERT_KINDS, DEFAULT_WINDOW, CITE_FILE_MAX_BYTES, FILE_MEMO_MAX_BYTES, readFileCapped, fileView };

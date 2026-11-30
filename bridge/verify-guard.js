@@ -328,7 +328,11 @@ process.stdin.on("end", () => {
   // 처리·반박·보관함으로 모두 닫혔으면 cap-settled다. 어느 쪽도 검증 통과로 위장하지 않는다.
   // [RULE-SUPPLY 묶음 3 §4] 답 본문을 파싱하지 않는다 — 명령(closing submit)으로 제출·결속된 마감 기록을 읽어 ①마지막 변경 뒤 제출인지 ②지금 문맥으로 같은 검사기를 다시 통과하는지 본다.
   const capCloseout = capReached ? stopCloseoutCheck(ws, anchor.campaignId, handoffCtx, sinceTs, en ? "en" : "ko") : null;
-  const capOpen = capReached && !(capCloseout && capCloseout.ok); // 상한인데 유효한 마감 기록이 없음(누락 경보·제출 안내는 이때만)
+  // [2026-12-01] 상한에 닿았어도 이 턴에 결속된 검증이 있으면(마지막 허용 회차에서 검증을 받았고 그 뒤 고친 것이 없음) 마감 기록은 필요 없다.
+  // 종전에는 그 상태에서 규칙 자가점검만 어긋나도 '결속된 통과 증명이 없습니다 · 마감 기록 제출'로 안내하고 끝 상태를 '통과 아님'으로 적었다
+  // (실사고 2026-11-30: 5/5 통과 뒤 점검 블록 형식 오류 → 없는 사정을 구현 담당이 사용자에게 그대로 전함).
+  const verifiedNow = !needVerify || verified;
+  const capOpen = capReached && !verifiedNow && !(capCloseout && capCloseout.ok); // 상한인데 결속된 검증도 유효한 마감 기록도 없음(누락 경보·제출 안내는 이때만)
   let residualWriteFailed = false;
   // [RULE-COMPLIANCE] 마감 턴도 규칙 자가점검 · [묶음 3 · 검증 1회차 f-a812cc41] 판단 관문과 AND(이 턴 안에서 round-judge 로 풀 수 있음).
   // 앞 캠페인의 '즉시 재검증' 잔여는 AND 하지 않는다 — 상한 턴은 검증 호출이 거부돼 이 턴에 소비할 수 없고, 막으면 이 캠페인 자신의 잔여 마커까지 못 남긴다.
@@ -375,7 +379,7 @@ process.stdin.on("end", () => {
         detail: "이 턴이 규칙 자가점검 블록 없이 끝났습니다(반복 차단 상한 해제) — 장부에 '미기재'로 남았습니다.", detailKo: "이 턴이 규칙 자가점검 블록 없이 끝났습니다(반복 차단 상한 해제) — 장부에 '미기재'로 남았습니다.",
         detailEn: "This turn ended without the rule self-check block (repeat-block cap released) — recorded as 'missing' on the ledger." }, { supersedeSameKindWs: true }); } catch { /* best-effort */ }
       // 자가점검만 실패한 턴(검증·잔여·판단·상한은 모두 정상)은 노랑 1건으로 끝난다 — 거짓 verify-incomplete 빨강 금지(1회차 blocker③)
-      if ((!needVerify || verified) && residualOk && judgeOk && !capReached && !residualWriteFailed) {
+      if (verifiedNow && residualOk && judgeOk && !residualWriteFailed) { // 상한 여부와 무관 — 결속된 검증이 있으면 자가점검만 남은 턴이다
         { const cg = classifyGate(); if (cg) blockClassify(cg); }
         clearAttempts(attemptKey);
         try { writePhase("done", { session: claudeSession, workspace: ws }); } catch { /* best-effort */ }
@@ -426,7 +430,7 @@ process.stdin.on("end", () => {
           : `[판단 관문 · 실제 회차 ${round}] 구현자 판단이 기록되지 않은 판정이 ${judgePending.length}건 있어 이 턴을 끝낼 수 없다: ${judgePending.map((x) => `${x.askId} [${x.reason}]`).join(", ")}. 기록: node "${BRIDGE}" round-judge <askId> <close-oos|re-verify|escalate --decision <id>> --note "근거" — escalate(사용자 방향 질문)는 먼저 node "${BRIDGE}" decisions raise --kind ... 로 결정 장부 항목을 만들어야 한다(사용자는 decisions list 로 본다).`)
         : (capReached && capCloseout && capCloseout.ok && !checkOk) // [RULE-COMPLIANCE] 마감 기록은 맞는데 규칙 자가점검이 없음 — 그것만 요구
         ? ruleCheckInstruction(en ? "en" : "ko", eff, check.verdict, check.why)
-        : (!capReached && !checkOk && (!needVerify || verified) && residualOk) // [RULE-COMPLIANCE] 검증은 됐거나 불필요한데 자가점검만 없음(검증 재촉 아님)
+        : (!checkOk && verifiedNow && residualOk) // [RULE-COMPLIANCE] 검증은 됐거나 불필요한데 자가점검만 없음(검증 재촉 아님 · 상한에 닿았어도 같음 — 2026-12-01)
         ? ruleCheckInstruction(en ? "en" : "ko", eff, check.verdict, check.why)
         : residualWriteFailed // 마커 기록 실패는 상한 안내보다 우선(마감 기록은 맞게 제출됐고 저장만 실패 — 다시 마치면 같은 기록으로 재시도)
         ? (en ? `[Residual marker/alert write failed] Your closeout called "Verify now" but the marker or the yellow alert could not be written (disk). Your submitted closeout record stays valid — check the disk and finish the reply again so the write is retried (no resubmission needed); the turn is not settled until both the marker and the alert exist.` : `[잔여 재검증 마커 기록 실패] 마감문의 "즉시 재검증" 판단(마커 또는 노랑 경보)을 저장하지 못했다(디스크). 제출한 마감 기록은 그대로 유효하다 — 디스크를 확인하고 응답을 다시 마치면 저장을 재시도한다(다시 제출할 필요 없음). 마커·경보가 남기 전에는 마감이 인정되지 않는다.`)

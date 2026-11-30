@@ -225,6 +225,204 @@ t("구현 Codex — 주입 heartbeat에 ruleCheck 기록·도구 이벤트 뒤 �
   assert.ok(rows.length === 1 && rows[0].host === "codex" && rows[0].closedBy === "check" && rows[0].marks.length === 2, JSON.stringify(rows));
 });
 
+// ── [2026-12-01] 상한 회차에서 검증이 결속된 턴 — 점검 블록만 어긋났을 때 '통과 증명 없음 · 마감 기록 제출'로 안내하지 않는다 ──
+// 실사고(2026-11-30): 검증 5/5 가 통과했고 그 뒤 고친 것이 없는데, 점검 블록 형식이 틀리자 종료 관문이 상한 마감 안내를 내고
+// 있지도 않은 경보 이름을 "현재 대시보드 경고 키"라고 적었다 → 구현 담당이 그대로 사용자에게 전함(사용자 화면에는 그런 경보가 없었음).
+const phaseOf = (sb) => { try { return JSON.parse(fs.readFileSync(path.join(sb.bridgeDir, "phase.json"), "utf8")).phase || ""; } catch { return ""; } };
+const capFixture = (name, opts) => {
+  const sb = setup(name, { verifyMode: "always", verifyBudget: 5 });
+  runInject(sb, "시작");
+  const an = anchorOf(sb);
+  assert.ok(an && typeof an.ts === "string", "anchor written by inject: " + JSON.stringify(an));
+  const campaignId = "cl:" + sb.session + ":" + an.ts;
+  const campDir = path.join(sb.bridgeDir, path.relative(HOME, path.dirname(CL.campaignFileFor(sb.ws))));
+  fs.mkdirSync(campDir, { recursive: true });
+  fs.writeFileSync(path.join(campDir, wsKeyOf(sb.ws) + ".json"), JSON.stringify({ schema: "vcamp-1", campaignId, count: 5, budget: 5, startedAt: an.ts, updatedAt: new Date().toISOString() }));
+  if (opts && opts.proof) {
+    fs.mkdirSync(path.join(sb.bridgeDir, "proofs"), { recursive: true });
+    fs.writeFileSync(path.join(sb.bridgeDir, "proofs", sb.session + ".json"), JSON.stringify({ v: 1, claudeSession: sb.session, implementerSession: "", workspace: sb.ws, ts: "2026-09-03T10:00:30.000Z", codexSession: "x", exit: 0, status: "success", answerChars: 120 }));
+  }
+  return sb;
+};
+const redKinds = (sb) => { try { return JSON.parse(fs.readFileSync(path.join(sb.bridgeDir, "integrity.json"), "utf8")).events.filter((e) => e.kind === "verify-incomplete" || e.kind === "verify-handoff-missing").map((e) => e.kind); } catch { return []; } };
+
+t("상한 회차(5/5)에서 검증이 결속된 턴 — 점검 블록만 없으면 자가점검 안내만(마감 기록 요구 없음) · 블록을 쓰면 정상 완료(done) · 빨간 경보 없음", () => {
+  const a = capFixture("capverified", { proof: true });
+  putTx(a, [human(a), say(a, "검증 통과. 점검표 없음")]);
+  const r1 = reasonOf(runGuard(a));
+  assert.ok(r1.startsWith("[규칙 자가점검]"), "self-check instruction expected, got: " + r1.slice(0, 200));
+  assert.ok(!/검증 호출 상한이 소진|마감 기록|closing submit|대시보드 경고 키/.test(r1), "no cap closeout demand when a verification is bound: " + r1.slice(0, 300));
+  const eff = CL.effectiveRuleCheck({ claude: RULES, claudeChecklist: true, claudeInjectMode: "always" }, "claude", "normal");
+  putTx(a, [human(a), say(a, "검증 통과." + NL + block(CL.ruleCheckFp8(eff), ["준수", "준수", "해당없음"]))]);
+  assert.strictEqual(reasonOf(runGuard(a)), "", "block present → allowed without any closeout record");
+  assert.strictEqual(phaseOf(a), "done", "end state is a normal finish, not 'cap-settled (not a pass)'");
+  assert.deepStrictEqual(redKinds(a), [], "no red alert");
+  // 끝까지 블록을 안 쓰면: 세 번 안내 뒤 풀리되 노랑 1건만(거짓 빨강 없음 · 끝 상태 done)
+  const b = capFixture("capverifiedcap", { proof: true });
+  putTx(b, [human(b), say(b, "검증 통과. 끝까지 점검표 없음")]);
+  const rs = [runGuard(b), runGuard(b), runGuard(b)].map(reasonOf);
+  assert.ok(rs.every((x) => x.startsWith("[규칙 자가점검]")), "three self-check blocks: " + rs.map((x) => x.slice(0, 30)).join(" | "));
+  assert.strictEqual(reasonOf(runGuard(b)), "", "4th → released");
+  const evB = JSON.parse(fs.readFileSync(path.join(b.bridgeDir, "integrity.json"), "utf8")).events;
+  assert.ok(evB.filter((e) => e.kind === "rule-check-missed").length === 1 && redKinds(b).length === 0, "yellow only: " + JSON.stringify(evB.map((e) => e.kind)));
+  assert.strictEqual(phaseOf(b), "done");
+});
+
+t("대조 — 상한 회차인데 결속된 검증이 없으면 종전대로 마감 기록 안내 · 경고 키 줄은 그 경보가 지금 떠 있는지를 사실대로 적는다", () => {
+  const c = capFixture("capopen", { proof: false });
+  putTx(c, [human(c), say(c, "고쳤습니다. 점검표 없음")]);
+  const r1 = reasonOf(runGuard(c));
+  assert.ok(r1.includes("검증 호출 상한이 소진됐고 결속된 통과 증명이 없습니다") && r1.includes("closing submit --file"), "cap closeout instruction expected: " + r1.slice(0, 200));
+  assert.ok(r1.includes("대시보드 경고 키: verify-handoff-missing — 지금 이 프로젝트 대시보드에는 떠 있지 않습니다"), "alert key line states it is NOT showing: " + (r1.split(NL).find((l) => l.includes("경고 키:")) || ""));
+  assert.ok(!r1.includes("현재 대시보드 경고 키"), "the old 'current dashboard alert key' wording is gone");
+  // 같은 키의 확인 안 한 경보가 실제로 있으면 '떠 있는 경보'라고 적는다(다른 프로젝트의 경보는 세지 않음)
+  const integ = path.join(c.bridgeDir, "integrity.json");
+  // (종료 안내는 한 턴에 세 번까지만 되풀이되므로 관문 실행은 이 시험에서 세 번만 쓴다)
+  fs.writeFileSync(integ, JSON.stringify({ events: [
+    { id: "e-other", ts: new Date().toISOString(), kind: "verify-handoff-missing", severity: "error", workspace: path.join(c.dir, "other-project"), detail: "x" },
+    { id: "e-acked", ts: new Date().toISOString(), kind: "verify-handoff-missing", severity: "error", workspace: c.ws, detail: "x", ack: true },
+    { id: "e-kind", ts: new Date().toISOString(), kind: "verdict-nonclean", severity: "error", workspace: c.ws, detail: "x" },
+  ] }));
+  assert.ok(reasonOf(runGuard(c)).includes("verify-handoff-missing — 지금 이 프로젝트 대시보드에는 떠 있지 않습니다"), "another project's alert · an acknowledged alert · another kind do not count");
+  fs.writeFileSync(integ, JSON.stringify({ events: [{ id: "e-mine", ts: new Date().toISOString(), kind: "verify-handoff-missing", severity: "error", workspace: c.ws, detail: "x" }] }));
+  assert.ok(reasonOf(runGuard(c)).includes("verify-handoff-missing — 지금 이 프로젝트 대시보드에 떠 있는 경보입니다"), "own unacked alert → showing");
+  // 경보 기록을 읽지 못하면(내용 손상) '떠 있지 않다'가 아니라 '확인하지 못했다'고 적는다 · 기록 파일이 아예 없으면 0건(떠 있지 않음)
+  const d = capFixture("capopenbad", { proof: false });
+  putTx(d, [human(d), say(d, "고쳤습니다. 점검표 없음")]);
+  fs.writeFileSync(path.join(d.bridgeDir, "integrity.json"), "{ 깨진 내용");
+  const rBad = reasonOf(runGuard(d));
+  assert.ok(rBad.includes("verify-handoff-missing — 지금 떠 있는지는 확인하지 못했습니다") && !rBad.includes("떠 있지 않습니다"), "unreadable ledger → unknown: " + (rBad.split(NL).find((l) => l.includes("경고 키:")) || ""));
+  fs.writeFileSync(path.join(d.bridgeDir, "integrity.json"), JSON.stringify({ events: "배열 아님" }));
+  assert.ok(reasonOf(runGuard(d)).includes("verify-handoff-missing — 지금 떠 있는지는 확인하지 못했습니다"), "malformed events field → unknown");
+  fs.unlinkSync(path.join(d.bridgeDir, "integrity.json"));
+  assert.ok(reasonOf(runGuard(d)).includes("verify-handoff-missing — 지금 이 프로젝트 대시보드에는 떠 있지 않습니다"), "no ledger file → zero records → not showing");
+  // 경보 기록 파일을 읽을 수 없는 경우(파일 자리에 폴더 — 읽기 자체가 실패)도 '확인하지 못했다'
+  const g = capFixture("capopendir", { proof: false });
+  putTx(g, [human(g), say(g, "고쳤습니다. 점검표 없음")]);
+  try { fs.unlinkSync(path.join(g.bridgeDir, "integrity.json")); } catch { /* 없으면 그대로 */ }
+  fs.mkdirSync(path.join(g.bridgeDir, "integrity.json"), { recursive: true });
+  assert.ok(reasonOf(runGuard(g)).includes("verify-handoff-missing — 지금 떠 있는지는 확인하지 못했습니다"), "ledger unreadable (read error) → unknown");
+  // 기록 파일의 꼴이 깨진 경우(events 가 없음 · 읽을 수 없는 행)도 '없다'고 하지 않는다 — 정본 기록기는 빈 기록도 {"events":[]} 로 쓴다
+  {
+    const VH0 = require("../bridge/verify-cap-handoff.js");
+    const integHome = path.join(HOME, "integrity.json");
+    const liveOf = (content) => { if (content === null) { try { fs.unlinkSync(integHome); } catch { /* 없음 */ } } else fs.writeFileSync(integHome, content); return VH0.capHandoffContext(HOME, c.ws, "cl:none").alertLive; };
+    try {
+      assert.strictEqual(liveOf("{}"), null, "events field missing → unknown");
+      assert.strictEqual(liveOf(JSON.stringify({ events: [null] })), null, "unreadable row → unknown");
+      assert.strictEqual(liveOf(JSON.stringify({ events: [{ kind: "verify-handoff-missing", workspace: c.ws }, "글자 행"] })), null, "one unreadable row among valid ones → unknown");
+      assert.strictEqual(liveOf(JSON.stringify([])), null, "top-level array → unknown");
+      assert.strictEqual(liveOf(JSON.stringify({ events: [] })), false, "well-formed empty ledger → not showing");
+      assert.strictEqual(liveOf(JSON.stringify({ events: [{ kind: "verify-handoff-missing", severity: "error", workspace: c.ws }] })), true, "well-formed matching row → showing");
+      assert.strictEqual(liveOf(null), false, "no file → zero records");
+    } finally { try { fs.unlinkSync(integHome); } catch { /* 없음 */ } }
+  }
+  // 안내문 함수 단독: 판독 실패(null)는 모른다고 적는다 · 영문도 같은 뜻
+  const VH = require("../bridge/verify-cap-handoff.js");
+  assert.ok(VH.capHandoffInstruction("ko", "5/5", "pass", { evidence: [], alertKind: "verify-incomplete", source: "ask-x", passNoFindings: true, alertLive: null }).includes("verify-incomplete — 지금 떠 있는지는 확인하지 못했습니다"));
+  const en = VH.capHandoffInstruction("en", "5/5", "pass", { evidence: [], alertKind: "verify-incomplete", source: "ask-x", passNoFindings: true, alertLive: false });
+  assert.ok(en.includes("Dashboard alert key: verify-incomplete — this alert is NOT showing on this project dashboard right now") && !en.includes("Expected dashboard alert key"), en.split(NL).find((l) => l.includes("alert key:")) || "");
+});
+
+t("상한 회차에서 검증이 결속된 턴 + 구현 담당 판단 대기 — 되풀이 안내가 끝나도 '마감 기록 미제출' 빨강을 만들지 않는다(낸 적 없는 기록을 요구하지 않음)", () => {
+  const a = capFixture("capjudge", { proof: true });
+  const eff = CL.effectiveRuleCheck({ claude: RULES, claudeChecklist: true, claudeInjectMode: "always" }, "claude", "normal");
+  putTx(a, [human(a), say(a, "검증 통과." + NL + block(CL.ruleCheckFp8(eff), ["준수", "준수", "해당없음"]))]);
+  const jf = path.join(a.bridgeDir, path.relative(HOME, path.dirname(CL.judgeFileFor(a.ws))), wsKeyOf(a.ws) + ".judge-required.json");
+  fs.mkdirSync(path.dirname(jf), { recursive: true });
+  fs.writeFileSync(jf, JSON.stringify({ schema: "judge-required-v1", ws: a.ws, items: [{ askId: "ask-judge-0000000001", campaignId: "cl:x", reason: "scope-demoted", repoKey: "", ts: new Date().toISOString() }] }));
+  const rs = [runGuard(a), runGuard(a), runGuard(a)].map(reasonOf);
+  assert.ok(rs.every((x) => x.startsWith("[판단 관문")), "judgment gate blocks: " + rs.map((x) => x.slice(0, 24)).join(" | "));
+  assert.strictEqual(reasonOf(runGuard(a)), "", "4th → released (ab-6)");
+  const ev = JSON.parse(fs.readFileSync(path.join(a.bridgeDir, "integrity.json"), "utf8")).events;
+  assert.ok(!ev.some((e) => e.kind === "verify-handoff-missing"), "no 'closeout missing' red: " + JSON.stringify(ev.map((e) => e.kind)));
+  assert.ok(!ev.some((e) => /마감 기록|통과 이후의 수정이 검증되지 않은/.test(String(e.detailKo || e.detail || ""))), "no alert text demanding a closeout or claiming unverified edits: " + JSON.stringify(ev.map((e) => e.detailKo)));
+});
+
+// 구현 Codex 쪽 같은 상태 — 상한 회차 + 검증이 필요 없는 턴(바꾼 파일 없음)
+const cxCapFixture = (tag, sidTail) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rc_cxcap_" + tag + "_")); const ws = path.join(dir, "proj"); fs.mkdirSync(ws, { recursive: true });
+  const envC = Object.assign({}, process.env, { CODEX_BRIDGE_HOME: dir }); delete envC.CLAUDE_PROJECT_DIR;
+  const SID = "019f0000-4444-7222-8333-9444555666" + sidTail; const rollout = path.join(dir, "rollout.jsonl");
+  const RC = ["코덱스 규칙 하나", "코덱스 규칙 둘"];
+  const contractDir = path.join(dir, "contracts"); fs.mkdirSync(contractDir, { recursive: true });
+  const key = crypto.createHash("sha1").update(normWs(ws)).digest("hex").slice(0, 16);
+  fs.writeFileSync(path.join(contractDir, key + ".json"), JSON.stringify({ harnessMode: "codex-codex", codexVerifyMode: "code", codexVerifyBudget: 5, verifyMode: "off", codexImplementer: RC, codexImplementerChecklist: true, codexInjectMode: "always" }));
+  const meta = { type: "session_meta", timestamp: new Date(Date.now() - 60000).toISOString(), payload: { id: SID, source: "vscode", thread_source: "user" } };
+  const msg = (role, text) => JSON.stringify({ type: "response_item", timestamp: new Date().toISOString(), payload: { type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] } });
+  fs.writeFileSync(rollout, JSON.stringify(meta) + NL + msg("user", "설명만 해 줘") + NL);
+  const run = (ev, extra) => { const r = cp.spawnSync(process.execPath, [CHOOK], { input: JSON.stringify(Object.assign({ hook_event_name: ev, session_id: SID, cwd: ws, transcript_path: rollout, turn_id: "t-1" }, extra || {})), encoding: "utf8", timeout: 30000, env: envC, windowsHide: true }); let o = null; try { o = JSON.parse(r.stdout); } catch { o = null; } return { r, o, reason: o && o.decision === "block" ? String(o.reason) : "" }; };
+  run("UserPromptSubmit", { prompt: "설명만 해 줘" });
+  const campDir = path.join(dir, path.relative(HOME, path.dirname(CL.campaignFileFor(ws))));
+  fs.mkdirSync(campDir, { recursive: true });
+  fs.writeFileSync(path.join(campDir, key + ".json"), JSON.stringify({ schema: "vcamp-1", campaignId: "cc:" + SID + ":t-1", count: 5, budget: 5, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }));
+  const eff = CL.effectiveRuleCheck({ codexImplementer: RC, codexImplementerChecklist: true, codexInjectMode: "always" }, "codex", "normal");
+  const events = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, "integrity.json"), "utf8")).events; } catch { return []; } };
+  return { dir, ws, key, run, msg, rollout, eff, events, say: (text) => fs.appendFileSync(rollout, msg("assistant", text) + NL) };
+};
+
+t("구현 Codex — 상한 회차인데 검증이 필요 없는 턴에서 점검 블록만 없으면 자가점검 안내만 · 블록을 쓰면 종료 · 끝까지 안 써도 노랑 1건만(빨강 없음)", () => {
+  const a = cxCapFixture("a", "88");
+  a.say("설명했습니다. 점검표 없음.");
+  const s1 = a.run("Stop", {});
+  assert.ok(s1.reason.startsWith("[규칙 자가점검]"), "self-check instruction expected, got: " + (s1.reason.slice(0, 200) || JSON.stringify(s1.o)));
+  assert.ok(!/상한이 소진|closing submit|대시보드 경고 키/.test(s1.reason), "no cap closeout demand: " + s1.reason.slice(0, 300));
+  a.say("설명했습니다." + NL + block(CL.ruleCheckFp8(a.eff), ["준수", "해당없음"]));
+  assert.strictEqual(a.run("Stop", {}).reason, "", "block present → allowed");
+  const b = cxCapFixture("b", "89");
+  b.say("설명했습니다. 끝까지 점검표 없음.");
+  let last = null, blocks = 0;
+  for (let i = 0; i < 8; i++) { last = b.run("Stop", {}); if (!last.reason) break; assert.ok(last.reason.startsWith("[규칙 자가점검]"), "every block is the self-check instruction: " + last.reason.slice(0, 80)); blocks++; }
+  assert.ok(blocks >= 1 && last && last.reason === "", "released after repeated blocks (blocks=" + blocks + ")");
+  const kinds = b.events().map((e) => e.kind);
+  assert.ok(kinds.filter((k) => k === "rule-check-missed").length === 1 && !kinds.includes("verify-incomplete") && !kinds.includes("verify-handoff-missing"), "yellow only: " + JSON.stringify(kinds));
+});
+
+t("구현 Codex — 같은 상태에서 되풀이 횟수를 저장하지 못할 때: 막지는 못해도 끝 상태를 '검증 미완'으로 적지 않는다(정상 완료 + 노랑 1건)", () => {
+  const phaseIn = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, "phase.json"), "utf8")).phase || ""; } catch { return ""; } };
+  const e = cxCapFixture("e", "91");
+  // 되풀이 횟수 파일 자리에 폴더를 만들어 저장이 실패하게 한다
+  fs.mkdirSync(path.join(e.dir, "codex-verify-attempts", "019f0000-4444-7222-8333-944455566691.json"), { recursive: true });
+  e.say("설명했습니다. 점검표 없음.");
+  const s = e.run("Stop", {});
+  assert.strictEqual(s.reason, "", "cannot count → not blocked: " + JSON.stringify(s.o));
+  assert.strictEqual(phaseIn(e.dir), "done", "end state is a normal finish, not 'incomplete'");
+  const kinds = e.events().map((x) => x.kind);
+  assert.ok(kinds.filter((k) => k === "rule-check-missed").length === 1 && !kinds.includes("verify-incomplete") && !kinds.includes("verify-handoff-missing"), "yellow only: " + JSON.stringify(kinds));
+  // 대조: 같은 저장 실패라도 검증이 필요한데 결속된 검증이 없는 턴은 종전대로 미완으로 끝난다
+  const f = cxCapFixture("f", "92");
+  const cfile = path.join(f.dir, "contracts", f.key + ".json");
+  fs.writeFileSync(cfile, JSON.stringify(Object.assign(JSON.parse(fs.readFileSync(cfile, "utf8")), { codexVerifyMode: "always" })));
+  fs.mkdirSync(path.join(f.dir, "codex-verify-attempts", "019f0000-4444-7222-8333-944455566692.json"), { recursive: true });
+  f.say("고쳤습니다. 점검표 없음.");
+  assert.strictEqual(f.run("Stop", {}).reason, "", "cannot count → not blocked");
+  assert.strictEqual(phaseIn(f.dir), "incomplete", "unverified turn still ends as incomplete");
+  // 정상 완료로 적기 전에, 반복 상한 해제 갈래와 똑같이 사용자 말 분류 결과의 판단 대기 관문을 먼저 본다(소스 순서 고정 — 그 관문 상태를 만드는 실행 시험은 분류 시험이 맡음)
+  const ch = fs.readFileSync(CHOOK, "utf8");
+  const nb = ch.indexOf("if(n===null){"), ne = ch.indexOf("if(n>MAX_VERIFY_ATTEMPTS){", nb);
+  assert.ok(nb > 0 && ne > nb, "null-count branch located");
+  const blk = ch.slice(nb, ne);
+  const iGate = blk.indexOf("const cg9=clsGate9(); if(cg9){block(cg9.block);return;}"), iDone = blk.indexOf('writePhase("done"');
+  assert.ok(iGate > 0 && iDone > iGate, "classification gate is consulted before the 'done' end state in the null-count branch");
+  const capBlk = ch.slice(ne, ch.indexOf("if(!judgeOk){block(", ne));
+  assert.ok(capBlk.indexOf("const cg9=clsGate9(); if(cg9){block(cg9.block);return;}") > 0 && capBlk.indexOf("const cg9=clsGate9(); if(cg9){block(cg9.block);return;}") < capBlk.indexOf('writePhase("done"'), "same order in the repeat-cap branch (reference)");
+});
+
+t("구현 Codex — 같은 상태 + 구현 담당 판단 대기: 되풀이 안내가 끝나도 '마감 기록 미제출' 빨강을 만들지 않고, 낸 적 없는 기록을 '제출됐다'고 적지 않는다", () => {
+  const c = cxCapFixture("c", "90");
+  c.say("설명했습니다." + NL + block(CL.ruleCheckFp8(c.eff), ["준수", "해당없음"]));
+  const jf = path.join(c.dir, path.relative(HOME, path.dirname(CL.judgeFileFor(c.ws))), c.key + ".judge-required.json");
+  fs.mkdirSync(path.dirname(jf), { recursive: true });
+  fs.writeFileSync(jf, JSON.stringify({ schema: "judge-required-v1", ws: c.ws, items: [{ askId: "ask-judge-0000000002", campaignId: "cc:x", reason: "scope-demoted", repoKey: "", ts: new Date().toISOString() }] }));
+  let last = null, blocks = 0;
+  for (let i = 0; i < 8; i++) { last = c.run("Stop", {}); if (!last.reason) break; assert.ok(last.reason.startsWith("[판단 관문"), "every block is the judgment gate: " + last.reason.slice(0, 80)); blocks++; }
+  assert.ok(blocks >= 1 && last && last.reason === "", "released after repeated blocks (blocks=" + blocks + ")");
+  const ev = c.events();
+  assert.ok(!ev.some((e) => e.kind === "verify-handoff-missing"), "no 'closeout missing' red: " + JSON.stringify(ev.map((e) => e.kind)));
+  const inc = ev.filter((e) => e.kind === "verify-incomplete");
+  assert.ok(inc.length === 1 && /마감 기록이 필요 없는 턴/.test(String(inc[0].detailKo)) && !/마감 기록은 제출됐지만|통과 이후의 수정이 검증되지 않은/.test(String(inc[0].detailKo)), "one honest 'incomplete' alert: " + JSON.stringify(inc.map((e) => e.detailKo)));
+});
+
 t("소스 계약 — 세 칸 상수(REPORT_SECTIONS/reportShape*) 폐지·두 훅에 report 분기 없음·epoch에 유효 규칙 지문·검증자 요청 조립에 구현자 규칙 미동봉", () => {
   const vch = fs.readFileSync(path.join(__dirname, "..", "bridge", "verify-cap-handoff.js"), "utf8");
   const vg = fs.readFileSync(GUARD, "utf8"); const ch = fs.readFileSync(CHOOK, "utf8"); const cb = fs.readFileSync(path.join(__dirname, "..", "bridge", "codex-bridge.js"), "utf8");

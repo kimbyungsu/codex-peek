@@ -546,6 +546,26 @@ function resolveCitedPath(raw, ws) {
   const hits = findByBasename(ws, path.basename(p), 6, 5000);
   return hits.length === 1 ? hits[0] : null; // 유일할 때만(모호하면 skip — cry-wolf 방지)
 }
+// [2026-12-01 · 검증 답 유실 사고의 뿌리] 인용 파일 판독의 한 출처.
+// 사고: 검증 답이 구현 대화 기록(약 290MB)을 10·13번 인용하자 아래 두 함수가 인용 하나마다 그 파일을 통째로 다시 읽어, 답을 받아 적던
+// 실행이 메모리 한도로 죽고(종료 코드 134) 결과 파일이 0바이트로 끝났다(재현: 같은 파일 10번 인용 → 같은 오류).
+// 규칙 둘: ① 같은 파일을 인용 수·부르는 함수 수만큼 다시 읽지 않는다 — 접근할 때마다 크기·바뀐 시각을 다시 보고 그대로일 때만 앞서 읽은 내용을 쓴다.
+//    기억해 두는 내용의 합에는 상한이 있어(citation-check.js FILE_MEMO_MAX_BYTES), 넘겨 밀려난 파일은 다시 필요할 때 한 번 더 읽는다.
+// ② 상한(CITED_FILE_MAX_BYTES)을 넘는 파일은 읽지 않는다 — 크기를 본 뒤 읽는 사이에 커져도 상한+1바이트 넘게 읽지 않는다(readFileCapped).
+//    그런 파일의 줄 인용은 '맞다'도 '틀리다'도 아닌 **확인 못 함**이다 — 실재 인용 집합(citedResolved* — 승격 재료)에 넣지 않고,
+//    citedUnverifiable 로 따로 알린다(빼 버리면 '미확인 없음'으로 읽힘).
+const CITED_FILE_MAX_BYTES = 4 * 1024 * 1024; // citation-check.js 의 CITE_FILE_MAX_BYTES 와 같은 값(tests/cite-large-file.test.js [1] 이 같음을 고정)
+// 판독·기억은 citation-check.js 의 fileView 한 곳(지적 행 대조와 같은 기억을 씀 — 두 쪽이 같은 파일을 따로 읽지 않는다).
+// 그 파일은 **필요할 때** 불러온다 — 이 프로그램은 형제 파일 일부가 빠진 낡은 배포에서도 떠야 한다(다른 형제 파일과 같은 규칙 ·
+// tests/p3b-stage1.test.js [14]). 못 불러오면 인용 파일을 '못 읽음'으로 둔다(판정 보류) — 예전처럼 상한 없이 통째로 읽는 길로 돌아가지 않는다.
+// 반환 { st:"ok", lines, … } | { st:"too-large", size, id } | { st:"unstable" } | { st:"missing" }
+function citedFileView(file) {
+  let CC9;
+  try { CC9 = require("./citation-check.js"); } catch { return { st: "missing" }; }
+  return typeof CC9.fileView === "function" ? CC9.fileView(file) : { st: "missing" };
+}
+// 인용했지만 너무 커서 줄을 확인하지 못한 실재 파일 — [{ file: 정규 경로, size }] (파일마다 한 줄 · 인용 수와 무관).
+function citedUnverifiable(answer, ws) { return citedScan(answer, ws).unverifiable; }
 function checkCitedEvidence(answer, ws) {
   const text = String(answer || "");
   // 마크다운 링크 (경로.확장자:라인[-라인]). 경로엔 드라이브 콜론(D:/...)·유니코드도 허용해야 하므로 괄호/공백만 제외.
@@ -563,8 +583,9 @@ function checkCitedEvidence(answer, ws) {
     seen.add(k);
     const file = resolveCitedPath(rawPath, ws || process.cwd());
     if (!file) continue; // 해석 불가/모호 → 건너뜀
-    let count = 0;
-    try { count = fs.readFileSync(file, "utf8").split(/\n/).length; } catch { continue; }
+    const view = citedFileView(file);
+    if (view.st !== "ok") continue; // 못 읽음·큰 파일=줄 수를 모름 → 틀렸다고 하지 않는다(큰 파일은 citedUnverifiable 이 따로 알림)
+    const count = view.lines.length;
     if (line > count) mism.push(`${path.basename(rawPath)}:${line}(실제 ${count}줄)`);
   }
   return mism;
@@ -579,26 +600,47 @@ function canonicalFileKey(file) {
 // 인용된 파일 중 실재하며 줄 번호도 유효하고, 인용 범위에 실제 비어 있지 않은 내용이 있는 파일의 정확한
 // 정규 경로+내용 조각. 읽기 도구의 성공 출력이 이 조각 중 하나를 실제 반환했는지까지 뒤에서 대조한다.
 // 인용 파일 상세 — key(정규 경로) → { snippets: 인용한 줄 내용(승격 축 대조), lines: 파일 전체 줄(약한 축 대조 — 9판) }
-function citedResolvedDetail(answer, ws) {
+function citedResolvedDetail(answer, ws) { return citedScan(answer, ws).detail; }
+// 한 번 훑어 두 목록을 함께 만든다 — detail(실재·줄 유효 인용: 승격·흔적 검사 재료)과 unverifiable(너무 커서 줄을 확인하지 못한 파일).
+// 따로 두 번 훑으면 그 사이에 파일이 상한을 넘을 때 어느 쪽에도 안 들어가 사라진다(같은 판독 결과로 두 목록을 정해야 한다).
+// 같은 파일이 이 훑기 안에서 한 번이라도 '너무 큼'으로 판정되면 큰 쪽으로 친다(앞 인용에서 읽혔더라도 유효 인용에서 뺀다 — 확인된 것이 아니다).
+function citedScan(answer, ws) {
   const text = String(answer || "");
   const re = /\(([^()\s]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?\)/g;
-  const out = new Map();
+  const detail = new Map(); // 결과 키(정규 경로) → { snippets, lines, id(파일 신원), ver(신원+판) }
+  const big = new Map();    // 파일 신원 → { file(풀린 경로 그대로), size }
   let m;
   while ((m = re.exec(text))) {
     const file = resolveCitedPath(m[1], ws || process.cwd());
     if (!file) continue;
-    let lines = [];
-    try { lines = fs.readFileSync(file, "utf8").split(/\r?\n/); } catch { continue; }
+    const view = citedFileView(file);
+    if (view.st === "too-large") {
+      // 크기를 본 그 파일을 신원으로 적는다 — 경로를 다시 풀지 않는다(그 직후 파일이 지워지거나 경로가 바뀌어도 '확인 못 함'에서 빠지지 않고,
+      // 이름이 결과 키로 접히면 같아지는 다른 파일과 섞이지 않는다).
+      const bid = view.id || ("path:" + file);
+      if (!big.has(bid)) big.set(bid, { file: normSepWin(path.resolve(file)), size: view.size });
+      continue;
+    }
+    if (view.st !== "ok") continue; // 못 읽음
+    const key = canonicalFileKey(file);
+    if (!key) continue;
+    // 같은 파일이 그 사이 바뀌어 다른 판으로 읽혔으면, 옛 판에서 뽑은 인용 줄을 먼저 버린다(새 판에서 이 인용이 빈 줄·범위 밖이어도 옛 근거가 남지 않게).
+    // 같은 판인지는 줄 배열이 아니라 판 표시로 본다 — 기억에서 밀려나 다시 읽힌 같은 판은 같은 판이다(앞서 모은 인용 줄을 잃지 않는다).
+    const prev = detail.get(key);
+    if (prev && prev.id === view.id && prev.ver !== view.ver) detail.delete(key);
+    const lines = view.lines;
     const start = parseInt(m[2], 10), end = m[3] ? parseInt(m[3], 10) : start;
     if (start < 1 || end < start || end > lines.length) continue;
     const snippets = lines.slice(start - 1, end).map((s) => s.trim()).filter(Boolean);
     if (!snippets.length) continue; // 빈 줄 인용은 실제 내용 반환 증거와 결속할 수 없음
-    const key = canonicalFileKey(file);
-    if (!key) continue;
-    const prev = out.get(key) || { snippets: [], lines };
-    out.set(key, { snippets: [...new Set(prev.snippets.concat(snippets))], lines: prev.lines });
+    const cur = detail.get(key);
+    if (cur) detail.set(key, { snippets: [...new Set(cur.snippets.concat(snippets))], lines: cur.lines, id: cur.id, ver: cur.ver });
+    else detail.set(key, { snippets: [...new Set(snippets)], lines, id: view.id, ver: view.ver });
   }
-  return out;
+  // 훑는 도중 한 번이라도 '너무 큼'으로 판정된 **그 파일**(같은 신원)은 유효 인용에서 뺀다. 결과 키가 아니라 신원으로 대조한다 —
+  // 이름이 한 키로 접히는 다른 파일의 유효 인용을 지우지 않는다.
+  for (const [k, v] of [...detail]) if (v.id && big.has(v.id)) detail.delete(k);
+  return { detail, unverifiable: [...big.values()] };
 }
 function citedResolvedEvidence(answer, ws) {
   return new Map([...citedResolvedDetail(answer, ws)].map(([k, v]) => [k, v.snippets]));
@@ -1611,11 +1653,12 @@ function callMentionedFiles(p, ws) {
         const tries = path.isAbsolute(cand) ? [cand] : roots.map((r) => path.resolve(r, cand));
         for (const file of tries) {
           let st; try { st = fs.statSync(file); } catch { continue; }
-          if (!st.isFile() || st.size > 4 * 1024 * 1024) break;
+          if (!st.isFile() || st.size > CITED_FILE_MAX_BYTES) break;
           const key = canonicalFileKey(file);
           if (!key || out.has(key)) break;
-          let lines = []; try { lines = fs.readFileSync(file, "utf8").split(/\r?\n/); } catch { break; }
-          out.set(key, lines);
+          const view = citedFileView(file); // 인용 판독과 한 출처 — 같은 실행에서 이미 읽은 파일은 다시 읽지 않는다
+          if (view.st !== "ok") break;
+          out.set(key, view.lines);
           break;
         }
       }
@@ -1627,16 +1670,22 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
   // 두 갈래로 돌려준다(2026-07-29 결론): unseen=**승격에 쓸 강한 증거**로도 확인 안 된 것,
   // unseenWeak=강한 증거든 스크립트 글자든 아무 흔적도 못 찾은 것(경보용).
   // 검증자가 쓴 스크립트 글자는 '무엇이 실행됐는지'를 증명하지 못하므로 승격 재료로 삼지 않는다.
-  const unknown = { checked: false, unseen: [], unseenWeak: [] };
+  // 너무 커서 줄을 확인하지 못한 인용 파일 — 흔적 검사 대상(remaining)이 아니라 '확인 못 함'으로 따로 전달한다. 파일 크기만으로 정해지므로
+  // 읽기 흔적을 조회할 수 있는지(검증 세션·기록 유무)와 무관하게 모든 반환에 싣는다(빈 미확인 목록·판단 불가가 '큰 파일 없음'으로 읽히지 않게).
+  // 두 목록(유효 인용 · 확인 못 함)은 여기서 **한 번** 훑어 함께 정한다 — 아래에서 다시 훑지 않는다(그 사이 파일이 커져 양쪽에서 빠지는 일 방지).
+  let scan;
+  try { scan = citedScan(answer, ws); } catch { scan = { detail: new Map(), unverifiable: [] }; }
+  const unverifiable = scan.unverifiable.map((u) => u.file);
+  const unknown = { checked: false, unseen: [], unseenWeak: [], unverifiable };
   if (!sessionId) return unknown;
   let file;
   try { file = findRolloutById(sessionId); } catch { return unknown; }
   if (!file) return unknown;
-  const citedDetail = citedResolvedDetail(answer, ws);
+  const citedDetail = scan.detail;
   const citedEvidence = new Map([...citedDetail].map(([k, v]) => [k, v.snippets]));
   const remaining = new Set(citedEvidence.keys());
   const remainingWeak = new Set(citedEvidence.keys());
-  if (!remaining.size) return { checked: true, unseen: [], unseenWeak: [] };
+  if (!remaining.size) return { checked: true, unseen: [], unseenWeak: [], unverifiable };
   const lines = rolloutTailLines(file);
   if (!lines) return unknown;
   // 턴 경계: 마지막 '사용자 메시지'(response_item message user) 줄 — 그 이후만 이번 ask의 활동.
@@ -1703,13 +1752,14 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
     }
   }
   if (!hadTool) return unknown; // 이번 턴 도구활동 없음 → 이전 턴 맥락 등으로 답했을 수 있음 → 판단 보류
-  return { checked: true, unseen: [...remaining], unseenWeak: [...remainingWeak] };
+  return { checked: true, unseen: [...remaining], unseenWeak: [...remainingWeak], unverifiable };
 }
 // 경보용 — '아무 흔적도 못 찾은 것'만 알린다. 스크립트 글자로라도 판독이 보이면 경보하지 않는다
 // (정직하게 읽은 회차가 매번 의심으로 남던 실보고 해소 — 승격은 아래 strong 축에서 따로 잠근다).
 function citedFilesUnseen(answer, ws, sessionId) {
   const r = citedFilesUnseenExact(answer, ws, sessionId);
-  return r.checked ? { checked: true, unseen: (r.unseenWeak || r.unseen).map((p) => path.basename(p)) } : r;
+  const unverifiable = (r.unverifiable || []).map((p) => path.basename(p));
+  return r.checked ? { checked: true, unseen: (r.unseenWeak || r.unseen).map((p) => path.basename(p)), unverifiable } : Object.assign({}, r, { unverifiable }); // 판단 불가여도 큰 파일은 이름으로 전달
 }
 // [반복 억제 술어 2026-08-21 — 순수 함수(시험이 직접 실행)] 같은 세션의 '미ack' 근거의심 경보가 이번
 // unseen 집합(basename)을 전부 덮고 있으면 재발행 억제. files 필드 없는 구형 이벤트=비교 불가라 억제 안 함
@@ -1760,6 +1810,14 @@ function evidenceInfoLine(answer, execCwd, sessionId, roots, lang) {
     if (total > 0) {
       const ex = citedFilesUnseenExact(answer, execCwd, sessionId);
       if (ex && ex.checked) { const seen = Math.max(0, total - (ex.unseen || []).length); parts.push(en ? `[read trace] confirmed ${seen}/${total} (heuristic · no verdict authority)` : `[읽기 흔적] 확인 ${seen}/${total}(추정 · 판정 권위 없음)`); }
+    }
+  } catch { /* 표시 생략 */ }
+  try { // 큰 파일 인용 — 파일별 '확인 못 함'(읽기 흔적·줄 대조 어느 쪽에도 세지 않은 것을 그대로 알린다)
+    const big = citedUnverifiable(answer, execCwd);
+    if (big.length) {
+      const mb = (n) => { const v = n / (1024 * 1024); return (v < 10 ? v.toFixed(1) : String(Math.round(v))) + "MB"; };
+      const names = big.slice(0, 3).map((u) => `${path.basename(u.file)} ${mb(u.size)}`).join(" / ") + (big.length > 3 ? " …" : "");
+      parts.push(en ? `[cited · not checked] ${big.length} large file(s) were not read in full, so line citations into them are unconfirmed (neither matched nor mismatched): ${names}` : `[인용 확인 못 함] 큰 파일 ${big.length}개는 통째로 읽지 않아 그 파일을 가리킨 줄 인용이 맞는지 확인하지 못했습니다(맞다·틀리다 어느 쪽도 아님): ${names}`);
     }
   } catch { /* 표시 생략 */ }
   try {
@@ -5800,7 +5858,7 @@ function main() {
 }
 
 // saveLinks는 export하지 않는다 — links 기록은 updateLinks(CAS+P-1 손상 거부) 단일 관문만(검증 지적: 우회 통로 봉인).
-module.exports = { resolveClaudeVerifier, modelArgs, evidenceInfoLine, resolveCitedPath, rejudgeTailFor, HOLD_EXIT_CODE, v2StaticDirective, v2DynamicData, recordDeliveryBeforeCall, postflightDelivery, applyPostflightHold, postflightHeld, implementerRebuttalsFor, latestAskJobIdFor, armScopeDemotedJudge, cmdRoundJudge, cmdDecisions, readCanonicalEnvJob, corruptAskJobFiles, withContract, assertContractInjectionFits, checkCitedEvidence, resolveCitedPath, flagEvidence, flagVerdict, flagLedgerConfirms, updateLinks, loadLinks, recordLink, clearStaleVerifier, verifierLinkForMode, resolveLink, modelPrefFor, threadIdFromJsonLine, LINKS_FILE, ASK_JOBS_DIR, verifyTimeoutMin, minimumCallerTimeoutMs, askRequest, askJobFile, readAskJob, activeAskJob, citedResolvedBasenames, citedFilesUnseen, citedFilesUnseenExact, psLiteralForeachVariants, templateScriptCommands, maskNonCode, toolReadParts, scriptOwnerScan, outputContainsFileLine, callMentionedFiles, scriptLiteralLines, shouldSuppressUnseenRepeat, shouldSuppressUnseenAcked, maybeDispatchChallenge, newestRolloutSinceForWs, readFirstJsonLine, parseLastTurn, netArgs, netNote, writeProof, unretrievedSameTurnJob, linksFileState, reserveVerifyBudgetGate, budgetNoticeLines, patchAskJobFile, beginVerifyAttempt, mapAttachSurface, machineFindingsLayer, findingDispositionGate, cmdFindingJudge, campaignSnapFor, v2DirectiveFor, projectResolvedAcks, currentCampaignIdFor, breakdownNoticeFor, computeEnvelopeCandidatesFor, candidatesGenOptsFor, judgeGenFor, envelopeSliceFor, integrityReviewLine, resolveCodex, parseConstraintHandling, memReceiptLine, acquireAskJobLock, releaseAskJobLock, askJobCancelIntentFile };
+module.exports = { resolveClaudeVerifier, modelArgs, evidenceInfoLine, resolveCitedPath, rejudgeTailFor, HOLD_EXIT_CODE, v2StaticDirective, v2DynamicData, recordDeliveryBeforeCall, postflightDelivery, applyPostflightHold, postflightHeld, implementerRebuttalsFor, latestAskJobIdFor, armScopeDemotedJudge, cmdRoundJudge, cmdDecisions, readCanonicalEnvJob, corruptAskJobFiles, withContract, assertContractInjectionFits, checkCitedEvidence, resolveCitedPath, flagEvidence, flagVerdict, flagLedgerConfirms, updateLinks, loadLinks, recordLink, clearStaleVerifier, verifierLinkForMode, resolveLink, modelPrefFor, threadIdFromJsonLine, LINKS_FILE, ASK_JOBS_DIR, verifyTimeoutMin, minimumCallerTimeoutMs, askRequest, askJobFile, readAskJob, activeAskJob, citedResolvedBasenames, citedFilesUnseen, citedFilesUnseenExact, citedUnverifiable, citedScan, citedFileView, CITED_FILE_MAX_BYTES, psLiteralForeachVariants, templateScriptCommands, maskNonCode, toolReadParts, scriptOwnerScan, outputContainsFileLine, callMentionedFiles, scriptLiteralLines, shouldSuppressUnseenRepeat, shouldSuppressUnseenAcked, maybeDispatchChallenge, newestRolloutSinceForWs, readFirstJsonLine, parseLastTurn, netArgs, netNote, writeProof, unretrievedSameTurnJob, linksFileState, reserveVerifyBudgetGate, budgetNoticeLines, patchAskJobFile, beginVerifyAttempt, mapAttachSurface, machineFindingsLayer, findingDispositionGate, cmdFindingJudge, campaignSnapFor, v2DirectiveFor, projectResolvedAcks, currentCampaignIdFor, breakdownNoticeFor, computeEnvelopeCandidatesFor, candidatesGenOptsFor, judgeGenFor, envelopeSliceFor, integrityReviewLine, resolveCodex, parseConstraintHandling, memReceiptLine, acquireAskJobLock, releaseAskJobLock, askJobCancelIntentFile };
 // [2026-10-09 실사고] 내보내기를 실행보다 먼저 채운다 — 실행 도중 이 파일을 다시 불러오는 모듈(선별 실행기의 Codex 팔 resolveCodex 등)이
 // 빈 내보내기를 받아 '선별 실패'로 끝나던 순서 결함(Codex↔Codex 에서 selector-preview 가 늘 실패) 봉합. 개별 명령의 setImmediate 대기는 이중 안전망으로 남긴다.
 if (require.main === module) main(); // CLI로 직접 실행할 때만. require 시엔 테스트용 export만.
