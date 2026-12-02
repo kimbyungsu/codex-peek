@@ -34,6 +34,67 @@ console.log("[1] 대화 기록에서 실제 강도·달라진 지점 읽기");
   ok(tool.last === null, "도구 입력 안의 effort 를 답의 강도로 읽지 않음");
 }
 
+console.log("[1-1] 마지막 답이 속한 차례가 시작된 때(프로젝트 값 따라가기의 재료 · D-2026-12-03-cc-follow)");
+{
+  const P = (lines, prev) => M.parseEffortTrail(lines.join("\n"), WS, normWs, prev);
+  const prompt = (m, extra) => JSON.stringify({ type: "user", cwd: WS, isSidechain: false, origin: { kind: "human" }, timestamp: T(m), message: { role: "user", content: [{ type: "text", text: "질문" }] }, ...(extra || {}) });
+  const toolResult = (m) => JSON.stringify({ type: "user", cwd: WS, isSidechain: false, timestamp: T(m), toolUseResult: { stdout: "ok" }, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } });
+  const a = P([prompt(1), line({ effort: "xhigh", timestamp: T(2) }), line({ effort: "xhigh", timestamp: T(3) })]);
+  ok(a.turnAt === Date.parse(T(1)) && a.promptAt === Date.parse(T(1)) && a.last.ts === Date.parse(T(3)), "★마지막 답이 속한 차례의 시작 = 그 답 앞의 마지막 사람 말 시각(같은 차례의 답이 이어져도 그대로)");
+  const b = P([prompt(1), line({ effort: "xhigh", timestamp: T(2) }), prompt(4), line({ effort: "medium", timestamp: T(5) })]);
+  ok(b.turnAt === Date.parse(T(4)), "★새 차례의 답이 오면 그 차례의 시작으로 바뀜");
+  const c = P([prompt(1), line({ effort: "xhigh", timestamp: T(2) }), prompt(4)]);
+  ok(c.turnAt === Date.parse(T(1)) && c.promptAt === Date.parse(T(4)), "★말만 보내고 답이 아직 없으면 마지막 답의 차례는 앞 차례 그대로 — 새 말의 시각은 따로 들고 간다");
+  const d = P([prompt(1), line({ effort: "xhigh", timestamp: T(2) }), toolResult(3), line({ effort: "xhigh", timestamp: T(4) })]);
+  ok(d.turnAt === Date.parse(T(1)) && d.last.ts === Date.parse(T(4)), "★도구 결과는 차례를 넘기지 않음 — 한 차례 안에서 늦게 온 답도 그 차례를 연 사람 말 시각으로 견준다");
+  const meta = P([prompt(1), line({ effort: "xhigh", timestamp: T(2) }), prompt(3, { isMeta: true }), prompt(4, { origin: { kind: "task-notification" } }), prompt(5, { isSidechain: true }), line({ effort: "xhigh", timestamp: T(6) })]);
+  ok(meta.turnAt === Date.parse(T(1)), "안내문·작업 알림·곁가지의 말은 차례를 넘기지 않음");
+  // Claude Code 가 스스로 적는 줄(실측 2.1.325~2.1.332 의 꼴 그대로): 중단 안내 · 내부 명령 줄과 그 출력은 rowSource 가 있고 turnOrigin 이 없다 / 사람 말은 turnOrigin="human" · rowSource 없음
+  const selfRow = (m, text, rowSource, extra) => JSON.stringify({ type: "user", cwd: WS, isSidechain: false, timestamp: T(m), rowSource, message: { role: "user", content: typeof text === "string" ? text : [{ type: "text", text: text[0] }] }, ...(extra || {}) });
+  const realPrompt = (m, content) => JSON.stringify({ type: "user", cwd: WS, isSidechain: false, origin: { kind: "human" }, promptSource: "sdk", turnOrigin: "human", turnPosition: { promptIndex: m, turnIndex: m }, timestamp: T(m), message: { role: "user", content } });
+  const stop = P([realPrompt(1, [{ type: "text", text: "질문" }]), line({ effort: "xhigh", timestamp: T(2) }), selfRow(3, ["[Request interrupted by user for tool use]"], "harness"), prompt(4, { origin: { kind: "task-notification" } }), line({ effort: "xhigh", timestamp: T(5) })]);
+  ok(stop.turnAt === Date.parse(T(1)) && stop.last.ts === Date.parse(T(5)), "★중단 안내 줄은 사람이 연 차례가 아님 — 그 뒤 작업 알림이 부른 답도 앞선 사람 말의 차례로 견준다(구현 검증 3회차: 중단 안내 시각이 차례 시작이 되어 방금 고른 값을 덮을 수 있었다)");
+  ok(M.isHumanPrompt(JSON.parse(selfRow(3, ["[Request interrupted by user]"], "harness"))) === true && M.startsHumanTurn(JSON.parse(selfRow(3, ["[Request interrupted by user]"], "harness"))) === false, "(중단 안내는 '달라진 지점'을 지우는 종전 경계로는 그대로 세고, 차례 시작으로만 세지 않는다)");
+  const cmd = P([realPrompt(1, "질문"), line({ effort: "xhigh", timestamp: T(2) }), selfRow(3, "<command-name>/model</command-name>", "local"), selfRow(4, "<local-command-stdout>Set model</local-command-stdout>", "local"), line({ effort: "xhigh", timestamp: T(5) })]);
+  ok(cmd.turnAt === Date.parse(T(1)), "내부 명령 줄과 그 출력도 차례를 넘기지 않음(모델에 보낸 말이 아니다)");
+  const sdk = P([realPrompt(1, "질문"), line({ effort: "xhigh", timestamp: T(2) }), JSON.stringify({ type: "user", cwd: WS, isSidechain: false, rowSource: "local", promptSource: "sdk", turnOrigin: "sdk", timestamp: T(3), message: { role: "user", content: [{ type: "text", text: "Answering your earlier question" }] } }), line({ effort: "xhigh", timestamp: T(4) })]);
+  ok(sdk.turnAt === Date.parse(T(1)), "차례를 연 주체가 사람이 아니라고 적힌 줄(turnOrigin 이 human 이 아님)은 차례 시작으로 세지 않음(모르면 지키는 쪽)");
+  const img = P([realPrompt(1, "질문"), line({ effort: "medium", timestamp: T(2) }), realPrompt(3, [{ type: "image", source: { type: "base64", data: "x" } }]), line({ effort: "xhigh", timestamp: T(4) })]);
+  ok(img.turnAt === Date.parse(T(3)), "★글 없이 그림만 보낸 말도 사람이 연 차례(구현 검증 3회차: 놓쳐서 따라가기가 한 차례 늦었다)");
+  const word = P([realPrompt(1, "질문"), line({ effort: "medium", timestamp: T(2) }), line({ effort: "xhigh", timestamp: T(3) }), realPrompt(4, "toolUseResult"), line({ effort: "xhigh", timestamp: T(5) })]);
+  ok(word.turnAt === Date.parse(T(4)) && word.change === null, "★본문이 toolUseResult 한 낱말인 사람 말도 차례를 엶 — 사전 필터가 도구 결과로 잘못 거르지 않음(칸 이름 꼴로만 거른다)");
+  const quoted = P([realPrompt(1, "질문"), line({ effort: "xhigh", timestamp: T(2) }), realPrompt(3, '설정에 "toolUseResult": 1 이라고 적혀 있어'), line({ effort: "xhigh", timestamp: T(4) })]);
+  ok(quoted.turnAt === Date.parse(T(3)), "본문에 칸 이름 꼴의 글이 들어 있어도(줄 안에서는 따옴표가 \\\" 로 적힘) 사람 말로 읽음");
+  const tr2 = P([realPrompt(1, "질문"), line({ effort: "xhigh", timestamp: T(2) }), JSON.stringify({ type: "user", cwd: WS, isSidechain: false, timestamp: T(3), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "" }] } }), line({ effort: "xhigh", timestamp: T(4) })]);
+  ok(tr2.turnAt === Date.parse(T(1)), "도구 결과 블록만 있는 줄은(도구 결과 칸이 빠져 있어도) 차례를 넘기지 않음");
+  ok(M.startsHumanTurn(JSON.parse(selfRow(3, "말", "새 꼬리표", { origin: { kind: "human" } }))) === true && M.startsHumanTurn(JSON.parse(prompt(3, { origin: undefined }))) === true, "사람이 보냈다고 적힌 줄은 다른 꼬리표가 붙어도 사람 말 · 이 칸들이 없는 옛 판의 줄은 종전 판정 그대로");
+  const bare = (turnOrigin, extra) => ({ type: "user", isSidechain: false, turnOrigin, message: { role: "user", content: "말" }, ...(extra || {}) });
+  ok(M.startsHumanTurn(bare("sdk")) === false && M.startsHumanTurn(bare("task_notification")) === false && M.startsHumanTurn(bare("human")) === true && M.startsHumanTurn(bare("human", { rowSource: "local" })) === true, "차례를 연 주체가 적혀 있으면 그것이 먼저 — 사람이면 차례 시작(다른 꼬리표가 있어도) · 사람이 아니면 아님(꼬리표가 없어도)");
+  const e = P([line({ effort: "medium", timestamp: T(5) })], { last: { model: "claude-opus-5-5", effort: "medium", ts: Date.parse(T(4)) }, change: null, turnAt: Date.parse(T(2)), promptAt: Date.parse(T(3)) });
+  ok(e.turnAt === Date.parse(T(3)), "이어 읽기 — 앞 조각에서 본 마지막 사람 말을 이어받아 그 뒤에 온 답의 차례 시작으로 씀");
+  const e2 = P([prompt(6)], { last: { model: "claude-opus-5-5", effort: "medium", ts: Date.parse(T(4)) }, change: null, turnAt: Date.parse(T(2)), promptAt: Date.parse(T(3)) });
+  ok(e2.turnAt === Date.parse(T(2)) && e2.promptAt === Date.parse(T(6)) && e2.last.ts === Date.parse(T(4)), "이어 읽기 — 새 조각에 답이 없으면 마지막 답의 차례 시작은 앞 조각의 것 그대로(새 말의 시각만 바뀜)");
+  const f = P([line({ effort: "medium", timestamp: T(5) })], { last: { model: "claude-opus-5-5", effort: "medium", ts: Date.parse(T(4)) }, change: null });
+  ok(f.turnAt === undefined && f.promptAt === undefined, "★읽은 범위에 그 차례의 사람 말이 없으면 비움(모름 — 지어내지 않는다)");
+  const g = P([prompt(1), line({ effort: "xhigh", timestamp: T(2) }), prompt(3), line({ effort: "low", cwd: "D:/other", timestamp: T(4) }), prompt(5), line({ timestamp: T(6) }), prompt(7), line({ effort: "xhigh", timestamp: T(8) })]);
+  ok(g.turnAt === Date.parse(T(7)) && g.last.ts === Date.parse(T(8)), "★다른 폴더의 답·강도 칸 없는 답의 차례를 건너뛰어도 마지막 답의 차례 시작은 그 답 바로 앞의 사람 말(구현 검증 2회차 — 건너뛴 답 때문에 시작이 앞당겨지지 않는다)");
+  const h = P([prompt(1), line({ effort: "xhigh", timestamp: T(2) }), JSON.stringify({ type: "user", cwd: WS, isSidechain: false, origin: { kind: "human" }, message: { role: "user", content: "시각 없는 말" } }), line({ effort: "xhigh", timestamp: T(4) })]);
+  ok(h.turnAt === undefined, "시각을 못 읽은 사람 말 뒤의 답은 차례 시작을 모름(앞 차례의 시각을 물려 쓰지 않는다)");
+  ok(P([]).turnAt === undefined && P([]).promptAt === undefined && P([prompt(1)]).turnAt === undefined && P([prompt(1)]).promptAt === Date.parse(T(1)), "답이 없으면 차례 시작도 없음(말의 시각만 들고 간다)");
+  // 다시 연 직후의 어긋남 — 문구가 '앞으로 바뀔 수 있다'가 아니라 '이 창이 저장된 값으로 열렸을 수 있다'
+  const now = Date.parse(T(10)), fresh = 7 * 864e5, lastA = { model: "claude-fable-5-2", effort: "xhigh", ts: Date.parse(T(9)) };
+  const D = (o) => M.ccEffortDrifts({ trail: { last: lastA, change: null }, reopen: { level: "medium", source: "local" }, pick: null, nowMs: now, freshMs: fresh, ...o });
+  const op = D({ openedAtMs: lastA.ts + 1 });
+  ok(op.length === 1 && op[0].sig === "cc-effort-opened:claude-fable-5-2:xhigh!medium" && op[0].ko === M.openedDifferentText("xhigh", "medium").ko && /이 창이 'medium'로 열렸을 수 있으니, 보내기 전에 모델 버튼에서 강도를 확인하세요/.test(op[0].ko) && !/다시 열면/.test(op[0].ko) && /before you send/.test(op[0].en), "★이 창이 켜진 뒤 답이 아직 없으면: '이 창이 medium 으로 열렸을 수 있으니 보내기 전에 확인'(미래형 문구가 아님)");
+  const run = D({ openedAtMs: lastA.ts });
+  ok(run.length === 1 && run[0].sig.startsWith("cc-effort-reopen:") && /다시 열면 'medium'/.test(run[0].ko), "이 창이 켜진 뒤에 나온 답이면 종전 문구(지금 대화는 그대로 · 다시 열면 바뀜)");
+  ok(D({}).length === 1 && D({})[0].sig.startsWith("cc-effort-reopen:"), "창이 켜진 때를 넘기지 않으면 종전 그대로");
+  ok(D({ openedAtMs: lastA.ts + 1, pick: { model: "claude-fable-5-2", effort: "medium", ts: lastA.ts + 5 } }).length === 0, "마지막 답 뒤에 직접 고른 값이면 다시 연 직후에도 경고 없음(고른 값으로 열리는 것이 맞다)");
+  ok(D({ openedAtMs: lastA.ts + 1, reopen: { level: "xhigh", source: "local" } }).length === 0, "값이 같으면 없음");
+  const mxo = M.ccEffortDrifts({ trail: { last: { ...lastA, effort: "max" }, change: null }, reopen: { level: "xhigh", source: "user" }, pick: null, nowMs: now, freshMs: fresh, openedAtMs: lastA.ts + 1 });
+  ok(mxo.length === 1 && /저장되지 않는 값/.test(mxo[0].ko), "지난 답이 max 였으면 종전 문구(max 는 저장되지 않음)");
+}
+
 console.log("[1-2] 최신 답과 같은 기록일 때만");
 {
   const trail = { last: { model: "claude-opus-5-5", effort: "medium", ts: 100 }, change: null };
@@ -95,6 +156,77 @@ console.log("[3] 경고 판정");
   ok(D({ trail: { last: { ...cur, effort: "max" }, change: { ...change, to: "max" } } }).length === 0, "max 로 바뀐 것은 직접 고를 때만 나와 안내 안 함");
   ok(D({ trail: { last: { ...cur, effort: "high" }, change } }).length === 0, "지금 값이 아닌 옛 변화는 안내 안 함");
   ok(D({ trail: { last: cur, change: { ...change, ts: now - fresh - 1 } } }).length === 0, "오래된 변화는 안내 안 함");
+}
+
+console.log("[3-2] 직접 고른 강도 안내(경고 아님 · 사용자 지시 2026-12-02 — 직접 바꾸면 '무엇에서 무엇으로'를 알 수 있어야 한다)");
+{
+  const now = Date.parse(T(10)), fresh = 7 * 864e5;
+  const last = { model: "claude-fable-5-2", effort: "xhigh", ts: Date.parse(T(9)) };
+  const base = { trail: { last, change: null }, reopen: { level: "high", source: "local" }, pick: { model: "claude-fable-5-2", effort: "high", ts: last.ts + 5 }, nowMs: now, freshMs: fresh };
+  const N = (o) => M.ccEffortPickNote({ ...base, ...o });
+  const W = (o) => M.ccEffortDrifts({ ...base, ...o }).filter((d) => d.sig.startsWith("cc-effort-reopen"));
+  const n = N({});
+  ok(n && n.from === "xhigh" && n.to === "high" && n.model === "claude-fable-5-2", "★최근 답 xhigh · 이 창에서 그 뒤에 high 를 고름 → 안내(xhigh → high)");
+  const txt = M.pickNoteText(n);
+  ok(txt.ko === "직접 바꿈: 강도 xhigh → high · 다음 답부터 적용" && /xhigh → high/.test(txt.en) && /next answer/.test(txt.en), "★안내 글(사용자가 고른 문안 그대로 · 한글·영문)");
+  ok(!/경고|주의|⚠/.test(txt.ko), "경고 말투가 아님");
+  ok(W({}).length === 0, "그 경우 '다시 열면 바뀜' 경고는 종전대로 없음(직접 고른 값)");
+  // 사용자가 겪은 순서: xhigh 답 → high 고름(안내) → 답이 나오기 전에 xhigh 로 되돌림(안내 없음 · 경고 없음)
+  ok(N({ reopen: { level: "xhigh", source: "local" }, pick: { model: "claude-fable-5-2", effort: "xhigh", ts: last.ts + 10 } }) === null && W({ reopen: { level: "xhigh", source: "local" }, pick: { model: "claude-fable-5-2", effort: "xhigh", ts: last.ts + 10 } }).length === 0, "★되돌리면(고른 값 = 최근 답) 안내도 경고도 없음");
+  // 다음 답이 고른 값으로 나가면 사라진다
+  ok(N({ trail: { last: { ...last, effort: "high", ts: last.ts + 60 }, change: null } }) === null, "★다음 답이 고른 값으로 나가면 안내가 사라짐");
+  // 안내와 경고는 같은 입력에서 함께 나오지 않고, 값이 다르면 둘 중 하나는 반드시 나온다(한 판정을 같이 씀)
+  const cases = [
+    {}, { pick: null }, { pick: { ...base.pick, ts: last.ts - 5 } }, { pick: { ...base.pick, effort: "low" } }, { pick: { ...base.pick, model: "claude-opus-5-5" } },
+    { reopen: { level: "medium", source: "user" } }, { reopen: { level: "medium", source: "user" }, pick: { ...base.pick, effort: "medium" } },
+  ];
+  ok(cases.every((c) => (N(c) ? 1 : 0) + (W(c).length ? 1 : 0) === 1), "★최근 답과 다시 열 때 값이 다르면 '안내' 아니면 '경고' — 둘 다이거나 둘 다 없는 경우가 없음(7가지 조합)");
+  ok(N({ pick: null }) === null && W({ pick: null }).length === 1, "이 창에서 고른 기록이 없으면 안내가 아니라 경고(다른 창·파일 수정으로 바뀐 것)");
+  ok(N({ pick: { ...base.pick, ts: last.ts - 5 } }) === null, "마지막 답보다 먼저 고른 기록이면 안내 아님(그 뒤 답이 나왔는데도 값이 다름 → 경고 몫)");
+  ok(N({ pick: { ...base.pick, model: "claude-opus-5-5" } }) === null, "다른 모델에서 고른 기록이면 안내 아님");
+  ok(N({ reopen: null }) === null, "다시 열 때 값을 모르면(환경 변수·상한·못 읽은 파일) 안내도 침묵");
+  ok(N({ trail: { last: { ...last, ts: now - fresh - 1 }, change: null }, pick: { ...base.pick, ts: now } }) === null, "옛 답은 비교하지 않음(경고와 같은 기준)");
+  ok(N({ trail: { last: null, change: null } }) === null, "답 기록이 없으면 침묵");
+  const mx = N({ trail: { last: { ...last, effort: "max" }, change: null } });
+  ok(mx && mx.from === "max" && mx.to === "high", "최근 답이 max 였어도 직접 고른 값이면 안내(max → high)");
+  // 고른 순간 알림의 '이전 값'
+  const absent = { state: "absent", json: null };
+  const L = (json) => ({ state: "read", json });
+  const ch = { efforts: { "claude-fable-5-2": "high" } };
+  const F = (local, lastA, project = absent, c = ch) => M.pickFromValues(c, { local, project }, lastA);
+  ok(F(L({ modelSettings: { "claude-fable-5-2": { effortLevel: "xhigh" } } }), null).efforts["claude-fable-5-2"] === "xhigh", "★이전 값 = 고르기 직전에 이 프로젝트에 고정돼 있던 값");
+  ok(F(L({ modelSettings: { "claude-fable-5-2": { effortLevel: "medium" } } }), { model: "claude-fable-5-2", effort: "xhigh" }).efforts["claude-fable-5-2"] === "medium", "프로젝트 값이 있으면 그 값이 먼저(최근 답보다)");
+  ok(F(absent, { model: "claude-fable-5-2", effort: "xhigh" }).efforts["claude-fable-5-2"] === "xhigh", "★프로젝트 값이 없으면 최근 답이 쓴 값");
+  ok(F(absent, { model: "claude-opus-5-5", effort: "xhigh" }).efforts["claude-fable-5-2"] === null, "최근 답이 다른 모델이면 모름");
+  ok(F(absent, null).efforts["claude-fable-5-2"] === null, "재료가 없으면 모름(지어내지 않음)");
+  ok(F(L({ modelSettings: { "claude-fable-5-2": { effortLevel: "high" } } }), null).efforts["claude-fable-5-2"] === null, "이전 값과 새 값이 같으면 화살표를 만들지 않음");
+  ok(F({ state: "unreadable", json: null }, { model: "claude-fable-5-2", effort: "xhigh" }).efforts["claude-fable-5-2"] === "xhigh", "프로젝트 파일을 못 읽으면 최근 답으로");
+  ok(F(absent, null, L({ effortLevel: "low" })).efforts["claude-fable-5-2"] === "low", "공유 프로젝트 파일의 값도 프로젝트 값");
+  // 구현 검증 1회차 재현: 최근 답 xhigh · 프로젝트에 직전에 고른 high · 공유 설정의 '다른 모델'에만 상한 → xhigh 로 되돌릴 때 이전 값은 high
+  const back = { efforts: { "claude-fable-5-2": "xhigh" } };
+  const lastX = { model: "claude-fable-5-2", effort: "xhigh" };
+  ok(F(L({ modelSettings: { "claude-fable-5-2": { effortLevel: "high" } } }), lastX, L({ modelSettings: { "claude-opus-5-5": { maxEffortLevel: "high" } } }), back).efforts["claude-fable-5-2"] === "high", "★다른 모델에만 상한이 있어도 적혀 있던 이전 값을 읽음(high → xhigh)");
+  ok(F(L({ modelSettings: { opus: { effortLevel: "low" }, "claude-fable-5-2": { effortLevel: "high" } } }), lastX, absent, back).efforts["claude-fable-5-2"] === "high", "별칭 칸이 함께 있어도 그 모델 칸은 읽음");
+  ok(F(L({ env: { CLAUDE_CODE_EFFORT_LEVEL: "low" }, modelSettings: { "claude-fable-5-2": { effortLevel: "high" } } }), lastX, absent, back).efforts["claude-fable-5-2"] === "high", "환경 변수 지정이 있어도 '적혀 있던 값'은 읽음");
+  ok(F(L({ effortLevel: "medium", modelSettings: { "claude-fable-5-2": { effortLevel: "high" } } }), null, absent, back).efforts["claude-fable-5-2"] === "high" && F(L({ effortLevel: "medium" }), null, absent, back).efforts["claude-fable-5-2"] === "medium", "같은 층에서는 모델별 칸 먼저 · 없으면 맨 위 칸");
+  ok(F(L({ modelSettings: { "claude-fable-5-2": { effortLevel: "max" } } }), lastX, absent, { efforts: { "claude-fable-5-2": "high" } }).efforts["claude-fable-5-2"] === "xhigh", "저장될 수 없는 값(max)이 적혀 있으면 건너뛰고 최근 답으로");
+  // 구현 검증 2회차 재현: 기본 칸 low 가 먼저 · [1m] 칸 high 가 다음 → [1m] 칸만 xhigh 로 바꾸면 이전 값은 그 칸의 high
+  const two = L({ modelSettings: { "claude-opus-5-5": { effortLevel: "low" }, "claude-opus-5-5[1m]": { effortLevel: "high" } } });
+  ok(M.pickFromValues({ efforts: { "claude-opus-5-5[1m]": "xhigh" } }, { local: two, project: absent }, null).efforts["claude-opus-5-5[1m]"] === "high", "★꼬리표만 다른 칸이 함께 있어도 바뀐 바로 그 칸의 이전 값(high → xhigh)");
+  ok(M.pickFromValues({ efforts: { "claude-opus-5-5": "xhigh" } }, { local: two, project: absent }, null).efforts["claude-opus-5-5"] === "low", "기본 칸을 바꾸면 기본 칸의 이전 값(low → xhigh)");
+  ok(M.pickFromValues({ efforts: { "claude-opus-5-5[1m]": "xhigh" } }, { local: L({ modelSettings: { "claude-opus-5-5": { effortLevel: "low" } } }), project: absent }, null).efforts["claude-opus-5-5[1m]"] === "low", "그 이름의 칸이 없으면 꼬리표를 뗀 같은 모델 칸(종전 판독과 같은 규칙)");
+  ok(M.pickFromValues({ efforts: { "constructor": "high" } }, { local: L({ modelSettings: {} }), project: absent }, null).efforts["constructor"] === null, "칸 이름이 객체의 기본 속성 이름과 같아도 없는 칸으로 봄");
+  const fm = M.pickFromValues({ model: "fable", efforts: {} }, { local: L({ model: "opus" }), project: absent }, { model: "claude-opus-5-5", effort: "xhigh" });
+  ok(fm.model === "opus", "★모델의 이전 값 = 프로젝트 파일에 적혀 있던 모델");
+  ok(M.pickFromValues({ model: "fable", efforts: {} }, { local: absent, project: absent }, { model: "claude-opus-5-5", effort: "xhigh" }).model === null, "프로젝트 모델 값이 없으면 모름(답 기록의 정식 이름과 설정의 별칭을 섞지 않음)");
+  ok(M.pickFromValues({ model: "fable", efforts: {} }, { local: L({ model: "fable" }), project: absent }, null).model === null, "같은 모델이면 화살표 없음");
+  // 알림 글
+  const P = (c, f) => M.pinNoticeParts(c, f);
+  ok(P(ch, { model: null, efforts: { "claude-fable-5-2": "xhigh" } }).ko.join(" · ") === "fable-5-2 강도 xhigh → high", "★알림 글: 이전 값을 알면 '<모델> 강도 이전 → 새 값'(사용자가 고른 문안)");
+  ok(P(ch, { model: null, efforts: { "claude-fable-5-2": "xhigh" } }).en.join(" · ") === "fable-5-2 effort xhigh → high", "영문도 같은 구조");
+  ok(P(ch, { model: null, efforts: { "claude-fable-5-2": null } }).ko.join() === "fable-5-2 high" && P(ch, null).ko.join() === "fable-5-2 high", "이전 값을 모르면 종전 문구 그대로(새 값만)");
+  ok(P({ model: "fable", efforts: {} }, { model: "opus", efforts: {} }).ko.join() === "모델 opus → fable" && P({ model: "fable", efforts: {} }, null).ko.join() === "모델 fable", "모델도 같은 규칙");
+  ok(P({ efforts: { "claude-fable-5-2": null } }, null).ko.length === 0, "지워진 칸은 알림 조각을 만들지 않음");
 }
 
 console.log("[4] 어느 창의 선택인가");
@@ -224,9 +356,13 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
   const mkProj = () => fs.mkdtempSync(path.join(os.tmpdir(), "cc_pin_ws_"));
   const atomicWrite = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); return true; };
   const setEffort = (opus, fable = "low", model = "opus") => fs.writeFileSync(settingsFile, JSON.stringify({ model, modelSettings: { "claude-opus-5-5": { effortLevel: opus }, "claude-fable-5-1": { effortLevel: fable } } }));
-  const fails = { pinFile: false, crash: false };
+  const fails = { pinFile: false, crash: false, pin: false }; // pin = 프로젝트 파일에 옮겨 적지 못하는 경우 흉내(예: 그 파일이 git 에 올라가 있음)
   const lockBusy = { v: false }; // [D-2026-11-11-cc-remember] 고정 기록 잠금을 다른 창이 쥔 상태 흉내
   const notes = []; // [D-2026-11-11-cc-remember] 직접 고른 값을 옮겨 적은 뒤 상태 표시줄 안내
+  const noteFroms = []; // [D-2026-12-02-cc-pick-note] 그 안내에 함께 넘어온 '이전 값'
+  const pickedOnly = []; // 프로젝트별 고정을 꺼 둔 창에서 고른 순간의 알림 요청(고정 알림 대신) — 이번 선택이 강도를 고른 것일 때만 센다(모델만 바꾼 선택은 넘겨받은 값이 없음)
+  const onlyCalls = []; // 그 요청에 함께 넘어온 '이번에 고른 값'(없으면 null)
+  const lastAns = { v: null }; // 최근 답 기록 흉내(프로젝트 값이 없을 때의 '이전 값' 재료)
   const owner = { id: "" };
   const atomicWriteF = (f, t) => (fails.pinFile && f === pinFile ? false : atomicWrite(f, t));
   const readRecs = () => { try { return JSON.parse(fs.readFileSync(pinFile, "utf8")).byWorkspace; } catch { return {}; } };
@@ -235,14 +371,14 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
     const id = "w" + ++nextId;
     const picks = [];
     const st = { last: M.readClaudeChoices(JSON.parse(fs.readFileSync(settingsFile, "utf8"))), focus, lastPoll: 0 };
-    const body = new Function("readSettingsLayer", "readClaudeChoices", "diffClaudeChoices", "isSingleChoice", "shouldPinChoice", "applyProjectPin", "plannedPinRecord", "nextPinRecord", "claudeSettingsFile", "dashboardWorkspace", "isCcFocusOwner", "writeCcEffortPickFor", "ccPinEnabled", "readCcPinRecords", "atomicWrite", "normWs", "CC_PIN_FILE", "fs", "st", "noteCcPinned", "projectPinGitGuard", "withCcPinLock", "isStalePick", "stampPick", `
+    const body = new Function("readSettingsLayer", "readClaudeChoices", "diffClaudeChoices", "isSingleChoice", "shouldPinChoice", "applyProjectPin", "plannedPinRecord", "nextPinRecord", "claudeSettingsFile", "dashboardWorkspace", "isCcFocusOwner", "writeCcEffortPickFor", "ccPinEnabled", "readCcPinRecords", "atomicWrite", "normWs", "CC_PIN_FILE", "fs", "st", "noteCcPinned", "projectPinGitGuard", "withCcPinLock", "isStalePick", "stampPick", "ccPickFromFor", "CC_PICK_WIN", "noteCcPickedOnly", "pickedEffortOf", `
       let lastDriftSync = 1;
       const CC_PIN_PENDING_MAX_MS = 60000;
       return () => { let lastSeenClaudeChoices = st.last; let lastPinPollMs = st.lastPoll; let pendingCcPin = st.pending || null; const focusStartMs = st.focus.start, focusEndMs = st.focus.end;
         const f = ${seg.replace(/^function maybePinClaudeChoice\(\)/, "function ()").replace(/cc_effort_1\.|cc_remember_1\./g, "")};
         const r = f(); st.last = lastSeenClaudeChoices; st.lastPoll = lastPinPollMs; st.pending = pendingCcPin; return r; };`);
-    const run = body(M.readSettingsLayer, M.readClaudeChoices, M.diffClaudeChoices, M.isSingleChoice, M.shouldPinChoice, (w, c) => { if (fails.crash) throw new Error("강제 종료 흉내"); return M.applyProjectPin(w, c, undefined, () => ({ ok: true })); }, M.plannedPinRecord, M.nextPinRecord, () => settingsFile, () => ws, () => owner.id === id, (w, p) => picks.push(p), () => enabled, readRecs, atomicWriteF, normWs, pinFile, fs, st, (c) => notes.push(c), () => ({ ok: true }), (w, fn) => (lockBusy.v ? { ok: false } : { ok: true, result: fn() }), R.isStalePick, R.stampPick);
-    return { run, picks, st, focusNow() { owner.id = id; } };
+    const run = body(M.readSettingsLayer, M.readClaudeChoices, M.diffClaudeChoices, M.isSingleChoice, M.shouldPinChoice, (w, c) => { if (fails.crash) throw new Error("강제 종료 흉내"); return M.applyProjectPin(w, c, undefined, () => (fails.pin ? { ok: false, why: "tracked" } : { ok: true })); }, M.plannedPinRecord, M.nextPinRecord, () => settingsFile, () => ws, () => owner.id === id, (w, p) => picks.push(p), () => enabled, readRecs, atomicWriteF, normWs, pinFile, fs, st, (c, from) => { notes.push(c); noteFroms.push(from); }, () => ({ ok: true }), (w, fn) => (lockBusy.v ? { ok: false } : { ok: true, result: fn() }), R.isStalePick, R.stampPick, (w, c) => M.pickFromValues(c, { local: M.readSettingsLayer(M.projectLocalFile(w)), project: { state: "absent", json: null } }, lastAns.v), id, (w, e) => { onlyCalls.push({ w, e }); if (e) pickedOnly.push(w); }, M.pickedEffortOf);
+    return { run, picks, st, id, focusNow() { owner.id = id; } };
   };
   const pinned = (ws) => M.readSettingsLayer(M.projectLocalFile(ws));
   const now = Date.now();
@@ -256,6 +392,14 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
   setEffort("xhigh");
   const ra = A.run();
   ok(ra === true && pinned(wsA).json.modelSettings["claude-opus-5-5"].effortLevel === "xhigh" && A.picks[0].effort === "xhigh", "★이 창에서 고른 값 → 이 프로젝트 파일에 적고 선택 기록");
+  // [D-2026-12-02-cc-pick-note] 고른 순간 알림에 '이전 값'이 함께 간다 — 프로젝트 파일에 옮겨 적기 '전'의 값
+  ok(notes.length === 1 && noteFroms[0] && noteFroms[0].efforts["claude-opus-5-5"] === null, "처음 고를 때(프로젝트 값 없음 · 최근 답 기록 없음)는 이전 값을 모름 → 새 값만 말함");
+  ok(A.picks[0].win === A.id && pickedOnly.length === 0, "★고른 기록에 고른 창의 표식을 남김('직접 바꿈' 안내는 그 창에만) · 고정이 켜져 있으면 고정 알림만");
+  setEffort("medium");
+  ok(A.run() === true && noteFroms[1].efforts["claude-opus-5-5"] === "xhigh" && pinned(wsA).json.modelSettings["claude-opus-5-5"].effortLevel === "medium", "★다시 고르면 이전 값 = 방금까지 이 프로젝트에 고정돼 있던 값(xhigh → medium)");
+  ok(M.pinNoticeParts(notes[1], noteFroms[1]).ko.join(" · ") === "opus-5-5 강도 xhigh → medium", "★알림 글이 '이전 → 새 값'");
+  setEffort("xhigh");
+  ok(A.run() === true && noteFroms[2].efforts["claude-opus-5-5"] === "medium", "되돌려도 이전 값은 직전에 고정돼 있던 값(medium → xhigh)");
   ok(readRecs()[normWs(wsA)].efforts.join() === "claude-opus-5-5", "기록에 칸 이름 남김");
   ok(JSON.parse(fs.readFileSync(settingsFile, "utf8")).modelSettings["claude-opus-5-5"].effortLevel === "xhigh", "사용자 공용 파일은 건드리지 않음");
   ok(B.run() === false && !fs.existsSync(M.projectLocalFile(wsB)) && B.picks.length === 0, "★같은 변경을 본 다른 창은 안 적음(포커스 표식이 다름)");
@@ -415,6 +559,7 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
   QA.focusNow(); refreshW(QA);
   QA.run();
   ok(opusOf(wsQ) === "medium" && !QA.st.pending && notes.length === notesQ, "★A 로 돌아와도 대기 중이던 옛 xhigh 가 B 의 medium 을 덮지 않음(대기 버림 · '고정했어요' 안내도 없음)");
+  ok(noteFroms.length === notes.length && noteFroms[notesQ - 1] && noteFroms[notesQ - 1].efforts["claude-opus-5-5"] === null, "B 가 그 폴더에 처음 고정할 때는 이전 값 모름(프로젝트 값이 아직 없었음) · 안내와 이전 값은 늘 한 쌍");
   QA.run();
   ok(opusOf(wsQ) === "medium" && readRecs()[normWs(wsQ)].efforts.includes("claude-opus-5-5"), "★다음 확인에서도 medium 그대로 · 고정 칸 유지");
   // ② 대기 뒤 같은 폴더에서 '풀기'를 끝냄 → 대기 선택을 다시 고정하지 않음 · 그 뒤 새로 고르면 평소처럼 고정
@@ -444,14 +589,89 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
   const KA = mkWindow(wsK, { start: now - 60000, end: null }), KB = mkWindow(wsK, { start: now - 60000, end: null });
   KA.focusNow(); KA.run();
   lockBusy.v = true;
+  lastAns.v = { model: "claude-opus-5-5", effort: "high" }; // [D-2026-12-02-cc-pick-note] 고른 그때의 최근 답(프로젝트 값이 아직 없음 → 이것이 '이전 값')
   setEffort("xhigh", "low"); stampAt(Date.now() - 3000);
   KA.run();
+  lastAns.v = null; // 그 뒤로는 재료가 사라져도(다시 읽으면 모름) 미뤄 둔 선택은 고른 그때의 값을 들고 있어야 한다
   lockBusy.v = false;
   KB.focusNow(); refreshW(KB); KB.run();
   setEffort("xhigh", "medium"); stampAt(Date.now() + 1000);
   KB.run();
   KA.focusNow(); refreshW(KA);
   ok(KA.run() === true && opusOf(wsK) === "xhigh" && pinned(wsK).json.modelSettings["claude-fable-5-1"].effortLevel === "medium" && !KA.st.pending, "★다른 칸의 늦은 선택은 대기 선택을 막지 않음(Opus xhigh · Fable medium 둘 다)");
+  ok(noteFroms[noteFroms.length - 1] && noteFroms[noteFroms.length - 1].efforts["claude-opus-5-5"] === "high" && M.pinNoticeParts(notes[notes.length - 1], noteFroms[noteFroms.length - 1]).ko.join() === "opus-5-5 강도 high → xhigh", "★잠금 때문에 미뤄졌다 옮겨진 선택도 고른 그때의 이전 값으로 알림(high → xhigh)");
+  // ④ 프로젝트별 고정을 꺼 둔 창(구현 검증 1회차): 고정 알림이 없으므로 바뀐 사실만 알리는 알림을 한 번 요청 · 프로젝트 파일은 건드리지 않음
+  const wsOff = mkProj();
+  setEffort("high");
+  const Off = mkWindow(wsOff, { start: now - 60000, end: null }, false);
+  Off.focusNow(); Off.run();
+  const notesOff = notes.length, onlyOff = pickedOnly.length; // 앞의 '끄는 설정' 시험도 고정을 끈 창에서 한 번 골랐으므로 늘어난 수로 본다
+  setEffort("low"); stampAt(Date.now() + 3000);
+  ok(Off.run() === true && pickedOnly.length === onlyOff + 1 && pickedOnly[pickedOnly.length - 1] === wsOff && notes.length === notesOff && !fs.existsSync(M.projectLocalFile(wsOff)) && Off.picks.length === 1 && Off.picks[0].effort === "low" && Off.picks[0].win === Off.id, "★고정을 꺼 둔 창: 고른 기록은 남기고 '고정했어요' 대신 바뀐 사실 알림을 요청 · 프로젝트 파일은 안 씀");
+  // 구현 검증 2회차 재현: 강도를 고른 뒤 답이 오기 전에 '모델만' 바꾸면 강도 알림을 다시 요청하지 않는다
+  setEffort("low", "low", "fable"); stampAt(Date.now() + 6000);
+  ok(Off.run() === true && pickedOnly.length === onlyOff + 1 && Off.picks.length === 1, "★고정을 꺼 둔 창에서 모델만 바꾼 선택은 강도 알림을 다시 내지 않음(강도 기록도 그대로)");
+  setEffort("medium", "low", "fable"); stampAt(Date.now() + 9000);
+  ok(Off.run() === true && pickedOnly.length === onlyOff + 2 && Off.picks.length === 2 && Off.picks[1].effort === "medium", "그 뒤 강도를 다시 고르면 그때는 알림 요청");
+  const lastCall = onlyCalls[onlyCalls.length - 1];
+  ok(lastCall.w === wsOff && M.samePick(lastCall.e, Off.picks[1]) && lastCall.e.ts === fs.statSync(settingsFile).mtimeMs, "★알림 요청에는 '이번에 고른 값'(그 칸 · 그 값 · 고른 시각)이 함께 간다 — 적은 기록과 같은 값");
+  // 구현 검증 3회차 재현 — 산출물의 알림 함수 실행: 저장돼 있는 고른 기록이 이번 선택과 같을 때만 알린다(기록 저장이 실패해 앞 선택이 남아 있으면 알리지 않음)
+  const onlySeg = pick(outSrc, "function noteCcPickedOnly(");
+  ok(!!onlySeg, "(전제) 산출물에서 알림 함수 추출");
+  const noteArgs = []; // 안내 판정에 넘어간 기록(이번 선택과 대조한 바로 그 기록이어야 한다)
+  const mkOnly = (rec, noteOut) => { const msgs = []; const f = new Function("readCcEffortPickFor", "CC_PICK_WIN", "samePick", "currentTranscriptForWs", "scanCcTranscriptForProject", "ccPickNoteFor", "pickNoteText", "vscode", "tE", `return ${onlySeg.replace(/^function noteCcPickedOnly\(/, "function (").replace(/cc_effort_1\.|cc_remember_1\./g, "")};`)(() => rec, "A", M.samePick, () => "T", () => ({}), (w, s, pk) => { noteArgs.push(pk); return noteOut; }, M.pickNoteText, { window: { setStatusBarMessage: (t, ms) => msgs.push([t, ms]) } }, (ko) => ko); return { f, msgs }; };
+  const fableRec = { model: "claude-fable-5-2", effort: "high", ts: 500, win: "A" };
+  const fableNote = { model: "claude-fable-5-2", from: "xhigh", to: "high" };
+  const o1 = mkOnly(fableRec, fableNote); o1.f("D:/p", { model: "claude-fable-5-2", effort: "high", ts: 500 });
+  ok(o1.msgs.length === 1 && o1.msgs[0][0] === "$(info) Claude · 직접 바꿈: 강도 xhigh → high · 다음 답부터 적용" && o1.msgs[0][1] === 6000, "★이번 선택이 저장된 기록과 같으면 6초 알림 한 번(남는 한 줄과 같은 글 · '고정했어요'라고 말하지 않음)");
+  ok(noteArgs.length === 1 && noteArgs[0] === fableRec, "★안내 판정에는 대조한 바로 그 기록을 넘김(기록을 다시 읽지 않음 · 구현 검증 4회차)");
+  const o2 = mkOnly(fableRec, fableNote); o2.f("D:/p", { model: "claude-opus-5-5", effort: "medium", ts: 900 });
+  ok(o2.msgs.length === 0, "★이번에 고른 Opus 값의 기록 저장이 실패해 앞의 Fable 기록이 남아 있으면 Fable 알림을 다시 내지 않음(3회차 재현)");
+  const o3 = mkOnly(fableRec, fableNote); o3.f("D:/p", { model: "claude-fable-5-2", effort: "high", ts: 501 });
+  ok(o3.msgs.length === 0, "같은 칸·같은 값이라도 고른 시각이 다른 기록이면 알리지 않음(이번 선택의 기록이 아님)");
+  const o4 = mkOnly({ ...fableRec, win: "B" }, fableNote); o4.f("D:/p", { model: "claude-fable-5-2", effort: "high", ts: 500 });
+  const o5 = mkOnly(fableRec, fableNote); o5.f("D:/p", null);
+  const o6 = mkOnly(fableRec, null); o6.f("D:/p", { model: "claude-fable-5-2", effort: "high", ts: 500 });
+  const o7 = mkOnly(null, fableNote); o7.f("D:/p", { model: "claude-fable-5-2", effort: "high", ts: 500 });
+  ok(o4.msgs.length === 0 && o5.msgs.length === 0 && o6.msgs.length === 0 && o7.msgs.length === 0, "다른 창의 기록 · 모델만 바꾼 선택 · 남는 한 줄이 안 생기는 선택 · 기록 없음이면 알림 없음");
+  ok(M.pickedEffortOf({ efforts: { "claude-opus-5-5": "medium" } }, 7).model === "claude-opus-5-5" && M.pickedEffortOf({ efforts: { "claude-opus-5-5": "medium" } }, 7).ts === 7 && M.pickedEffortOf({ model: "fable", efforts: {} }, 7) === null && M.pickedEffortOf({ efforts: { "claude-opus-5-5": null } }, 7) === null, "'이번에 고른 값': 강도를 고른 선택이면 그 칸·값·시각 · 모델만 바꿨거나 칸을 지운 변경이면 없음");
+  ok(M.samePick({ model: "a", effort: "high", ts: 1 }, { model: "a", effort: "high", ts: 1, win: "x" }) && !M.samePick({ model: "a", effort: "high", ts: 1 }, { model: "a", effort: "high", ts: 2 }) && !M.samePick(null, { model: "a", effort: "high", ts: 1 }) && !M.samePick({ model: "a", effort: "high", ts: 1 }, { model: "b", effort: "high", ts: 1 }) && !M.samePick({ model: "a", effort: "high", ts: 1 }, { model: "a", effort: "low", ts: 1 }), "같은 선택 판정: 칸·값·시각이 모두 같을 때만");
+  // ⑤ 고정은 켜져 있는데 프로젝트 파일에 옮겨 적지 못한 경우: '고정했어요'는 없고 바뀐 사실 알림만 · 모델만 바꾼 선택이면 그것도 없음
+  const wsFail = mkProj();
+  setEffort("high", "low", "opus");
+  const Fa = mkWindow(wsFail, { start: now - 60000, end: null });
+  Fa.focusNow(); Fa.run();
+  const notesFa = notes.length, onlyFa = pickedOnly.length;
+  fails.pin = true;
+  setEffort("low", "low", "opus"); stampAt(Date.now() + 12000);
+  ok(Fa.run() === true && notes.length === notesFa && pickedOnly.length === onlyFa + 1 && pickedOnly[pickedOnly.length - 1] === wsFail && !fs.existsSync(M.projectLocalFile(wsFail)), "★고정하지 못한 선택: '고정했어요'라고 말하지 않고 강도를 고른 사실만 알림");
+  setEffort("low", "low", "fable"); stampAt(Date.now() + 15000);
+  ok(Fa.run() === true && notes.length === notesFa && pickedOnly.length === onlyFa + 1, "고정하지 못했고 모델만 바꾼 선택이면 강도 알림도 없음");
+  fails.pin = false;
+  // 그 알림과 남는 한 줄이 쓰는 판정 — 산출물 코드 실행: 고른 창에만, 고른 기록의 값이 실제 다시 열 때 값일 때만
+  const noteSeg = pick(outSrc, "function ccPickNoteFor(");
+  ok(!!noteSeg, "(전제) 산출물에서 안내 판정 함수 추출");
+  const mkNote = (winId, pickRec, layers) => new Function("readCcEffortPickFor", "CC_PICK_WIN", "trailMatchesActual", "ccEffortPickNote", "reopenEffortFor", "readSettingsLayer", "projectLocalFile", "projectSharedFile", "claudeSettingsFile", "DRIFT_FRESH_MS", `return ${noteSeg.replace(/^function ccPickNoteFor\(/, "function (").replace(/cc_effort_1\.|cc_remember_1\./g, "")};`)(() => pickRec, winId, M.trailMatchesActual, M.ccEffortPickNote, M.reopenEffortFor, (f) => layers[f] || { state: "absent", json: null }, () => "L", () => "P", () => "U", 7 * 864e5);
+  const lastT = Date.now() - 60000;
+  const scanN = { actual: { model: "claude-fable-5-2", ts: lastT }, trail: { last: { model: "claude-fable-5-2", effort: "xhigh", ts: lastT }, change: null } };
+  const layHigh = { L: { state: "read", json: { modelSettings: { "claude-fable-5-2": { effortLevel: "high" } } } }, U: { state: "read", json: { modelSettings: { "claude-fable-5-2": { effortLevel: "high" } } } } };
+  const recA = { model: "claude-fable-5-2", effort: "high", ts: lastT + 5000, win: "A" };
+  const inA = mkNote("A", recA, layHigh)("D:/p", scanN);
+  ok(inA && inA.from === "xhigh" && inA.to === "high", "★고른 창(A): 안내(xhigh → high)");
+  ok(mkNote("B", recA, layHigh)("D:/p", scanN) === null, "★같은 폴더를 연 다른 창(B): 안내 없음(그 창이 고른 것이 아님 · 구현 검증 1회차)");
+  ok(mkNote("A", { ...recA, win: undefined }, layHigh)("D:/p", scanN) === null, "창 표식이 없는 옛 기록으로는 안내하지 않음(어느 창의 것인지 모름)");
+  ok(mkNote("A", recA, layHigh)("D:/p", { ...scanN, actual: { model: "claude-fable-5-2", ts: lastT + 9 } }) === null, "강도 기록이 최신 답의 것이 아니면 안내 없음");
+  ok(mkNote("A", { ...recA, effort: "xhigh" }, layHigh)("D:/p", scanN) === null, "고른 값이 최근 답과 같으면 안내 없음(설정 파일도 읽지 않음)");
+  const offLayers = { U: { state: "read", json: { modelSettings: { "claude-fable-5-2": { effortLevel: "high" } } } } };
+  const offN = mkNote("A", recA, offLayers)("D:/p", scanN);
+  ok(offN && offN.to === "high", "★고정을 꺼 둔 경우(프로젝트 값 없음 · 공용 값이 고른 값): 같은 판정으로 안내 — 6초 알림과 남는 한 줄이 함께 나옴");
+  ok(mkNote("A", recA, { L: { state: "read", json: { modelSettings: { "claude-fable-5-2": { effortLevel: "xhigh" } } } }, U: offLayers.U })("D:/p", scanN) === null, "프로젝트 값이 따로 있어 고른 값이 다시 열 때 값이 아니면 안내 없음(알림도 없음 — 둘이 어긋나지 않음)");
+  // 기록을 넘겨받으면 파일을 다시 읽지 않는다(구현 검증 4회차: 대조한 뒤 다른 창의 저장이 끼면 다시 읽은 기록이 달라질 수 있음)
+  const staleFile = { model: "claude-fable-5-2", effort: "medium", ts: lastT + 100, win: "A" };
+  const viaArg = mkNote("A", staleFile, layHigh)("D:/p", scanN, recA);
+  ok(viaArg && viaArg.to === "high" && mkNote("A", recA, layHigh)("D:/p", scanN, null) === null, "★넘겨받은 기록으로 판단(파일에 다른 기록이 있어도) · 넘겨받은 기록이 없음(null)이면 안내 없음");
+  // 알고 둔 한계(구현 검증 4·5회차 뒤 결정): 강도를 고른 뒤 모델을 바꿔도 이 판정은 모델 선택 기록을 보지 않는다 — 그 기록은 창 전환 직후 두 창이 함께 적을 수 있고 프로젝트당 한 칸뿐이라 근거로 쓰면 틀린 숨김·되살아남이 생긴다
+  ok(mkNote("A", recA, layHigh)("D:/p", { ...scanN, cmd: { model: "claude-opus-5-5", ts: lastT + 7000 } }) !== null, "모델 선택 기록은 이 안내의 판정 재료가 아님(강도를 고른 뒤 모델을 바꿔도 다음 답까지 안내가 남는다 — 알고 둔 한계)");
 }
 
 console.log("[8] 배선");
@@ -462,14 +682,37 @@ console.log("[8] 배선");
   ok(/if \(scan\.trail\.last && trailMatchesActual\(scan\.trail, scan\.actual\)\) ccEffort = /.test(ext), "★경고도 최신 답과 같은 기록일 때만");
   ok(/lastSeenSettingsModel = readClaudeSettingsModel\(\);\n  refreshSeenClaudeChoices\(\);/.test(ext), "★시작 때 값은 고른 것으로 보지 않음(스냅샷)");
   ok(/if \(e\.focused\) \{ focusStartMs = Date\.now\(\); focusEndMs = null; claimCcFocusOwner\(\); refreshSeenClaudeChoices\(\); \}/.test(ext), "★포커스를 얻는 순간 관찰값을 새로 읽음");
-  ok(/for \(const d of ccEffort\) bothD\(d\.sig, d\.ko, d\.en\);/.test(ext), "경고를 기존 경보 통로로 보냄");
+  ok(/for \(const d of ccEffort\) \{ bothD\(d\.sig, d\.ko, d\.en\);/.test(ext), "경고를 기존 경보 통로로 보냄");
   ok(/reopenEffortFor\(scan\.trail\.last\.model, \{ local: readSettingsLayer\(projectLocalFile\(ws\)\), project: readSettingsLayer\(projectSharedFile\(ws\)\), user: readSettingsLayer\(claudeSettingsFile\(\)\) \}, process\.env\.CLAUDE_CODE_EFFORT_LEVEL\)/.test(ext), "다시 열 때 값은 세 파일+환경 변수로 계산");
   ok(/startModel \? startModel\.model : readClaudeSettingsModel\(\)/.test(ext), "★프로젝트 모델 값이 있으면 모델 경고도 그 값 기준(고정 프로젝트 거짓 경고 방지)");
   ok(/m\?\.type === "ccUnpin"\) \{ const wsU = boundCardWs\(m\.ws\); if \(wsU\) unpinCcProject\(wsU\);/.test(ext), "풀기 버튼은 보이던 프로젝트에만 적용");
   ok(/"pinClaudeChoicePerProject", true\)/.test(ext) && require(path.join(ROOT, "package.json")).contributes.configuration.properties["codexBridge.pinClaudeChoicePerProject"].default === true, "끄는 설정(기본 켜짐)");
   const a = ext.slice(ext.indexOf("function brainActualTexts("), ext.indexOf("function brainActualTexts(") + 1200);
   ok(/effA \? ` · \$\{effA\}` : ""/.test(a), "실제 답 줄에 강도 표시");
+  // [D-2026-12-02-cc-pick-note] 직접 고른 강도 안내의 배선
+  const aa = ext.slice(ext.indexOf("function brainActualTexts("), ext.indexOf("function scoutActualText("));
+  ok(/return ccEffortPickNote\(\{ trail: scan\.trail, reopen: reopenEffortFor\(scan\.trail\.last\.model, \{ local: readSettingsLayer\(projectLocalFile\(ws\)\), project: readSettingsLayer\(projectSharedFile\(ws\)\), user: readSettingsLayer\(claudeSettingsFile\(\)\) \}, process\.env\.CLAUDE_CODE_EFFORT_LEVEL\), pick: pk, nowMs: Date\.now\(\), freshMs: DRIFT_FRESH_MS \}\);/.test(aa), "★안내는 경고 계산과 같은 재료(세 설정 파일+환경 변수 · 고른 기록 · 같은 신선도)로 판단");
+  ok(/const pn = effA && scanA \? ccPickNoteFor\(ws, scanA\) : null;/.test(aa) && /if \(!scan\.trail\.last \|\| !trailMatchesActual\(scan\.trail, scan\.actual\)\) return null;/.test(aa), "★강도 기록이 바로 그 최신 답의 것일 때만(옛 값으로 안내하지 않음)");
+  ok(/if \(!pk \|\| pk\.win !== CC_PICK_WIN \|\| pk\.effort === scan\.trail\.last\.effort\) return null;/.test(aa) && /if \(v\) writeCcEffortPickFor\(ws, \{ model: k, effort: v, ts: mtime, win: CC_PICK_WIN \}\); \}/.test(ext), "★고른 창의 표식을 기록에 남기고, 안내는 그 창에서만(같은 폴더를 연 다른 창 제외)");
+  ok(/const CC_PICK_WIN = `\$\{process\.pid\}\.\$\{Date\.now\(\)\.toString\(36\)\}\.\$\{Math\.random\(\)\.toString\(36\)\.slice\(2, 10\)\}`;/.test(ext), "★창 표식은 확장 프로세스가 뜰 때마다 새 값(프로세스 번호만 쓰지 않음 — 번호가 다시 쓰여도 옛 선택을 자기 것으로 보지 않음 · 구현 검증 2회차)");
+  ok(outSrc.includes("const CC_PICK_WIN = `${process.pid}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 10)}`;"), "빌드 산출물의 창 표식도 같은 식");
+  const mkWin = () => new Function("process", "Date", "Math", "return " + /const CC_PICK_WIN = (`[^`]*`);/.exec(outSrc)[1] + ";");
+  ok(mkWin()({ pid: 19888 }, { now: () => 1000 }, { random: () => 0.123456789 }) !== mkWin()({ pid: 19888 }, { now: () => 2000 }, { random: () => 0.987654321 }), "같은 프로세스 번호라도 뜬 때가 다르면 표식이 다름(실행해서 확인)");
+  ok(!/modelSwitchedSince|readOwnModelPickFor/.test(ext) && typeof M.modelSwitchedSince === "undefined" && !/readCcIntentFor|scan\.cmd/.test(pick(ext, "function ccPickNoteFor(")), "★'모델을 바꾸면 안내 숨김' 판정은 걷어냄 — 안내 판정은 모델 선택 기록을 읽지 않는다(구현 검증 4·5회차: 그 기록에 기대면 다른 창의 선택·늦게 알아챈 선택으로 틀리게 숨기거나 되살림)");
+  ok(/function writeCcIntentFor\(ws: string, model: string\): void \{\n  let map: Record<string, \{ model: string; ts: number \}> = \{\};/.test(ext) && /map\[normWs\(ws\)\] = \{ model, ts: Date\.now\(\) \};/.test(ext) && outSrc.includes("    map[normWs(ws)] = { model, ts: Date.now() };"), "★모델 선택 기록의 모양은 종전 그대로(칸을 더하지 않음 — 다른 창의 선택에 이 창 표식이 붙는 일이 없음)");
+  ok(/const pk = pkIn !== undefined \? pkIn : readCcEffortPickFor\(ws\);/.test(aa) && /const pn = scan \? ccPickNoteFor\(ws, scan, rec\) : null;/.test(pick(ext, "function noteCcPickedOnly(")), "★고른 순간 알림은 이번 선택과 대조한 바로 그 기록으로 판단(다시 읽지 않음 — 그사이 다른 창의 저장이 끼어도 다른 기록으로 알리지 않음 · 구현 검증 4회차)");
+  ok(/return \{ cc, cx, sig, ccNote \};/.test(aa) && /\(pn \? ">" \+ pn\.to : ""\)/.test(aa), "안내가 생기거나 사라지면 상태 표시줄 요약도 새로 그림(표시 신원에 포함)");
+  ok(/const picked = pickedEffortOf\(change, mtime\);[^\n]*\n  if \(!ccPinEnabled\(\)\) noteCcPickedOnly\(ws, picked\);/.test(ext) && /if \(!picked\) return;[^\n]*\n    const rec = readCcEffortPickFor\(ws\);\n    if \(!rec \|\| rec\.win !== CC_PICK_WIN \|\| !samePick\(rec, picked\)\) return;/.test(pick(ext, "function noteCcPickedOnly(")) && /const pn = scan \? ccPickNoteFor\(ws, scan, rec\) : null;\n    if \(!pn\) return;/.test(pick(ext, "function noteCcPickedOnly(")) && !/고정했어요/.test(pick(ext, "function noteCcPickedOnly(")), "★고정을 꺼 둔 경우에도 고른 순간 알림(남는 한 줄과 같은 판정 · '고정했어요'라고 말하지 않음)");
+  ok(/if \(lk\.result\.ok\) noteCcPinned\(ch, from\);\n    else noteCcPickedOnly\(w, pickedEffortOf\(ch, choiceTs\)\);/.test(ext), "★고정하지 못한 선택도(바로든 미뤄졌다가든) 강도를 고른 것이면 바뀐 사실을 알림");
+  ok(/const pickNoteOther = !ws \|\| hmode === "codex-codex" \|\| mode === "linked" \|\| mode === "unlinked" \? "" : brainActualTexts\(ws\)\.ccNote;/.test(ext) && (ext.match(/\(pickNoteLine \? "\\n\\n" \+ pickNoteLine : ""\)/g) || []).length === 3 && /pn: pickNoteLine \|\| null,/.test(ext), "★검증 진행·빨간 경보·노란 경고 표시 중에도 마우스 요약에 같은 한 줄(세 곳) · 생기거나 사라지면 새로 그림");
+  ok(/brainActual: \(\(\{ cc, cx, ccNote \}\) => \(\{ cc, cx, ccNote, scout: scoutActualText\(ws\) \}\)\)\(brainActualTexts\(ws\)\)/.test(ext), "대시보드 상태에 실어 보냄");
+  ok(/Claude: \$\{ba\.cc\}\$\{ba\.ccNote \? ` \(\$\{ba\.ccNote\}\)` : ""\} · Codex: \$\{ba\.cx\}/.test(ext), "상태 표시줄 요약(마우스를 올리면 나오는 줄)에도 같은 글");
+  ok(/const from = ccPickFromFor\(ws, change\);[^\n]*\n[^\n]*\n    if \(pinNow\(ws, change, mtime, from\) === "busy"\) \{ pendingCcPin = \{ ws, change, ts: nowMs, choiceTs: mtime, from \}; return false; \}/.test(ext), "★'이전 값'은 프로젝트 파일에 옮겨 적기 전에 읽고, 잠금 때문에 미뤄져도 그 값을 들고 감");
+  ok(/const st0 = pinNow\(p\.ws, p\.change, p\.choiceTs, p\.from\);/.test(ext), "미뤄 둔 선택을 옮길 때도 같은 이전 값");
+  const pf = pick(ext, "function ccPickFromFor(");
+  ok(/trailMatchesActual\(scan\.trail, scan\.actual\) && Date\.now\(\) - scan\.trail\.last\.ts < DRIFT_FRESH_MS/.test(pf) && /catch \{ return null; \}/.test(pf) && !/writeFile|atomicWrite/.test(pf), "이전 값 읽기는 읽기만 · 최신 답의 기록일 때만 · 실패하면 모름");
   const wf = fs.readFileSync(path.join(ROOT, "src", "cc-effort.ts"), "utf8");
+  ok(/const justPicked = pickedSinceLast\(last, reopen, pick\);/.test(wf) && /if \(!pickedSinceLast\(last, inp\.reopen, inp\.pick\)\) return null;/.test(wf), "★경고 생략과 안내가 같은 판정 함수를 씀(둘이 어긋나지 않게)");
   ok(!/claudeSettingsFile|settings\.json"\)\s*,\s*[^)]*write/.test(wf) && !/writeFile[^\n]*settings\.json/.test(ext.slice(ext.indexOf("function maybePinClaudeChoice("), ext.indexOf("function ccProjectPinView("))), "공용 settings.json 에 쓰는 코드 없음");
 }
 
@@ -495,6 +738,18 @@ console.log("[9] 화면 — 산출물 코드 실행");
   ok(/꺼짐/.test(run({ contract: {}, ccProjectPin: { enabled: false, items: [], error: "" } }).text), "끈 상태 표시");
   ok(/git에 올라가/.test(run({ contract: {}, ccProjectPin: { enabled: true, items: [], error: "이 프로젝트 설정 파일이 git에 올라가 있어 고정하지 않았어요" } }).text), "못 고정한 이유 표시");
   ok(run({ contract: { harnessMode: "codex-codex" }, ccProjectPin: { enabled: true, items: ["x"], error: "" } }).ro.children.length === 0, "구현 담당이 Codex 면 표시 안 함");
+  // [D-2026-12-02-cc-pick-note] '직접 바꿈' 한 줄 — 있으면 보이고 없으면 줄 자체를 숨김
+  const pi = outSrc.indexOf('    var pkRo = $("ccPickRo");');
+  const pj = outSrc.indexOf('    var pinRo = $("ccPinRo"), pinD = d.ccProjectPin;', pi);
+  ok(pi > 0 && pj > pi, "(전제) '직접 바꿈' 줄 조각 추출");
+  const pseg = outSrc.slice(pi, pj);
+  const prun = (d) => { const ro = mk(); ro.style.display = "none"; new Function("$", "d", "baD", pseg)(() => ro, d, d.brainActual || {}); return ro; };
+  const shown = prun({ contract: { harnessMode: "claude-codex" }, brainActual: { ccNote: "직접 바꿈: 강도 xhigh → high · 다음 답부터 적용" } });
+  ok(shown.textContent === "직접 바꿈: 강도 xhigh → high · 다음 답부터 적용" && shown.style.display === "", "★안내가 있으면 그 글을 그대로 보임");
+  const hidden = prun({ contract: {}, brainActual: { ccNote: "" } });
+  ok(hidden.textContent === "" && hidden.style.display === "none", "★안내가 없으면 줄을 숨김(빈 줄을 남기지 않음)");
+  ok(prun({ contract: { harnessMode: "codex-codex" }, brainActual: { ccNote: "직접 바꿈: …" } }).style.display === "none", "구현 담당이 Codex 면 표시 안 함");
+  ok(/<div class="vcr" id="ccActualRo"[^\n]*\n\s*<div class="vcr" id="ccPickRo" style="display:none"[^\n]*\n\s*<div class="vcr" id="ccPinRo"/.test(ext), "★자리: '실제 답' 줄과 '이 프로젝트 고정' 줄 사이(사용자가 고른 그림) · 처음에는 숨김");
 }
 
 console.log("[차례 경계] 강도가 달라진 기록은 그 차례 안에서만 '직전 답'이다(사용자 실보고 2026-11-07)");

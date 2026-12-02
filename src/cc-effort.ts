@@ -9,14 +9,37 @@ import { spawnSync } from "child_process";
 
 export type EffortLast = { model: string; effort: string; ts: number };
 export type EffortChange = { model: string; from: string; to: string; ts: number };
-export type EffortTrail = { last: EffortLast | null; change: EffortChange | null };
+// turnAt = 마지막 답이 속한 차례가 시작된 때(그 답 앞의 마지막 사람 말 시각) · promptAt = 지금까지 본 마지막 사람 말 시각(이어 읽기용 — 아직 답이 없는 차례일 수 있다).
+// 프로젝트 값 따라가기(D-2026-12-03-cc-follow)가 '프로젝트 값이 적힌 때'와 견줘 어느 쪽이 나중인지 본다 — 값이 적힌 뒤에 시작된 차례의 답만 '그 값이 적힌 뒤에 대화가 실제로 쓴 값'이다.
+//  (구현 검증 2회차: '그 값으로 답하기 시작한 때'로 견주면 ① 값을 적기 전에 보낸 요청의 늦은 답이 방금 고른 값을 덮고 ② 지켜 적은 값이 같은 값의 답이 이어지는 동안 끝내 풀리지 않는다)
+// 읽은 조각 안에 그 차례의 사람 말이 없으면 비운다(모름 — 적힌 때를 아는 칸은 손대지 않는다).
+export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number };
 
-// 사람이 실제로 보낸 말인가 — 도구 결과·안내문·요약·작업 알림·곁가지는 차례를 넘기지 않는다. 옛 판에는 origin 칸이 없어 '없음'도 사람으로 본다.
-export function isHumanPrompt(o: any): boolean {
+// 사람 쪽 줄의 공통 조건 — 도구 결과·안내문·요약·작업 알림·곁가지가 아닌 user 줄. 옛 판에는 origin 칸이 없어 '없음'도 사람으로 본다.
+function humanRowBase(o: any): boolean {
   if (!o || o.type !== "user" || o.isSidechain || o.isMeta || o.isCompactSummary || o.toolUseResult !== undefined) return false;
-  if (o.origin && o.origin.kind !== "human") return false;
+  return !(o.origin && o.origin.kind !== "human");
+}
+// 사람이 실제로 보낸 말인가 — 도구 결과·안내문·요약·작업 알림·곁가지는 차례를 넘기지 않는다('이번 차례에 강도가 달라진 지점'을 지우는 경계 · 종전 판정 그대로).
+export function isHumanPrompt(o: any): boolean {
+  if (!humanRowBase(o)) return false;
   const c = o.message && o.message.content;
   return typeof c === "string" ? c.length > 0 : Array.isArray(c) && c.some((b: any) => b && b.type === "text");
+}
+// 사람이 새 차례를 연 줄인가 — 따라가기가 견주는 '차례가 시작된 때'의 근거(D-2026-12-03-cc-follow). 위 판정보다 좁고(스스로 적힌 줄 제외) 넓다(글 없는 말 포함):
+//  · Claude Code 가 스스로 적는 줄은 사람 말이 아니다 — 중단 안내('[Request interrupted …]') · 내부 명령 줄과 그 출력 · 훅 글. 요즘 판(실측 2.1.325~2.1.332)은 차례를 여는 줄에 turnOrigin 을,
+//    스스로 적은 줄에 rowSource 를 남긴다(사람 말: turnOrigin="human" · origin.kind="human" · rowSource 없음 / 중단 안내·명령 줄: rowSource 있음 · turnOrigin 없음). 글귀가 아니라 이 칸으로 가른다.
+//    (구현 검증 3회차: 중단 안내가 사람 말로 세어져, 그 뒤 작업 알림이 부른 답이 방금 고른 값을 덮을 수 있었다)
+//  · 글 없이 그림·파일만 보낸 말도 사람이 연 차례다(구현 검증 3회차: 그런 차례를 놓쳐 따라가기가 한 차례 늦었다)
+//  · 이 칸들이 없는 옛 판의 줄은 종전 판정 그대로(가를 근거가 없다)
+export function startsHumanTurn(o: any): boolean {
+  if (!humanRowBase(o)) return false;
+  const c = o.message && o.message.content;
+  const said = typeof c === "string" ? c.length > 0 : Array.isArray(c) && c.some((b: any) => b && b.type !== "tool_result");
+  if (!said) return false;
+  if (typeof o.turnOrigin === "string") return o.turnOrigin === "human";
+  if (o.origin && o.origin.kind === "human") return true;
+  return o.rowSource === undefined;
 }
 
 // 대화 기록 조각에서 '마지막 답의 강도'와 '이번 차례에 강도가 달라진 지점'을 찾는다. 증분 판독이라 앞 조각의 결과(prev)를 이어받는다.
@@ -27,13 +50,21 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
   const want = normWs(ws);
   let last = prev ? prev.last : null;
   let change = prev ? prev.change : null;
+  let turnAt = prev && typeof prev.turnAt === "number" && Number.isFinite(prev.turnAt) ? prev.turnAt : undefined;
+  let promptAt = prev && typeof prev.promptAt === "number" && Number.isFinite(prev.promptAt) ? prev.promptAt : undefined;
   for (const s of String(text).split(/\r?\n/)) {
     if (!s || s[0] !== "{") continue;
-    const maybeUser = s.indexOf('"type":"user"') >= 0 && s.indexOf('"toolUseResult"') < 0;
-    if (!maybeUser && (s.indexOf('"type":"assistant"') < 0 || s.indexOf('"effort":"') < 0)) continue; // 빠른 사전 필터
+    // 빠른 사전 필터 — 도구 결과 줄은 풀어 보지 않는다. 칸 이름 꼴('"toolUseResult":')로 찾는다: 글 속의 따옴표는 줄 안에서 \" 로 적히므로 이 꼴은 칸 이름일 때만 나온다
+    //  (구현 검증 3회차: 따옴표까지만 찾으면 본문이 toolUseResult 한 낱말인 사람 말이 도구 결과로 걸러졌다)
+    const maybeUser = s.indexOf('"type":"user"') >= 0 && s.indexOf('"toolUseResult":') < 0;
+    if (!maybeUser && (s.indexOf('"type":"assistant"') < 0 || s.indexOf('"effort":"') < 0)) continue;
     let o: any;
     try { o = JSON.parse(s); } catch { continue; } // 조각 경계로 잘린 줄
-    if (o && o.type === "user") { if (isHumanPrompt(o)) change = null; continue; }
+    if (o && o.type === "user") {
+      if (isHumanPrompt(o)) change = null;
+      if (startsHumanTurn(o)) { const pt = Date.parse(o.timestamp || ""); promptAt = Number.isFinite(pt) ? pt : undefined; } // 시각을 못 읽은 사람 말 = 그 차례의 시작을 모름(앞 차례의 시각을 물려 쓰지 않는다)
+      continue;
+    }
     if (!o || o.type !== "assistant" || o.isSidechain) continue;
     if (normWs(String(o.cwd || "")) !== want) continue;
     const model = o.message && o.message.model;
@@ -44,8 +75,12 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
     if (last && last.model === model && last.effort !== o.effort) change = { model, from: last.effort, to: o.effort, ts };
     else if (last && last.model !== model) change = null; // 모델이 바뀌면 강도 비교 기준도 새로 시작(모델 어긋남은 별도 경고가 맡음)
     last = { model, effort: o.effort, ts };
+    turnAt = promptAt; // 이 답이 속한 차례의 시작 — 읽은 범위 안에 그 사람 말이 없으면 비어 있다
   }
-  return { last, change };
+  const out: EffortTrail = { last, change };
+  if (turnAt !== undefined) out.turnAt = turnAt;
+  if (promptAt !== undefined) out.promptAt = promptAt;
+  return out;
 }
 
 // 강도 기록이 바로 그 '최신 답'의 것인가 — 최신 답에 강도 칸이 없으면 옛 값으로 표시·경고하지 않는다(모르면 침묵)
@@ -93,17 +128,34 @@ export function reopenEffortFor(model: string, layers: { local: SettingsLayer; p
   return null;
 }
 
-export type EffortPick = { model: string; effort: string; ts: number };
+export type EffortPick = { model: string; effort: string; ts: number; win?: string }; // win = 고른 창의 표식 — '직접 바꿈' 안내는 그 창에만 보인다(같은 폴더를 연 다른 창의 선택이 아님 · D-2026-12-02-cc-pick-note). 경고 생략 판정은 종전대로 프로젝트 단위(win 을 보지 않음)
 export type EffortDrift = { sig: string; ko: string; en: string };
+// 이 창에서 마지막 답 뒤에 직접 고른 값인가(= 다음 답부터 적용될 값) — '다시 열면 바뀜' 경고의 생략과 '직접 바꿈' 안내가 이 한 판정을 함께 쓴다(둘이 어긋나지 않게)
+function pickedSinceLast(last: { model: string; effort: string; ts: number }, reopen: { level: string; source: string } | null, pick: EffortPick | null): boolean {
+  return !!pick && !!reopen && normModelKey(pick.model) === normModelKey(last.model) && pick.effort === reopen.level && pick.ts >= last.ts;
+}
+// 다시 연 직후의 어긋남을 알리는 글 — 경고 줄과 창이 켜질 때 한 번 띄우는 알림이 같은 글을 쓴다
+export function openedDifferentText(lastEffort: string, saved: string): { ko: string; en: string } {
+  return {
+    ko: `Claude: 이 프로젝트의 지난 답은 강도 '${lastEffort}'였는데, 저장된 값은 '${saved}'예요. 이 창이 '${saved}'로 열렸을 수 있으니, 보내기 전에 모델 버튼에서 강도를 확인하세요.`,
+    en: `Claude: this project's last answer used effort '${lastEffort}', but the saved value is '${saved}'. This window may have opened with '${saved}' — check the effort on the model button before you send.`,
+  };
+}
 // 경고 판정(순수). (나) 최근 답 강도 ≠ 다시 열 때 값 → 미리 알림. (다) 직전 답과 강도가 달라짐 → 바뀐 뒤 알림(이 창에서 고른 값·저장 불가라 직접 고를 때만 나오는 max 는 제외).
-export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: string; source: string } | null; pick: EffortPick | null; nowMs: number; freshMs: number }): EffortDrift[] {
+export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: string; source: string } | null; pick: EffortPick | null; nowMs: number; freshMs: number; openedAtMs?: number }): EffortDrift[] {
   const out: EffortDrift[] = [];
   const { trail, reopen, pick, nowMs, freshMs } = inp;
   const last = trail.last;
   if (!last || nowMs - last.ts >= freshMs) return out; // 옛 답은 비교하지 않는다(모델 경고와 같은 신선도)
   // 이 창에서 마지막 답 뒤에 고른 값은 다음 답부터 적용된다 — 방금 직접 고른 값을 경고하지 않는다
-  const justPicked = !!pick && !!reopen && normModelKey(pick.model) === normModelKey(last.model) && pick.effort === reopen.level && pick.ts >= last.ts;
-  if (reopen && reopen.level !== last.effort && !justPicked) {
+  // 경고 대신 '직접 바꿈' 안내가 나간다(ccEffortPickNote · D-2026-12-02-cc-pick-note)
+  const justPicked = pickedSinceLast(last, reopen, pick);
+  // [D-2026-12-03-cc-follow] 이 창이 켜진 뒤 아직 답이 없을 때(= 다시 연 직후)의 어긋남은 '앞으로 바뀔 수 있다'가 아니라 '이 창이 저장된 값으로 열렸을 수 있다'가 사실이다 —
+  //  첫 말을 보내기 전에 확인하라고 말한다(사용자 실보고 2026-12-03: 다시 여니 medium 으로 시작했는데, 다른 값으로 답이 나간 뒤에야 알았다)
+  if (reopen && reopen.level !== last.effort && !justPicked && typeof inp.openedAtMs === "number" && Number.isFinite(inp.openedAtMs) && last.ts < inp.openedAtMs && last.effort !== "max") {
+    const t = openedDifferentText(last.effort, reopen.level);
+    out.push({ sig: `cc-effort-opened:${normModelKey(last.model)}:${last.effort}!${reopen.level}`, ko: t.ko, en: t.en });
+  } else if (reopen && reopen.level !== last.effort && !justPicked) {
     const lv = reopen.level, cur = last.effort, here = reopen.source !== "user";
     const whereKo = here ? "이 프로젝트에 고정된 값" : "저장된 값", whereEn = here ? "the value pinned to this project" : "the saved value";
     const ko = cur === "max"
@@ -126,9 +178,87 @@ export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: strin
   return out;
 }
 
+// [D-2026-12-02-cc-pick-note] 직접 고른 강도 안내(경고 아님) — '다시 열면 바뀜' 경고를 생략하는 바로 그 경우(이 창에서 마지막 답 뒤에 고른 값이 최근 답과 다름)에
+// '무엇에서 무엇으로'를 돌려준다. 다음 답이 그 값으로 나가면(최근 답 = 고른 값) 저절로 사라진다. 모르면 null(옛 답 · 다른 모델 · 환경 변수 · 상한 · 못 읽은 파일).
+export type EffortPickNote = { model: string; from: string; to: string };
+export function ccEffortPickNote(inp: { trail: EffortTrail; reopen: { level: string; source: string } | null; pick: EffortPick | null; nowMs: number; freshMs: number }): EffortPickNote | null {
+  const last = inp.trail.last;
+  if (!last || inp.nowMs - last.ts >= inp.freshMs) return null;
+  if (!inp.reopen || inp.reopen.level === last.effort) return null;
+  if (!pickedSinceLast(last, inp.reopen, inp.pick)) return null;
+  return { model: last.model, from: last.effort, to: inp.reopen.level };
+}
+// 이번 선택이 강도를 고른 것이면 그 값(어느 모델 칸 · 무슨 값 · 고른 시각) — 모델만 바꾼 선택이나 칸을 지운 변경이면 null.
+// 고른 순간 알림은 '저장돼 있는 고른 기록'이 이 값과 같을 때만 낸다(기록 저장이 실패하면 남아 있던 앞 선택으로 알리지 않게 — 구현 검증 3회차)
+export function pickedEffortOf(change: ChoiceChange, ts: number): EffortPick | null {
+  for (const k of Object.keys(change.efforts)) { const v = change.efforts[k]; if (v) return { model: k, effort: v, ts }; }
+  return null;
+}
+export const samePick = (a: EffortPick | null, b: EffortPick | null): boolean => !!a && !!b && a.model === b.model && a.effort === b.effort && a.ts === b.ts;
+export function pickNoteText(n: EffortPickNote): { ko: string; en: string } {
+  return { ko: `직접 바꿈: 강도 ${n.from} → ${n.to} · 다음 답부터 적용`, en: `you changed: effort ${n.from} → ${n.to} · applies from the next answer` };
+}
+
 // ── 프로젝트별 고정 ──
 export type ClaudeChoices = { model: string; efforts: Record<string, string> };
 export type ChoiceChange = { model?: string | null; efforts: Record<string, string | null> };
+// [D-2026-12-02-cc-pick-note] 고른 순간 알림의 '이전 값' — 고르기 직전에 이 프로젝트에 적용돼 있던 값(프로젝트 파일의 그 칸 · 옮겨 적기 전에 읽은 것).
+// 강도는 프로젝트 값이 없으면 최근 답이 쓴 값(같은 모델일 때만)으로 대신한다. 모르거나 새 값과 같으면 null(새 값만 말한다 — 지어내지 않음).
+// 모델은 프로젝트 파일의 값만 쓴다(답 기록의 정식 이름과 설정의 별칭은 이름 체계가 달라 '바뀜'으로 잘못 보일 수 있음 — 모델 어긋남은 기존 경고가 따로 말한다).
+export type PickFrom = { model: string | null; efforts: Record<string, string | null> };
+// 프로젝트 파일(로컬 → 공유)에 적혀 있던 그 모델의 강도 — 여기서는 '무엇이 적혀 있었나'만 묻는다. 다시 열 때 값 판독(reopenEffortFor)은 다른 모델의 상한·별칭 칸·환경 변수 지정이
+// 하나라도 있으면 통째로 '모름'을 돌려주므로 쓰지 않는다(구현 검증 1회차: 다른 모델에만 상한이 있어도 알고 있는 이전 값이 빠짐). 같은 층에서는 모델별 칸 먼저, 그다음 맨 위 칸.
+function projectEffortCell(layers: SettingsLayer[], model: string): string | null {
+  const want = normModelKey(model);
+  for (const l of layers) {
+    if (l.state !== "read") continue;
+    const ms = (l.json.modelSettings && typeof l.json.modelSettings === "object" ? l.json.modelSettings : {}) as Record<string, any>;
+    // 바뀐 바로 그 칸(같은 이름) 먼저 — 꼬리표만 다른 칸([1m] 과 기본 칸)이 함께 있을 때 다른 칸의 값을 이전 값으로 말하지 않게(구현 검증 2회차). 고정은 그 이름의 칸에 그대로 적는다
+    const exact = Object.prototype.hasOwnProperty.call(ms, model) && ms[model] ? ms[model].effortLevel : undefined;
+    if (typeof exact === "string" && PERSISTED.has(exact)) return exact;
+    for (const k of Object.keys(ms)) {
+      if (normModelKey(k) !== want) continue;
+      const v = ms[k] && ms[k].effortLevel;
+      if (typeof v === "string" && PERSISTED.has(v)) return v;
+    }
+    if (typeof l.json.effortLevel === "string" && PERSISTED.has(l.json.effortLevel)) return l.json.effortLevel;
+  }
+  return null;
+}
+export function pickFromValues(change: ChoiceChange, before: { local: SettingsLayer; project: SettingsLayer }, last: { model: string; effort: string } | null): PickFrom {
+  const out: PickFrom = { model: null, efforts: {} };
+  if (change.model) {
+    for (const l of [before.local, before.project]) {
+      if (l.state === "read" && typeof l.json.model === "string" && l.json.model) { if (l.json.model !== change.model) out.model = l.json.model; break; }
+    }
+  }
+  for (const k of Object.keys(change.efforts)) {
+    const to = change.efforts[k];
+    if (!to) continue;
+    const pinned = projectEffortCell([before.local, before.project], k);
+    const from = pinned ? pinned : (last && last.effort && normModelKey(last.model) === normModelKey(k) ? last.effort : null);
+    out.efforts[k] = from && from !== to ? from : null;
+  }
+  return out;
+}
+// 고른 순간 알림의 조각 글 — 이전 값을 알면 '이전 → 새 값', 모르면 종전대로 새 값만
+export function pinNoticeParts(change: ChoiceChange, from: PickFrom | null): { ko: string[]; en: string[] } {
+  const ko: string[] = [], en: string[] = [];
+  if (change.model) {
+    const f = from && from.model;
+    ko.push(f ? `모델 ${f} → ${change.model}` : `모델 ${change.model}`);
+    en.push(f ? `model ${f} → ${change.model}` : `model ${change.model}`);
+  }
+  for (const k of Object.keys(change.efforts)) {
+    const to = change.efforts[k];
+    if (!to) continue;
+    const name = normModelKey(k).replace(/^claude-/, "");
+    const f = from && from.efforts[k];
+    ko.push(f ? `${name} 강도 ${f} → ${to}` : `${name} ${to}`);
+    en.push(f ? `${name} effort ${f} → ${to}` : `${name} ${to}`);
+  }
+  return { ko, en };
+}
 export function readClaudeChoices(json: any): ClaudeChoices {
   const efforts: Record<string, string> = {};
   const ms = json && json.modelSettings && typeof json.modelSettings === "object" ? json.modelSettings : {};
@@ -235,7 +365,9 @@ export function projectPinGitGuard(ws: string, run?: (args: string[]) => { statu
 // 기록 = 하네스가 프로젝트 파일에 적은 칸 목록. 값은 두지 않는다 — 값은 늘 파일에서 읽으므로 기록과 파일의 값이 어긋날 일이 없다(쓰는 도중 꺼져도 표시·풀기 유지).
 // released = 사용자가 대시보드에서 '풀기'를 누른 폴더 — 자동 기억(src/cc-remember.ts)이 다시 적지 않는다(직접 고른 값은 그대로 고정 · 표식 유지 · D-2026-11-11-cc-remember 구현 검증 1회차 f-77b616e1)
 // picks = 칸별로 사용자가 고른 시각(강도 'e:<모델 키>' · 모델 'model' · 풀기 '*' = 모든 칸) — 늦게 옮겨지는 옛 선택이 더 늦은 선택·풀기를 덮지 않게(D-2026-11-11-cc-remember · 구현 검증 f-6d10e2a8)
-export type PinRecord = { model?: boolean; efforts: string[]; ts: number; error?: string; released?: boolean; picks?: Record<string, number> };
+// auto = 하네스가 스스로(처음 볼 때 기억 · 최근 답 따라가기) 그 칸을 적은 때(칸 이름은 picks 와 같은 규칙: 강도 e:<모델 칸> · 모델 model) — 직접 고른 시각(picks)과 따로 둔다(직접 선택의 순서 판정에 섞이지 않게).
+// 프로젝트 값 따라가기(D-2026-12-03-cc-follow)가 '그 칸이 마지막으로 적힌 때'를 picks 와 auto 가운데 늦은 쪽으로 본다
+export type PinRecord = { model?: boolean; efforts: string[]; ts: number; error?: string; released?: boolean; picks?: Record<string, number>; auto?: Record<string, number> };
 export function readRaw(file: string): { raw: string | null } | null {
   try { return { raw: fs.readFileSync(file, "utf8") }; } catch (e: any) { return e && e.code === "ENOENT" ? { raw: null } : null; }
 }
@@ -293,6 +425,7 @@ export function plannedPinRecord(rec: PinRecord | undefined, change: ChoiceChang
   if ((rec && rec.model) || change.model !== undefined) out.model = true;
   if (rec && rec.released) out.released = true;
   if (rec && rec.picks) out.picks = { ...rec.picks };
+  if (rec && rec.auto) out.auto = { ...rec.auto };
   return out;
 }
 // 쓰기 뒤 기록 — 성공이면 지운 칸을 빼고 오류를 지운다. 실패면 이전 칸 그대로 두고 이유만 남긴다.
@@ -308,6 +441,7 @@ export function nextPinRecord(rec: PinRecord | undefined, change: ChoiceChange, 
   if (model) out.model = true;
   if (rec && rec.released) out.released = true;
   if (rec && rec.picks) out.picks = { ...rec.picks };
+  if (rec && rec.auto) out.auto = { ...rec.auto };
   return out;
 }
 // 화면 표시용 — 하네스가 적은 칸의 지금 값(파일이 정본)

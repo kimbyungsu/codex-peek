@@ -50,6 +50,136 @@ export function autoModelPlan(inp: { hasConversation: boolean; local: SettingsLa
   return g ? { act: "write", model: g, basis: "current" } : { act: "none", why: "unknown" };
 }
 
+// ── [D-2026-12-03-cc-follow] 프로젝트 값이 그 프로젝트 대화의 '마지막 답이 실제로 쓴 값'을 따라간다 ──
+// 배경(사용자 실보고 2026-12-03 · 코덱드라이버): 모델을 Fable 로 바꾼 뒤 첫 답이 medium 으로 나가자 '처음 볼 때 기억'이 그 medium 을 프로젝트 값으로 적었다. 사용자가 그 뒤 xhigh 를
+//  세 번 다시 골랐지만 하네스는 한 번도 저장하지 못했다 — 선택을 '공용 설정 파일의 값이 바뀌었는가'로만 알아채는데, 공용 값이 이미 xhigh(다른 프로젝트 창의 선택)라 바뀐 것이 없었기 때문이다.
+//  그래서 프로젝트 값은 medium 에 머물렀고(한 번 적힌 칸은 '보호'라 다시 보지 않음), 창을 다시 열 때마다 medium 으로 시작했으며, 하네스는 그 어긋남을 알면서 경고만 냈다.
+// 근원: '이 프로젝트가 쓰는 값'의 근거를 공용 파일의 변화(여러 창이 덮어쓰는 간접 신호 — 같은 값을 고르면 흔적이 없음)에 두었다. 답마다 모델·강도가 남는 그 프로젝트의 대화 기록이 정본이다.
+// 규칙(어느 쪽이 나중인가): 프로젝트 값이 있고 최근 답과 다를 때,
+//  · 그 칸이 마지막으로 적힌 때(lastWriteMs — 직접 고른 시각·하네스가 스스로 적은 시각 가운데 늦은 쪽)를 알면, 최근 답이 속한 차례가 그 뒤에 시작됐을 때만(turnAt > lastWriteMs) 고친다.
+//    그 전에 시작된 차례의 답이면 손대지 않는다(held) — 방금 고른 값은 그 뒤에 보낸 말부터 쓰이고(고르기 전에 보낸 말의 답은 늦게 와도 옛 값이다),
+//    다른 창의 선택이 번진 것을 막으려고 하네스가 지켜 적은 값도 그 차례 동안은 지킨다. 그 뒤에 시작된 차례도 다른 값으로 답했다면 그것이 이 프로젝트가 실제로 쓰는 값이다(write).
+//    차례가 언제 시작됐는지 모르면(읽은 범위에 그 사람 말이 없음) 손대지 않는다
+//  · 그 칸이 언제 적혔는지 기록이 없으면(이 규칙 전에 적힌 옛 값) 견줄 것이 없으므로 최근 답의 값으로 고친다(write)
+//  · 이 창이 켜지기 전의 답으로는 고치지 않는다(before-open) — 창이 저장된 값으로 열렸을 수 있어 다음 답이 그 값으로 나갈 수 있다. 고치지 않고 첫 말 전에 알린다
+//  · 저장할 수 없는 값(max) · 환경 변수·상한·별칭 칸·못 읽은 파일 · 옛 답 · 강도 칸이 최신 답의 것이 아닐 때 · 프로젝트 설정 두 파일(전용·공유)을 통틀어 그 모델의 칸이 꼬리표만 달리 둘 이상일 때(어느 칸이 이 대화의 것인지 모름)는 손대지 않는다
+// 프로젝트 값이 아직 없는 경우는 위 '처음 볼 때 기억'(autoEffortPlan)의 몫이다.
+// 값이 적힌 뒤에 시작된 차례의 답인가 — 적힌 때를 모르는 옛 값(0)은 견줄 것이 없어 참. 적힌 때는 아는데 차례 시작을 모르면 거짓(손대지 않음)
+function answeredAfterWrite(turnAt: number | undefined, lastWriteMs: number): boolean {
+  if (lastWriteMs === 0) return true;
+  if (!Number.isFinite(lastWriteMs)) return false;
+  return typeof turnAt === "number" && Number.isFinite(turnAt) && turnAt > lastWriteMs;
+}
+// 설정 파일 하나에서 그 모델의 강도 칸 이름들(꼬리표만 다른 이름 포함)
+function localEffortCells(local: SettingsLayer, key: string): string[] {
+  const ms = local.state === "read" && local.json.modelSettings && typeof local.json.modelSettings === "object" ? local.json.modelSettings as Record<string, any> : {};
+  return Object.keys(ms).filter((k) => normModelKey(k) === key && ms[k] && typeof ms[k].effortLevel === "string");
+}
+// 프로젝트 설정 두 파일(전용·공유)을 통틀어 그 모델의 강도 칸이 서로 다른 이름으로 몇 개인가 — 이름이 둘 이상이면(예: 전용 파일에 [1m] 칸 · 공유 파일에 기본 칸) 어느 칸이 이 대화의 것인지 모른다
+function projectEffortCellNames(layers: SettingsLayer[], key: string): string[] {
+  const names = new Set<string>();
+  for (const l of layers) for (const k of localEffortCells(l, key)) names.add(k);
+  return [...names];
+}
+export type FollowEffortPlan =
+  | { act: "write"; key: string; level: string; from: string }
+  | { act: "none"; why: "no-answer" | "stale" | "unknown" | "user-layer" | "same" | "max" | "held" | "before-open" };
+export function followEffortPlan(inp: { trail: EffortTrail; actualMatches: boolean; layers: { local: SettingsLayer; project: SettingsLayer; user: SettingsLayer }; envValue?: string; lastWriteMs: number; nowMs: number; freshMs: number; openedAtMs: number }): FollowEffortPlan {
+  const last = inp.trail.last;
+  if (!last || !inp.actualMatches) return { act: "none", why: "no-answer" };
+  if (inp.nowMs - last.ts >= inp.freshMs) return { act: "none", why: "stale" };
+  const reopen = reopenEffortFor(last.model, inp.layers, inp.envValue);
+  if (!reopen) return { act: "none", why: "unknown" };
+  if (reopen.source === "user") return { act: "none", why: "user-layer" };
+  if (reopen.level === last.effort) return { act: "none", why: "same" };
+  const key = normModelKey(last.model);
+  if (!/^claude-/.test(key)) return { act: "none", why: "unknown" };
+  // 꼬리표만 다른 칸이 둘 이상이면 어느 칸이 이 대화의 것인지 알 수 없다 — 한 칸을 고치다 사용자가 따로 저장한 다른 칸의 값을 지우지 않는다(구현 검증 2회차).
+  // 두 칸이 전용 파일과 공유 파일에 나뉘어 있어도 같다(구현 검증 3회차: 전용 [1m]=low · 공유 기본=xhigh 에서 기본 이름의 답으로 전용 [1m] 칸을 덮었다)
+  if (projectEffortCellNames([inp.layers.local, inp.layers.project], key).length > 1) return { act: "none", why: "unknown" };
+  if (!PERSISTED.has(last.effort)) return { act: "none", why: "max" };
+  if (!answeredAfterWrite(inp.trail.turnAt, inp.lastWriteMs)) return { act: "none", why: "held" };
+  if (!(last.ts >= inp.openedAtMs)) return { act: "none", why: "before-open" };
+  return { act: "write", key, level: last.effort, from: reopen.level };
+}
+// 모델도 같은 규칙 — 프로젝트 파일의 모델 값(새 대화가 쓰는 값)이 최근 답의 모델과 다르면 최근 답의 모델로 고친다. 그 칸이 적힌 뒤에 시작된 차례의 답일 때만(적힌 때를 모르는 옛 값은 그대로 고침).
+// 이름 체계가 달라 같은지 알 수 없으면(별칭 ↔ 정식 이름이고 같은 계열) 손대지 않는다. 프로젝트 설정 두 파일 가운데 하나라도 읽지 못하면 손대지 않는다(구현 검증 2회차 — 앞 파일에서 값을 찾았어도).
+export type FollowModelPlan = { act: "write"; model: string; from: string } | { act: "none"; why: "no-answer" | "stale" | "before-open" | "unknown" | "user-layer" | "same" | "held" };
+export function followModelPlan(inp: { trail: EffortTrail; actualMatches: boolean; local: SettingsLayer; project: SettingsLayer; lastWriteMs: number; familyOf: (m: string) => string; nowMs: number; freshMs: number; openedAtMs: number }): FollowModelPlan {
+  const last = inp.trail.last;
+  if (!last || !inp.actualMatches) return { act: "none", why: "no-answer" };
+  if (inp.nowMs - last.ts >= inp.freshMs) return { act: "none", why: "stale" };
+  if (inp.local.state === "unreadable" || inp.project.state === "unreadable") return { act: "none", why: "unknown" };
+  let cur = "";
+  for (const l of [inp.local, inp.project]) {
+    if (l.state === "read" && typeof l.json.model === "string" && l.json.model.trim()) { cur = l.json.model.trim(); break; }
+  }
+  if (!cur) return { act: "none", why: "user-layer" };
+  if (!/^claude-/i.test(last.model)) return { act: "none", why: "unknown" };
+  if (/^claude-/i.test(cur)) { if (normModelKey(cur) === normModelKey(last.model)) return { act: "none", why: "same" }; }
+  else {
+    const fa = inp.familyOf(cur), fb = inp.familyOf(last.model);
+    if (!fa || !fb) return { act: "none", why: "unknown" };
+    if (fa === fb) return { act: "none", why: "same" };
+  }
+  if (!answeredAfterWrite(inp.trail.turnAt, inp.lastWriteMs)) return { act: "none", why: "held" };
+  if (!(last.ts >= inp.openedAtMs)) return { act: "none", why: "before-open" };
+  return { act: "write", model: last.model.trim(), from: cur }; // 대화 기록에 적힌 이름 그대로(꼬리표가 있으면 그대로 둔다)
+}
+// 그 칸이 마지막으로 적힌 때 — 직접 고른 시각(picks)과 하네스가 스스로 적은 시각(auto) 가운데 늦은 쪽. 강도 칸은 꼬리표만 다른 이름도 같은 모델로 본다. 기록이 없으면 0(= 언제 적혔는지 모르는 옛 값)
+export function lastWriteFor(rec: PinRecord | undefined, cell: "model" | { effortOf: string }): number {
+  if (!rec) return 0;
+  let t = 0;
+  for (const m of [rec.picks, rec.auto]) {
+    if (!m) continue;
+    for (const k of Object.keys(m)) {
+      const v = m[k];
+      if (typeof v !== "number" || !Number.isFinite(v)) continue;
+      const hit = cell === "model" ? k === "model" : k.startsWith("e:") && normModelKey(k.slice(2)) === normModelKey(cell.effortOf);
+      if (hit && v > t) t = v;
+    }
+  }
+  return t;
+}
+// 하네스가 스스로 적은 칸에 적은 때를 남긴다(직접 고른 시각 picks 는 건드리지 않음)
+export function stampAuto(rec: PinRecord, change: ChoiceChange, ts: number): PinRecord {
+  if (!Number.isFinite(ts)) return rec;
+  const auto: Record<string, number> = { ...(rec.auto || {}) };
+  if (change.model) auto.model = ts;
+  for (const k of Object.keys(change.efforts)) if (change.efforts[k]) auto["e:" + k] = ts;
+  return { ...rec, auto };
+}
+// 따라가기가 쓸 변경 — 쓰는 곳은 늘 프로젝트 전용 파일이고, 칸 이름은 프로젝트 설정 두 파일(전용·공유)에 이미 있는 그 모델의 칸 이름 그대로(없으면 정식 이름).
+// 전용 파일에 꼬리표가 붙은 칸이 있으면 그 칸을 고쳐야 다시 열 때 값이 바뀌고, 공유 파일에만 그 칸이 있으면 전용 파일에도 같은 이름으로 적어야 한다 —
+// 다른 이름으로 적으면 이름이 둘이 되어 다음 고침을 스스로 막는다(구현 검증 4회차: 공유 파일의 [1m] 칸을 따라가며 전용 파일에 기본 이름 칸을 새로 만들었다)
+export function followChange(e: FollowEffortPlan, m: FollowModelPlan, local: SettingsLayer, project?: SettingsLayer): ChoiceChange | null {
+  const change: ChoiceChange = { efforts: {} };
+  let any = false;
+  if (e.act === "write") {
+    const names = projectEffortCellNames(project ? [local, project] : [local], e.key); // 계획 단계에서 둘 이상이면 이미 '손대지 않음' — 여기 오면 없거나 하나
+    change.efforts[names.length === 1 ? names[0] : e.key] = e.level; any = true;
+  }
+  if (m.act === "write") { change.model = m.model; any = true; }
+  return any ? change : null;
+}
+// ★잠금을 못 잡아 대기 칸에 미뤄 둔 직접 선택과 따라가기의 순서는 여기서 다루지 않는다(알고 둔 한계 — DECISIONS D-2026-12-03-cc-follow).
+//  미뤄 둔 옛 선택이 뒤늦게 옮겨지면 그사이 따라가기가 적은 값을 덮을 수 있다(고정 기록 잠금이 1초 넘게 잡힌 채 창이 포커스를 잃고, 그사이 사용자가 다시 고른 값으로 답이 나간 경우).
+//  그 뒤 사람 말의 답이 오면 따라가기가 다시 맞추고, 그 전에 창을 닫으면 다음에 열 때 '보내기 전에 확인' 알림이 말한다.
+//  '낡은 대기 선택 버리기'를 세 번 넣어 봤으나(구현 검증 4·5·6회차) 그때마다 직접 선택이 해야 할 다른 일 — 다른 이름의 칸에 적기 · 전용 칸을 새로 만들기·지우기 · 모델 이름 바꾸기 —
+//  까지 버리는 구멍이 새로 나와 걷어냈다. 대기 칸의 선택은 '값'만이 아니라 '어느 파일의 어느 칸이 그 값을 정하는가'까지 바꾸므로, 값이 같아 보인다는 이유로 버릴 수 없다.
+//  고른 시각의 근거를 다시 짤 때(대기 칸이 남은 동안 다시 고른 값을 읽지 못하는 종전 동작과 함께) 본다.
+// 계획의 신원(무엇을 무엇으로) — 잠금 안에서 다시 세운 계획이 같은 것인지 견주고, 쓰지 못한 계획을 잠깐 되풀이하지 않는 데 쓴다(followRetryDue)
+export function followPlanSig(e: FollowEffortPlan, m: FollowModelPlan): string {
+  return (e.act === "write" ? "e:" + e.key + "=" + e.from + ">" + e.level : "e-") + "|" + (m.act === "write" ? "m:" + m.from + ">" + m.model : "m-");
+}
+// 쓰지 못한 계획을 언제 다시 해 볼 것인가 — 성공한 고침은 표식을 남기지 않는다(고친 뒤에는 값이 같아 계획이 사라진다). 그래야 같은 창에서 나중에 다시 필요해진 같은 고침이 막히지 않는다(구현 검증 2회차).
+// 실패한 계획만 적어 두고 retryMs 가 지나면 다시 해 본다(파일이 잠깐 바빴던 경우 · git 이 관리하는 파일처럼 계속 안 되는 경우는 1분에 한 번만)
+export type FollowFail = { sig: string; at: number };
+export function followRetryDue(fail: FollowFail | undefined, sig: string, nowMs: number, retryMs: number): boolean {
+  return !fail || fail.sig !== sig || !(nowMs - fail.at < retryMs);
+}
+
+
 export type CellOutcome = "written" | "skipped-existing";
 export type AutoWant = { effort?: { key: string; level: string }; model?: string };
 

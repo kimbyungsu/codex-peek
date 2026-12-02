@@ -8,8 +8,8 @@ import { computeVerifyStats, VerifyStats, CodexTokens, parseSessionTokens, Claud
 import * as hookSetup from "./hook-setup";
 import { localizeIntegrityDetail } from "./integrity-i18n";
 import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
-import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord, projectPinGitGuard } from "./cc-effort";
-import { autoEffortPlan, autoModelPlan, applyAutoRemember, autoPlanSig, isStalePick, stampPick } from "./cc-remember";
+import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, ccEffortPickNote, pickNoteText, pickFromValues, pinNoticeParts, pickedEffortOf, samePick, type EffortPickNote, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord, type PickFrom, type ChoiceChange, projectPinGitGuard } from "./cc-effort";
+import { autoEffortPlan, autoModelPlan, applyAutoRemember, autoPlanSig, isStalePick, stampPick, followEffortPlan, followModelPlan, followChange, followPlanSig, followRetryDue, lastWriteFor, stampAuto, type FollowFail } from "./cc-remember";
 import { parseGitLog, suggest as scopeSuggest, ScopeSuggestion } from "./scope-ledger";
 import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UI_PREF_FIELDS, UiPrefs, composeUiPrefs, isValidUiPref, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
 import { UI_ICONS, overviewScript, uiShellCss } from "./ui-shell";
@@ -273,7 +273,7 @@ interface BridgeState {
   mapLedger: MapLedgerView | null; // MAP 장부(stable 2층) — 대기 제안·승인/기각 이력·확정층 요약(3트랙에서만). null=2트랙
   // 두뇌설정(Claude settings.json·Codex pref) drift는 state로 노출하지 않는다 — syncBrainDriftFor가 integrity로 직접 동기화(상태바/배너).
   ccProjectPin: { enabled: boolean; items: string[]; error: string; note: string };
-  brainActual: { cc: string; cx: string; scout: string }; // 두뇌 '실제 답'(대화 기록 실측) 표시 문구 — 경고 아닌 평시 정보(피커 표시 결함 실사고 2026-07-08). 기록 없으면 '기록 없음' 문구. scout=마지막 정찰 실행(비용 장부 lastTs — 감사 일치 2026-07-10)
+  brainActual: { cc: string; cx: string; scout: string; ccNote: string }; // ccNote = 이 창에서 직접 고른 강도가 최근 답과 다를 때의 한 줄(경고 아님 · 없으면 빈 글) · 두뇌 '실제 답'(대화 기록 실측) 표시 문구 — 경고 아닌 평시 정보(피커 표시 결함 실사고 2026-07-08). 기록 없으면 '기록 없음' 문구. scout=마지막 정찰 실행(비용 장부 lastTs — 감사 일치 2026-07-10)
   hasTestsDir: boolean; // 표준 테스트 폴더(tests|test) '감지' 여부 — 성격 프로필용(미감지≠없음, 관행 밖은 못 봄)
   envelope: { label: string; btn: string | null; btn2: string | null; btn3?: string; repo: string; tone: string; lang: Lang; proposal?: string; gen?: string; axes?: Record<string, string[]>; wsKey?: string; arc?: { state: string; count: number; max: number }; cands?: Array<{ id: string; kind: string; n: number; title: string; status: string; gen: string; wsKey: string }>; rules?: Array<{ target: string; targetHash: string; axis: string; index: number; itemFp: string; text: string; tag: string; emph?: { n: number; last: string } }>; signals?: Array<{ kind: string; n: number; title: string }>; ride?: string; gen0?: boolean } | null; // gen0=[RULE-SUPPLY 묶음 1] 수칙서 0세대(파일·승인 모두 없음) 카드 · 거버넌스 증분 1(2차 배치 정정) — 검증 경계(수칙서). 최상위=2트랙 기본 프로젝트 포함·lang=렌더 슬롯 결속. null=부재/ws 없음. arc=[4a] 서고(2층) 현황
 }
@@ -2712,7 +2712,13 @@ function syncBrainDriftFor(ws: string | null): void {
       // [D-2026-11-11-cc-remember] 프로젝트별 모델·강도 기억 — 이 창 작업 폴더에 프로젝트 값이 아직 없으면 그 프로젝트가 실제로 쓰던 값을 적어 둔다(src/cc-remember.ts).
       // 강도 경고보다 먼저 — 적었으면 아래 경고 계산이 새 프로젝트 값을 읽는다(다른 창 선택이 번진 경고가 잠깐 떴다 사라지지 않게).
       try { maybeAutoRememberCc(ws, scan, intent); } catch { /* 기억 실패가 경고 계산을 막지 않는다 */ }
-      if (scan.trail.last && trailMatchesActual(scan.trail, scan.actual)) ccEffort = ccEffortDrifts({ trail: scan.trail, reopen: reopenEffortFor(scan.trail.last.model, { local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) }, process.env.CLAUDE_CODE_EFFORT_LEVEL), pick: readCcEffortPickFor(ws), nowMs: Date.now(), freshMs: DRIFT_FRESH_MS });
+      // [D-2026-12-03-cc-follow] 프로젝트 값이 최근 답과 다르면 최근 답의 값으로 고친다(경고만 내고 낡은 값을 남겨 두지 않는다) — 경고 계산보다 먼저: 고쳤으면 아래 계산이 고친 값을 읽는다
+      let followed: ReturnType<typeof maybeFollowCc> = null;
+      try { followed = maybeFollowCc(ws, scan); } catch { /* 따라가기 실패가 경고 계산을 막지 않는다 — 못 고친 어긋남은 아래 경고가 그대로 말한다 */ }
+      // 방금 프로젝트 모델을 최근 답의 모델로 고쳤으면, 고치기 전 프로젝트 값에서 나온 의도(source=settings)로 '설정한 모델과 다르다'고 말하지 않는다(구현 검증 2회차 — 고쳤다는 안내와 다시 고르라는 경고가 함께 나감).
+      // 대화 안의 /model · 이 창에서 고른 모델에서 나온 의도는 그대로 견준다(고른 모델이 아직 안 먹은 것은 사실이므로). 다음 계산부터는 고친 파일을 읽는다
+      if (followed && followed.model && intent && intent.source === "settings") cbModel = "";
+      if (scan.trail.last && trailMatchesActual(scan.trail, scan.actual)) ccEffort = ccEffortDrifts({ trail: scan.trail, reopen: reopenEffortFor(scan.trail.last.model, { local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) }, process.env.CLAUDE_CODE_EFFORT_LEVEL), pick: readCcEffortPickFor(ws), nowMs: Date.now(), freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT });
     }
     const links = loadLinks();
     const mode = loadContract(ws).harnessMode;
@@ -2770,7 +2776,7 @@ function syncBrainDriftFor(ws: string | null): void {
     // 바뀌어야만 옛 기록이 정리돼 되살아나는 함정. 시각을 넣으면 '모델을 다시 고른' 행위마다 새 사건이 되고,
     // 같은 선택 안에서는 종전대로 확인 후 조용하다(스팸 아님 — 선택 1회당 경고 1회).
     if (cf && cfc && cf !== cfc) bothD(`cc-model:${cf}!${cfc}@${ccIntentTs}`, `Claude: 설정한 모델은 '${cf}'인데 최근 답한 모델은 '${cfc}'예요. 고른 모델이 아직 안 먹었을 수 있어요(앱에서 모델을 다시 선택).`, `Claude: configured model is '${cf}' but the latest answer used '${cfc}'. Your selection may not have taken effect yet (re-select the model in the app).`);
-    for (const d of ccEffort) bothD(d.sig, d.ko, d.en);
+    for (const d of ccEffort) { bothD(d.sig, d.ko, d.en); if (ws && d.sig.startsWith("cc-effort-opened:")) noteCcOpenedDifferent(ws, d); }
     // Codex: pref와 rollout이 같은 slug 어휘라 정규화 raw 비교(modelFamily는 Claude 계열 전용이라 gpt-*를 ""로 떨궈 영영 못 잡음).
     const xm = (pref.model || "").trim().toLowerCase(), xmc = (mModel || "").trim().toLowerCase();
     if (xm && xmc && xm !== xmc) bothD(`cx-model:${xm}!${xmc}`, `코덱스: 설정한 모델은 '${pref.model}'인데 최근 답한 모델은 '${mModel}'예요. 바꾼 게 다음 답부터 반영될 수 있어요.`, `Codex: configured model is '${pref.model}' but the latest answer used '${mModel}'. The change may apply from the next answer.`);
@@ -3114,10 +3120,10 @@ ${ml.dropped ? `<div class="sub">${tE(`ⓘ 판독 불가 기록 ${ml.dropped}줄
 // 서로 다르게 보이는 표시 결함이 실측됐고, 그때 사용자가 믿을 정본은 '답변마다 대화 기록에 찍히는 실제 모델'이었다.
 // 그 정본을 경고가 아닌 상시 정보로 노출한다(어긋남 판정은 기존 drift 경고가 담당 — 여기는 판정 없이 사실만).
 // 소스는 drift 계산과 동일(scanCcTranscript/sessionModelMeta — cwd 필터·증분 캐시)이라 경고와 값이 어긋날 수 없다.
-function brainActualTexts(ws: string | null): { cc: string; cx: string; sig: string } {
+function brainActualTexts(ws: string | null): { cc: string; cx: string; sig: string; ccNote: string } {
   const none = tE("기록 없음", "no record");
-  let cc = none, cx = none, sig = "|";
-  if (!ws) return { cc, cx, sig };
+  let cc = none, cx = none, sig = "|", ccNote = "";
+  if (!ws) return { cc, cx, sig, ccNote };
   try {
     const ccT = currentTranscriptForWs(ws);
     const scanA = ccT ? scanCcTranscriptForProject(ccT, ws) : null;
@@ -3126,7 +3132,10 @@ function brainActualTexts(ws: string | null): { cc: string; cx: string; sig: str
       // 강도는 바로 그 답의 기록일 때만 붙인다(강도 칸 없는 답에 옛 값을 붙이지 않음)
       const effA = scanA && scanA.trail.last && trailMatchesActual(scanA.trail, a) ? scanA.trail.last.effort : "";
       cc = `${modelFamily(a.model) || a.model}${effA ? ` · ${effA}` : ""} · ${ageLabel(Date.now() - a.ts, loadLangExt() === "en")}`;
-      sig = a.model + (effA ? "/" + effA : "") + sig;
+      // [D-2026-12-02-cc-pick-note] 이 창에서 직접 고른 강도가 최근 답과 다르면 '직접 바꿈: 이전 → 새 값 · 다음 답부터 적용' 한 줄(경고 아님 — 경고를 생략하는 바로 그 경우 · 다음 답이 그 값으로 나가면 사라짐)
+      const pn = effA && scanA ? ccPickNoteFor(ws, scanA) : null;
+      if (pn) { const t = pickNoteText(pn); ccNote = tE(t.ko, t.en); }
+      sig = a.model + (effA ? "/" + effA : "") + (pn ? ">" + pn.to : "") + sig;
     }
   } catch { /* best-effort — 정보 표시라 실패는 '기록 없음'으로 */ }
   try {
@@ -3142,7 +3151,17 @@ function brainActualTexts(ws: string | null): { cc: string; cx: string; sig: str
       }
     }
   } catch { /* best-effort */ }
-  return { cc, cx, sig };
+  return { cc, cx, sig, ccNote };
+}
+// [D-2026-12-02-cc-pick-note] 직접 고른 강도 안내의 재료를 모아 판정(src/cc-effort.ts ccEffortPickNote) — 대시보드 한 줄 · 상태 표시줄 요약 · 고정을 꺼 둔 경우의 6초 알림이 이 한 곳을 쓴다.
+// 경고 계산과 같은 재료(세 설정 파일+환경 변수 · 이 프로젝트의 고른 기록 · 같은 신선도)에, '이 창이 고른 기록'일 때만(같은 폴더를 연 다른 창에는 보이지 않음 — 그 창의 대화에는 '다음 답부터 적용'이 사실이 아닐 수 있다)
+function ccPickNoteFor(ws: string, scan: CcScan, pkIn?: EffortPick | null): EffortPickNote | null {
+  if (!scan.trail.last || !trailMatchesActual(scan.trail, scan.actual)) return null; // 강도 기록이 바로 그 최신 답의 것일 때만(옛 값으로 안내하지 않음)
+  const pk = pkIn !== undefined ? pkIn : readCcEffortPickFor(ws); // 고른 순간 알림은 '이번 선택'과 대조한 바로 그 기록을 넘겨받아 판단한다(다시 읽으면 그사이 다른 창의 저장이 끼어 다른 기록이 될 수 있음 · 구현 검증 4회차)
+  if (!pk || pk.win !== CC_PICK_WIN || pk.effort === scan.trail.last.effort) return null; // 고른 값이 최근 답과 같으면 세 설정 파일을 읽을 것도 없다
+  // 알고 둔 한계: 강도를 고른 뒤 답이 오기 전에 모델을 바꾸면 이 안내가 다음 답까지 남는다. 모델 선택 기록은 창 전환 직후 두 창이 함께 적을 수 있고 프로젝트당 한 칸뿐이라
+  // '이 창이 답 뒤에 다른 모델을 골랐다'의 근거로 쓰면 틀린 숨김·되살아남이 생긴다(구현 검증 4·5회차에서 다섯 번 재현 → 그 판정을 걷어냄 · 결정 D-2026-12-02-cc-pick-note)
+  return ccEffortPickNote({ trail: scan.trail, reopen: reopenEffortFor(scan.trail.last.model, { local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) }, process.env.CLAUDE_CODE_EFFORT_LEVEL), pick: pk, nowMs: Date.now(), freshMs: DRIFT_FRESH_MS });
 }
 // 탐색자 카드 '마지막 정찰 실행' 문구 — 비용 장부(scout-usage)의 정찰 방식별 lastTs 기준(지도 30장 프루닝과 무관).
 // ping(연결 점검)은 정찰이 아니므로 제외. 3트랙이 아닐 땐 카드 자체가 숨겨져 호출 결과 무의미.
@@ -3842,7 +3861,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
       deepseek: dsView.model,
     },
     ccProjectPin: ccProjectPinView(ws),
-    brainActual: (({ cc, cx }) => ({ cc, cx, scout: scoutActualText(ws) }))(brainActualTexts(ws)), // 두뇌 '실제 답' 정보 문구(히어로) — sig는 상태바 전용이라 제외
+    brainActual: (({ cc, cx, ccNote }) => ({ cc, cx, ccNote, scout: scoutActualText(ws) }))(brainActualTexts(ws)), // 두뇌 '실제 답' 정보 문구(히어로) — sig는 상태바 전용이라 제외 · ccNote = 직접 고른 강도 안내(D-2026-12-02-cc-pick-note)
     // 표준 테스트 폴더 '감지' 여부(성격 프로필용) — 외부 전송·LLM 없는 가벼운 로컬 판독. '테스트 없음' 단정이 아니라
     // '표준 폴더 미감지'(src/tests·언어별 관행은 못 볼 수 있음 — scope-package 비재귀 한계 고지와 같은 축).
     hasTestsDir: !!ws && (fs.existsSync(path.join(ws, "tests")) || fs.existsSync(path.join(ws, "test"))),
@@ -4716,11 +4735,13 @@ let lastPinPollMs = 0;
 // [D-2026-11-11-cc-remember · 구현 검증 f-0a72c9e5] 이 창의 선택으로 확인했지만 고정 기록 잠금을 못 잡아 아직 못 옮긴 선택 — 다음 확인 때 관찰 간격(2.5초 공백) 판정보다 먼저 다시 시도한다
 // (되돌린 관찰값으로 다시 찾게 하면, 잠금 대기·git 확인으로 그 확인이 2.5초를 넘었을 때 공백으로 보고 선택을 버렸다). 60초가 지나면 버린다.
 // choiceTs = 사용자가 고른 시각(공용 설정 파일이 바뀐 시각) — 옮기기 직전 잠금 안에서 그 폴더·칸에 더 늦은 선택·풀기가 끝났는지 본다(f-6d10e2a8).
-let pendingCcPin: { ws: string; change: NonNullable<ReturnType<typeof diffClaudeChoices>>; ts: number; choiceTs: number } | null = null;
+let pendingCcPin: { ws: string; change: NonNullable<ReturnType<typeof diffClaudeChoices>>; ts: number; choiceTs: number; from: PickFrom | null } | null = null; // from = 고른 순간 알림의 '이전 값'(옮겨 적기 전에 읽어 둠 · D-2026-12-02-cc-pick-note)
 const CC_PIN_PENDING_MAX_MS = 60000;
 // 포커스 표식 — 포커스를 얻은 창이 자기 이름을 적는다. 쓰기 전에 대조해, 포커스 잃음 알림이 늦은 창이 다른 창의 선택을 자기 것으로 적지 않게 한다(새 창의 포커스 사건은 늦은 창과 무관하게 먼저 적힌다).
 const CC_FOCUS_OWNER_FILE = path.join(BRIDGE_DIR, "cc-focus-owner.json");
 const CC_WINDOW_ID = String(process.pid);
+// [D-2026-12-02-cc-pick-note] '직접 바꿈' 안내용 창 표식 — 확장 프로세스가 뜰 때마다 새로 만든다. 프로세스 번호만 쓰면 끝난 프로세스의 번호가 다시 쓰일 때 새 창이 옛 선택을 자기 것으로 본다(구현 검증 2회차)
+const CC_PICK_WIN = `${process.pid}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 10)}`;
 function claimCcFocusOwner(): void { atomicWrite(CC_FOCUS_OWNER_FILE, JSON.stringify({ id: CC_WINDOW_ID, ts: Date.now() })); }
 // 포커스를 얻는 순간 관찰값을 새로 읽는다 — 그 전에 다른 창이 고른 값은 이후 차이로 나타나지 않는다(파일이 선택과 무관하게 다시 저장돼도 내 선택으로 보지 않게)
 function refreshSeenClaudeChoices(): void {
@@ -4734,7 +4755,7 @@ function readCcEffortPickFor(ws: string): EffortPick | null {
   try {
     const j = JSON.parse(fs.readFileSync(CC_INTENT_FILE, "utf8"));
     const v = j && j.effortByWorkspace && j.effortByWorkspace[normWs(ws)];
-    return v && typeof v.model === "string" && typeof v.effort === "string" && typeof v.ts === "number" ? { model: v.model, effort: v.effort, ts: v.ts } : null;
+    return v && typeof v.model === "string" && typeof v.effort === "string" && typeof v.ts === "number" ? { model: v.model, effort: v.effort, ts: v.ts, ...(typeof v.win === "string" && v.win ? { win: v.win } : {}) } : null; // win 없는 옛 기록은 어느 창의 것인지 모름(경고 생략에는 종전대로 쓰이고 '직접 바꿈' 안내에는 안 쓰임)
   } catch { return null; }
 }
 function writeCcEffortPickFor(ws: string, pick: EffortPick): void {
@@ -4761,7 +4782,7 @@ function maybePinClaudeChoice(): boolean {
   const nowMs = Date.now();
   // 고정 기록 잠금 안에서 기록 → 프로젝트 파일 → 기록(자동 기억·풀기와 한 줄) — git 확인은 잠금 밖에서 먼저. busy = 잠금을 못 잡음·기록 실패(다시 시도할 것)
   // stale = 그 폴더·칸에 이 선택보다 늦게 고른 값이나 풀기가 이미 있음 — 옛 선택으로 덮지 않고 버림(f-6d10e2a8)
-  const pinNow = (w: string, ch: NonNullable<ReturnType<typeof diffClaudeChoices>>, choiceTs: number): "ok" | "fail" | "busy" | "stale" => {
+  const pinNow = (w: string, ch: NonNullable<ReturnType<typeof diffClaudeChoices>>, choiceTs: number, from: PickFrom | null): "ok" | "fail" | "busy" | "stale" => {
     const g0 = projectPinGitGuard(w);
     const lk = withCcPinLock(w, () => {
       const recs = readCcPinRecords();
@@ -4777,7 +4798,8 @@ function maybePinClaudeChoice(): boolean {
     });
     if (!lk.ok || !lk.result) return "busy";
     if (lk.result === "stale") return "stale";
-    if (lk.result.ok) noteCcPinned(ch);
+    if (lk.result.ok) noteCcPinned(ch, from);
+    else noteCcPickedOnly(w, pickedEffortOf(ch, choiceTs)); // 고정하지 못했어도(예: 설정 파일이 git 에 올라가 있음) 강도를 고른 사실은 알린다 — 못 고정한 이유는 '이 프로젝트 고정' 줄이 말한다(D-2026-12-02-cc-pick-note)
     return lk.result.ok ? "ok" : "fail";
   };
   // 앞서 확인했지만 못 옮긴 선택 먼저 — 관찰 간격 판정과 무관(대기 중에도 확인 시각을 갱신해 이 대기를 '공백'으로 보지 않음)
@@ -4786,7 +4808,7 @@ function maybePinClaudeChoice(): boolean {
     if (nowMs - pendingCcPin.ts > CC_PIN_PENDING_MAX_MS || !ccPinEnabled()) pendingCcPin = null;
     else {
       const p = pendingCcPin;
-      const st0 = pinNow(p.ws, p.change, p.choiceTs);
+      const st0 = pinNow(p.ws, p.change, p.choiceTs, p.from);
       if (st0 === "busy") return false;
       pendingCcPin = null;
       lastDriftSync = 0;
@@ -4809,10 +4831,13 @@ function maybePinClaudeChoice(): boolean {
   if (!change || gap || !isSingleChoice(change)) return false;
   const ws = dashboardWorkspace();
   if (!ws || !shouldPinChoice(mtime, focusStartMs, focusEndMs) || !isCcFocusOwner()) return false; // 불확실하면 쓰지 않는다
-  for (const k of Object.keys(change.efforts)) { const v = change.efforts[k]; if (v) writeCcEffortPickFor(ws, { model: k, effort: v, ts: mtime }); }
+  for (const k of Object.keys(change.efforts)) { const v = change.efforts[k]; if (v) writeCcEffortPickFor(ws, { model: k, effort: v, ts: mtime, win: CC_PICK_WIN }); }
+  const picked = pickedEffortOf(change, mtime); // 이번 선택이 강도를 고른 것이면 그 값 — 모델만 바꾼 선택이면 null(강도 알림을 다시 내지 않는다 · 구현 검증 2회차)
+  if (!ccPinEnabled()) noteCcPickedOnly(ws, picked); // 프로젝트별 고정을 꺼 둔 경우 — '고정했어요' 알림이 없으므로 바뀐 사실만 잠깐(D-2026-12-02-cc-pick-note · 구현 검증 1회차)
   if (ccPinEnabled()) {
+    const from = ccPickFromFor(ws, change); // 고른 순간 알림의 '이전 값' — 프로젝트 파일에 옮겨 적기 전에 읽는다(D-2026-12-02-cc-pick-note)
     // 기록 먼저: 기록에 못 쓰면 프로젝트 파일도 쓰지 않고 다음 확인 때 다시 시도한다(풀 수 없는 값을 남기지 않음). 도중에 꺼져도 칸 목록이 남아 표시·풀기가 유지된다.
-    if (pinNow(ws, change, mtime) === "busy") { pendingCcPin = { ws, change, ts: nowMs, choiceTs: mtime }; return false; } // 잠금을 못 잡았거나 기록 실패 — 대기 칸에 두고 다음 확인 때 먼저 다시
+    if (pinNow(ws, change, mtime, from) === "busy") { pendingCcPin = { ws, change, ts: nowMs, choiceTs: mtime, from }; return false; } // 잠금을 못 잡았거나 기록 실패 — 대기 칸에 두고 다음 확인 때 먼저 다시
   }
   lastDriftSync = 0;
   return true;
@@ -4875,6 +4900,9 @@ function maybeAutoRememberCc(ws: string, scan: CcScan, intent: { model: string; 
       if ((before && before.model) || res.model === "written") rec.model = true;
       if (before && before.released) rec.released = true; // 잠금을 모르는 옛 판 창이 그사이 풀었으면 그 뜻(풀어 둠)은 지운 채 남기지 않음 — 쓴 칸은 소유로 보여 다시 풀 수 있게
       if (before && before.picks) rec.picks = before.picks; // 직접 선택·풀기의 시각은 그대로 넘김(자동 기억은 시각을 남기지 않음 · f-6d10e2a8)
+      // [D-2026-12-03-cc-follow] 하네스가 스스로 적은 칸에는 적은 때를 따로 남긴다(auto) — 다른 창의 선택이 번진 것을 막으려고 지켜 적은 값을 '최근 답 따라가기'가 곧바로 덮지 않게
+      const autoAt = Date.now();
+      rec.auto = { ...((before && before.auto) || {}), ...(res.effort === "written" && want.effort ? { ["e:" + want.effort.key]: autoAt } : {}), ...(res.model === "written" ? { model: autoAt } : {}) };
       recs[key] = rec;
       atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }));
     }
@@ -4890,10 +4918,111 @@ function maybeAutoRememberCc(ws: string, scan: CcScan, intent: { model: string; 
   lastDriftSync = 0;
 }
 // 이 창에서 고른 값을 프로젝트에 옮겨 적은 직후 — 무반응으로 보이지 않게 상태 표시줄에 잠깐(사용자 보고 2026-11-11 '정작 트레이드 골드는 무반응')
-function noteCcPinned(change: { model?: string | null; efforts: Record<string, string | null> }): void {
-  const parts = [...(change.model ? [tE(`모델 ${change.model}`, `model ${change.model}`)] : []), ...Object.keys(change.efforts).filter((k) => change.efforts[k]).map((k) => `${normModelKey(k).replace(/^claude-/, "")} ${change.efforts[k]}`)];
-  if (!parts.length) return;
-  try { vscode.window.setStatusBarMessage(tE(`$(pin) 이 프로젝트에 고정했어요: ${parts.join(" · ")}`, `$(pin) Pinned for this project: ${parts.join(" · ")}`), 6000); } catch { /* 안내 실패 무해 */ }
+// ── [D-2026-12-03-cc-follow] 프로젝트 값이 그 프로젝트 대화의 마지막 답을 따라간다 — 판단은 src/cc-remember.ts(순수), 여기서는 이 창의 자료를 모아 부르고 쓴다 ──
+// 이 창 자신의 작업 폴더에만 · 프로젝트별 고정을 켠 경우에만 · 사용자가 '풀기'로 풀어 둔 프로젝트는 손대지 않음 · 쓰지 못한 계획은 1분 뒤 다시(성공한 고침은 표식을 남기지 않는다 — 나중에 같은 고침이 다시 필요하면 그대로 한다)
+// 돌려주는 값 = 이번에 실제로 고친 것(없으면 null) — 부른 쪽이 고치기 전 값으로 경고를 내지 않게 쓴다
+const CC_OPENED_AT = Date.now(); // 이 창(확장 프로세스)이 켜진 때 — 그 전의 답으로는 프로젝트 값을 고치지 않는다(창이 그 값으로 열렸는지 알 수 없음)
+const CC_FOLLOW_RETRY_MS = 60000;
+const ccFollowFailed = new Map<string, FollowFail>();
+const ccOpenNoticed = new Set<string>();
+type FollowDone = { model: boolean; effort: boolean };
+function maybeFollowCc(ws: string, scan: CcScan, closing = false): FollowDone | null {
+  if (!ccPinEnabled() || !isOwnWorkspaceFolder(ws)) return null;
+  const key = normWs(ws);
+  const released = () => { const r = readCcPinRecords()[key]; return !!(r && r.released); };
+  if (released()) return null;
+  const readLayers = () => ({ local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) });
+  const matches = !!scan.trail.last && trailMatchesActual(scan.trail, scan.actual);
+  // 그 칸이 마지막으로 적힌 때는 고정 기록에서 읽는다(직접 고른 시각 · 하네스가 스스로 적은 시각) — 판단할 때마다 다시 읽어 그사이의 선택을 놓치지 않는다
+  const planE = (layers: ReturnType<typeof readLayers>) => followEffortPlan({ trail: scan.trail, actualMatches: matches, layers, envValue: process.env.CLAUDE_CODE_EFFORT_LEVEL, lastWriteMs: scan.trail.last ? lastWriteFor(readCcPinRecords()[key], { effortOf: scan.trail.last.model }) : 0, nowMs: Date.now(), freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT });
+  const planM = (layers: ReturnType<typeof readLayers>) => followModelPlan({ trail: scan.trail, actualMatches: matches, local: layers.local, project: layers.project, lastWriteMs: lastWriteFor(readCcPinRecords()[key], "model"), familyOf: modelFamily, nowMs: Date.now(), freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT });
+  const layers = readLayers();
+  const ep = planE(layers), mp = planM(layers);
+  const change = followChange(ep, mp, layers.local, layers.project);
+  if (!change) { ccFollowFailed.delete(key); return null; }
+  const sig = followPlanSig(ep, mp);
+  // 창을 닫는 순간의 확인은 1분 기다림을 건너뛴다 — 다음 기회가 없으므로 방금 실패했더라도 한 번 더 해 본다(구현 검증 3회차: 실패 원인이 풀린 뒤 1분 안에 닫으면 마지막 답을 놓쳤다)
+  if (!closing && !followRetryDue(ccFollowFailed.get(key), sig, Date.now(), CC_FOLLOW_RETRY_MS)) return null;
+  const g0 = projectPinGitGuard(ws); // git 확인은 잠금 밖에서 먼저
+  const lk = withCcPinLock(ws, () => {
+    if (released()) return null;
+    // 잠금 안에서 다시 판단 — 그사이 사용자가 고르거나 값이 맞춰졌으면 쓰지 않는다
+    const l2 = readLayers(), e2 = planE(l2), m2 = planM(l2);
+    const ch2 = followChange(e2, m2, l2.local, l2.project);
+    if (!ch2 || followPlanSig(e2, m2) !== sig) return null;
+    const recs = readCcPinRecords();
+    const before = recs[key];
+    recs[key] = plannedPinRecord(before, ch2, Date.now());
+    if (!atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }))) return { ok: false, why: "record" };
+    const result = applyProjectPin(ws, ch2, undefined, () => g0);
+    const after = nextPinRecord(before, ch2, result, Date.now());
+    recs[key] = result.ok ? stampAuto(after, ch2, Date.now()) : after; // 적은 칸에 적은 때를 남긴다 — 다음 판단이 '이 값이 적힌 뒤에 대화가 달라졌는가'를 볼 수 있게
+    atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }));
+    return { ...result, change: ch2, from: { model: m2.act === "write" ? m2.from : null, efforts: e2.act === "write" ? { [Object.keys(ch2.efforts)[0]]: e2.from } : {} } as PickFrom };
+  });
+  if (!lk.ok) return null; // 잠금을 못 잡음 — 실패 표식을 남기지 않아 다음 계산 때 다시
+  const res = lk.result;
+  if (!res) return null; // 풀어 둔 프로젝트 · 그사이 맞춰짐(다음 계산이 새로 판단)
+  if (!res.ok || !("change" in res)) { ccFollowFailed.set(key, { sig, at: Date.now() }); return null; } // 쓰지 못함 — 1분 뒤 다시(이유는 '이 프로젝트 고정' 줄과 아래 경고가 말한다)
+  ccFollowFailed.delete(key);
+  noteCcFollowed(res.change, res.from);
+  lastDriftSync = 0;
+  return { model: !!res.change.model, effort: Object.keys(res.change.efforts).length > 0 };
+}
+// 창을 닫는 순간 한 번 더 따라간다 — 대화 기록은 15초마다 보므로, 답이 온 뒤 다음 확인 전에 창이 닫히면 그 답을 따라가지 못한 채 남는다(구현 검증 2회차).
+// 이 창의 작업 폴더마다 대화 기록을 한 번 더 읽어 같은 판단·같은 쓰기 경로로 맞춘다(강제 종료처럼 이 함수가 불리지 않는 닫힘은 다음에 열 때 '보내기 전에 확인' 알림이 맡는다)
+function finalCcFollowOnClose(): void {
+  for (const f of vscode.workspace.workspaceFolders || []) {
+    try {
+      const ws = f.uri.fsPath;
+      const ccT = currentTranscriptForWs(ws);
+      if (ccT) maybeFollowCc(ws, scanCcTranscriptForProject(ccT, ws), true);
+    } catch { /* 닫는 길을 막지 않는다 */ }
+  }
+}
+// 따라가기로 프로젝트 값을 고친 직후 — 무엇을 무엇으로 고쳤는지 잠깐 알린다(직접 고른 순간 알림과 같은 조각 글 + 왜 고쳤는지)
+function noteCcFollowed(change: ChoiceChange, from: PickFrom): void {
+  const parts = pinNoticeParts(change, from);
+  if (!parts.ko.length) return;
+  try { vscode.window.setStatusBarMessage(tE(`$(pin) 이 프로젝트에 고정했어요: ${parts.ko.join(" · ")} — 최근 답에 맞춤(다시 열어도 이 값으로 이어져요)`, `$(pin) Pinned for this project: ${parts.en.join(" · ")} — matched to the latest answer (reopening continues with it)`), 8000); } catch { /* 안내 실패 무해 */ }
+}
+// 다시 연 직후 지난 답과 다른 강도가 저장돼 있을 때 — 경고 줄(cc-effort-opened)과 같은 글을 창이 켜질 때 한 번 띄운다(첫 말을 보내기 전에 눈에 띄게 · 같은 어긋남은 이 창에서 다시 띄우지 않음)
+function noteCcOpenedDifferent(ws: string, d: { sig: string; ko: string; en: string }): void {
+  const k = normWs(ws) + "|" + d.sig;
+  if (ccOpenNoticed.has(k)) return;
+  ccOpenNoticed.add(k);
+  try { void vscode.window.showWarningMessage(tE(d.ko, d.en)); } catch { /* 안내 실패 무해 */ }
+}
+// [D-2026-12-02-cc-pick-note] 이전 값을 알면 '이전 → 새 값'으로 말한다(사용자 지적 2026-12-02: 새 값만 말해 무엇에서 바뀌었는지 알 수 없었다) — 조각 글은 src/cc-effort.ts pinNoticeParts
+function noteCcPinned(change: ChoiceChange, from: PickFrom | null): void {
+  const parts = pinNoticeParts(change, from);
+  if (!parts.ko.length) return;
+  try { vscode.window.setStatusBarMessage(tE(`$(pin) 이 프로젝트에 고정했어요: ${parts.ko.join(" · ")}`, `$(pin) Pinned for this project: ${parts.en.join(" · ")}`), 6000); } catch { /* 안내 실패 무해 */ }
+}
+// 프로젝트별 고정을 꺼 둔 창에서 강도를 고른 순간 — 고정하지 않으므로 '고정했어요'라고 말하지 않고, 남는 한 줄과 같은 판정·같은 글을 6초 보인다(한 줄이 안 생기는 선택이면 이것도 없음)
+// 알리는 것은 '이번에 고른 값'뿐이다 — 저장돼 있는 고른 기록이 이번 선택(같은 칸 · 같은 값 · 같은 시각 · 이 창)과 같을 때만(기록 저장이 실패하면 남아 있던 앞 선택으로 알리지 않는다 · 구현 검증 3회차)
+function noteCcPickedOnly(ws: string, picked: EffortPick | null): void {
+  try {
+    if (!picked) return; // 모델만 바꾼 선택 · 칸을 지운 변경
+    const rec = readCcEffortPickFor(ws);
+    if (!rec || rec.win !== CC_PICK_WIN || !samePick(rec, picked)) return;
+    const ccT = currentTranscriptForWs(ws);
+    const scan = ccT ? scanCcTranscriptForProject(ccT, ws) : null;
+    const pn = scan ? ccPickNoteFor(ws, scan, rec) : null;
+    if (!pn) return;
+    const t = pickNoteText(pn);
+    vscode.window.setStatusBarMessage(tE(`$(info) Claude · ${t.ko}`, `$(info) Claude · ${t.en}`), 6000);
+  } catch { /* 안내 실패 무해 */ }
+}
+// 고른 순간 알림의 '이전 값' — 프로젝트 파일(옮겨 적기 전)과 최근 답 기록에서 읽는다. 판단은 src/cc-effort.ts pickFromValues(순수). 읽기 실패는 '모름'(새 값만 말함)
+function ccPickFromFor(ws: string, change: ChoiceChange): PickFrom | null {
+  try {
+    let last: { model: string; effort: string } | null = null;
+    const ccT = currentTranscriptForWs(ws);
+    const scan = ccT ? scanCcTranscriptForProject(ccT, ws) : null;
+    if (scan && scan.trail.last && trailMatchesActual(scan.trail, scan.actual) && Date.now() - scan.trail.last.ts < DRIFT_FRESH_MS) last = { model: scan.trail.last.model, effort: scan.trail.last.effort };
+    return pickFromValues(change, { local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)) }, last);
+  } catch { return null; }
 }
 function ccProjectPinView(ws: string | null): { enabled: boolean; items: string[]; error: string; note: string } {
   const enabled = ccPinEnabled();
@@ -7213,6 +7342,7 @@ class Dashboard {
       <div class="vck">${t("구현", "Implement")}</div>
       <div class="vcn"><span class="mono c" id="implMono">C</span><span id="implName">Claude</span></div>
       <div class="vcr" id="ccActualRo" title="${t("구현 세션 기록의 실제 모델·생각강도", "actual model and effort from the implementer session log")}"></div>
+      <div class="vcr" id="ccPickRo" style="display:none" title="${t("이 창에서 직접 고른 강도예요. 다음 답이 이 값으로 나가면 이 줄은 사라집니다", "The effort you picked in this window. This line goes away once the next answer uses it")}"></div>
       <div class="vcr" id="ccPinRo" title="${t("이 창에서 모델·강도를 고르면 이 프로젝트 값으로 저장돼, 다른 프로젝트에서 바꿔도 다시 열 때 유지됩니다", "Models and effort you pick in this window are saved for this project, so they stay when you reopen it even if another project changes them")}"></div>
     </div>
     <div class="vcard">
@@ -10931,6 +11061,9 @@ class Dashboard {
       ? (d.implementerId ? T("실제 답: ","actual: ") + ((d.implementerModelCurrent||T("미상","unknown"))+T(" · 생각강도 "," · reasoning ")+(d.implementerEffortCurrent||T("미상","unknown"))+(d.implementerActualAge?" · "+d.implementerActualAge:"")) : T("구현 세션 미연결","implementer session not linked"))
       : (baD.cc ? T("실제 답: ","actual: ") + baD.cc : "");
     if (baCx) baCx.textContent = baD.cx ? T("실제 답: ","actual: ") + baD.cx : "";
+    // [D-2026-12-02-cc-pick-note] 직접 고른 강도 한 줄(글은 확장이 완성해 보냄) — 없으면 줄 자체를 숨김 · 구현 담당이 Codex 인 모드에서는 해당 없음
+    var pkRo = $("ccPickRo");
+    if (pkRo) { var pkT = (d.contract&&d.contract.harnessMode==="codex-codex") ? "" : (baD.ccNote || ""); pkRo.textContent = pkT; pkRo.style.display = pkT ? "" : "none"; }
     var pinRo = $("ccPinRo"), pinD = d.ccProjectPin;
     if (pinRo) {
       pinRo.replaceChildren();
@@ -12057,11 +12190,14 @@ export function activate(context: vscode.ExtensionContext): void {
     const missSb = scoutMiss ? " $(warning) " + tE("정찰 결과 없음 " + scoutMiss + "번", "no scout result ×" + scoutMiss) : "";
     const missLine = scoutMiss ? tE("⚠ 정찰 결과가 " + scoutMiss + "번 연속 나오지 않았어요 — 대시보드 정찰 탭에서 확인", "⚠ No scout result " + scoutMiss + " times in a row — check the Scout tab in the dashboard") : "";
     // 두뇌 '실제 답' 정보 줄(연결/미연결 툴팁 공용) — 앱 UI 표기가 서로 어긋나도 믿을 정본(대화 기록 실측).
-    const ba = (mode === "linked" || mode === "unlinked") ? brainActualTexts(ws) : { cc: "", cx: "", sig: "" };
+    const ba = (mode === "linked" || mode === "unlinked") ? brainActualTexts(ws) : { cc: "", cx: "", sig: "", ccNote: "" };
+    // [D-2026-12-02-cc-pick-note] 직접 고른 강도 안내는 검증 진행·경보 표시 중에도 마우스 요약에 붙인다 — 그 표시들은 '실제 답' 줄을 그리지 않으므로 따로 한 줄(구현 검증 1회차: 그 모드에서 빠짐). 평소 표시에서는 '실제 답' 줄 안에 이미 들어 있다
+    const pickNoteOther = !ws || hmode === "codex-codex" || mode === "linked" || mode === "unlinked" ? "" : brainActualTexts(ws).ccNote;
+    const pickNoteLine = pickNoteOther ? "Claude · " + pickNoteOther : "";
     let implActual = ba.cc;
     if (hmode === "codex-codex" && rawLink?.implementerSession) { try { const f=findRolloutById(rawLink.implementerSession); if(f){const sm=sessionModelMetaForProject(f,ws);const at=Date.parse(sm.ts||"");implActual=(sm.model||tE("미상","unknown"))+" · "+(sm.effort||tE("미상","unknown"))+(Number.isFinite(at)?" · "+ageLabel(Date.now()-at,loadLangExt()==="en"):"");} } catch { /* 정보 줄만 */ } }
     const baLine = (mode === "linked" || mode === "unlinked")
-      ? (hmode === "codex-codex" ? tE(`두뇌 실제 답 — 구현 Codex: ${implActual} · 검증 Codex: ${ba.cx}`, `actual answers — implementer Codex: ${implActual} · verifier Codex: ${ba.cx}`) : tE(`두뇌 실제 답 — Claude: ${ba.cc} · Codex: ${ba.cx}`, `actual answers — Claude: ${ba.cc} · Codex: ${ba.cx}`))
+      ? (hmode === "codex-codex" ? tE(`두뇌 실제 답 — 구현 Codex: ${implActual} · 검증 Codex: ${ba.cx}`, `actual answers — implementer Codex: ${implActual} · verifier Codex: ${ba.cx}`) : tE(`두뇌 실제 답 — Claude: ${ba.cc}${ba.ccNote ? ` (${ba.ccNote})` : ""} · Codex: ${ba.cx}`, `actual answers — Claude: ${ba.cc}${ba.ccNote ? ` (${ba.ccNote})` : ""} · Codex: ${ba.cx}`))
       : "";
     // LLM 호출 여부 상시 줄(사용자 요청 2026-07-08: 대시보드 안 열어도 상태바에서 판단) — '지금 실행 중' live 신호만
     // 말한다(다음 턴 지시·예약까지 단정 금지 — Codex 보완).
@@ -12097,6 +12233,7 @@ export function activate(context: vscode.ExtensionContext): void {
       // 실제 답은 '모델 정체'만 키에 담는다(sig) — 경과 시간까지 담으면 매분 키가 바뀌어 열려 있는 호버가 분마다 닫힌다
       // (멱등 가드의 존재 이유). 대가: 툴팁의 '분 전' 표기는 다른 상태 변화가 있을 때 갱신(모델이 바뀌면 항상 즉시 갱신).
       ba: ba.sig || null,
+      pn: pickNoteLine || null, // 검증 진행·경보 표시 중의 '직접 바꿈' 한 줄도 표시 요소(생기거나 사라지면 요약을 새로 그림)
       pend: (mode === "linked" || mode === "unlinked") ? pendKind : null, // §6-5 보강 안내도 표시 요소(바뀌면 즉시 갱신)
       scoutMiss, // [AUTO-LIVENESS §5-6] 정찰 결과 없음 연속 횟수도 표시 요소
       llm: scoutLiveNow ? scoutLiveNow.arm : "none", // LLM 상시 줄+flow 병기의 정찰 라이브 상태 — 켜짐/꺼짐 전환 시 즉시 갱신
@@ -12157,7 +12294,7 @@ export function activate(context: vscode.ExtensionContext): void {
       const flowScout = scoutLiveNow
         ? tE(`\n\n⚡ 정찰 중(${scoutLiveArmName}) — 이 턴 안에서 실행`,`\n\n⚡ scout running (${scoutLiveArmName}) — running inside this turn`)
         : "";
-      fArrow.tooltip = new vscode.MarkdownString(tE(`**검증 진행 — `,`**verify progress — `) + `${live.label}**` + `${live.round ? tE(` (라운드 ${live.round})`,` (round ${live.round})`) : ""}` + flowLlm + flowScout + tE(`\n\n클릭 → 대시보드`,`\n\nclick → dashboard`));
+      fArrow.tooltip = new vscode.MarkdownString(tE(`**검증 진행 — `,`**verify progress — `) + `${live.label}**` + `${live.round ? tE(` (라운드 ${live.round})`,` (round ${live.round})`) : ""}` + flowLlm + flowScout + (pickNoteLine ? "\n\n" + pickNoteLine : "") + tE(`\n\n클릭 → 대시보드`,`\n\nclick → dashboard`));
       fClaude.show(); fArrow.show(); fCodex.show();
       return; // 흐름은 미확인 경보(error/warning)가 없을 때만 — 아래 메인/무결성 분기 스킵
     }
@@ -12192,7 +12329,8 @@ export function activate(context: vscode.ExtensionContext): void {
           (nHook ? tE(`\n\nCodex 구현 훅 미작동: 대시보드에서 Codex 훅을 설치하고 Codex 설정 → Hook에서 훅 전부를 신뢰한 뒤, 사용하려는 Codex 대화를 다시 열거나 프롬프트를 보내 실제 lifecycle heartbeat를 확인하세요. 구현 연결과 초록 표시는 그 대화로 자동 이동합니다. 이 상태에서는 모든 턴 검증이 강제되지 않습니다.`,`\n\nCodex implementer hook inactive: install the Codex hooks from the dashboard, trust all the hooks under Codex Settings → Hooks, then reopen the Codex conversation or send a prompt and confirm a real lifecycle heartbeat. The implementer link and green marker move there automatically. Verify-every-turn is not enforced in this state.`) : ``) +
           (nHandoff ? tE(`\n\n상한 마감 누락: 마지막 검증 지적이 수용·반박·보관함·사용자 판단 중 어디로 갔는지 정리되지 않았습니다. 그냥 지나치면 안 되며, 구현 대화에서 마감 기록을 제출하면 자동으로 사라집니다(자세한 내용은 검증 탭 '검증 상한 마감 기록').`,`\n\nCap closeout missing: the latest verification findings were not assigned to accepted, rebutted, parked, or user-decision lanes. Do not ignore it; it clears automatically after the implementer conversation submits the closeout record (details: 'Verification Cap Closeouts' in the Verify tab).`) : ``) +
           (errs.some((e) => e.sig === "session-missing:blocked") ? tE(`\n\n자동 생성이 멈춰 있어요 — 계속되면 `,`\n\nAuto-creation is paused — if it persists, `) + `[${tE("GitHub에 문제 신고","report on GitHub")}](https://github.com/kimbyungsu/codex-peek/issues)` : ``) +
-          (nIncomplete ? tE(`\n\n검증 미완: 이 턴이 '검증 없이' 종료됐을 수 있어요(확인 필요).`,`\n\nUnverified: this turn may have ended WITHOUT verification (needs review).`) : ``),
+          (nIncomplete ? tE(`\n\n검증 미완: 이 턴이 '검증 없이' 종료됐을 수 있어요(확인 필요).`,`\n\nUnverified: this turn may have ended WITHOUT verification (needs review).`) : ``) +
+          (pickNoteLine ? "\n\n" + pickNoteLine : ""),
       );
       status.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
       pulseIfNew(errs.length);
@@ -12233,7 +12371,8 @@ export function activate(context: vscode.ExtensionContext): void {
       status.text = `$(warning) ${label} ${warns.length}`;
       status.tooltip = alertTooltip(
         `**🟡 ${tipHead}**\n\n` +
-          warns.slice(-3).map((e) => `- ${e.detail || e.kind || tE("주의","warning")}`).join("\n\n"),
+          warns.slice(-3).map((e) => `- ${e.detail || e.kind || tE("주의","warning")}`).join("\n\n") +
+          (pickNoteLine ? "\n\n" + pickNoteLine : ""),
       );
       status.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
     } else {
@@ -12354,4 +12493,4 @@ export function activate(context: vscode.ExtensionContext): void {
   render();
 }
 
-export function deactivate(): void {}
+export function deactivate(): void { try { finalCcFollowOnClose(); } catch { /* 닫는 길을 막지 않는다 */ } }
