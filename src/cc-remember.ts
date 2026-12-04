@@ -10,7 +10,7 @@
 // 쓰기 규칙: 이 창 자신의 작업 폴더 파일에만 · 그 칸이 이미 있으면 쓰지 않음(교체 직전 다시 읽어 확인) · 실제로 쓴 칸만 하네스 소유(풀기 대상)로 기록.
 // 보장 범위: 그 칸이 실제로 저장된 뒤부터 그 프로젝트의 다시 열기·새 대화가 그 값으로 시작한다. 대화 기록이 없거나 7일 지난 프로젝트, 판정 불가, 저장 실패는 아직 보호되지 않는다.
 // vscode 의존 없음 — 시험(tests/cc-remember.test.js)이 out/cc-remember.js 를 직접 부른다.
-import { EffortTrail, EffortPick, SettingsLayer, reopenEffortFor, normModelKey, PERSISTED, renderLike, parseProjectFile, readRaw, projectLocalFile, replaceIfSame, projectPinGitGuard, type PinReplace, type PinRecord, type ChoiceChange } from "./cc-effort";
+import { EffortTrail, EffortPick, SettingsLayer, reopenEffortFor, normModelKey, PERSISTED, renderLike, parseProjectFile, readRaw, projectLocalFile, replaceIfSame, projectPinGitGuard, type PinReplace, type PinRecord, type ChoiceChange, type OpenFix, type OpenFixPart } from "./cc-effort";
 
 export type AutoEffortPlan =
   | { act: "write"; key: string; level: string; basis: "last" | "before-change" }
@@ -61,7 +61,11 @@ export function autoModelPlan(inp: { hasConversation: boolean; local: SettingsLa
 //    다른 창의 선택이 번진 것을 막으려고 하네스가 지켜 적은 값도 그 차례 동안은 지킨다. 그 뒤에 시작된 차례도 다른 값으로 답했다면 그것이 이 프로젝트가 실제로 쓰는 값이다(write).
 //    차례가 언제 시작됐는지 모르면(읽은 범위에 그 사람 말이 없음) 손대지 않는다
 //  · 그 칸이 언제 적혔는지 기록이 없으면(이 규칙 전에 적힌 옛 값) 견줄 것이 없으므로 최근 답의 값으로 고친다(write)
-//  · 이 창이 켜지기 전의 답으로는 고치지 않는다(before-open) — 창이 저장된 값으로 열렸을 수 있어 다음 답이 그 값으로 나갈 수 있다. 고치지 않고 첫 말 전에 알린다
+//  · 이 창이 켜지기 전의 답(= 다시 연 직후)이어도 같은 규칙으로 고친다(atOpen) — 저장된 값이 지난 답보다 낡았다는 사실은 창을 닫았다 열어도 그대로이고, 고치지 않으면 열 때마다 낡은 값으로 열린다.
+//    (처음 낸 판은 '창이 저장된 값으로 열렸을 수 있으니 고치지 않고 알리기만' 했다 → 사용자 실보고 2026-12-04: 설치 뒤 코덱드라이버를 다시 여니 경고만 뜨고 프로젝트 값은 그대로였고
+//     모델 표시는 opus 로 돌아가 있었다. 스스로 고칠 수 있는 어긋남을 또 경고로만 넘긴 것이다.)
+//    다만 이 창은 고치기 전 값으로 이미 열렸을 수 있으므로 ① 고친 사실과 '창을 다시 불러오면 고친 값으로 열린다'를 바로 알리고 ② 이 창에서 고치기 전 값과 같은 답이 나와도
+//    그것으로 프로젝트 값을 되돌리지 않는다(아래 holdStaleSession — 사용자가 그 값을 직접 고른 기록이 생기면 푼다)
 //  · 저장할 수 없는 값(max) · 환경 변수·상한·별칭 칸·못 읽은 파일 · 옛 답 · 강도 칸이 최신 답의 것이 아닐 때 · 프로젝트 설정 두 파일(전용·공유)을 통틀어 그 모델의 칸이 꼬리표만 달리 둘 이상일 때(어느 칸이 이 대화의 것인지 모름)는 손대지 않는다
 // 프로젝트 값이 아직 없는 경우는 위 '처음 볼 때 기억'(autoEffortPlan)의 몫이다.
 // 값이 적힌 뒤에 시작된 차례의 답인가 — 적힌 때를 모르는 옛 값(0)은 견줄 것이 없어 참. 적힌 때는 아는데 차례 시작을 모르면 거짓(손대지 않음)
@@ -81,9 +85,10 @@ function projectEffortCellNames(layers: SettingsLayer[], key: string): string[] 
   for (const l of layers) for (const k of localEffortCells(l, key)) names.add(k);
   return [...names];
 }
+// atOpen = 그 답이 이 창이 켜지기 전의 것(다시 연 직후에 고치는 경우) · stale-session = 이 창이 켜질 때 고친 칸의 '고치기 전 값'과 같은 답이라 따라가지 않음
 export type FollowEffortPlan =
-  | { act: "write"; key: string; level: string; from: string }
-  | { act: "none"; why: "no-answer" | "stale" | "unknown" | "user-layer" | "same" | "max" | "held" | "before-open" };
+  | { act: "write"; key: string; level: string; from: string; atOpen?: boolean }
+  | { act: "none"; why: "no-answer" | "stale" | "unknown" | "user-layer" | "same" | "max" | "held" | "stale-session" };
 export function followEffortPlan(inp: { trail: EffortTrail; actualMatches: boolean; layers: { local: SettingsLayer; project: SettingsLayer; user: SettingsLayer }; envValue?: string; lastWriteMs: number; nowMs: number; freshMs: number; openedAtMs: number }): FollowEffortPlan {
   const last = inp.trail.last;
   if (!last || !inp.actualMatches) return { act: "none", why: "no-answer" };
@@ -99,12 +104,11 @@ export function followEffortPlan(inp: { trail: EffortTrail; actualMatches: boole
   if (projectEffortCellNames([inp.layers.local, inp.layers.project], key).length > 1) return { act: "none", why: "unknown" };
   if (!PERSISTED.has(last.effort)) return { act: "none", why: "max" };
   if (!answeredAfterWrite(inp.trail.turnAt, inp.lastWriteMs)) return { act: "none", why: "held" };
-  if (!(last.ts >= inp.openedAtMs)) return { act: "none", why: "before-open" };
-  return { act: "write", key, level: last.effort, from: reopen.level };
+  return { act: "write", key, level: last.effort, from: reopen.level, ...(last.ts >= inp.openedAtMs ? {} : { atOpen: true }) };
 }
 // 모델도 같은 규칙 — 프로젝트 파일의 모델 값(새 대화가 쓰는 값)이 최근 답의 모델과 다르면 최근 답의 모델로 고친다. 그 칸이 적힌 뒤에 시작된 차례의 답일 때만(적힌 때를 모르는 옛 값은 그대로 고침).
 // 이름 체계가 달라 같은지 알 수 없으면(별칭 ↔ 정식 이름이고 같은 계열) 손대지 않는다. 프로젝트 설정 두 파일 가운데 하나라도 읽지 못하면 손대지 않는다(구현 검증 2회차 — 앞 파일에서 값을 찾았어도).
-export type FollowModelPlan = { act: "write"; model: string; from: string } | { act: "none"; why: "no-answer" | "stale" | "before-open" | "unknown" | "user-layer" | "same" | "held" };
+export type FollowModelPlan = { act: "write"; model: string; from: string; atOpen?: boolean } | { act: "none"; why: "no-answer" | "stale" | "unknown" | "user-layer" | "same" | "held" | "stale-session" };
 export function followModelPlan(inp: { trail: EffortTrail; actualMatches: boolean; local: SettingsLayer; project: SettingsLayer; lastWriteMs: number; familyOf: (m: string) => string; nowMs: number; freshMs: number; openedAtMs: number }): FollowModelPlan {
   const last = inp.trail.last;
   if (!last || !inp.actualMatches) return { act: "none", why: "no-answer" };
@@ -123,8 +127,133 @@ export function followModelPlan(inp: { trail: EffortTrail; actualMatches: boolea
     if (fa === fb) return { act: "none", why: "same" };
   }
   if (!answeredAfterWrite(inp.trail.turnAt, inp.lastWriteMs)) return { act: "none", why: "held" };
-  if (!(last.ts >= inp.openedAtMs)) return { act: "none", why: "before-open" };
-  return { act: "write", model: last.model.trim(), from: cur }; // 대화 기록에 적힌 이름 그대로(꼬리표가 있으면 그대로 둔다)
+  return { act: "write", model: last.model.trim(), from: cur, ...(last.ts >= inp.openedAtMs ? {} : { atOpen: true }) }; // 대화 기록에 적힌 이름 그대로(꼬리표가 있으면 그대로 둔다)
+}
+// ── 다시 연 직후에 고친 뒤 — 고칠 때 이미 열려 있던 창은 고치기 전 값으로 돌고 있을 수 있다 ──
+// Claude Code 는 창이 켜질 때 저장된 값을 읽고, 켜진 뒤에 파일이 바뀌어도 이미 열린 대화는 그대로다(D-2026-11-04 실측). 그래서 다시 연 직후에 프로젝트 값을 고쳐도
+// 그 창의 답은 '고치기 전 값'으로 나갈 수 있다. 그 답을 그대로 따라가면 방금 고친 값을 낡은 값으로 되돌리게 되므로, 고친 칸마다 그 칸의 고치기 전 값을 고정 기록(PinRecord.openFix)에
+// 적어 두고 '고치기 전 값으로 돌던 창이 낸, 고치기 전 값과 같은 답'으로는 프로젝트 값을 되돌리지 않는다. 기억은 칸마다 따로다(고친 때 · 그 뒤에 처음 켜진 창이 켜진 때를 칸마다 가진다).
+//  · 어느 답이 그런 창의 답인가: 그 칸을 고친 뒤에 처음 켜진 창이 켜진 때(until)보다 앞선 답. 아직 그런 창이 없으면(고칠 때 열려 있던 창만 있음) 모든 답.
+//    고친 뒤에 켜진 창은 고친 값을 읽고 열리므로, 그 창이 켜진 뒤의 답은 믿는다(그 답이 고치기 전 값과 같아도 사용자가 고른 것이다).
+//  · 기억을 푸는 때: 사용자가 고친 뒤에 그 칸을 직접 골랐을 때(고정 기록의 그 칸 이름 그대로 · 풀기는 전부) · 그 모델이 고치기 전 값이 아닌 강도로 답했을 때(그 대화는 더는
+//    낡은 강도로 돌고 있지 않다) · 고친 뒤에 켜진 창에서 답이 나왔을 때(그 뒤의 답은 모두 고친 값으로 열린 대화의 것).
+//    모델 칸은 '다른 모델로 답했다'로는 풀지 않는다 — 이어서 하던 대화는 제 모델로 답하지만 그 창의 새 대화는 여전히 고치기 전 모델로 시작할 수 있다.
+// (구현 검증 1회차: 창마다 따로 기억했더니 ① 낡은 값으로 답한 뒤 창을 다시 불러오면 새 창이 그 답을 보고 되돌림 ② 꼬리표만 다른 칸([1m])을 지운 선택이 기본 칸의 기억까지 풂)
+// 모델 이름 둘이 같은 모델인가 — 정식 이름끼리는 꼬리표를 떼고, 별칭이 섞이면 계열로(계열을 모르면 같다고 하지 않는다)
+function sameModelName(a: string, b: string, familyOf: (m: string) => string): boolean {
+  if (/^claude-/i.test(a) && /^claude-/i.test(b)) return normModelKey(a) === normModelKey(b);
+  const fa = familyOf(a), fb = familyOf(b);
+  return !!fa && !!fb && fa === fb;
+}
+// 그 모델이 at 뒤에 stale 이 아닌 강도로 답한 적이 있는가 — 마지막 답만이 아니라 그 사이의 답도 본다(판독이 이어 적는 seen · 구현 검증 2회차: 두 확인 사이에 다른 강도로 답했다가 돌아온 경우).
+// 이름이 정확히 같은 모델의 답만 본다(exact = 기억에 적어 둔 '그 고침이 따른 답의 모델 이름') — 꼬리표만 다른 모델([1m])은 다른 강도 칸을 쓸 수 있어, 그 답은 이 칸의 창이 낡았는지를
+// 말해 주지 않는다(구현 검증 3회차: [1m] 모델의 xhigh 답이 기본 모델 칸의 기억을 풀었다). 이름을 적어 두지 않은 기억은 꼬리표를 떼고 견준다
+function answeredOtherEffortSince(trail: EffortTrail, exact: string | undefined, key: string, stale: string, at: number): boolean {
+  const mine = (model: string): boolean => (exact !== undefined ? model === exact : normModelKey(model) === key);
+  const last = trail.last;
+  if (last && last.ts > at && mine(last.model) && last.effort !== stale) return true;
+  const seen = trail.seen || {};
+  return Object.keys(seen).some((k) => { const i = k.lastIndexOf("|"); return i > 0 && mine(k.slice(0, i)) && k.slice(i + 1) !== stale && seen[k] > at; });
+}
+// 그 답이 '그 칸을 고칠 때 이미 열려 있던 창의 답'일 수 있는가 — 믿기 시작하는 때(until)가 아직 없으면 모든 답, 있으면 그 전에 시작된 차례의 답(turnAt = 그 답이 속한 차례가 시작된 때 · 모르면 0).
+// 답이 온 때가 아니라 차례가 시작된 때로 가른다 — 모델을 고르기 전에 보낸 말의 답은 늦게 와도 고르기 전의 모델로 나간다(구현 검증 4회차: 그 늦은 답이 고른 뒤의 답으로 저장됐다)
+const fromStaleWindow = (p: OpenFixPart, turnAt: number): boolean => p.until === undefined || !(turnAt >= p.until);
+// 이번에 '다시 연 직후에 고친 칸'을 기억에 더한다 — prev = 지금 살아 있는 기억(openFixNow 로 가른 것) · cell = 강도를 적은 칸의 정확한 이름 · answeredModel = 그 고침이 따른 답의 모델 이름 그대로.
+// 같은 칸의 기억이 이미 있고 이 창이 그때 이미 열려 있었으면(until 없음) 고치기 전 값은 처음 것 그대로 두고 지키는 값만 새 값으로 바꾼다 — 이 창이 쓰는 값은 처음의 고치기 전 값이다.
+// 그 밖에는 새로 적는다(고치기 전 값 = 방금 고치기 직전의 값 = 이 창이 켜질 때 읽었을 값 · 같은 모델의 다른 이름 칸의 기억은 갈아 끼운다). 다른 칸의 기억은 건드리지 않는다
+export function openFixWith(prev: OpenFix | undefined, e: FollowEffortPlan, m: FollowModelPlan, cell: string | undefined, nowMs: number, answeredModel?: string): OpenFix | undefined {
+  let parts: OpenFixPart[] = prev ? [...prev] : [];
+  const put = (part: OpenFixPart): void => {
+    const mine = parts.find((p) => p.cell === part.cell && p.until === undefined);
+    if (mine) { parts = parts.map((p) => (p === mine ? { ...mine, to: part.to } : p)); return; }
+    parts = parts.filter((p) => p.cell !== part.cell && !(part.key !== undefined && p.key === part.key));
+    parts.push(part);
+  };
+  if (e.act === "write" && e.atOpen && cell) put({ cell: "e:" + cell, key: e.key, ...(answeredModel ? { model: answeredModel } : {}), stale: e.from, to: e.level, at: nowMs });
+  if (m.act === "write" && m.atOpen) put({ cell: "model", stale: m.from, to: m.model, at: nowMs });
+  return parts.length ? parts : undefined;
+}
+// 살아 있는 기억이 지키는 칸을 하네스가 스스로 다시 적으면(창이 켜진 뒤의 답을 따라 — 막히지 않은 답이다) 그 칸의 기억은 거둔다: 지키던 고침이 새 값으로 바뀌었다.
+// 남겨 두면 프로젝트 값이 나중에 우연히 처음 고친 값으로 돌아왔을 때 옛 기억이 되살아나 그 뒤의 정상 변경을 막는다(구현 검증 5회차: [1m] 모델이 high → xhigh → medium 으로 바꿨는데 medium 이 막혔다)
+export function supersedeOpenFix(prev: OpenFix | undefined, e: FollowEffortPlan, m: FollowModelPlan, cell: string | undefined): OpenFix | undefined {
+  if (!prev) return prev;
+  const rest = prev.filter((p) => !((e.act === "write" && !!cell && p.cell === "e:" + cell) || (m.act === "write" && p.cell === "model")));
+  return rest.length ? rest : undefined;
+}
+// 따라가기의 '뒤의 기록 쓰기'가 실패한 뒤의 뒷정리 — cur = 지금 기록 · planned = 그때 남은 앞 기록 · done = 쓰려던 뒤 기록. 돌려주는 값 = 적을 기록(없으면 null = 고칠 것 없음).
+// 지금 기록이 앞 기록 그대로면 뒤 기록으로 바꾼다. 그사이 다른 칸이 바뀌었으면(직접 고름 · 처음 볼 때 기억) 통째로 덮지도, 통째로 포기하지도 않고, 앞 기록이 미리 적어 둔 것 가운데
+// 뒤 기록에는 없는 것만 거둔다 — 쓸 칸의 소유(풀기가 지워도 되는 칸의 목록) · 적은 때 · 다시 연 직후에 고칠 칸의 기억. 그 칸을 그사이 누가 '실제로' 다시 적었으면 그 칸의 소유는
+// 손대지 않는다(새로 생긴 소유다). 실제로 적었다는 근거 = 하네스가 스스로 적은 때가 달라짐(쓰지 못하면 뒤 기록이 거둔다) · 또는 직접 고른 때가 달라졌고 그 고정이 실패로 끝나지 않음
+// (직접 고정은 쓰기가 거절돼도 고른 때를 남기고 실패 이유를 적는다). 근거가 없으면 소유를 거둔다 — 풀기가 하네스가 쓰지 않은 값을 지우는 쪽보다, 쓴 값을 하나 남기는 쪽이 안전하다.
+// (구현 검증 5회차: 통째로 포기했더니 쓰지 못한 칸의 소유가 남아 '풀기'가 사용자가 저장한 값까지 지웠다 · 6회차: 고른 때가 달라진 것만으로 '다시 적었다'고 보아, 그 직접 고정도 거절된 경우에 같은 일이 났다)
+export function settleFailedPost(cur: PinRecord | undefined, planned: PinRecord, done: PinRecord): PinRecord | null {
+  if (!cur) return null;
+  if (JSON.stringify(cur) === JSON.stringify(planned)) return done;
+  const autoOf = (r: PinRecord, k: string): number | undefined => (r.auto || {})[k], pickOf = (r: PinRecord, k: string): number | undefined => (r.picks || {})[k];
+  const rewritten = (k: string): boolean => autoOf(cur, k) !== autoOf(planned, k) || (pickOf(cur, k) !== pickOf(planned, k) && !cur.error);
+  const out: PinRecord = { ...cur, efforts: [...(cur.efforts || [])] };
+  let changed = false;
+  for (const k of planned.efforts || []) {
+    if (!(done.efforts || []).includes(k) && out.efforts.includes(k) && !rewritten("e:" + k)) { out.efforts = out.efforts.filter((x) => x !== k); changed = true; }
+  }
+  if (planned.model && !done.model && out.model && !rewritten("model")) { delete out.model; changed = true; }
+  const pa = planned.auto || {}, da = done.auto || {};
+  for (const k of Object.keys(pa)) {
+    if (pa[k] === da[k] || (cur.auto || {})[k] !== pa[k]) continue;
+    const a = { ...(out.auto || {}) };
+    if (da[k] === undefined) delete a[k]; else a[k] = da[k];
+    out.auto = a; changed = true;
+  }
+  if (out.auto && !Object.keys(out.auto).length) delete out.auto;
+  const idOf = (p: OpenFixPart): string => p.cell + "|" + p.at;
+  const kept = new Set((Array.isArray(done.openFix) ? done.openFix : []).map(idOf));
+  const added = new Set((Array.isArray(planned.openFix) ? planned.openFix : []).map(idOf).filter((id) => !kept.has(id)));
+  if (added.size && Array.isArray(out.openFix)) {
+    const rest = out.openFix.filter((p) => !added.has(idOf(p)));
+    if (rest.length !== out.openFix.length) { if (rest.length) out.openFix = rest; else delete out.openFix; changed = true; }
+  }
+  return changed ? out : null;
+}
+// 지금 살아 있는 기억과, 기록을 고쳐 적어야 하는지 — lastAnyTs = 이 프로젝트 대화의 마지막 답 시각(강도 칸이 없는 답 포함) · openedAtMs = 이 창이 켜진 때 ·
+// modelCmd = 이 대화에서 사용자가 모델을 고른 마지막 기록(Claude Code 가 스스로 적은 모델 선택 줄 · 없으면 비움) — 공용 설정 값이 이미 그 모델이면 고정 기록에는 고른 흔적이 남지 않는다
+export type ModelCmdAt = { model: string; ts: number };
+export type OpenFixState = { fix: OpenFix | undefined; changed: boolean };
+export function openFixNow(rec: PinRecord | undefined, trail: EffortTrail, lastAnyTs: number, openedAtMs: number, modelCmd?: ModelCmdAt | null, familyOf?: (m: string) => string): OpenFixState {
+  const raw = rec ? rec.openFix : undefined;
+  if (raw === undefined) return { fix: undefined, changed: false };
+  if (!rec || rec.released || !Array.isArray(raw)) return { fix: undefined, changed: true }; // 풀어 둔 프로젝트는 기억을 쓰지 않는다 · 알 수 없는 꼴은 버린다
+  const picks = rec.picks || {};
+  const pickedAfter = (k: string, at: number): boolean => typeof picks[k] === "number" && picks[k] > at;
+  // 모델 선택 줄은 이름을 역따옴표로 싸서 적는다(실측 2026-11-29 'Set model to `claude-fable-5-2`') — 싸개를 떼고 견준다
+  const cmdModel = modelCmd ? String(modelCmd.model).replace(/^[`'"\s]+|[`'"\s]+$/g, "") : "";
+  let changed = raw.length === 0;
+  const out: OpenFixPart[] = [];
+  for (const part of raw) {
+    if (!part || typeof part.cell !== "string" || typeof part.stale !== "string" || !Number.isFinite(part.at)) { changed = true; continue; }
+    let until = part.until === undefined && openedAtMs > part.at ? openedAtMs : part.until; // 이 칸을 고친 뒤에 처음 켜진 창
+    // 모델 칸: 사용자가 고친 뒤에 이 대화에서 '고치기 전 모델'을 일부러 고른 기록이 있으면, 그 줄의 때부터의 답은 믿는다(공용 값이 이미 그 모델이라 고정 기록에 고른 흔적이 없는 경우 · 구현 검증 2회차).
+    //  기억을 그 자리에서 지우지는 않는다 — 고르기 전에 나온 답은 여전히 낡은 창의 답이다(구현 검증 3회차: 지웠더니 새 답이 오기도 전에, 고르기 전의 다른 판 답이 저장됐다)
+    const chosenAt = part.cell === "model" && !!modelCmd && Number.isFinite(modelCmd.ts) && modelCmd.ts > part.at && !!familyOf && sameModelName(cmdModel, part.stale, familyOf) ? modelCmd.ts : undefined;
+    if (chosenAt !== undefined && (until === undefined || chosenAt < until)) until = chosenAt;
+    const picked = pickedAfter("*", part.at) || pickedAfter(part.cell, part.at); // 직접 고정은 고른 이름 그대로의 칸에 적는다 — 꼬리표만 다른 칸의 선택은 다른 칸의 일
+    const movedOn = part.key !== undefined && answeredOtherEffortSince(trail, part.model, part.key, part.stale, part.at); // 고친 뒤에 다른 강도로 답한 적이 있으면 그 대화는 낡은 강도에 묶여 있지 않다
+    // 믿기 시작한 때부터 '새로 시작된 차례'의 답이 왔을 때 푼다(마지막 사람 말이 그때 이후이고, 그 말 뒤에 답이 있음) — 그 전에 보낸 말의 늦은 답으로는 풀지 않는다
+    const trusted = until !== undefined && typeof trail.promptAt === "number" && trail.promptAt >= until && lastAnyTs >= trail.promptAt;
+    if (picked || movedOn || trusted) { changed = true; continue; }
+    if (until !== part.until) changed = true;
+    out.push(until === undefined ? part : { ...part, until });
+  }
+  return { fix: out.length ? out : undefined, changed };
+}
+// 고치기 전 값으로 돌던 창의 답이 고친 칸의 '고치기 전 값'과 같으면, 그 값으로 되돌리려는 계획은 버린다(나머지 계획은 그대로).
+// 그 고침이 프로젝트에 그대로 있을 때만이다(계획의 '지금 값' = 기억의 '고쳐 적은 값') — 파일을 고치지 못했거나 그 뒤에 값이 달라졌으면 지킬 고침이 없으므로 막지 않는다
+// (구현 검증 3회차: 파일 쓰기가 거절되고 기억을 거두는 기록 쓰기까지 실패하면, 고친 적 없는 값의 기억이 그 뒤의 정상 저장을 막았다)
+export function holdStaleSession(fix: OpenFix | undefined, e: FollowEffortPlan, m: FollowModelPlan, turnAt: number, familyOf: (m: string) => string): { e: FollowEffortPlan; m: FollowModelPlan } {
+  const parts = fix || [];
+  const ew = e.act === "write" ? e : null, mw = m.act === "write" ? m : null;
+  const holdE = !!ew && parts.some((p) => p.key !== undefined && p.key === ew.key && p.stale === ew.level && (p.to === undefined || p.to === ew.from) && fromStaleWindow(p, turnAt));
+  const holdM = !!mw && parts.some((p) => p.cell === "model" && sameModelName(mw.model, p.stale, familyOf) && (p.to === undefined || sameModelName(mw.from, p.to, familyOf)) && fromStaleWindow(p, turnAt));
+  return { e: holdE ? { act: "none", why: "stale-session" } : e, m: holdM ? { act: "none", why: "stale-session" } : m };
 }
 // 그 칸이 마지막으로 적힌 때 — 직접 고른 시각(picks)과 하네스가 스스로 적은 시각(auto) 가운데 늦은 쪽. 강도 칸은 꼬리표만 다른 이름도 같은 모델로 본다. 기록이 없으면 0(= 언제 적혔는지 모르는 옛 값)
 export function lastWriteFor(rec: PinRecord | undefined, cell: "model" | { effortOf: string }): number {

@@ -13,7 +13,9 @@ export type EffortChange = { model: string; from: string; to: string; ts: number
 // 프로젝트 값 따라가기(D-2026-12-03-cc-follow)가 '프로젝트 값이 적힌 때'와 견줘 어느 쪽이 나중인지 본다 — 값이 적힌 뒤에 시작된 차례의 답만 '그 값이 적힌 뒤에 대화가 실제로 쓴 값'이다.
 //  (구현 검증 2회차: '그 값으로 답하기 시작한 때'로 견주면 ① 값을 적기 전에 보낸 요청의 늦은 답이 방금 고른 값을 덮고 ② 지켜 적은 값이 같은 값의 답이 이어지는 동안 끝내 풀리지 않는다)
 // 읽은 조각 안에 그 차례의 사람 말이 없으면 비운다(모름 — 적힌 때를 아는 칸은 손대지 않는다).
-export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number };
+// seen = 모델·강도 짝마다 마지막으로 그렇게 답한 때('<답에 적힌 모델 이름 그대로>|<강도>' → 시각 · 꼬리표만 다른 모델은 다른 강도 칸을 쓸 수 있어 따로 적는다). 마지막 답 하나만 보면 두 확인 사이에 다른 강도로 답했다가 돌아온 것을 놓친다
+//  (구현 검증 2회차: 다시 연 직후에 고친 창이 xhigh 로 두 번 답한 뒤 사용자가 medium 으로 돌아갔는데, 다음 확인이 마지막 답 medium 만 보고 '낡은 값으로 도는 창'으로 여겼다)
+export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number; seen?: Record<string, number> };
 
 // 사람 쪽 줄의 공통 조건 — 도구 결과·안내문·요약·작업 알림·곁가지가 아닌 user 줄. 옛 판에는 origin 칸이 없어 '없음'도 사람으로 본다.
 function humanRowBase(o: any): boolean {
@@ -52,6 +54,7 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
   let change = prev ? prev.change : null;
   let turnAt = prev && typeof prev.turnAt === "number" && Number.isFinite(prev.turnAt) ? prev.turnAt : undefined;
   let promptAt = prev && typeof prev.promptAt === "number" && Number.isFinite(prev.promptAt) ? prev.promptAt : undefined;
+  let seen: Record<string, number> | undefined = prev && prev.seen ? { ...prev.seen } : undefined;
   for (const s of String(text).split(/\r?\n/)) {
     if (!s || s[0] !== "{") continue;
     // 빠른 사전 필터 — 도구 결과 줄은 풀어 보지 않는다. 칸 이름 꼴('"toolUseResult":')로 찾는다: 글 속의 따옴표는 줄 안에서 \" 로 적히므로 이 꼴은 칸 이름일 때만 나온다
@@ -75,11 +78,13 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
     if (last && last.model === model && last.effort !== o.effort) change = { model, from: last.effort, to: o.effort, ts };
     else if (last && last.model !== model) change = null; // 모델이 바뀌면 강도 비교 기준도 새로 시작(모델 어긋남은 별도 경고가 맡음)
     last = { model, effort: o.effort, ts };
+    (seen || (seen = {}))[model + "|" + o.effort] = ts;
     turnAt = promptAt; // 이 답이 속한 차례의 시작 — 읽은 범위 안에 그 사람 말이 없으면 비어 있다
   }
   const out: EffortTrail = { last, change };
   if (turnAt !== undefined) out.turnAt = turnAt;
   if (promptAt !== undefined) out.promptAt = promptAt;
+  if (seen) out.seen = seen;
   return out;
 }
 
@@ -139,6 +144,14 @@ export function openedDifferentText(lastEffort: string, saved: string): { ko: st
   return {
     ko: `Claude: 이 프로젝트의 지난 답은 강도 '${lastEffort}'였는데, 저장된 값은 '${saved}'예요. 이 창이 '${saved}'로 열렸을 수 있으니, 보내기 전에 모델 버튼에서 강도를 확인하세요.`,
     en: `Claude: this project's last answer used effort '${lastEffort}', but the saved value is '${saved}'. This window may have opened with '${saved}' — check the effort on the model button before you send.`,
+  };
+}
+// 다시 연 직후 저장된 값을 지난 답에 맞춰 고쳤을 때의 글 — 창에 한 번 띄우는 알림과 경고 줄이 같은 글을 쓴다(D-2026-12-03-cc-follow · 사용자 실보고 2026-12-04).
+// 무엇을 무엇으로 고쳤는지(parts — pinNoticeParts 의 조각 글) · 이 창은 고치기 전 값으로 열렸을 수 있다는 것 · 다시 불러오면 고친 값으로 열린다는 것을 말한다
+export function openFixedText(parts: { ko: string[]; en: string[] }): { ko: string; en: string } {
+  return {
+    ko: `Claude: 이 프로젝트에 저장된 값이 지난 답과 달라서, 지난 답에 맞춰 고쳤어요(${parts.ko.join(" · ")}). 이 창은 고치기 전 값으로 열렸을 수 있어요 — 창을 다시 불러오면 고친 값으로 열립니다.`,
+    en: `Claude: this project's saved values differed from its last answer, so they were corrected to match it (${parts.en.join(" · ")}). This window may have opened with the old values — reload the window to open with the corrected ones.`,
   };
 }
 // 경고 판정(순수). (나) 최근 답 강도 ≠ 다시 열 때 값 → 미리 알림. (다) 직전 답과 강도가 달라짐 → 바뀐 뒤 알림(이 창에서 고른 값·저장 불가라 직접 고를 때만 나오는 max 는 제외).
@@ -367,7 +380,17 @@ export function projectPinGitGuard(ws: string, run?: (args: string[]) => { statu
 // picks = 칸별로 사용자가 고른 시각(강도 'e:<모델 키>' · 모델 'model' · 풀기 '*' = 모든 칸) — 늦게 옮겨지는 옛 선택이 더 늦은 선택·풀기를 덮지 않게(D-2026-11-11-cc-remember · 구현 검증 f-6d10e2a8)
 // auto = 하네스가 스스로(처음 볼 때 기억 · 최근 답 따라가기) 그 칸을 적은 때(칸 이름은 picks 와 같은 규칙: 강도 e:<모델 칸> · 모델 model) — 직접 고른 시각(picks)과 따로 둔다(직접 선택의 순서 판정에 섞이지 않게).
 // 프로젝트 값 따라가기(D-2026-12-03-cc-follow)가 '그 칸이 마지막으로 적힌 때'를 picks 와 auto 가운데 늦은 쪽으로 본다
-export type PinRecord = { model?: boolean; efforts: string[]; ts: number; error?: string; released?: boolean; picks?: Record<string, number>; auto?: Record<string, number> };
+// openFix = 다시 연 직후에 지난 답에 맞춰 고친 칸과 그 '고치기 전 값'(D-2026-12-03-cc-follow ③) — 고칠 때 이미 열려 있던 창은 고치기 전 값으로 돌고 있을 수 있어, 그 창이 낸 답으로
+//  프로젝트 값을 되돌리지 않는 데 쓴다. 창이 아니라 이 기록에 둔다: 그 창에서 낡은 값으로 답한 뒤 창을 다시 불러와도 그 답은 여전히 '낡은 값으로 돌던 창의 답'이기 때문이다
+//  (구현 검증 1회차: 창마다 따로 기억했더니, 다시 불러온 창이 그 답을 보고 방금 고친 값을 되돌렸다).
+//  칸마다 따로 적는다(칸 하나 = 기억 하나 · 구현 검증 2회차 준비 중 자체 점검: 한 덩어리로 두었더니 ① 다른 모델의 강도 칸을 새로 고치면 그 칸은 지켜지지 않았고
+//  ② 창을 바꿔 가며 두 번 고치면 '어느 창부터 믿는가'가 칸마다 달라야 하는데 하나뿐이었다).
+//  cell = 고정 기록 picks 와 같은 칸 이름('model' 또는 'e:<강도 칸의 정확한 이름>') · key = 강도 칸이면 그 모델의 이름(꼬리표 뗀 것) · model = 강도 칸이면 그 고침이 따른 답의 모델 이름 그대로 ·
+//  stale = 고치기 전 값 · to = 고쳐 적은 값(이 기억은 프로젝트 값이 그 값인 동안만 효력이 있다 — 고치지 못했거나 그 뒤에 값이 달라졌으면 지킬 고침이 없다) ·
+//  at = 고친 때 · until = 이때부터의 답은 믿는다(그 뒤에 처음 켜진 창이 켜진 때 · 모델 칸은 사용자가 대화 안에서 고치기 전 모델을 고른 때도 · 아직 없으면 고칠 때 열려 있던 창만 있는 것)
+export type OpenFixPart = { cell: string; key?: string; model?: string; stale: string; to?: string; at: number; until?: number };
+export type OpenFix = OpenFixPart[];
+export type PinRecord = { model?: boolean; efforts: string[]; ts: number; error?: string; released?: boolean; picks?: Record<string, number>; auto?: Record<string, number>; openFix?: OpenFix };
 export function readRaw(file: string): { raw: string | null } | null {
   try { return { raw: fs.readFileSync(file, "utf8") }; } catch (e: any) { return e && e.code === "ENOENT" ? { raw: null } : null; }
 }
@@ -426,6 +449,7 @@ export function plannedPinRecord(rec: PinRecord | undefined, change: ChoiceChang
   if (rec && rec.released) out.released = true;
   if (rec && rec.picks) out.picks = { ...rec.picks };
   if (rec && rec.auto) out.auto = { ...rec.auto };
+  if (rec && rec.openFix) out.openFix = rec.openFix;
   return out;
 }
 // 쓰기 뒤 기록 — 성공이면 지운 칸을 빼고 오류를 지운다. 실패면 이전 칸 그대로 두고 이유만 남긴다.
@@ -442,6 +466,7 @@ export function nextPinRecord(rec: PinRecord | undefined, change: ChoiceChange, 
   if (rec && rec.released) out.released = true;
   if (rec && rec.picks) out.picks = { ...rec.picks };
   if (rec && rec.auto) out.auto = { ...rec.auto };
+  if (rec && rec.openFix) out.openFix = rec.openFix;
   return out;
 }
 // 화면 표시용 — 하네스가 적은 칸의 지금 값(파일이 정본)

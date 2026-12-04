@@ -39,7 +39,9 @@ export function ageLabel(ageMs: number, en: boolean): string {
 //   trim()이 해당 태그로 '시작'하는 엔트리만 인정해 배제한다. args형(<command-args>)은 취소/미확정일 수 있어 안 쓴다(과소경고 감수).
 // cwd strict: normWs(cwd)===normWs(ws)인 엔트리만(다른 폴더로 이동한 세션 방어) — cwd 없는 엔트리도 배제.
 const STDOUT_PREFIX = "<local-command-stdout>Set model to ";
-export function parseLastModelCommand(tailText: string, ws: string, normWs: (p: string) => string): ModelCmd | null {
+// selfOnly = Claude Code 가 스스로 적은 줄만(출처 칸 rowSource 가 있고 사람이 연 차례 표시가 없는 줄 — 실측 2.1.331: 모델 선택 줄은 rowSource="local" · origin·turnOrigin 없음).
+//  사람이 그 글을 붙여 넣어 보낸 말은 뺀다 — 설정을 고치는 판단의 근거로 쓸 때 쓴다(구현 검증 3회차: 붙여 넣은 글이 모델 선택으로 읽혔다). 출처 칸이 없는 옛 판의 줄은 가를 수 없어 뺀다
+export function parseLastModelCommand(tailText: string, ws: string, normWs: (p: string) => string, selfOnly = false): ModelCmd | null {
   const want = normWs(ws);
   const lines = String(tailText).split(/\r?\n/);
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -47,6 +49,7 @@ export function parseLastModelCommand(tailText: string, ws: string, normWs: (p: 
     if (!s || s.indexOf("Set model to") < 0) continue; // 빠른 사전 필터
     let o: any; try { o = JSON.parse(s); } catch { continue; } // tail 경계로 잘린 첫 줄/깨진 줄 skip
     if (!o || o.type !== "user" || o.isSidechain) continue;
+    if (selfOnly && !(typeof o.rowSource === "string" && o.turnOrigin === undefined && !(o.origin && o.origin.kind === "human"))) continue;
     if (normWs(String(o.cwd || "")) !== want) continue; // 이 폴더 엔트리만(strict)
     const c = o.message && o.message.content;
     const texts: string[] = typeof c === "string" ? [c] : Array.isArray(c) ? c.map((x: any) => (x && x.type === "text" && typeof x.text === "string" ? x.text : "")) : [];

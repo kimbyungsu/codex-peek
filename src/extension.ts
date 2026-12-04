@@ -8,8 +8,8 @@ import { computeVerifyStats, VerifyStats, CodexTokens, parseSessionTokens, Claud
 import * as hookSetup from "./hook-setup";
 import { localizeIntegrityDetail } from "./integrity-i18n";
 import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
-import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, ccEffortPickNote, pickNoteText, pickFromValues, pinNoticeParts, pickedEffortOf, samePick, type EffortPickNote, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord, type PickFrom, type ChoiceChange, projectPinGitGuard } from "./cc-effort";
-import { autoEffortPlan, autoModelPlan, applyAutoRemember, autoPlanSig, isStalePick, stampPick, followEffortPlan, followModelPlan, followChange, followPlanSig, followRetryDue, lastWriteFor, stampAuto, type FollowFail } from "./cc-remember";
+import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, ccEffortPickNote, pickNoteText, pickFromValues, pinNoticeParts, openFixedText, pickedEffortOf, samePick, type EffortPickNote, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord, type PickFrom, type ChoiceChange, projectPinGitGuard } from "./cc-effort";
+import { autoEffortPlan, autoModelPlan, applyAutoRemember, autoPlanSig, isStalePick, stampPick, followEffortPlan, followModelPlan, followChange, followPlanSig, followRetryDue, lastWriteFor, stampAuto, openFixWith, openFixNow, holdStaleSession, supersedeOpenFix, settleFailedPost, type FollowFail } from "./cc-remember";
 import { parseGitLog, suggest as scopeSuggest, ScopeSuggestion } from "./scope-ledger";
 import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UI_PREF_FIELDS, UiPrefs, composeUiPrefs, isValidUiPref, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
 import { UI_ICONS, overviewScript, uiShellCss } from "./ui-shell";
@@ -2685,6 +2685,7 @@ function syncBrainDriftFor(ws: string | null): void {
     let claudeCur = "", cbModel = "";                        // 실제 답 모델 / 이 폴더 기준 '의도한' 모델
     let ccIntentTs = 0;                                      // 그 의도를 '언제 골랐나'(선택 사건 시각 — 경고 신원에 포함)
     let ccEffort: ReturnType<typeof ccEffortDrifts> = [];    // 강도 경고(다시 열면 바뀔 수 있음 · 바뀐 뒤 안내)
+    let ccOpenFixed: ReturnType<typeof ccOpenFixedNoteFor> = null; // 다시 연 직후 저장된 값을 지난 답에 맞춰 고쳤다는 글(이 창에서 첫 답이 나오기 전까지)
     if (!ccT) { try { noteCcNoConversation(ws); } catch { /* 무해 */ } }
     if (ccT) {
       const scan = scanCcTranscriptForProject(ccT, ws);      // 논리 프로젝트+명시된 실제 작업 폴더의 /model·실제 답
@@ -2718,6 +2719,7 @@ function syncBrainDriftFor(ws: string | null): void {
       // 방금 프로젝트 모델을 최근 답의 모델로 고쳤으면, 고치기 전 프로젝트 값에서 나온 의도(source=settings)로 '설정한 모델과 다르다'고 말하지 않는다(구현 검증 2회차 — 고쳤다는 안내와 다시 고르라는 경고가 함께 나감).
       // 대화 안의 /model · 이 창에서 고른 모델에서 나온 의도는 그대로 견준다(고른 모델이 아직 안 먹은 것은 사실이므로). 다음 계산부터는 고친 파일을 읽는다
       if (followed && followed.model && intent && intent.source === "settings") cbModel = "";
+      try { ccOpenFixed = ccOpenFixedNoteFor(ws, scan); } catch { /* 무해 */ }
       if (scan.trail.last && trailMatchesActual(scan.trail, scan.actual)) ccEffort = ccEffortDrifts({ trail: scan.trail, reopen: reopenEffortFor(scan.trail.last.model, { local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) }, process.env.CLAUDE_CODE_EFFORT_LEVEL), pick: readCcEffortPickFor(ws), nowMs: Date.now(), freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT });
     }
     const links = loadLinks();
@@ -2777,6 +2779,7 @@ function syncBrainDriftFor(ws: string | null): void {
     // 같은 선택 안에서는 종전대로 확인 후 조용하다(스팸 아님 — 선택 1회당 경고 1회).
     if (cf && cfc && cf !== cfc) bothD(`cc-model:${cf}!${cfc}@${ccIntentTs}`, `Claude: 설정한 모델은 '${cf}'인데 최근 답한 모델은 '${cfc}'예요. 고른 모델이 아직 안 먹었을 수 있어요(앱에서 모델을 다시 선택).`, `Claude: configured model is '${cf}' but the latest answer used '${cfc}'. Your selection may not have taken effect yet (re-select the model in the app).`);
     for (const d of ccEffort) { bothD(d.sig, d.ko, d.en); if (ws && d.sig.startsWith("cc-effort-opened:")) noteCcOpenedDifferent(ws, d); }
+    if (ccOpenFixed) bothD(ccOpenFixed.sig, ccOpenFixed.ko, ccOpenFixed.en);
     // Codex: pref와 rollout이 같은 slug 어휘라 정규화 raw 비교(modelFamily는 Claude 계열 전용이라 gpt-*를 ""로 떨궈 영영 못 잡음).
     const xm = (pref.model || "").trim().toLowerCase(), xmc = (mModel || "").trim().toLowerCase();
     if (xm && xmc && xm !== xmc) bothD(`cx-model:${xm}!${xmc}`, `코덱스: 설정한 모델은 '${pref.model}'인데 최근 답한 모델은 '${mModel}'예요. 바꾼 게 다음 답부터 반영될 수 있어요.`, `Codex: configured model is '${pref.model}' but the latest answer used '${mModel}'. The change may apply from the next answer.`);
@@ -4659,7 +4662,8 @@ function currentTranscriptForWs(ws: string): string | null {
 // 한계(정직): 첫 스캔 시점에 이미 백필 창 밖이던 /model은 못 본다 → settings 폴백은 '대화 시작 전 설정'만 인정하므로
 // 거짓경고 없이 과소경고로 수렴. 파일 교체/축소(resume 새 파일 등)는 size 감소로 감지해 전체 재백필.
 const CC_SCAN_BACKFILL = 16 * 1024 * 1024; // 첫 스캔 백필 꼬리(1회성)
-type CcScan = { cmd: { model: string; ts: number } | null; actual: { model: string; ts: number } | null; trail: EffortTrail };
+// cmdSelf = 모델 선택 줄 가운데 Claude Code 가 스스로 적은 것만(사람이 붙여 넣은 글 제외) — 설정을 고치는 판단(다시 연 직후에 고친 모델 칸의 기억)의 근거로는 이것만 쓴다
+type CcScan = { cmd: { model: string; ts: number } | null; actual: { model: string; ts: number } | null; trail: EffortTrail; cmdSelf?: { model: string; ts: number } | null };
 type CcScanCache = CcScan & { file: string; workspace: string; size: number };
 const ccScanCache = new Map<string, CcScanCache>();
 function readRange(file: string, from: number, to: number): string {
@@ -4900,6 +4904,7 @@ function maybeAutoRememberCc(ws: string, scan: CcScan, intent: { model: string; 
       if ((before && before.model) || res.model === "written") rec.model = true;
       if (before && before.released) rec.released = true; // 잠금을 모르는 옛 판 창이 그사이 풀었으면 그 뜻(풀어 둠)은 지운 채 남기지 않음 — 쓴 칸은 소유로 보여 다시 풀 수 있게
       if (before && before.picks) rec.picks = before.picks; // 직접 선택·풀기의 시각은 그대로 넘김(자동 기억은 시각을 남기지 않음 · f-6d10e2a8)
+      if (before && before.openFix) rec.openFix = before.openFix; // 다시 연 직후에 고친 칸의 기억도 그대로 넘김(D-2026-12-03-cc-follow ③)
       // [D-2026-12-03-cc-follow] 하네스가 스스로 적은 칸에는 적은 때를 따로 남긴다(auto) — 다른 창의 선택이 번진 것을 막으려고 지켜 적은 값을 '최근 답 따라가기'가 곧바로 덮지 않게
       const autoAt = Date.now();
       rec.auto = { ...((before && before.auto) || {}), ...(res.effort === "written" && want.effort ? { ["e:" + want.effort.key]: autoAt } : {}), ...(res.model === "written" ? { model: autoAt } : {}) };
@@ -4921,14 +4926,54 @@ function maybeAutoRememberCc(ws: string, scan: CcScan, intent: { model: string; 
 // ── [D-2026-12-03-cc-follow] 프로젝트 값이 그 프로젝트 대화의 마지막 답을 따라간다 — 판단은 src/cc-remember.ts(순수), 여기서는 이 창의 자료를 모아 부르고 쓴다 ──
 // 이 창 자신의 작업 폴더에만 · 프로젝트별 고정을 켠 경우에만 · 사용자가 '풀기'로 풀어 둔 프로젝트는 손대지 않음 · 쓰지 못한 계획은 1분 뒤 다시(성공한 고침은 표식을 남기지 않는다 — 나중에 같은 고침이 다시 필요하면 그대로 한다)
 // 돌려주는 값 = 이번에 실제로 고친 것(없으면 null) — 부른 쪽이 고치기 전 값으로 경고를 내지 않게 쓴다
-const CC_OPENED_AT = Date.now(); // 이 창(확장 프로세스)이 켜진 때 — 그 전의 답으로는 프로젝트 값을 고치지 않는다(창이 그 값으로 열렸는지 알 수 없음)
+const CC_OPENED_AT = Date.now(); // 이 창(확장 프로세스)이 켜진 때 — 그 전의 답을 보고 고친 것은 '다시 연 직후에 고친 것'(이 창은 고치기 전 값으로 열렸을 수 있다)
 const CC_FOLLOW_RETRY_MS = 60000;
 const ccFollowFailed = new Map<string, FollowFail>();
 const ccOpenNoticed = new Set<string>();
+// 다시 연 직후에 고친 창이 경고 줄에 남길 글(작업 폴더별 · cells = 그 글이 말하는 칸과 그 칸의 기억이 적힌 때 — 고정 기록에 그 기억이 모두 살아 있을 때만 보인다). 고친 칸과 고치기 전 값 자체는 고정 기록에 있다(PinRecord.openFix)
+type OpenFixCell = { cell: string; at: number };
+type OpenFixNote = { cells: OpenFixCell[]; sig: string; ko: string; en: string };
+const ccOpenFixNote = new Map<string, OpenFixNote>();
 type FollowDone = { model: boolean; effort: boolean };
+// 따라가기의 '뒤의 기록 쓰기'가 실패했을 때 다음 확인에서 뒷정리할 것(작업 폴더별 · 이 창이 켜져 있는 동안만) — planned = 그때 기록에 남은 앞 기록 · done = 쓰려던 뒤 기록.
+// 앞 기록에는 쓸 칸의 소유·적은 때·다시 연 직후에 고칠 칸의 기억을 먼저 적으므로, 프로젝트 파일 쓰기가 거절된 채 뒤의 기록 쓰기까지 실패하면 고친 적 없는 칸의 것이 남는다
+// (구현 검증 3·4·5회차). 뒷정리의 판단은 settleFailedPost(src/cc-remember.ts) — 기록이 그대로면 뒤 기록으로, 그사이 다른 칸이 바뀌었으면 앞 기록이 미리 적은 것만 거둔다
+type PinRetry = { planned: PinRecord; done: PinRecord };
+const ccPinRetry = new Map<string, PinRetry>();
 function maybeFollowCc(ws: string, scan: CcScan, closing = false): FollowDone | null {
-  if (!ccPinEnabled() || !isOwnWorkspaceFolder(ws)) return null;
+  if (!isOwnWorkspaceFolder(ws)) return null;
   const key = normWs(ws);
+  const retry = ccPinRetry.get(key);
+  if (retry) {
+    const lr = withCcPinLock(ws, () => {
+      const recs = readCcPinRecords();
+      const settled = settleFailedPost(recs[key], retry.planned, retry.done);
+      if (!settled) return true; // 거둘 것이 없다(이미 정리됐거나 그사이 다시 적혔다)
+      recs[key] = settled;
+      return atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }));
+    });
+    if (lr.ok && lr.result) ccPinRetry.delete(key); // 잠금을 못 잡았거나 또 실패했으면 다음 확인 때 다시
+  }
+  // 다시 연 직후에 고친 칸의 기억(고정 기록의 openFix)을 지금 상태로 가른다 — 직접 고른 기록 · 대화 안의 모델 선택 · 고친 뒤에 켜진 창 · 답. 고쳐 적을 것이 있으면 먼저 적는다
+  // (잠금을 못 잡으면 다음에 — 판단은 가른 결과로 한다). 프로젝트별 고정을 꺼 둔 창에서도 한다: 그 창도 '고친 뒤에 켜진 창'이므로 그때를 적어 두지 않으면 그 창의 답이
+  // 나중에 '낡은 값으로 돌던 창의 답'으로 잘못 갈린다(구현 검증 2회차). 여기서 고쳐 적는 것은 하네스의 고정 기록뿐이다(프로젝트 파일은 손대지 않는다)
+  const lastAnyTs = Math.max(scan.actual ? scan.actual.ts : 0, scan.trail.last ? scan.trail.last.ts : 0);
+  const guardOf = (rec: PinRecord | undefined) => openFixNow(rec, scan.trail, lastAnyTs, CC_OPENED_AT, scan.cmdSelf || null, modelFamily);
+  if (guardOf(readCcPinRecords()[key]).changed) {
+    withCcPinLock(ws, () => {
+      const recs = readCcPinRecords();
+      const r = recs[key];
+      if (!r) return null;
+      const g = guardOf(r);
+      if (!g.changed) return null;
+      const next: PinRecord = { ...r };
+      if (g.fix) next.openFix = g.fix; else delete next.openFix;
+      recs[key] = next;
+      atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }));
+      return null;
+    });
+  }
+  if (!ccPinEnabled()) return null;
   const released = () => { const r = readCcPinRecords()[key]; return !!(r && r.released); };
   if (released()) return null;
   const readLayers = () => ({ local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) });
@@ -4936,8 +4981,10 @@ function maybeFollowCc(ws: string, scan: CcScan, closing = false): FollowDone | 
   // 그 칸이 마지막으로 적힌 때는 고정 기록에서 읽는다(직접 고른 시각 · 하네스가 스스로 적은 시각) — 판단할 때마다 다시 읽어 그사이의 선택을 놓치지 않는다
   const planE = (layers: ReturnType<typeof readLayers>) => followEffortPlan({ trail: scan.trail, actualMatches: matches, layers, envValue: process.env.CLAUDE_CODE_EFFORT_LEVEL, lastWriteMs: scan.trail.last ? lastWriteFor(readCcPinRecords()[key], { effortOf: scan.trail.last.model }) : 0, nowMs: Date.now(), freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT });
   const planM = (layers: ReturnType<typeof readLayers>) => followModelPlan({ trail: scan.trail, actualMatches: matches, local: layers.local, project: layers.project, lastWriteMs: lastWriteFor(readCcPinRecords()[key], "model"), familyOf: modelFamily, nowMs: Date.now(), freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT });
+  // 고치기 전 값으로 돌던 창의 답이 고친 칸의 '고치기 전 값'과 같으면 그 값으로 되돌리려는 계획은 버린다 — 기억은 판단할 때마다 기록에서 다시 읽어 가른다
+  const plans = (layers: ReturnType<typeof readLayers>) => holdStaleSession(guardOf(readCcPinRecords()[key]).fix, planE(layers), planM(layers), typeof scan.trail.turnAt === "number" ? scan.trail.turnAt : 0, modelFamily);
   const layers = readLayers();
-  const ep = planE(layers), mp = planM(layers);
+  const { e: ep, m: mp } = plans(layers);
   const change = followChange(ep, mp, layers.local, layers.project);
   if (!change) { ccFollowFailed.delete(key); return null; }
   const sig = followPlanSig(ep, mp);
@@ -4947,30 +4994,75 @@ function maybeFollowCc(ws: string, scan: CcScan, closing = false): FollowDone | 
   const lk = withCcPinLock(ws, () => {
     if (released()) return null;
     // 잠금 안에서 다시 판단 — 그사이 사용자가 고르거나 값이 맞춰졌으면 쓰지 않는다
-    const l2 = readLayers(), e2 = planE(l2), m2 = planM(l2);
+    const l2 = readLayers(), { e: e2, m: m2 } = plans(l2);
     const ch2 = followChange(e2, m2, l2.local, l2.project);
     if (!ch2 || followPlanSig(e2, m2) !== sig) return null;
     const recs = readCcPinRecords();
     const before = recs[key];
-    recs[key] = plannedPinRecord(before, ch2, Date.now());
+    // 다시 연 직후에 고치는 것이면(그 답이 이 창이 켜지기 전의 것) 고칠 칸과 고치기 전 값을 '프로젝트 파일을 쓰기 전'의 기록에 먼저 적는다 — 이 창은 고치기 전 값으로 열렸을 수 있다.
+    // 먼저 적어야 파일을 고친 뒤의 기록 쓰기가 실패해도 기억이 남는다(구현 검증 2회차: 뒤에만 적었더니 그 쓰기가 실패한 뒤 낡은 값의 답으로 되돌아갔다).
+    // 닫는 중에 고치는 것은 남기지 않는다(이 창은 곧 닫히고, 다음에 켜지는 창은 고친 값으로 열린다)
+    const wantOpen = !closing && ((e2.act === "write" && !!e2.atOpen) || (m2.act === "write" && !!m2.atOpen));
+    const kept = guardOf(before).fix;
+    const fixPlan = wantOpen ? openFixWith(kept, e2, m2, Object.keys(ch2.efforts)[0], Date.now(), scan.trail.last ? scan.trail.last.model : undefined) : supersedeOpenFix(kept, e2, m2, Object.keys(ch2.efforts)[0]);
+    // 적는 칸의 '적은 때'도 이 기록에 먼저 남긴다 — 뒤의 기록 쓰기가 실패해도, 고치기 전에 보낸 말의 늦은 답이 방금 고친 값을 덮지 않게(구현 검증 3회차). 파일을 쓰지 못하면 뒤의 기록에서 뺀다
+    const planned = stampAuto(plannedPinRecord(before, ch2, Date.now()), ch2, Date.now());
+    if (fixPlan) planned.openFix = fixPlan; else delete planned.openFix;
+    recs[key] = planned;
     if (!atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }))) return { ok: false, why: "record" };
     const result = applyProjectPin(ws, ch2, undefined, () => g0);
     const after = nextPinRecord(before, ch2, result, Date.now());
-    recs[key] = result.ok ? stampAuto(after, ch2, Date.now()) : after; // 적은 칸에 적은 때를 남긴다 — 다음 판단이 '이 값이 적힌 뒤에 대화가 달라졌는가'를 볼 수 있게
-    atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }));
-    return { ...result, change: ch2, from: { model: m2.act === "write" ? m2.from : null, efforts: e2.act === "write" ? { [Object.keys(ch2.efforts)[0]]: e2.from } : {} } as PickFrom };
+    const done = result.ok ? stampAuto(after, ch2, Date.now()) : after; // 적은 칸에 적은 때를 남긴다 — 다음 판단이 '이 값이 적힌 뒤에 대화가 달라졌는가'를 볼 수 있게
+    const atOpen = result.ok && wantOpen;
+    const fix = result.ok ? fixPlan : kept; // 프로젝트 파일을 쓰지 못했으면 새 기억은 남기지 않는다(있던 기억은 그대로)
+    if (fix) done.openFix = fix; else delete done.openFix;
+    recs[key] = done;
+    // 뒤의 기록 쓰기가 실패하면 다음 확인 때 다시 쓴다(앞 기록이 그대로 남아 있을 때만) — 성공했으면 앞선 실패의 몫도 지운다
+    if (atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }))) ccPinRetry.delete(key);
+    else ccPinRetry.set(key, { planned: JSON.parse(JSON.stringify(planned)) as PinRecord, done });
+    // 이번에 다시 연 직후에 고친 칸(창 알림과 경고 줄의 글이 말하는 칸) — 그 칸의 기억이 적힌 때와 함께 들고 나간다
+    const eCell = e2.act === "write" && e2.atOpen ? "e:" + Object.keys(ch2.efforts)[0] : "", mCell = m2.act === "write" && m2.atOpen ? "model" : "";
+    const openFixed: OpenFixCell[] = atOpen && fix ? fix.filter((p) => p.cell === eCell || p.cell === mCell).map((p) => ({ cell: p.cell, at: p.at })) : [];
+    return { ...result, change: ch2, e: e2, m: m2, openFixed, from: { model: m2.act === "write" ? m2.from : null, efforts: e2.act === "write" ? { [Object.keys(ch2.efforts)[0]]: e2.from } : {} } as PickFrom };
   });
   if (!lk.ok) return null; // 잠금을 못 잡음 — 실패 표식을 남기지 않아 다음 계산 때 다시
   const res = lk.result;
   if (!res) return null; // 풀어 둔 프로젝트 · 그사이 맞춰짐(다음 계산이 새로 판단)
   if (!res.ok || !("change" in res)) { ccFollowFailed.set(key, { sig, at: Date.now() }); return null; } // 쓰지 못함 — 1분 뒤 다시(이유는 '이 프로젝트 고정' 줄과 아래 경고가 말한다)
   ccFollowFailed.delete(key);
-  noteCcFollowed(res.change, res.from);
+  // 다시 연 직후에 고친 것이면 무엇을 고쳤는지와 '창을 다시 불러오면 고친 값으로 열린다'를 바로 알리고, 같은 글을 경고 줄에 남길 수 있게 들고 있는다.
+  // 닫는 중에는 알릴 창이 없으므로 아무 알림도 하지 않는다(고치기만 — 다음에 열 때는 고친 값으로 열린다)
+  if (res.openFixed.length) {
+    const t = openFixedText(pinNoticeParts(res.change, res.from));
+    ccOpenFixNote.set(key, { cells: res.openFixed, sig: "cc-open-fixed:" + followPlanSig(res.e, res.m), ko: t.ko, en: t.en });
+    noteCcOpenFixed(t);
+  } else if (!closing) noteCcFollowed(res.change, res.from);
   lastDriftSync = 0;
   return { model: !!res.change.model, effort: Object.keys(res.change.efforts).length > 0 };
 }
+// 다시 연 직후에 고친 사실을 창에 띄운다 — '창 다시 불러오기'를 누르면 이 창을 다시 불러온다(누르지 않으면 아무 일도 하지 않는다 · 스스로 다시 불러오지 않는다)
+type NoticeText = { ko: string; en: string };
+function noteCcOpenFixed(t: NoticeText): void {
+  try {
+    const reload = tE("창 다시 불러오기", "Reload Window");
+    void vscode.window.showWarningMessage(tE(t.ko, t.en), reload).then((pick) => { if (pick === reload) void vscode.commands.executeCommand("workbench.action.reloadWindow"); });
+  } catch { /* 안내 실패 무해 */ }
+}
+// 다시 연 직후에 고친 글을 경고 줄에도 남긴다 — 그 글이 아직 사실일 때만:
+//  · 이 창에서 첫 답이 나오기 전까지(강도 칸이 없는 답도 답이다 — 답이 나오면 그 답과 프로젝트 값을 견주는 평소 경고가 맡는다)
+//  · 그 글이 말하는 칸의 기억이 기록에 모두 살아 있을 때(사용자가 그 뒤에 그 가운데 한 칸이라도 직접 고르거나 고정을 풀었으면 글의 값이 실제와 어긋나므로 내린다 · 구현 검증 1회차).
+//    글이 말하는 칸을 글과 함께 들고 있다가 견준다 — 기록은 따라가기가 먼저 고쳐 적으므로, 기록끼리 견주면 풀린 칸을 알아채지 못한다
+function ccOpenFixedNoteFor(ws: string, scan: CcScan): OpenFixNote | null {
+  const key = normWs(ws);
+  const note = ccOpenFixNote.get(key);
+  if (!note) return null;
+  const lastAnyTs = Math.max(scan.actual ? scan.actual.ts : 0, scan.trail.last ? scan.trail.last.ts : 0);
+  if (lastAnyTs >= CC_OPENED_AT) return null;
+  const alive = openFixNow(readCcPinRecords()[key], scan.trail, lastAnyTs, CC_OPENED_AT, scan.cmdSelf || null, modelFamily).fix || [];
+  return note.cells.every((c) => alive.some((p) => p.cell === c.cell && p.at === c.at)) ? note : null;
+}
 // 창을 닫는 순간 한 번 더 따라간다 — 대화 기록은 15초마다 보므로, 답이 온 뒤 다음 확인 전에 창이 닫히면 그 답을 따라가지 못한 채 남는다(구현 검증 2회차).
-// 이 창의 작업 폴더마다 대화 기록을 한 번 더 읽어 같은 판단·같은 쓰기 경로로 맞춘다(강제 종료처럼 이 함수가 불리지 않는 닫힘은 다음에 열 때 '보내기 전에 확인' 알림이 맡는다)
+// 이 창의 작업 폴더마다 대화 기록을 한 번 더 읽어 같은 판단·같은 쓰기 경로로 맞춘다(강제 종료처럼 이 함수가 불리지 않는 닫힘은 다음에 열 때 지난 답에 맞춰 고치고 알린다)
 function finalCcFollowOnClose(): void {
   for (const f of vscode.workspace.workspaceFolders || []) {
     try {
@@ -5068,18 +5160,19 @@ function scanCcTranscript(f: string, ws: string): CcScan {
     const cacheKey = f + "|" + normWs(ws);
     const cached = ccScanCache.get(cacheKey) || null;
     let base = cached && cached.file === f && st.size >= cached.size ? cached : null;
-    if (base && st.size === base.size) return { cmd: base.cmd, actual: base.actual, trail: base.trail }; // 무변화 — 재스캔 없음
+    if (base && st.size === base.size) return { cmd: base.cmd, actual: base.actual, trail: base.trail, cmdSelf: base.cmdSelf || null }; // 무변화 — 재스캔 없음
     // ★갭 상한(Codex 보완 수용): 오래 잠든 창이 깨어나 델타가 백필 창보다 크면, 건너뛴 구간에 더 새로운 /model·답이
     // 있을 수 있어 '이전 지식'을 최신으로 오인하면 거짓경고가 된다 → 지식을 버리고 꼬리 백필로 재시작(+큰 Buffer 방지 겸용).
     if (base && st.size - base.size > CC_SCAN_BACKFILL) base = null;
     const from = base ? base.size : Math.max(0, st.size - CC_SCAN_BACKFILL);
     const chunk = readRange(f, from, st.size); // 경계에 걸린 첫 줄은 JSON.parse 실패로 자연 skip(파서가 처리)
     const cmd = parseLastModelCommand(chunk, ws, normWs) || (base ? base.cmd : null);       // 새 조각 우선, 없으면 이전 지식(갭 없음 보장 하에서만 유효)
+    const cmdSelf = parseLastModelCommand(chunk, ws, normWs, true) || (base ? base.cmdSelf || null : null);
     const actual = parseLastAssistantModel(chunk, ws, normWs) || (base ? base.actual : null);
     const trail = parseEffortTrail(chunk, ws, normWs, base ? base.trail : null);
-    ccScanCache.set(cacheKey, { file: f, workspace: normWs(ws), size: st.size, cmd, actual, trail });
+    ccScanCache.set(cacheKey, { file: f, workspace: normWs(ws), size: st.size, cmd, actual, trail, cmdSelf });
     if (ccScanCache.size > 32) ccScanCache.delete(ccScanCache.keys().next().value as string);
-    return { cmd, actual, trail };
+    return { cmd, actual, trail, cmdSelf };
   } catch { return { cmd: null, actual: null, trail: { last: null, change: null } }; }
 }
 
@@ -5092,7 +5185,7 @@ function scanCcTranscriptForProject(f: string, ws: string): CcScan {
   };
   let trail: EffortTrail = { last: null, change: null };
   for (const s of scans) if (s.trail.last && (!trail.last || s.trail.last.ts >= trail.last.ts)) trail = s.trail;
-  return { cmd: latest(scans.map((s) => s.cmd)), actual: latest(scans.map((s) => s.actual)), trail };
+  return { cmd: latest(scans.map((s) => s.cmd)), actual: latest(scans.map((s) => s.actual)), trail, cmdSelf: latest(scans.map((s) => s.cmdSelf || null)) };
 }
 
 // ── 범위 장부(L0) 상태 — scoutMode=on(3트랙)일 때만, 이 프로젝트 git 이력에서 '함께 변경' 후보를 채굴(SCOPE-LEDGER.md S1 advisory) ──

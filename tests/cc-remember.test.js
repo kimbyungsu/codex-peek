@@ -217,6 +217,13 @@ console.log("[5] 확장 연결 — 산출물 함수를 꺼내 실제 실행(이�
   run(pk, scanOf("xhigh"), null);
   const rp = readRecs()[normWs(pk)];
   ok(rp.efforts.join() === M55 && rp.picks && rp.picks["e:claude-fable-5-1"] === 12345 && !rp.picks["e:" + M55], "★자동 기억은 고른 시각을 남기지 않고, 있던 시각은 그대로 넘김");
+  // ★자동 기억이 소유 기록을 새로 만들어도 '다시 연 직후에 고친 칸의 기억'은 그대로 넘김(D-2026-12-03-cc-follow ③ — 지우면 낡은 값으로 돌던 창의 답이 방금 고친 값을 되돌린다)
+  const keepFix = mkProj();
+  const fixKept = [{ cell: "e:claude-fable-5-1", key: "claude-fable-5-1", stale: "medium", at: 777 }];
+  const recsK = readRecs(); recsK[normWs(keepFix)] = { efforts: [], ts: 1, openFix: fixKept }; fs.writeFileSync(pinFile, JSON.stringify({ byWorkspace: recsK }));
+  run(keepFix, scanOf("xhigh"), null);
+  const rk = readRecs()[normWs(keepFix)];
+  ok(rk.efforts.join() === M55 && JSON.stringify(rk.openFix) === JSON.stringify(fixKept), "★자동 기억은 다시 연 직후에 고친 칸의 기억을 그대로 넘김");
 }
 
 console.log("[6] 배선·문서");
@@ -287,6 +294,7 @@ console.log("[8] 직접 선택·풀기의 순서 — 늦게 옮겨지는 옛 선
 console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자 실보고 2026-12-03(코덱드라이버: 마지막은 xhigh 였는데 다시 여니 medium · xhigh 를 다시 골라도 저장되지 않음)");
 {
   const F52 = "claude-fable-5-2";
+  const EC = "e:" + F52, partOf = (fix, cell) => (Array.isArray(fix) ? fix : []).find((p) => p && p.cell === cell); // 고정 기록의 '다시 연 직후에 고친 칸의 기억'에서 칸 하나
   const BI = require(path.join(ROOT, "out", "brain-intent.js"));
   const loc = (json) => ({ state: "read", json });
   const T0 = NOW - 3600000; // 한 시간 전
@@ -301,7 +309,9 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   ok(FE({ lastWriteMs: TURN + 1 }).why === "held", "★그 칸이 적히기 전에 시작된 차례의 답이면 손대지 않음 — 방금 고른 값: 고르기 전에 보낸 말의 답은 늦게 와도 옛 값이다(구현 검증 2회차)");
   ok(FE({ lastWriteMs: ANS + 1 }).why === "held" && FE({ lastWriteMs: TURN }).why === "held" && FE({ lastWriteMs: TURN - 1 }).act === "write", "경계: 답이 온 뒤에 적힌 값 · 말을 보낸 바로 그 순간에 적힌 값은 지키고, 적힌 뒤에 보낸 말의 답만 따른다");
   ok(FE({ trail: tr("xhigh", ANS) }).why === "held" && FE({ lastWriteMs: NaN }).why === "held", "★적힌 때는 아는데 차례가 언제 시작됐는지 모르면(읽은 범위에 그 사람 말이 없음) 손대지 않음 · 적힌 때를 읽지 못해도 손대지 않음");
-  ok(FE({ openedAtMs: ANS + 1 }).why === "before-open", "★이 창이 켜지기 전의 답으로는 고치지 않음(창이 저장된 값으로 열렸을 수 있다 — 알리기만)");
+  const atOpenE = FE({ openedAtMs: ANS + 1 });
+  ok(atOpenE.act === "write" && atOpenE.atOpen === true && atOpenE.level === "xhigh" && atOpenE.from === "medium" && w.atOpen === undefined, "★이 창이 켜지기 전의 답(다시 연 직후)이어도 같은 규칙으로 고침 — '다시 연 직후에 고친 것' 표시가 붙음(사용자 실보고 2026-12-04: 설치 뒤 다시 여니 경고만 뜨고 프로젝트 값은 그대로였다) · 창이 켜진 뒤의 답에는 그 표시가 없음");
+  ok(FE({ openedAtMs: ANS + 1, lastWriteMs: TURN + 1 }).why === "held" && FE({ openedAtMs: ANS + 1, lastWriteMs: 0 }).atOpen === true, "다시 연 직후에도 그 칸이 지난 답의 차례보다 나중에 적혔으면 손대지 않음(마지막 답 뒤에 직접 고르고 닫은 값) · 적힌 때를 모르는 옛 값은 고침");
   ok(FE({ layers: layers({ modelSettings: { [F52]: { effortLevel: "xhigh" } } }) }).why === "same", "값이 같으면 할 일 없음");
   ok(FE({ layers: layers(null) }).why === "user-layer", "프로젝트 값이 아직 없으면 '처음 볼 때 기억'의 몫");
   ok(FE({ trail: tr("max", ANS, TURN) }).why === "max", "저장할 수 없는 값(max)은 따라가지 않음");
@@ -323,9 +333,128 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   ok(FM({ local: loc({ model: "fable" }) }).why === "same" && FM({ local: loc({ model: F52 }) }).why === "same" && FM({ local: loc({ model: F52 + "[1m]" }) }).why === "same", "같은 모델(별칭 · 정식 이름 · 꼬리표만 다름)이면 손대지 않음");
   ok(FM({ local: loc({ model: "claude-fable-5-1" }) }).act === "write", "정식 이름끼리 판이 다르면 고침");
   ok(FM({ local: loc({ model: "mystery" }) }).why === "unknown", "이름으로 계열을 알 수 없으면 손대지 않음");
-  ok(FM({ lastWriteMs: TURN + 1 }).why === "held" && FM({ lastWriteMs: TURN - 1 }).act === "write" && FM({ lastWriteMs: TURN - 1, trail: tr("xhigh", ANS, undefined, F52) }).why === "held" && FM({ openedAtMs: ANS + 1 }).why === "before-open", "모델도 같은 규칙: 적힌 뒤에 시작된 차례의 답만 따름 · 차례 시작을 모르면 손대지 않음 · 창이 켜지기 전의 답으로는 고치지 않음");
-  ok(FM({ local: absent }).why === "user-layer" && FM({ local: { state: "unreadable", json: null } }).why === "unknown" && FM({ actualMatches: false }).why === "no-answer", "프로젝트 모델 값이 없음 · 못 읽음 · 답 없음");
-  ok(FM({ project: { state: "unreadable", json: null } }).why === "unknown" && FM({ local: absent, project: { state: "unreadable", json: null } }).why === "unknown", "★프로젝트 설정 두 파일 가운데 하나라도 읽지 못하면 모델을 고치지 않음 — 앞 파일에서 값을 찾았어도(구현 검증 2회차)");
+  ok(FM({ lastWriteMs: TURN + 1 }).why === "held" && FM({ lastWriteMs: TURN - 1 }).act === "write" && FM({ lastWriteMs: TURN - 1, trail: tr("xhigh", ANS, undefined, F52) }).why === "held" && FM({ openedAtMs: ANS + 1 }).act === "write" && FM({ openedAtMs: ANS + 1 }).atOpen === true && wm.atOpen === undefined, "모델도 같은 규칙: 적힌 뒤에 시작된 차례의 답만 따름 · 차례 시작을 모르면 손대지 않음 · 다시 연 직후에도 고침(표시가 붙음)");
+  // 다시 연 직후에 고친 뒤 — 고칠 때 이미 열려 있던 창은 고치기 전 값으로 돌고 있을 수 있다(사용자 실보고 2026-12-04 · 기억은 고정 기록의 openFix 에 칸마다 따로 둔다)
+  const eAt = { act: "write", key: F52, level: "xhigh", from: "medium", atOpen: true }, mAt = { act: "write", model: F52, from: "opus", atOpen: true }, noneP = { act: "none", why: "same" };
+  const ofx = R.openFixWith(undefined, eAt, mAt, F52, 1000);
+  ok(ofx && ofx.length === 2 && partOf(ofx, EC).key === F52 && partOf(ofx, EC).stale === "medium" && partOf(ofx, EC).at === 1000 && partOf(ofx, EC).until === undefined && partOf(ofx, "model").stale === "opus" && partOf(ofx, "model").at === 1000 && partOf(ofx, "model").key === undefined, "★다시 연 직후에 고친 칸마다(적은 칸의 정확한 이름) 그 '고치기 전 값'과 고친 때를 기억 — 고친 창 자신은 '고칠 때 이미 열려 있던 창'(그 뒤에 켜진 창의 때는 아직 없음)");
+  ok(R.openFixWith(undefined, { act: "write", key: F52, level: "xhigh", from: "medium" }, { act: "write", model: F52, from: "opus" }, F52, 1000) === undefined && R.openFixWith(undefined, noneP, noneP, undefined, 1000) === undefined && JSON.stringify(R.openFixWith(ofx, { act: "write", key: F52, level: "high", from: "xhigh" }, noneP, F52, 9000)) === JSON.stringify(ofx), "창이 켜진 뒤의 답을 따라 고친 것은 새로 기억하지 않음(있던 기억은 그대로)");
+  const again1 = R.openFixWith(ofx, { act: "write", key: F52, level: "high", from: "xhigh", atOpen: true }, noneP, F52, 5000);
+  ok(again1.length === 2 && partOf(again1, EC).stale === "medium" && partOf(again1, EC).at === 1000, "같은 창이 같은 칸을 또 고치면(그 창은 처음 고칠 때 이미 열려 있었다) 처음의 고치기 전 값을 이어 감 — 그 창이 쓰는 값은 그것이다");
+  const prevU = ofx.map((p) => ({ ...p, until: 3000 })); // 고친 뒤 3000 에 새 창이 켜진 상태의 기억
+  const again2 = R.openFixWith(prevU, { act: "write", key: F52, level: "high", from: "xhigh", atOpen: true }, noneP, F52, 5000);
+  ok(again2.length === 2 && partOf(again2, EC).stale === "xhigh" && partOf(again2, EC).at === 5000 && partOf(again2, EC).until === undefined && partOf(again2, "model").stale === "opus" && partOf(again2, "model").at === 1000 && partOf(again2, "model").until === 3000, "★나중에 켜진 창이 같은 칸을 또 고치면 그 칸의 기억을 새로 적음(고치기 전 값 = 그 창이 켜질 때 읽었을 값) · 다른 칸의 기억은 제 때 그대로(칸마다 따로)");
+  const again3 = R.openFixWith(ofx, { act: "write", key: M55, level: "high", from: "low", atOpen: true }, noneP, M55, 6000);
+  ok(again3.length === 3 && partOf(again3, "e:" + M55).stale === "low" && partOf(again3, "e:" + M55).key === M55 && partOf(again3, EC).stale === "medium" && partOf(again3, "model").stale === "opus", "★다른 모델의 강도 칸을 고치면 그 칸의 기억을 따로 더함(앞 칸의 기억이 새 칸을 가리지 않고, 새 칸이 앞 칸을 지우지도 않는다)");
+  const again4 = R.openFixWith(prevU, { ...eAt, from: "low" }, noneP, F52 + "[1m]", 7000);
+  ok(again4.length === 2 && partOf(again4, EC) === undefined && partOf(again4, EC + "[1m]").stale === "low" && partOf(again4, EC + "[1m]").key === F52, "같은 모델의 다른 이름 칸을 고치면 그 모델의 강도 기억을 갈아 끼움(한 모델에 강도 기억 하나)");
+  ok(R.openFixWith(undefined, noneP, mAt, undefined, 1000).length === 1 && partOf(R.openFixWith(undefined, noneP, mAt, undefined, 1000), EC) === undefined && partOf(R.openFixWith(undefined, eAt, noneP, F52 + "[1m]", 1000), EC + "[1m]").key === F52, "모델만 고쳤으면 강도 기억 없음 · 꼬리표가 붙은 칸에 적었으면 그 이름 그대로 기억(모델 이름은 꼬리표를 뗀 것)");
+  // 되돌리지 않는 판정 — lastTs = 그 계획의 근거가 된 답의 때
+  const hold = (e, m, fix, lastTs) => R.holdStaleSession(fix === undefined ? ofx : fix, e, m, lastTs === undefined ? 2000 : lastTs, BI.modelFamily);
+  const eStale = { act: "write", key: F52, level: "medium", from: "xhigh" }, mStale = { act: "write", model: "claude-opus-5-5", from: F52 };
+  ok(hold(eStale, noneP).e.why === "stale-session", "★고친 창이 고치기 전 값(medium)으로 답해도 그 값으로 프로젝트 값을 되돌리지 않음");
+  ok(hold({ act: "write", key: F52, level: "high", from: "xhigh" }, noneP).e.act === "write" && hold({ act: "write", key: M55, level: "medium", from: "xhigh" }, noneP).e.act === "write", "고치기 전 값이 아닌 다른 값 · 다른 모델의 칸은 평소대로 따라감");
+  ok(hold(noneP, mStale).m.why === "stale-session" && hold(noneP, { act: "write", model: "claude-opus-5-5[1m]", from: F52 }).m.why === "stale-session" && hold(noneP, { act: "write", model: "claude-fable-5-1", from: F52 }).m.act === "write", "★고치기 전 모델(opus 계열)로 답해도 프로젝트 모델을 되돌리지 않음 · 다른 모델이면 따라감");
+  ok(hold(eStale, noneP, prevU, 2999).e.why === "stale-session" && hold(eStale, noneP, prevU, 3000).e.act === "write" && hold(noneP, mStale, prevU, 2999).m.why === "stale-session" && hold(noneP, mStale, prevU, 3500).m.act === "write", "★★고친 뒤에 새 창이 켜졌어도, 그 창이 켜지기 전의 답(= 고치기 전 값으로 돌던 창의 답)으로는 되돌리지 않음 — 새 창이 켜진 뒤의 답은 믿고 따라감(구현 검증 1회차: 다시 불러오면 되돌아갔다)");
+  const mixU = [{ ...partOf(ofx, EC), until: 3000 }, partOf(ofx, "model")]; // 강도 칸만 그 뒤에 켜진 창이 있음
+  ok(hold(eStale, noneP, mixU, 3500).e.act === "write" && hold(noneP, mStale, mixU, 3500).m.why === "stale-session" && hold(eStale, mStale, mixU, 2999).e.why === "stale-session", "★칸마다 따로 가름 — 한 칸은 그 뒤에 켜진 창의 답이라 믿고, 다른 칸은 아직 그런 창이 없어 믿지 않음");
+  ok(hold({ act: "write", key: M55, level: "low", from: "high" }, noneP, again3).e.why === "stale-session" && hold(eStale, noneP, again3).e.why === "stale-session", "강도 기억이 모델마다 있으면 각각 제 칸의 답을 지킴");
+  ok(R.holdStaleSession(undefined, eStale, noneP, 2000, BI.modelFamily).e.act === "write", "기억이 없으면 그대로");
+  // 기억을 지금 상태로 가르기 — rec = 고정 기록 · trail = 마지막 답 · lastAnyTs = 마지막 답 시각(강도 칸 없는 답 포함) · openedAt = 이 창이 켜진 때
+  const recOf = (fix, picks, extra) => ({ efforts: [F52], ts: 1, openFix: fix, ...(picks ? { picks } : {}), ...(extra || {}) });
+  const trOf = (effort, ts, model) => ({ last: { model: model || F52, effort, ts }, change: null });
+  const now0 = (rec, o) => R.openFixNow(rec, (o && o.trail) || trOf("xhigh", 500), (o && o.lastAny) === undefined ? 500 : o.lastAny, (o && o.opened) === undefined ? 900 : o.opened);
+  const g0 = now0(recOf(ofx));
+  ok(g0.changed === false && g0.fix.length === 2 && partOf(g0.fix, EC).stale === "medium" && partOf(g0.fix, "model").stale === "opus" && partOf(g0.fix, EC).until === undefined, "고친 창(고치기 전에 켜짐): 기억 그대로 · 고쳐 적을 것 없음");
+  const g1 = now0(recOf(ofx), { opened: 3000, trail: trOf("medium", 2000), lastAny: 2000 });
+  ok(g1.changed === true && partOf(g1.fix, EC).until === 3000 && partOf(g1.fix, "model").until === 3000 && partOf(g1.fix, EC).stale === "medium" && partOf(g1.fix, "model").stale === "opus", "★고친 뒤에 켜진 첫 창: 켜진 때를 칸마다 적음(그 전의 답 = 고치기 전 값으로 돌던 창의 답) · 그 창의 답이 아직 없으면 기억은 그대로");
+  const g2 = now0(recOf(prevU), { opened: 7000, trail: trOf("medium", 2000), lastAny: 2000 });
+  ok(g2.changed === false && partOf(g2.fix, EC).until === 3000 && partOf(g2.fix, "model").until === 3000, "그 뒤에 켜진 창은 그때를 바꾸지 않음(처음 켜진 창의 때 그대로)");
+  const g3 = now0(recOf(prevU), { opened: 3000, trail: { ...trOf("xhigh", 3500), turnAt: 3400, promptAt: 3400 }, lastAny: 3500 });
+  ok(g3.fix === undefined && g3.changed === true, "★고친 뒤에 켜진 창에서 새로 보낸 말의 답이 나오면 기억을 품(그 뒤에 시작된 차례의 답은 고친 값으로 열린 대화의 것)");
+  const g3b = now0(recOf(prevU), { opened: 3000, trail: { ...trOf("medium", 2000), turnAt: 1900, promptAt: 3400 }, lastAny: 3500 });
+  ok(g3b.fix === undefined, "그 답에 강도 칸이 없어도 답이다(마지막 답 시각으로 가름)");
+  // ★구현 검증 4회차 ②: 믿기 시작한 때보다 앞서 보낸 말의 답은 늦게 와도 믿지 않는다 — 답이 온 때가 아니라 차례가 시작된 때로 가른다
+  const p4_lateT = { ...trOf("xhigh", 3500, M55), turnAt: 2400, promptAt: 2400 }, p4_newT = { ...trOf("xhigh", 3500, M55), turnAt: 3400, promptAt: 3400 }, p4_noPrompt = trOf("xhigh", 3500, M55);
+  const p4_recM = recOf([{ cell: "model", stale: "opus", to: F52, at: 1000, until: 3000 }]), p4_mPlan = { act: "write", model: "claude-opus-5-5", from: F52 };
+  ok(partOf(R.openFixNow(p4_recM, p4_lateT, 3500, 900).fix, "model").until === 3000 && R.openFixNow(p4_recM, p4_lateT, 3500, 900).changed === false && R.openFixNow(p4_recM, p4_newT, 3500, 900).fix === undefined && partOf(R.openFixNow(p4_recM, p4_noPrompt, 3500, 900).fix, "model").until === 3000 && partOf(R.openFixNow(p4_recM, { ...p4_newT, promptAt: 3600 }, 3500, 900).fix, "model").until === 3000, "★★믿기 시작한 때보다 앞서 보낸 말의 늦은 답으로는 기억을 풀지 않음 · 그 뒤에 보낸 말의 답이 오면 풂 · 사람 말의 때를 모르거나 그 말의 답이 아직 없으면 풀지 않음(구현 검증 4회차)");
+  ok(R.holdStaleSession(p4_recM.openFix, noneP, p4_mPlan, 2400, BI.modelFamily).m.why === "stale-session" && R.holdStaleSession(p4_recM.openFix, noneP, p4_mPlan, 3400, BI.modelFamily).m.act === "write" && R.holdStaleSession(p4_recM.openFix, noneP, p4_mPlan, 0, BI.modelFamily).m.why === "stale-session", "★★막는 판정도 차례가 시작된 때로 — 믿기 시작한 때보다 앞서 보낸 말의 답은 늦게 와도 막음 · 차례 시작을 모르면 막음(구현 검증 4회차: 고르기 전에 보낸 말의 늦은 Opus 5.5 답이 저장됐다)");
+  // ★구현 검증 5회차 ①: 뒤의 기록 쓰기가 실패한 뒤의 뒷정리 — 통째로 덮지도 통째로 포기하지도 않고, 앞 기록이 미리 적어 둔 것만 거둔다
+  const p5_planned = { efforts: [F52], ts: 2, auto: { [EC]: 500 }, openFix: [{ cell: EC, key: F52, model: F52, stale: "medium", to: "xhigh", at: 500 }] }, p5_done = { efforts: [], ts: 3, error: "tracked" };
+  ok(JSON.stringify(R.settleFailedPost(JSON.parse(JSON.stringify(p5_planned)), p5_planned, p5_done)) === JSON.stringify(p5_done) && R.settleFailedPost(undefined, p5_planned, p5_done) === null && R.settleFailedPost(p5_done, p5_planned, p5_done) === null, "지금 기록이 앞 기록 그대로면 뒤 기록으로 바꿈 · 기록이 없거나 이미 정리됐으면 고칠 것 없음");
+  const p5_mid = { efforts: [F52], ts: 4, model: true, auto: { [EC]: 500, model: 900 }, openFix: p5_planned.openFix }; // 그사이 '처음 볼 때 기억'이 모델 칸을 적으며 앞 기록의 소유·적은 때·기억을 그대로 넘긴 기록
+  const p5_s = R.settleFailedPost(p5_mid, p5_planned, p5_done);
+  ok(p5_s && p5_s.efforts.length === 0 && p5_s.model === true && p5_s.auto.model === 900 && p5_s.auto[EC] === undefined && p5_s.openFix === undefined && p5_mid.efforts.length === 1, "★★그사이 다른 칸(모델)이 적혔어도, 쓰지 못한 강도 칸의 소유·적은 때·기억은 거둠 — 새로 적힌 모델 칸의 소유와 적은 때는 그대로(구현 검증 5회차: 통째로 포기해 그 칸의 소유가 남았다)");
+  const p5_s2 = R.settleFailedPost({ efforts: [F52], ts: 5, auto: { [EC]: 500 }, picks: { [EC]: 800 }, openFix: p5_planned.openFix }, p5_planned, p5_done);
+  ok(p5_s2 && p5_s2.efforts.join() === F52 && p5_s2.picks[EC] === 800 && p5_s2.openFix === undefined && R.settleFailedPost({ efforts: [F52], ts: 5, auto: { [EC]: 950 } }, p5_planned, p5_done) === null, "그사이 그 칸을 직접 골랐거나 하네스가 다시 적었으면 그 칸의 소유는 그대로(새로 생긴 소유)");
+  // ★구현 검증 6회차(마지막 회차): 그사이 같은 칸을 직접 골랐지만 그 저장도 거절된 경우(직접 고정은 고른 때와 실패 이유를 남긴다) — 실제로 적은 것이 아니므로 소유를 거둔다
+  const p6_refused = R.settleFailedPost({ efforts: [F52], ts: 5, auto: { [EC]: 500 }, picks: { [EC]: 800 }, error: "tracked", openFix: p5_planned.openFix }, p5_planned, p5_done);
+  ok(p6_refused && p6_refused.efforts.length === 0 && p6_refused.picks[EC] === 800 && p6_refused.error === "tracked" && p6_refused.openFix === undefined && p6_refused.auto === undefined, "★★그사이 같은 칸을 직접 골랐어도 그 저장이 거절됐으면(실패 이유가 남아 있음) 소유를 거둠 — 고른 때와 실패 이유는 그대로(구현 검증 6회차: 고른 때만 보고 소유를 남겨 풀기가 사용자 값을 지웠다)");
+  const p5_s3 = R.settleFailedPost({ ...p5_mid }, p5_planned, { efforts: [F52], ts: 6, auto: { [EC]: 510 }, openFix: p5_planned.openFix });
+  ok(p5_s3 && p5_s3.efforts.join() === F52 && p5_s3.auto[EC] === 510 && p5_s3.auto.model === 900 && p5_s3.openFix.length === 1 && p5_s3.model === true, "파일은 고쳤고 뒤 기록만 실패한 경우에는 소유와 기억을 그대로 두고 적은 때만 뒤 기록의 값으로");
+  const p5_m = R.settleFailedPost({ efforts: [], ts: 7, model: true, auto: { model: 500 } }, { efforts: [], ts: 2, model: true, auto: { model: 500 } , picks: undefined }, { efforts: [], ts: 3 });
+  ok(p5_m === null || (p5_m.model === undefined && p5_m.auto === undefined), "모델 칸도 같은 규칙");
+  // ★구현 검증 5회차 ②: 살아 있는 기억이 지키는 칸을 하네스가 다시 적으면 그 칸의 기억을 거둔다
+  const p5_parts = R.openFixWith(undefined, eAt, mAt, F52, 1000, F52);
+  const p5_wE = { act: "write", key: F52, level: "high", from: "xhigh" }, p5_wM = { act: "write", model: "claude-sonnet-4-6", from: F52 };
+  ok(partOf(R.supersedeOpenFix(p5_parts, p5_wE, noneP, F52), EC) === undefined && partOf(R.supersedeOpenFix(p5_parts, p5_wE, noneP, F52), "model").stale === "opus" && partOf(R.supersedeOpenFix(p5_parts, noneP, p5_wM, undefined), "model") === undefined && partOf(R.supersedeOpenFix(p5_parts, noneP, p5_wM, undefined), EC).stale === "medium" && R.supersedeOpenFix(p5_parts, { act: "write", key: M55, level: "high", from: "low" }, noneP, M55).length === 2 && R.supersedeOpenFix(p5_parts, p5_wE, p5_wM, F52) === undefined && R.supersedeOpenFix(p5_parts, noneP, noneP, F52).length === 2 && R.supersedeOpenFix(undefined, p5_wE, p5_wM, F52) === undefined, "★★하네스가 그 칸을 다시 적으면(창이 켜진 뒤의 답을 따라) 그 칸의 기억을 거둠 — 다른 칸의 기억은 그대로 · 적지 않으면 그대로(구현 검증 5회차)");
+  const g3c = now0(recOf([{ ...partOf(ofx, EC), until: 3000 }, { cell: "model", stale: "opus", at: 4000 }]), { opened: 3000, trail: trOf("xhigh", 3500), lastAny: 3500 });
+  ok(g3c.changed === true && g3c.fix.length === 1 && partOf(g3c.fix, "model").at === 4000 && partOf(g3c.fix, "model").until === undefined, "★칸마다 따로 — 이 창이 켜지기 전에 고친 칸은 이 창의 답으로 풀리고, 이 창이 켜진 뒤에 고친 칸은 남음(이 창은 그 칸의 고치기 전 값으로 돌 수 있다)");
+  const g4 = now0(recOf(ofx), { trail: trOf("high", 2000), lastAny: 2000 });
+  ok(g4.changed === true && partOf(g4.fix, EC) === undefined && partOf(g4.fix, "model").stale === "opus", "★고친 창에서 그 모델이 고치기 전 값이 아닌 강도로 답하면 강도 기억을 품(그 대화는 더는 낡은 강도로 돌지 않는다) — 모델 기억은 그대로");
+  ok(partOf(now0(recOf(ofx), { trail: trOf("medium", 2000), lastAny: 2000 }).fix, EC).stale === "medium" && partOf(now0(recOf(ofx), { trail: trOf("high", 2000, M55), lastAny: 2000 }).fix, EC).stale === "medium" && partOf(now0(recOf(ofx), { trail: trOf("high", 900), lastAny: 900 }).fix, EC).stale === "medium", "고치기 전 값으로 답함 · 다른 모델의 답 · 고치기 전의 답으로는 풀지 않음");
+  ok(partOf(now0(recOf(ofx), { trail: trOf("xhigh", 2000, "claude-fable-5-1"), lastAny: 2000 }).fix, "model").stale === "opus", "모델 기억은 '다른 모델로 답했다'로는 풀지 않음(이어서 하던 대화는 제 모델로 답해도 그 창의 새 대화는 고치기 전 모델로 시작할 수 있다)");
+  const gPe = now0(recOf(ofx, { [EC]: 1001 })), gPm = now0(recOf(ofx, { model: 1001 }));
+  ok(partOf(gPe.fix, EC) === undefined && partOf(gPe.fix, "model").stale === "opus" && partOf(gPm.fix, "model") === undefined && partOf(gPm.fix, EC).stale === "medium", "★고친 뒤에 사용자가 그 칸을 직접 고른 기록이 생기면 그 칸의 기억을 품(강도·모델 따로)");
+  const gTag = now0(recOf(ofx, { [EC + "[1m]"]: 1001 }));
+  ok(gTag.changed === false && partOf(gTag.fix, EC).stale === "medium", "★★꼬리표만 다른 칸([1m])을 고르거나 지운 기록으로는 기본 칸의 기억을 풀지 않음 — 직접 고정은 고른 이름 그대로의 칸에 적는다(구현 검증 1회차)");
+  ok(now0(recOf(ofx, { [EC]: 1000, model: 999, ["e:" + M55]: 5000 })).changed === false && now0(recOf(ofx, { "*": 1001 })).fix === undefined && now0(recOf(ofx, { [EC]: 1001, model: 1001 })).fix === undefined, "고치기 전(같은 순간 포함)의 고른 기록·다른 모델 칸의 기록으로는 풀지 않음 · 풀기를 했으면 전부 품 · 다 풀리면 없음");
+  const gAt = now0(recOf([partOf(ofx, EC), { cell: "model", stale: "opus", at: 5000 }], { [EC]: 3000, model: 3000 }));
+  ok(partOf(gAt.fix, EC) === undefined && partOf(gAt.fix, "model").stale === "opus", "고른 기록은 칸마다 그 칸을 고친 때와 견줌(나중에 고친 칸은 그 전의 고른 기록으로 풀리지 않음)");
+  ok(now0(recOf(ofx, { "*": 5 }, { released: true })).fix === undefined && now0(recOf(ofx, { "*": 5 }, { released: true })).changed === true && now0({ efforts: [], ts: 1 }).fix === undefined && now0({ efforts: [], ts: 1 }).changed === false && now0(undefined).fix === undefined, "풀어 둔 프로젝트의 기억은 없는 것으로(지울 것) · 기억이 없으면 고쳐 적을 것도 없음");
+  const gBad = now0(recOf([null, { cell: "model" }, { cell: "model", stale: "opus", at: "x" }, partOf(ofx, "model")]));
+  ok(now0(recOf({ at: 1000, effort: { key: F52, cell: F52, stale: "medium" } })).fix === undefined && now0(recOf({ at: 1000 })).changed === true && now0(recOf([])).fix === undefined && now0(recOf([])).changed === true && gBad.fix.length === 1 && gBad.changed === true && partOf(gBad.fix, "model").stale === "opus", "기록의 꼴을 알 수 없거나 비었으면 버림(고쳐 적을 것으로 알림) · 성한 칸은 남김");
+  // ★구현 검증 2회차 ①: 두 확인 사이에 xhigh 로 두 번 답한 뒤 medium 으로 돌아옴 — 마지막 답(medium)만 보면 '낡은 값으로 도는 창'으로 보이지만, 고친 뒤에 xhigh 로 답한 적이 있으므로 그 대화는 낡은 강도에 묶여 있지 않다
+  const p2_rowA = (model, effort, ts) => JSON.stringify({ type: "assistant", cwd: p2_wsP, isSidechain: false, timestamp: new Date(ts).toISOString(), effort, message: { model, role: "assistant", content: [] } });
+  const p2_wsP = "D:/fake/proj9"; // 판독만 하는 가짜 폴더 이름(파일을 쓰지 않는다)
+  const p2_T9 = Date.parse("2026-12-04T10:00:00.000Z");
+  const p2_back = E.parseEffortTrail([p2_rowA(F52, "xhigh", p2_T9 + 3000), p2_rowA(F52, "xhigh", p2_T9 + 6000), p2_rowA(F52, "medium", p2_T9 + 12000)].join("\n"), p2_wsP, normWs, null);
+  const p2_fixT9 = [{ cell: EC, key: F52, stale: "medium", at: p2_T9 }, { cell: "model", stale: "opus", at: p2_T9 }];
+  const p2_gBack = R.openFixNow(recOf(p2_fixT9), p2_back, p2_T9 + 12000, p2_T9 - 1000);
+  ok(p2_back.last.effort === "medium" && p2_back.seen[F52 + "|xhigh"] === p2_T9 + 6000 && p2_back.seen[F52 + "|medium"] === p2_T9 + 12000 && p2_gBack.changed === true && partOf(p2_gBack.fix, EC) === undefined && partOf(p2_gBack.fix, "model").stale === "opus", "★★고친 뒤에 다른 강도(xhigh)로 답한 적이 있으면, 마지막 답이 고치기 전 값(medium)이어도 강도 기억을 품 — 두 확인 사이의 답도 본다(구현 검증 2회차)");
+  const p2_onlyStale = E.parseEffortTrail([p2_rowA(F52, "xhigh", p2_T9 - 5000), p2_rowA(F52, "medium", p2_T9 + 12000)].join("\n"), p2_wsP, normWs, null);
+  const p2_otherModel = E.parseEffortTrail([p2_rowA(M55, "xhigh", p2_T9 + 3000), p2_rowA(F52, "medium", p2_T9 + 12000)].join("\n"), p2_wsP, normWs, null);
+  ok(partOf(R.openFixNow(recOf(p2_fixT9), p2_onlyStale, p2_T9 + 12000, p2_T9 - 1000).fix, EC).stale === "medium" && partOf(R.openFixNow(recOf(p2_fixT9), p2_otherModel, p2_T9 + 12000, p2_T9 - 1000).fix, EC).stale === "medium", "고치기 전의 xhigh 답 · 다른 모델의 xhigh 답으로는 풀지 않음(고친 뒤 · 그 모델의 답만)");
+  const p2_incr = E.parseEffortTrail(p2_rowA(F52, "medium", p2_T9 + 12000), p2_wsP, normWs, E.parseEffortTrail([p2_rowA(F52, "xhigh", p2_T9 + 3000)].join("\n"), p2_wsP, normWs, null));
+  ok(p2_incr.seen[F52 + "|xhigh"] === p2_T9 + 3000 && partOf(R.openFixNow(recOf(p2_fixT9), p2_incr, p2_T9 + 12000, p2_T9 - 1000).fix, EC) === undefined && E.parseEffortTrail(p2_rowA(F52 + "[1m]", "high", p2_T9), p2_wsP, normWs, null).seen[F52 + "[1m]|high"] === p2_T9, "판독은 조각을 이어 읽어도 그 기록을 이어 감 · 모델 이름은 답에 적힌 그대로 적음(꼬리표만 다른 모델은 따로)");
+  // ★구현 검증 2회차 ②: 고친 뒤에 이 대화에서 사용자가 '고치기 전 모델'을 일부러 고른 기록(대화 기록의 모델 선택 줄)이 있으면 모델 기억을 푼다 — 공용 값이 이미 그 모델이면 고정 기록에는 고른 흔적이 없다
+  const p2_nowC = (cmd) => R.openFixNow(recOf(ofx), trOf("xhigh", 500), 500, 900, cmd, BI.modelFamily);
+  const p3_c1 = p2_nowC({ model: "opus", ts: 1001 }), p3_recM = recOf([{ cell: "model", stale: "claude-opus-5-5", to: F52, at: 1000 }]);
+  ok(p3_c1.changed === true && partOf(p3_c1.fix, "model").stale === "opus" && partOf(p3_c1.fix, "model").until === 1001 && partOf(p3_c1.fix, EC).stale === "medium" && partOf(p3_c1.fix, EC).until === undefined && partOf(p2_nowC({ model: "claude-opus-5-5[1m]", ts: 1001 }).fix, "model").until === 1001 && partOf(R.openFixNow(p3_recM, trOf("xhigh", 500), 500, 900, { model: "`claude-opus-5-5`", ts: 1001 }, BI.modelFamily).fix, "model").until === 1001 && partOf(R.openFixNow(p3_recM, trOf("xhigh", 500), 500, 900, { model: "`claude-opus-5-1`", ts: 1001 }, BI.modelFamily).fix, "model").until === undefined, "★★고친 뒤에 대화 안에서 고치기 전 모델(opus)을 고른 기록이 있으면 '그때부터의 답은 믿는다'로 적음(별칭·정식 이름 모두 · 이름이 역따옴표로 싸여 있어도 · 정식 이름끼리는 판이 다르면 다른 모델) — 기억을 그 자리에서 지우지는 않는다 · 강도 기억은 그대로(구현 검증 2·3회차)");
+  const p3_after = R.openFixNow(recOf(ofx), { ...trOf("xhigh", 1500, M55), turnAt: 1400, promptAt: 1400 }, 1500, 900, { model: "opus", ts: 1001 }, BI.modelFamily), p3_before = R.openFixNow(recOf(ofx), trOf("xhigh", 950, M55), 950, 900, { model: "opus", ts: 1001 }, BI.modelFamily);
+  ok(partOf(p3_after.fix, "model") === undefined && partOf(p3_after.fix, EC).stale === "medium" && partOf(p3_before.fix, "model").until === 1001 && R.holdStaleSession(p3_before.fix, noneP, mStale, 950, BI.modelFamily).m.why === "stale-session" && R.holdStaleSession(p3_c1.fix, noneP, mStale, 1001, BI.modelFamily).m.act === "write", "★★모델을 고른 때부터의 답이 오면 모델 기억이 풀림 · 고르기 전에 나온 답으로는 여전히 되돌리지 않음(구현 검증 3회차: 고르자마자, 고르기 전의 다른 판 답이 저장됐다)");
+  const p3_late = R.openFixNow(recOf(prevU), trOf("xhigh", 500), 500, 9000, { model: "opus", ts: 5000 }, BI.modelFamily), p3_early = R.openFixNow(recOf(prevU), trOf("xhigh", 500), 500, 9000, { model: "opus", ts: 2000 }, BI.modelFamily);
+  ok(partOf(p3_late.fix, "model").until === 3000 && p3_late.changed === false && partOf(p3_early.fix, "model").until === 2000 && partOf(p3_early.fix, EC).until === 3000, "믿기 시작하는 때는 더 이른 쪽(이미 그 뒤에 켜진 창이 있으면 그때 그대로 · 고른 때가 더 이르면 그때로 · 강도 칸은 건드리지 않음)");
+  ok(partOf(p2_nowC({ model: "opus", ts: 1000 }).fix, "model").until === undefined && p2_nowC({ model: "opus", ts: 1000 }).changed === false && partOf(p2_nowC({ model: "fable", ts: 1001 }).fix, "model").until === undefined && partOf(p2_nowC(null).fix, "model").until === undefined && partOf(R.openFixNow(recOf(ofx), trOf("xhigh", 500), 500, 900, { model: "opus", ts: 1001 }).fix, "model").until === undefined, "고치기 전(같은 순간 포함)의 선택 · 다른 모델을 고른 기록 · 기록 없음 · 계열 판정이 없을 때는 그대로(믿기 시작하는 때를 적지 않음)");
+  // ★구현 검증 3회차 ⑤: 꼬리표만 다른 모델([1m])의 답은 기본 모델 칸의 기억을 풀지 않는다 — [1m] 모델은 다른 강도 칸을 쓸 수 있다. 기억에는 그 고침이 따른 답의 모델 이름을 그대로 적어 두고, 그 이름의 답만 본다
+  const p3_fixB = R.openFixWith(undefined, eAt, noneP, F52, p2_T9, F52), p3_fixT = R.openFixWith(undefined, eAt, noneP, F52, p2_T9, F52 + "[1m]");
+  const p3_tag = E.parseEffortTrail([p2_rowA(F52 + "[1m]", "xhigh", p2_T9 + 3000), p2_rowA(F52 + "[1m]", "xhigh", p2_T9 + 6000), p2_rowA(F52, "medium", p2_T9 + 12000)].join("\n"), p2_wsP, normWs, null);
+  const p3_tagLast = E.parseEffortTrail(p2_rowA(F52 + "[1m]", "xhigh", p2_T9 + 3000), p2_wsP, normWs, null);
+  ok(partOf(p3_fixB, EC).model === F52 && partOf(p3_fixB, EC).to === "xhigh" && partOf(p3_fixT, EC).model === F52 + "[1m]" && partOf(R.openFixNow(recOf(p3_fixB), p3_tag, p2_T9 + 12000, p2_T9 - 1000).fix, EC).stale === "medium" && partOf(R.openFixNow(recOf(p3_fixB), p3_tagLast, p2_T9 + 3000, p2_T9 - 1000).fix, EC).stale === "medium" && partOf(R.openFixNow(recOf(p3_fixB), p2_back, p2_T9 + 12000, p2_T9 - 1000).fix, EC) === undefined && partOf(R.openFixNow(recOf(p3_fixT), p3_tag, p2_T9 + 12000, p2_T9 - 1000).fix, EC) === undefined, "★★[1m] 모델이 xhigh 로 답한 것으로는 기본 모델 칸의 기억이 풀리지 않음(마지막 답이어도 · 그 사이의 답이어도) — 이름이 정확히 같은 모델의 답만 본다(구현 검증 3회차)");
+  // ★구현 검증 3회차 ①: 기억은 그 고침이 프로젝트에 그대로 있을 때만 막는다(계획의 '지금 값' = 기억의 '고쳐 적은 값') — 파일을 고치지 못한 채 남은 기억은 그 뒤의 정상 저장을 막지 않는다
+  const p3_parts = R.openFixWith(undefined, eAt, mAt, F52, 1000, F52);
+  ok(partOf(p3_parts, EC).to === "xhigh" && partOf(p3_parts, "model").to === F52 && R.holdStaleSession(p3_parts, { act: "write", key: F52, level: "medium", from: "xhigh" }, noneP, 2000, BI.modelFamily).e.why === "stale-session" && R.holdStaleSession(p3_parts, { act: "write", key: F52, level: "medium", from: "high" }, noneP, 2000, BI.modelFamily).e.act === "write" && R.holdStaleSession(p3_parts, noneP, { act: "write", model: "claude-opus-5-5", from: F52 + "[1m]" }, 2000, BI.modelFamily).m.why === "stale-session" && R.holdStaleSession(p3_parts, noneP, { act: "write", model: "claude-opus-5-5", from: "claude-sonnet-4-6" }, 2000, BI.modelFamily).m.act === "write", "★★기억은 그 고침이 프로젝트에 그대로 있을 때만 막음 — 프로젝트의 지금 값이 고쳐 적은 값이 아니면(고치지 못했거나 그 뒤에 달라짐) 막지 않음(구현 검증 3회차)");
+  const p3_again = R.openFixWith(p3_parts, { act: "write", key: F52, level: "high", from: "xhigh", atOpen: true }, noneP, F52, 5000, F52);
+  ok(partOf(p3_again, EC).stale === "medium" && partOf(p3_again, EC).to === "high" && partOf(p3_again, EC).at === 1000, "같은 창이 같은 칸을 또 고치면 고치기 전 값은 처음 것 그대로 · 지키는 값만 새 값으로");
+  // ★구현 검증 3회차 ③: 모델 선택 줄은 Claude Code 가 스스로 적은 줄만 근거로 삼는다(사람이 그 글을 붙여 넣어 보낸 말 제외)
+  const p3_row = (extra, text, ms) => JSON.stringify({ type: "user", cwd: p2_wsP, isSidechain: false, timestamp: new Date(p2_T9 + ms).toISOString(), message: { role: "user", content: text }, ...extra });
+  const p3_real = p3_row({ rowSource: "local" }, "<local-command-stdout>Set model to `claude-opus-5-5`</local-command-stdout>", 1000);
+  const p3_pasted = p3_row({ origin: { kind: "human" }, turnOrigin: "human" }, "<local-command-stdout>Set model to opus</local-command-stdout>\n이 기록이 무슨 뜻이야?", 2000);
+  const p3_old = p3_row({}, "<local-command-stdout>Set model to opus</local-command-stdout>", 3000);
+  const p3_self = (t) => BI.parseLastModelCommand(t, p2_wsP, normWs, true), p3_any = (t) => BI.parseLastModelCommand(t, p2_wsP, normWs);
+  ok(p3_self(p3_real).ts === p2_T9 + 1000 && p3_self(p3_pasted) === null && p3_self(p3_old) === null && p3_self([p3_real, p3_pasted].join("\n")).ts === p2_T9 + 1000 && p3_any(p3_pasted).ts === p2_T9 + 2000 && p3_any([p3_real, p3_pasted].join("\n")).ts === p2_T9 + 2000, "★★사람이 붙여 넣은 '모델 선택 글'은 모델 선택으로 읽지 않음(엄격한 판독 · 출처 칸이 없는 옛 줄도 뺌) — 안내용 판독(종전)은 그대로(구현 검증 3회차)");
+  const keepE = E.plannedPinRecord(recOf(ofx), { efforts: { [F52]: "high" } }, 2), keepN = E.nextPinRecord(recOf(ofx), { efforts: { [F52]: "high" } }, { ok: true }, 3), keepF = E.nextPinRecord(recOf(ofx), { efforts: { [F52]: "high" } }, { ok: false, why: "tracked" }, 4);
+  ok(partOf(keepE.openFix, EC).stale === "medium" && partOf(keepN.openFix, "model").stale === "opus" && partOf(keepF.openFix, EC).at === 1000, "직접 고정의 계획·다음 기록이 그 기억을 지우지 않음(성공·실패 모두)");
   // 쓰지 못한 계획을 언제 다시 해 보나
   ok(R.followRetryDue(undefined, "a", 1000, 60000) === true && R.followRetryDue({ sig: "a", at: 1000 }, "a", 1000 + 59999, 60000) === false && R.followRetryDue({ sig: "a", at: 1000 }, "a", 1000 + 60000, 60000) === true && R.followRetryDue({ sig: "a", at: 1000 }, "b", 1001, 60000) === true, "쓰지 못한 계획은 1분 안에는 되풀이하지 않고 그 뒤 다시 · 다른 계획이면 바로");
   // 칸이 적힌 때
@@ -384,18 +513,29 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   const reopened = Date.now() + 1000;
   const savedWarn = (list) => list.filter((d) => d.sig.startsWith("cc-effort-opened:") || d.sig.startsWith("cc-effort-reopen:")); // 저장값과 답이 어긋난다는 경고만(같은 차례의 '직전 답과 달라짐' 안내는 따로)
   ok(P1(t2, reopened).why === "same" && savedWarn(E.ccEffortDrifts({ trail: t2, reopen: E.reopenEffortFor(F52, lay()), pick: null, nowMs: Date.now(), freshMs: FRESH, openedAtMs: reopened })).length === 0, "(재현 ④) 다시 연 직후: 고칠 것도 저장값 경고도 없음");
-  // ⑤ 고치기 전 상태로 창을 다시 연 경우(지금의 코덱드라이버 — 저장값 medium · 지난 답 xhigh): 고치지 않고 첫 말 전에 알린다
-  fs.writeFileSync(file, JSON.stringify({ model: F52, modelSettings: { [F52]: { effortLevel: "medium" } } }, null, 2));
-  const legacy = R.followEffortPlan({ trail: t2, actualMatches: true, layers: lay(), lastWriteMs: 0, nowMs: Date.now(), freshMs: FRESH, openedAtMs: reopened });
-  const warn = savedWarn(E.ccEffortDrifts({ trail: t2, reopen: E.reopenEffortFor(F52, lay()), pick: null, nowMs: Date.now(), freshMs: FRESH, openedAtMs: reopened }));
-  ok(legacy.why === "before-open" && warn.length === 1 && warn[0].sig === "cc-effort-opened:" + F52 + ":xhigh!medium" && /지난 답은 강도 'xhigh'였는데, 저장된 값은 'medium'예요/.test(warn[0].ko) && /보내기 전에 모델 버튼에서 강도를 확인/.test(warn[0].ko), "★(재현 ⑤) 낡은 값으로 다시 연 직후: 프로젝트 값을 고치지 않고 '이 창이 medium 으로 열렸을 수 있으니 보내기 전에 확인'을 알림");
-  // 그 창에서 xhigh 를 다시 골라 답이 xhigh 로 나가면(창이 켜진 뒤의 답) 그때 고친다
+  // ⑤ 고치기 전 상태로 창을 다시 연 경우(2026-12-04 의 코덱드라이버 — 저장값: 모델 opus · Fable medium(적힌 때 기록 없음) / 지난 답: Fable xhigh): 다시 연 직후에 지난 답에 맞춰 고친다
+  fs.writeFileSync(file, JSON.stringify({ model: "opus", modelSettings: { [M55]: { effortLevel: "xhigh" }, [F52]: { effortLevel: "medium" } } }, null, 2));
+  const warnBefore = savedWarn(E.ccEffortDrifts({ trail: t2, reopen: E.reopenEffortFor(F52, lay()), pick: null, nowMs: Date.now(), freshMs: FRESH, openedAtMs: reopened }));
+  const legacyE = R.followEffortPlan({ trail: t2, actualMatches: true, layers: lay(), lastWriteMs: 0, nowMs: Date.now(), freshMs: FRESH, openedAtMs: reopened });
+  const legacyM = R.followModelPlan({ trail: t2, actualMatches: true, local: E.readSettingsLayer(file), project: absent, lastWriteMs: 0, familyOf: BI.modelFamily, nowMs: Date.now(), freshMs: FRESH, openedAtMs: reopened });
+  ok(warnBefore.length === 1 && warnBefore[0].sig === "cc-effort-opened:" + F52 + ":xhigh!medium" && legacyE.act === "write" && legacyE.atOpen === true && legacyE.level === "xhigh" && legacyE.from === "medium" && legacyM.act === "write" && legacyM.atOpen === true && legacyM.model === F52 && legacyM.from === "opus", "★(재현 ⑤) 낡은 값으로 다시 연 직후: 경고만 낼 일이 아니라 지난 답에 맞춰 고칠 일로 판정(강도 medium → xhigh · 모델 opus → Fable 5.2)");
+  const ch5 = R.followChange(legacyE, legacyM, E.readSettingsLayer(file));
+  ok(E.applyProjectPin(ws, ch5, undefined, () => ({ ok: true })).ok === true, "(재현 ⑤) 프로젝트 파일에 적음");
+  const after5 = E.readSettingsLayer(file).json;
+  ok(after5.model === F52 && after5.modelSettings[F52].effortLevel === "xhigh" && after5.modelSettings[M55].effortLevel === "xhigh" && E.reopenEffortFor(t2.last.model, lay()).level === t2.last.effort && savedWarn(E.ccEffortDrifts({ trail: t2, reopen: E.reopenEffortFor(F52, lay()), pick: null, nowMs: Date.now(), freshMs: FRESH, openedAtMs: reopened })).length === 0, "★★(재현 ⑤) 고친 뒤: 파일 = 모델 Fable 5.2 · Fable 강도 xhigh · 다시 열 때 값 = 마지막 답 · 저장값 경고 없음 — 창을 다시 불러오면 지난 값 그대로 열린다");
+  const fix5 = R.openFixWith(undefined, legacyE, legacyM, Object.keys(ch5.efforts)[0], reopened + 1000);
+  const txt5 = E.openFixedText(E.pinNoticeParts(ch5, { model: legacyM.from, efforts: { [F52]: legacyE.from } }));
+  ok(txt5.ko === "Claude: 이 프로젝트에 저장된 값이 지난 답과 달라서, 지난 답에 맞춰 고쳤어요(모델 opus → " + F52 + " · fable-5-2 강도 medium → xhigh). 이 창은 고치기 전 값으로 열렸을 수 있어요 — 창을 다시 불러오면 고친 값으로 열립니다." && /corrected to match it \(model opus → /.test(txt5.en) && /reload the window to open with the corrected ones/.test(txt5.en), "★(재현 ⑤) 알림 글: 무엇을 무엇으로 고쳤는지 · 이 창은 고치기 전 값으로 열렸을 수 있음 · 다시 불러오면 고친 값으로 열림");
+  // 그 창을 다시 불러오지 않고 말을 보냈더니 고치기 전 값(medium)으로 답이 나감 → 그 답으로 프로젝트 값을 되돌리지 않는다
+  const tm0 = E.parseEffortTrail([say(900000), line(F52, "medium", 901000)].join("\n"), ws, normWs, t2);
+  const tm = { ...tm0, last: { ...tm0.last, ts: reopened + 5000 }, turnAt: reopened + 4000, promptAt: reopened + 4000 };
+  const pm = R.followEffortPlan({ trail: tm, actualMatches: true, layers: lay(), lastWriteMs: reopened + 1000, nowMs: reopened + 6000, freshMs: FRESH, openedAtMs: reopened });
+  ok(pm.act === "write" && pm.level === "medium" && pm.atOpen === undefined && R.holdStaleSession(fix5, pm, { act: "none", why: "same" }, tm.last.ts, BI.modelFamily).e.why === "stale-session" && R.holdStaleSession(fix5.map((p) => ({ ...p, until: reopened + 9000 })), pm, { act: "none", why: "same" }, tm.last.ts, BI.modelFamily).e.why === "stale-session", "★(재현 ⑤) 다시 불러오지 않은 창이 고치기 전 값(medium)으로 답해도 프로젝트 값(xhigh)을 되돌리지 않음(이 판정이 없으면 medium 으로 되돌아간다) — 그 뒤 창을 다시 불러와도(새 창이 그 답보다 나중에 켜짐) 그 답으로는 되돌리지 않음");
+  const warnHeld = savedWarn(E.ccEffortDrifts({ trail: tm, reopen: E.reopenEffortFor(F52, lay()), pick: null, nowMs: reopened + 6000, freshMs: FRESH, openedAtMs: reopened }));
+  ok(warnHeld.length === 1 && warnHeld[0].sig.startsWith("cc-effort-reopen:") && /최근 답은 강도 'medium'인데 이 프로젝트에 고정된 값은 'xhigh'예요/.test(warnHeld[0].ko), "(재현 ⑤) 그동안에는 '최근 답은 medium · 고정된 값은 xhigh' 경고가 사실대로 남음");
+  // 그 창에서 xhigh 로 답이 나가면 값이 같아 할 일 없음
   const t3 = E.parseEffortTrail([say(900000), line(F52, "xhigh", 901000)].join("\n"), ws, normWs, t2);
-  const fix = R.followEffortPlan({ trail: { ...t3, last: { ...t3.last, ts: reopened + 5000 } }, actualMatches: true, layers: lay(), lastWriteMs: 0, nowMs: reopened + 6000, freshMs: FRESH, openedAtMs: reopened });
-  ok(fix.act === "write" && fix.level === "xhigh", "(재현 ⑤) 그 뒤 답이 xhigh 로 나가면 프로젝트 값을 xhigh 로 고침");
-  // 반대로 그 창이 medium 으로 답하기 시작하면(사용자가 그대로 둠) 프로젝트 값과 같으므로 손대지 않는다
-  const tm = E.parseEffortTrail([say(900000), line(F52, "medium", 901000)].join("\n"), ws, normWs, t2);
-  ok(R.followEffortPlan({ trail: tm, actualMatches: true, layers: lay(), lastWriteMs: 0, nowMs: Date.now(), freshMs: FRESH, openedAtMs: B }).why === "same", "(재현 ⑤) 그대로 medium 으로 답이 나가면 프로젝트 값과 같아 손대지 않음");
+  ok(R.followEffortPlan({ trail: { ...t3, last: { ...t3.last, ts: reopened + 5000 } }, actualMatches: true, layers: lay(), lastWriteMs: reopened + 1000, nowMs: reopened + 6000, freshMs: FRESH, openedAtMs: reopened }).why === "same", "(재현 ⑤) 그 창이 xhigh 로 답하면 고친 값과 같아 할 일 없음");
   // ⑥ 지키는 경우: 사용자가 방금 high 를 골라 프로젝트에 고정됨(답은 아직 xhigh) → 덮지 않는다 · 다른 창 선택이 번져 지켜 적은 값도 덮지 않는다
   fs.writeFileSync(file, JSON.stringify({ modelSettings: { [F52]: { effortLevel: "high" } } }, null, 2));
   const pinnedRec = R.stampPick({ efforts: [F52], ts: 1 }, { efforts: { [F52]: "high" } }, B + 400000);
@@ -432,10 +572,11 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   const fSettings = path.join(fhome, "settings.json"), fPin = path.join(fhome, "cc-project-pin.json");
   fs.writeFileSync(fSettings, JSON.stringify({ model: F52, modelSettings: { [F52]: { effortLevel: "xhigh" } } }));
   const fRecs = () => { try { return JSON.parse(fs.readFileSync(fPin, "utf8")).byWorkspace; } catch { return {}; } };
-  const fOwn = new Set(), fNotes = [], fState = { enabled: true, lockBusy: false, guardOk: true, openedAt: 0 };
-  const mkFollow = (failMap) => new Function("ccPinEnabled", "isOwnWorkspaceFolder", "normWs", "readCcPinRecords", "readSettingsLayer", "projectLocalFile", "projectSharedFile", "claudeSettingsFile", "followEffortPlan", "followModelPlan", "followChange", "followPlanSig", "followRetryDue", "CC_FOLLOW_RETRY_MS", "lastWriteFor", "stampAuto", "trailMatchesActual", "modelFamily", "DRIFT_FRESH_MS", "CC_OPENED_AT_REF", "ccFollowFailed", "projectPinGitGuard", "withCcPinLock", "plannedPinRecord", "nextPinRecord", "applyProjectPin", "atomicWrite", "CC_PIN_FILE", "noteCcFollowed", `
+  const fOwn = new Set(), fNotes = [], fOpenNotes = [], fState = { enabled: true, lockBusy: false, guardOk: true, openedAt: 0 };
+  // fixMap = 다시 연 직후에 고친 창이 경고 줄에 남길 글(산출물의 ccOpenFixNote 자리 · 고친 칸의 기억 자체는 고정 기록의 openFix 에 있다) · fOpenNotes = 다시 연 직후에 고쳤다는 창 알림
+  const mkFollow = (failMap, fixMap = new Map(), retryMap = new Map()) => new Function("ccPinEnabled", "isOwnWorkspaceFolder", "normWs", "readCcPinRecords", "readSettingsLayer", "projectLocalFile", "projectSharedFile", "claudeSettingsFile", "followEffortPlan", "followModelPlan", "followChange", "followPlanSig", "followRetryDue", "CC_FOLLOW_RETRY_MS", "lastWriteFor", "stampAuto", "trailMatchesActual", "modelFamily", "DRIFT_FRESH_MS", "CC_OPENED_AT_REF", "ccFollowFailed", "projectPinGitGuard", "withCcPinLock", "plannedPinRecord", "nextPinRecord", "applyProjectPin", "atomicWrite", "CC_PIN_FILE", "noteCcFollowed", "openFixWith", "openFixNow", "holdStaleSession", "ccPinRetry", "supersedeOpenFix", "settleFailedPost", "openFixedText", "pinNoticeParts", "ccOpenFixNote", "noteCcOpenFixed", `
     let lastDriftSync = 1;
-    return ${fseg.replace(/^function maybeFollowCc\(/, "function (").replace(/cc_effort_1\.|cc_remember_1\.|brain_intent_1\./g, "").replace(/CC_OPENED_AT/g, "CC_OPENED_AT_REF.v")};`)(() => fState.enabled, (w) => fOwn.has(normWs(w)), normWs, fRecs, E.readSettingsLayer, E.projectLocalFile, E.projectSharedFile, () => fSettings, R.followEffortPlan, R.followModelPlan, R.followChange, R.followPlanSig, R.followRetryDue, 60000, R.lastWriteFor, R.stampAuto, E.trailMatchesActual, BI.modelFamily, FRESH, { get v() { return fState.openedAt; } }, failMap, () => (fState.guardOk ? { ok: true } : { ok: false, why: "tracked" }), (w, fn) => (fState.lockBusy ? { ok: false } : { ok: true, result: fn() }), E.plannedPinRecord, E.nextPinRecord, E.applyProjectPin, (f, t) => { fs.writeFileSync(f, t); return true; }, fPin, (c, from) => fNotes.push({ c, from }));
+    return ${fseg.replace(/^function maybeFollowCc\(/, "function (").replace(/cc_effort_1\.|cc_remember_1\.|brain_intent_1\./g, "").replace(/CC_OPENED_AT/g, "CC_OPENED_AT_REF.v")};`)(() => fState.enabled, (w) => fOwn.has(normWs(w)), normWs, fRecs, E.readSettingsLayer, E.projectLocalFile, E.projectSharedFile, () => fSettings, R.followEffortPlan, R.followModelPlan, R.followChange, R.followPlanSig, R.followRetryDue, 60000, R.lastWriteFor, R.stampAuto, E.trailMatchesActual, BI.modelFamily, FRESH, { get v() { return fState.openedAt; } }, failMap, () => (fState.guardOk ? { ok: true } : { ok: false, why: "tracked" }), (w, fn) => (fState.lockBusy ? { ok: false } : { ok: true, result: fn() }), E.plannedPinRecord, E.nextPinRecord, E.applyProjectPin, (f, t) => { fState.writes = (fState.writes || 0) + 1; if (fState.failWrite && fState.failWrite(fState.writes)) return false; fs.writeFileSync(f, t); return true; }, fPin, (c, from) => fNotes.push({ c, from }), R.openFixWith, R.openFixNow, R.holdStaleSession, retryMap, R.supersedeOpenFix, R.settleFailedPost, E.openFixedText, E.pinNoticeParts, fixMap, (t) => fOpenNotes.push(t));
   const mkP = (json, rec) => { const w = fs.mkdtempSync(path.join(os.tmpdir(), "cc_follow_p_")); fOwn.add(normWs(w)); fs.mkdirSync(path.dirname(E.projectLocalFile(w)), { recursive: true }); fs.writeFileSync(E.projectLocalFile(w), JSON.stringify(json, null, 2)); if (rec) { const all = fRecs(); all[normWs(w)] = rec; fs.writeFileSync(fPin, JSON.stringify({ byWorkspace: all })); } return w; };
   const nowR = Date.now();
   // 마지막 답 = 5초 전의 xhigh · 그 답이 속한 차례는 6초 전에 시작(사람 말)
@@ -471,8 +612,298 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   ok(untouched("남의 폴더", (w) => fOwn.delete(normWs(w))), "(실행) 이 창의 작업 폴더가 아니면 손대지 않음");
   ok(untouched("방금 고름", (w) => setRec(w, { efforts: [F52], ts: 2, picks: { ["e:" + F52]: nowR - 1000 } })), "★(실행) 그 차례가 시작된 뒤에 직접 고른 칸은 덮지 않음(고르기 전에 보낸 말의 답)");
   ok(untouched("차례 시작 모름", (w) => setRec(w, { efforts: [F52], ts: 2, auto: { ["e:" + F52]: nowR - 3600000 } }), { ...scanX, trail: { last: scanX.trail.last, change: null } }), "(실행) 적힌 때는 아는데 차례가 언제 시작됐는지 모르면 손대지 않음");
-  fState.openedAt = nowR + 1000;
-  ok(untouched("창이 켜지기 전의 답", () => {}), "★(실행) 이 창이 켜지기 전의 답으로는 고치지 않음");
+  // ── 다시 연 직후(사용자 실보고 2026-12-04 · 코덱드라이버 꼴): 저장값 = 모델 opus · Fable medium(적힌 때 기록 없음) · 지난 답 = Fable xhigh · 이 창은 그 답 뒤에 켜짐 ──
+  const mkScan = (model, effort, ansMs, turnMs) => ({ cmd: null, actual: { model, ts: ansMs }, trail: { last: { model, effort, ts: ansMs }, change: null, turnAt: turnMs, promptAt: turnMs } });
+  const openCase = () => mkP({ model: "opus", modelSettings: { [M55]: { effortLevel: "xhigh" }, [F52]: { effortLevel: "medium" } }, permissions: { allow: ["Z"] } }, { efforts: [M55, F52], ts: 1, model: true });
+  fState.openedAt = nowR - 1000; // 창 1: 지난 답(5초 전) 뒤 · 고치기 전에 켜짐(고침은 실제 지금 시각에 일어난다)
+  const op = openCase();
+  const noteO = new Map(), runO = mkFollow(new Map(), noteO), nN0 = fNotes.length, nO0 = fOpenNotes.length;
+  const ro = runO(op, scanX);
+  const opJ = cellOf(op), opRec = fRecs()[normWs(op)], opNote = noteO.get(normWs(op));
+  ok(ro && ro.model === true && ro.effort === true && opJ.model === F52 && opJ.modelSettings[F52].effortLevel === "xhigh" && opJ.modelSettings[M55].effortLevel === "xhigh" && opJ.permissions.allow[0] === "Z", "★★(실행) 다시 연 직후: 경고만 내지 않고 프로젝트 파일을 지난 답에 맞춰 고침(모델 opus → Fable 5.2 · Fable 강도 medium → xhigh · 다른 칸과 권한 규칙은 그대로)");
+  ok(fOpenNotes.length === nO0 + 1 && fNotes.length === nN0 && fOpenNotes[nO0].ko === "Claude: 이 프로젝트에 저장된 값이 지난 답과 달라서, 지난 답에 맞춰 고쳤어요(모델 opus → " + F52 + " · fable-5-2 강도 medium → xhigh). 이 창은 고치기 전 값으로 열렸을 수 있어요 — 창을 다시 불러오면 고친 값으로 열립니다.", "★(실행) 고친 사실과 '창을 다시 불러오면 고친 값으로 열린다'를 창에 한 번 알림(평소의 '고정했어요' 잠깐 알림 대신)");
+  ok(opRec.openFix.length === 2 && partOf(opRec.openFix, EC).key === F52 && partOf(opRec.openFix, EC).stale === "medium" && partOf(opRec.openFix, "model").stale === "opus" && partOf(opRec.openFix, EC).at >= nowR && partOf(opRec.openFix, EC).until === undefined && partOf(opRec.openFix, "model").until === undefined && opRec.auto["e:" + F52] >= nowR && opNote && opNote.cells.length === 2 && opNote.cells.every((c) => partOf(opRec.openFix, c.cell).at === c.at) && /^cc-open-fixed:/.test(opNote.sig) && opNote.ko === fOpenNotes[nO0].ko, "★(실행) 고친 칸과 고치기 전 값을 고정 기록에 남김(창이 아니라 기록 — 창을 다시 불러와도 남는다) · 경고 줄에 남길 글은 같은 글");
+  ok(E.reopenEffortFor(F52, { local: E.readSettingsLayer(E.projectLocalFile(op)), project: absent, user: E.readSettingsLayer(fSettings) }).level === "xhigh" && runO(op, scanX) === null && fOpenNotes.length === nO0 + 1, "★(실행) 그 뒤 다시 열 때 값 = 지난 답(xhigh) · 다시 확인해도 또 쓰거나 또 알리지 않음");
+  // 창 1 을 다시 불러오지 않고 말을 보냄 → 고치기 전 값(medium)으로 답함(고친 뒤에 시작된 차례) → 그 답으로 되돌리지 않는다
+  const staleMed = mkScan(F52, "medium", nowR + 70000, nowR + 65000);
+  ok(runO(op, staleMed) === null && cellOf(op).modelSettings[F52].effortLevel === "xhigh" && fNotes.length === nN0 && partOf(fRecs()[normWs(op)].openFix, EC).stale === "medium", "★★(실행) 다시 불러오지 않은 창이 고치기 전 값(medium)으로 답해도 프로젝트 값(xhigh)을 되돌리지 않음");
+  // 창 1 을 닫는 순간의 확인도 같다
+  ok(runO(op, staleMed, true) === null && cellOf(op).modelSettings[F52].effortLevel === "xhigh", "(실행) 닫는 순간의 확인도 되돌리지 않음");
+  // ★구현 검증 1회차의 순서: 그 뒤 창을 다시 불러옴(창 2 — 낡은 값의 답보다 나중에 켜짐) → 새 창의 첫 확인이 그 답을 보고 되돌리면 안 된다
+  fState.openedAt = nowR + 80000;
+  const runO2 = mkFollow(new Map(), new Map()), nO2a = fOpenNotes.length;
+  ok(runO2(op, staleMed) === null && cellOf(op).modelSettings[F52].effortLevel === "xhigh" && cellOf(op).model === F52 && fOpenNotes.length === nO2a && partOf(fRecs()[normWs(op)].openFix, EC).until === nowR + 80000 && partOf(fRecs()[normWs(op)].openFix, "model").until === nowR + 80000 && partOf(fRecs()[normWs(op)].openFix, EC).stale === "medium", "★★(실행) 낡은 값으로 한 번 답한 뒤 창을 다시 불러와도, 새 창이 그 답으로 프로젝트 값을 되돌리지 않음(기억이 기록에 있어 남고, 새 창이 켜진 때를 적어 둠)");
+  // 창 2 는 고친 값으로 열렸다 → xhigh 로 답함 → 기억을 풂 → 그 뒤 medium 으로 답하면(사용자가 고른 것) 따라간다
+  ok(runO2(op, mkScan(F52, "xhigh", nowR + 90000, nowR + 85000)) === null && fRecs()[normWs(op)].openFix === undefined && cellOf(op).modelSettings[F52].effortLevel === "xhigh", "★(실행) 새 창에서 답이 나오면 기억을 품(그 뒤의 답은 고친 값으로 열린 대화의 것)");
+  const ro2m = runO2(op, mkScan(F52, "medium", nowR + 100000, nowR + 95000));
+  ok(ro2m && ro2m.effort === true && cellOf(op).modelSettings[F52].effortLevel === "medium", "★(실행) 그 뒤 새 창이 medium 으로 답하면(사용자가 고른 값) 평소대로 따라감 — 기억이 영영 막지 않는다");
+  // 모델 쪽 같은 순서: 창 1 이 고치기 전 모델(opus)로 답함 → 그대로 · 다시 불러온 창 2 의 첫 확인도 그대로
+  fState.openedAt = nowR - 1000;
+  const opM = openCase();
+  const runM1 = mkFollow(new Map(), new Map());
+  runM1(opM, scanX);
+  const opusAns = mkScan(M55, "xhigh", nowR + 70000, nowR + 65000);
+  ok(cellOf(opM).model === F52 && runM1(opM, opusAns) === null && cellOf(opM).model === F52, "★(실행) 다시 불러오지 않은 창이 고치기 전 모델(opus)로 답해도 프로젝트 모델(Fable 5.2)을 되돌리지 않음");
+  fState.openedAt = nowR + 80000;
+  ok(mkFollow(new Map(), new Map())(opM, opusAns) === null && cellOf(opM).model === F52 && partOf(fRecs()[normWs(opM)].openFix, "model").stale === "opus", "★★(실행) 그 뒤 창을 다시 불러와도 그 답으로 프로젝트 모델을 되돌리지 않음(구현 검증 1회차의 Opus 변형)");
+  // 고친 창에서: 고치기 전 값이 아닌 다른 값(high)으로 답하면 평소대로 따라가고 강도 기억을 푼다 → 그 뒤 medium 도 따라간다
+  fState.openedAt = nowR - 1000;
+  const opH = openCase();
+  const runH = mkFollow(new Map(), new Map()), nNH = fNotes.length;
+  runH(opH, scanX);
+  const roHigh = runH(opH, mkScan(F52, "high", nowR + 70000, nowR + 65000));
+  ok(roHigh && roHigh.effort === true && cellOf(opH).modelSettings[F52].effortLevel === "high" && fNotes.length === nNH + 1 && partOf(fRecs()[normWs(opH)].openFix, EC) === undefined && partOf(fRecs()[normWs(opH)].openFix, "model").stale === "opus", "(실행) 고치기 전 값이 아닌 다른 값(high)으로 답하면 평소대로 따라감 · 강도 기억은 풀리고 모델 기억은 남음");
+  const roMedH = runH(opH, mkScan(F52, "medium", nowR + 100000, nowR + 95000));
+  ok(roMedH && roMedH.effort === true && cellOf(opH).modelSettings[F52].effortLevel === "medium", "(실행) 그 뒤에는 medium 도 따라감(그 대화는 더는 낡은 강도로 돌지 않는다)");
+  // 고친 창에서: 사용자가 그 칸을 직접 고른 기록이 생기면(고친 뒤) 고치기 전 값도 따라간다
+  const opP = openCase();
+  const runP = mkFollow(new Map(), new Map());
+  runP(opP, scanX);
+  setRec(opP, R.stampPick(fRecs()[normWs(opP)], { efforts: { [F52]: "xhigh" } }, Date.now() + 50000));
+  const roP = runP(opP, mkScan(F52, "medium", nowR + 70000, nowR + 65000));
+  ok(roP && roP.effort === true && cellOf(opP).modelSettings[F52].effortLevel === "medium" && partOf(fRecs()[normWs(opP)].openFix, EC) === undefined && partOf(fRecs()[normWs(opP)].openFix, "model").stale === "opus", "★(실행) 고친 뒤에 사용자가 그 강도 칸을 직접 고른 기록이 생기면 그 칸은 더 지키지 않음(medium 도 따라감) · 모델 기억은 그대로");
+  // ★구현 검증 1회차: 꼬리표만 다른 칸([1m])을 지운 선택 기록으로는 기본 칸의 기억이 풀리지 않는다
+  const opT = openCase();
+  const runT = mkFollow(new Map(), new Map());
+  runT(opT, scanX);
+  setRec(opT, R.stampPick(fRecs()[normWs(opT)], { efforts: { [F52 + "[1m]"]: null } }, Date.now() + 50000));
+  ok(runT(opT, mkScan(F52, "medium", nowR + 70000, nowR + 65000)) === null && cellOf(opT).modelSettings[F52].effortLevel === "xhigh" && partOf(fRecs()[normWs(opT)].openFix, EC).stale === "medium", "★★(실행) 공용 설정의 [1m] 강도 선택을 지운 기록만으로는 기본 칸의 기억이 풀리지 않음 — 기본 Fable 이 medium 으로 답해도 xhigh 그대로");
+  // 닫는 순간에 고친 것(이 창에서 답이 한 번도 없었음)은 알림·기억 없이 고치기만 — 다음에 열 때는 고친 값으로 열린다
+  const oc = mkP({ modelSettings: { [F52]: { effortLevel: "medium" } } }, { efforts: [F52], ts: 1 });
+  const noteC = new Map(), nO1 = fOpenNotes.length, nN1 = fNotes.length;
+  const rc = mkFollow(new Map(), noteC)(oc, scanX, true);
+  ok(rc && rc.effort === true && cellOf(oc).modelSettings[F52].effortLevel === "xhigh" && fOpenNotes.length === nO1 && fNotes.length === nN1 && !noteC.has(normWs(oc)) && fRecs()[normWs(oc)].openFix === undefined, "(실행) 닫는 순간에 고친 것은 창 알림·잠깐 알림·기억 없이 고치기만");
+  // 다시 연 직후에도 지키는 경우: 마지막 답 뒤에 직접 고르고 닫은 값(고른 때가 지난 답의 차례보다 나중)
+  const ok2 = mkP({ modelSettings: { [F52]: { effortLevel: "medium" } } }, { efforts: [F52], ts: 2, picks: { ["e:" + F52]: nowR - 1000 } });
+  const nO2 = fOpenNotes.length;
+  ok(mkFollow(new Map())(ok2, scanX) === null && cellOf(ok2).modelSettings[F52].effortLevel === "medium" && fOpenNotes.length === nO2, "★(실행) 다시 연 직후에도 마지막 답 뒤에 직접 고르고 닫은 값은 덮지 않음");
+  // 경고 줄에 남기는 글 — 그 글이 아직 사실일 때만(구현 검증 1회차)
+  const nseg = pick(outSrc, "function ccOpenFixedNoteFor(");
+  ok(!!nseg, "(전제) 산출물에서 경고 줄 글 함수 추출");
+  const noteFn = (noteMap, openedAt) => new Function("ccOpenFixNote", "normWs", "readCcPinRecords", "openFixNow", "CC_OPENED_AT", "modelFamily", `return ${nseg.replace(/^function ccOpenFixedNoteFor\(/, "function (").replace(/cc_effort_1\.|cc_remember_1\.|brain_intent_1\./g, "")};`)(noteMap, normWs, fRecs, R.openFixNow, openedAt, BI.modelFamily);
+  const opN = openCase();
+  const noteN = new Map(), runN = mkFollow(new Map(), noteN);
+  runN(opN, scanX);
+  const noteOf = noteFn(noteN, nowR - 1000), sigN = noteN.get(normWs(opN)).sig;
+  ok(noteOf(opN,scanX).sig === sigN && noteOf(opN,{ cmd: null, actual: null, trail: { last: null, change: null } }).sig === sigN && noteOf(oc, scanX) === null, "★(실행) 다시 연 직후에 고쳤다는 글은 이 창에서 첫 답이 나오기 전까지 경고 줄에 남음(고친 적 없는 폴더에는 없음)");
+  ok(noteOf(opN,mkScan(F52, "medium", nowR + 70000, nowR + 65000)) === null && noteOf(opN,{ ...scanX, actual: { model: F52, ts: nowR + 70000 } }) === null, "★★(실행) 이 창에서 답이 나오면 내려감 — 그 답에 강도 칸이 없어도(구현 검증 1회차: 강도 칸 없는 첫 답 뒤에도 남았다)");
+  const savedN = JSON.stringify(fRecs()[normWs(opN)]);
+  setRec(opN, R.stampPick(fRecs()[normWs(opN)], { efforts: { [F52]: "low" } }, Date.now() + 50000)); // 첫 답 전에 Fable 강도를 low 로 직접 고름
+  ok(noteOf(opN,scanX) === null, "★★(실행) 첫 답 전에 사용자가 그 칸을 직접 고르면 글을 내림 — 글의 값(medium → xhigh)이 실제 저장값과 어긋나므로(구현 검증 1회차)");
+  // 실제 순서: 따라가기가 먼저 돌아 풀린 칸을 기록에서 지운다(모델 칸의 기억은 남는다) → 그 다음에 글을 읽는다. 글이 말하는 칸을 글과 함께 들고 있어야 풀린 것을 알아챈다
+  ok(runN(opN, scanX) === null && partOf(fRecs()[normWs(opN)].openFix, EC) === undefined && partOf(fRecs()[normWs(opN)].openFix, "model").stale === "opus" && noteOf(opN,scanX) === null, "★★(실행) 따라가기가 먼저 기록을 고쳐 적은 뒤에도(강도 칸의 기억만 지워지고 모델 칸의 기억은 남음) 글은 내려가 있음 — 실제 실행 순서 그대로");
+  setRec(opN, JSON.parse(savedN));
+  ok(noteOf(opN,scanX).sig === sigN, "(되돌리면 다시 보임 — 판정은 기록을 그대로 읽는다)");
+  setRec(opN, R.stampPick(fRecs()[normWs(opN)], { efforts: {}, model: F52 }, Date.now() + 50000)); // 첫 답 전에 모델을 직접 고름
+  ok(runN(opN, scanX) === null && partOf(fRecs()[normWs(opN)].openFix, "model") === undefined && partOf(fRecs()[normWs(opN)].openFix, EC).stale === "medium" && noteOf(opN,scanX) === null, "★(실행) 모델을 직접 골라도 같음 — 글이 말하는 칸 가운데 하나라도 풀리면 내림");
+  setRec(opN, JSON.parse(savedN));
+  setRec(opN, { efforts: [], ts: Date.now() + 60000, released: true, picks: { "*": Date.now() + 60000 } }); // 첫 답 전에 고정을 풂
+  ok(runN(opN, scanX) === null && noteOf(opN,scanX) === null, "★★(실행) 첫 답 전에 고정을 풀면 글을 내림(구현 검증 1회차)");
+  setRec(opN, { ...JSON.parse(savedN), openFix: JSON.parse(savedN).openFix.map((p) => ({ ...p, at: p.at + 1 })) });
+  ok(noteOf(opN,scanX) === null, "(실행) 기록의 기억이 다른 고침의 것이면(때가 다름) 보이지 않음");
+  // ── 나중에 켜진 창이 같은 칸을 또 고치는 순서(실제 시각으로): 창 1 이 고침 → 창 1 이 high 로 답했지만 따라가기 전에 강제로 꺼짐 → 창 2 가 켜져 high 로 고침 → 창 2 가 제가 켜질 때 읽은 값(xhigh)으로 답함 ──
+  const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  fState.openedAt = Date.now() - 1000;
+  const opW = openCase(), runW1 = mkFollow(new Map(), new Map());
+  runW1(opW, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const at1 = partOf(fRecs()[normWs(opW)].openFix, EC).at;
+  nap(20);
+  const tAnsW = Date.now(); // 창 1 의 답(high · 고친 뒤에 시작된 차례) — 창 1 은 이 답을 따라가기 전에 꺼졌다
+  nap(20);
+  fState.openedAt = Date.now(); // 창 2 가 그 답 뒤에 켜짐
+  nap(5);
+  const noteW2 = new Map(), runW2 = mkFollow(new Map(), noteW2), nOW = fOpenNotes.length;
+  const rW2 = runW2(opW, mkScan(F52, "high", tAnsW, tAnsW - 10));
+  const recW2 = fRecs()[normWs(opW)];
+  ok(tAnsW > at1 && rW2 && rW2.effort === true && rW2.model === false && cellOf(opW).modelSettings[F52].effortLevel === "high" && fOpenNotes.length === nOW + 1 && partOf(recW2.openFix, EC).stale === "xhigh" && partOf(recW2.openFix, EC).at > at1 && partOf(recW2.openFix, EC).until === undefined && partOf(recW2.openFix, "model").stale === "opus" && partOf(recW2.openFix, "model").at === at1 && partOf(recW2.openFix, "model").until === fState.openedAt && noteW2.get(normWs(opW)).cells.length === 1 && noteW2.get(normWs(opW)).cells[0].cell === EC, "★(실행) 나중에 켜진 창이 같은 칸을 또 고치면: 그 칸의 기억을 새로 적음(고치기 전 값 = 그 창이 켜질 때 읽었을 xhigh) · 모델 칸의 기억은 제 때 그대로(이 창이 켜진 때가 적힘) · 창 알림은 이번에 고친 칸만 말함");
+  const tStale2 = Date.now() + 60000;
+  ok(runW2(opW, mkScan(F52, "xhigh", tStale2, tStale2 - 5000)) === null && cellOf(opW).modelSettings[F52].effortLevel === "high" && partOf(fRecs()[normWs(opW)].openFix, EC).stale === "xhigh" && partOf(fRecs()[normWs(opW)].openFix, "model") === undefined, "★★(실행) 그 창이 제가 켜질 때 읽은 값(xhigh)으로 답해도 방금 고친 값(high)을 되돌리지 않음 · 그 답은 모델 칸에게는 '고친 뒤에 켜진 창의 답'이라 모델 칸의 기억은 풀림(칸마다 따로)");
+  // ── 구현 검증 2회차의 네 순서 ──
+  // ① 고친 창에서 xhigh 로 두 번 답한 뒤(그 사이 확인 없음) 사용자가 medium 으로 돌아감(공용 값이 이미 medium 이라 고른 기록 없음) → 다음 확인이 medium 을 따라간다
+  fState.openedAt = Date.now() - 1000;
+  const v2_opB = openCase(), v2_runB = mkFollow(new Map(), new Map());
+  v2_runB(v2_opB, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v2_atB = partOf(fRecs()[normWs(v2_opB)].openFix, EC).at;
+  const v2_rowB = (effort, ms) => JSON.stringify({ type: "assistant", cwd: v2_opB, isSidechain: false, timestamp: new Date(v2_atB + ms).toISOString(), effort, message: { model: F52, role: "assistant", content: [] } });
+  const v2_sayB = (ms) => JSON.stringify({ type: "user", cwd: v2_opB, isSidechain: false, origin: { kind: "human" }, turnOrigin: "human", timestamp: new Date(v2_atB + ms).toISOString(), message: { role: "user", content: "다음" } });
+  const v2_trailB = E.parseEffortTrail([v2_sayB(2000), v2_rowB("xhigh", 3000), v2_sayB(5000), v2_rowB("xhigh", 6000), v2_sayB(11000), v2_rowB("medium", 12000)].join("\n"), v2_opB, normWs, null);
+  const v2_scanB = { cmd: null, actual: { model: F52, ts: v2_atB + 12000 }, trail: v2_trailB };
+  const v2_rB = v2_runB(v2_opB, v2_scanB);
+  ok(v2_trailB.last.effort === "medium" && v2_rB && v2_rB.effort === true && cellOf(v2_opB).modelSettings[F52].effortLevel === "medium" && partOf(fRecs()[normWs(v2_opB)].openFix, EC) === undefined, "★★(실행) 고친 창이 xhigh 로 답한 뒤 사용자가 medium 으로 돌아가면 따라감 — 그 사이에 확인이 한 번도 없었어도(구현 검증 2회차: 마지막 답만 보고 계속 무시했다)");
+  // ② 고친 창에서 사용자가 대화 안에서 고치기 전 모델(opus)을 일부러 고름(공용 값이 이미 opus 라 고른 기록 없음) → 그 뒤 Opus 답은 따라간다
+  const v2_opC = openCase(), v2_runC = mkFollow(new Map(), new Map());
+  v2_runC(v2_opC, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v2_atC = partOf(fRecs()[normWs(v2_opC)].openFix, "model").at;
+  const v2_opusNoCmd = mkScan(M55, "xhigh", v2_atC + 50000, v2_atC + 45000);
+  ok(v2_runC(v2_opC, v2_opusNoCmd) === null && cellOf(v2_opC).model === F52, "(실행) 모델을 고른 기록이 없으면 Opus 답으로 되돌리지 않음(종전 그대로)");
+  const v2_rC = v2_runC(v2_opC, { ...v2_opusNoCmd, cmdSelf: { model: "opus", ts: v2_atC + 37000 } });
+  ok(v2_rC && v2_rC.model === true && cellOf(v2_opC).model === M55 && partOf(fRecs()[normWs(v2_opC)].openFix, "model") === undefined, "★★(실행) 대화 안에서 opus 를 고른 기록이 있으면 그 뒤 Opus 답을 따라감(구현 검증 2회차: 고른 기록과 Opus 답을 보고도 Fable 로 남았다)");
+  // ③ 고친 뒤 창을 닫음 → 다음 창은 프로젝트별 고정을 꺼 둔 채 medium 으로 답함 → 그 다음 창에서 고정을 켬 → 가운데 창의 답을 '낡은 창의 답'으로 보지 않고 따라간다
+  const v2_napD = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  fState.openedAt = Date.now() - 1000;
+  const v2_opD = openCase(), v2_runD1 = mkFollow(new Map(), new Map());
+  v2_runD1(v2_opD, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v2_atD = partOf(fRecs()[normWs(v2_opD)].openFix, EC).at;
+  v2_napD(15);
+  const v2_openD2 = Date.now(); // 가운데 창이 켜진 때(고정 끔)
+  fState.openedAt = v2_openD2; fState.enabled = false;
+  const v2_runD2 = mkFollow(new Map(), new Map());
+  const v2_fileD = fs.readFileSync(E.projectLocalFile(v2_opD), "utf8");
+  ok(v2_runD2(v2_opD, mkScan(F52, "xhigh", v2_atD - 5000, v2_atD - 6000)) === null && partOf(fRecs()[normWs(v2_opD)].openFix, EC).until === v2_openD2 && fs.readFileSync(E.projectLocalFile(v2_opD), "utf8") === v2_fileD, "★(실행) 프로젝트별 고정을 꺼 둔 창도 '고친 뒤에 켜진 창'으로 그때를 적음 — 고정 기록만 고쳐 적고 프로젝트 파일은 그대로");
+  v2_napD(15);
+  const v2_ansD = Date.now(); // 가운데 창의 답(medium · 사용자가 고름)
+  ok(v2_runD2(v2_opD, mkScan(F52, "medium", v2_ansD, v2_ansD - 5)) === null && fRecs()[normWs(v2_opD)].openFix === undefined && fs.readFileSync(E.projectLocalFile(v2_opD), "utf8") === v2_fileD, "(실행) 그 창의 답이 나오면 기억을 풂 · 고정을 꺼 둔 동안에는 프로젝트 파일을 고치지 않음");
+  v2_napD(15);
+  fState.openedAt = Date.now(); fState.enabled = true;
+  const v2_rD3 = mkFollow(new Map(), new Map())(v2_opD, mkScan(F52, "medium", v2_ansD, v2_ansD - 5));
+  ok(v2_rD3 && v2_rD3.effort === true && cellOf(v2_opD).modelSettings[F52].effortLevel === "medium", "★★(실행) 그 다음 창에서 고정을 켜면 가운데 창의 답(medium)을 따라감(구현 검증 2회차: 가운데 창이 켜진 때를 놓쳐 그 답을 낡은 창의 답으로 여겼다)");
+  // ④ 프로젝트 파일은 고쳤는데 그 뒤의 기록 쓰기가 실패 → 기억은 파일보다 먼저 적었으므로 남아 있고, 낡은 값의 답으로 되돌아가지 않는다
+  fState.openedAt = Date.now() - 1000;
+  const v2_opE = openCase(), v2_runE = mkFollow(new Map(), new Map());
+  fState.writes = 0; fState.failWrite = (n) => n >= 2; // 첫 기록(파일을 쓰기 전)만 성공하고 그 뒤 기록 쓰기는 실패
+  const v2_rE = v2_runE(v2_opE, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  const v2_recE4 = fRecs()[normWs(v2_opE)];
+  ok(v2_rE && v2_rE.effort === true && cellOf(v2_opE).modelSettings[F52].effortLevel === "xhigh" && cellOf(v2_opE).model === F52 && partOf(v2_recE4.openFix, EC).stale === "medium" && partOf(v2_recE4.openFix, "model").stale === "opus", "★★(실행) 프로젝트 파일을 고친 뒤의 기록 쓰기가 실패해도 고친 칸의 기억은 기록에 있음(파일보다 먼저 적는다 · 구현 검증 2회차)");
+  const v2_atE = partOf(v2_recE4.openFix, EC).at;
+  ok(v2_runE(v2_opE, mkScan(F52, "medium", v2_atE + 35000, v2_atE + 30000)) === null && cellOf(v2_opE).modelSettings[F52].effortLevel === "xhigh", "★★(실행) 그 뒤 낡은 값(medium)의 답으로 되돌아가지 않음");
+  // 프로젝트 파일을 쓰지 못한 경우: 먼저 적어 둔 새 기억은 뒤의 기록에서 지운다(고친 것이 없으므로)
+  const v2_opF = openCase(), v2_runF2 = mkFollow(new Map(), new Map());
+  fState.guardOk = false;
+  const v2_rF = v2_runF2(v2_opF, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.guardOk = true;
+  ok(v2_rF === null && cellOf(v2_opF).modelSettings[F52].effortLevel === "medium" && fRecs()[normWs(v2_opF)].openFix === undefined, "(실행) 프로젝트 파일을 쓰지 못했으면 새 기억을 남기지 않음(고친 것이 없다)");
+  // ── 구현 검증 3회차의 다섯 순서 ──
+  // ③ 사람이 붙여 넣은 '모델 선택 글'만 있는 경우(안내용 판독 cmd 에는 잡히지만 엄격한 판독 cmdSelf 에는 없음) → Opus 답으로 되돌리지 않는다
+  fState.openedAt = Date.now() - 1000;
+  const v3_opP = openCase(), v3_runP = mkFollow(new Map(), new Map());
+  v3_runP(v3_opP, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v3_atP = partOf(fRecs()[normWs(v3_opP)].openFix, "model").at;
+  ok(v3_runP(v3_opP, { ...mkScan(M55, "xhigh", v3_atP + 50000, v3_atP + 45000), cmd: { model: "opus", ts: v3_atP + 37000 }, cmdSelf: null }) === null && cellOf(v3_opP).model === F52 && partOf(fRecs()[normWs(v3_opP)].openFix, "model").until === undefined, "★★(실행) 사람이 붙여 넣은 모델 선택 글로는 모델 기억이 풀리지 않음 — 그 뒤 Opus 답으로 되돌리지 않는다(구현 검증 3회차)");
+  // ④ 18초에 Opus 5.5 답(막힘) → 30초에 사용자가 다른 판(Opus 4.8)을 고름 → 새 답이 없는 다음 확인은 아무것도 쓰지 않는다 → 4.8 답이 오면 그것을 따라간다
+  const v3_opQ = openCase(), v3_runQ = mkFollow(new Map(), new Map());
+  v3_runQ(v3_opQ, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v3_atQ = partOf(fRecs()[normWs(v3_opQ)].openFix, "model").at;
+  const v3_opus55 = mkScan(M55, "xhigh", v3_atQ + 18000, v3_atQ + 15000);
+  ok(v3_runQ(v3_opQ, v3_opus55) === null && cellOf(v3_opQ).model === F52, "(실행) 고친 창이 Opus 5.5 로 답함 → 되돌리지 않음");
+  const v3_pick48 = { model: "`claude-opus-4-8`", ts: v3_atQ + 30000 };
+  ok(v3_runQ(v3_opQ, { ...v3_opus55, cmdSelf: v3_pick48 }) === null && cellOf(v3_opQ).model === F52 && partOf(fRecs()[normWs(v3_opQ)].openFix, "model").until === v3_atQ + 30000, "★★(실행) 사용자가 Opus 4.8 을 골랐지만 새 답이 아직 없으면 아무것도 쓰지 않음 — 고르기 전에 나온 5.5 답을 저장하지 않는다(구현 검증 3회차) · '고른 때부터의 답은 믿는다'만 적음");
+  const v3_r48 = v3_runQ(v3_opQ, { ...mkScan("claude-opus-4-8", "xhigh", v3_atQ + 40000, v3_atQ + 38000), cmdSelf: v3_pick48 });
+  ok(v3_r48 && v3_r48.model === true && cellOf(v3_opQ).model === "claude-opus-4-8" && partOf(fRecs()[normWs(v3_opQ)].openFix, "model") === undefined, "★(실행) 고른 뒤의 답(Opus 4.8)이 오면 그 모델을 따라감");
+  // ⑤ 고친 창에서 [1m] 모델로 xhigh 두 번 → 기본 모델로 돌아와 medium(낡은 값) → 기본 칸은 xhigh 그대로
+  const v3_opT = openCase(), v3_runT = mkFollow(new Map(), new Map());
+  v3_runT(v3_opT, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v3_atT = partOf(fRecs()[normWs(v3_opT)].openFix, EC).at;
+  const v3_rowT = (model, effort, ms) => JSON.stringify({ type: "assistant", cwd: v3_opT, isSidechain: false, timestamp: new Date(v3_atT + ms).toISOString(), effort, message: { model, role: "assistant", content: [] } });
+  const v3_sayT = (ms) => JSON.stringify({ type: "user", cwd: v3_opT, isSidechain: false, origin: { kind: "human" }, turnOrigin: "human", timestamp: new Date(v3_atT + ms).toISOString(), message: { role: "user", content: "다음" } });
+  const v3_trailT = E.parseEffortTrail([v3_sayT(2000), v3_rowT(F52 + "[1m]", "xhigh", 3000), v3_sayT(5000), v3_rowT(F52 + "[1m]", "xhigh", 6000), v3_sayT(11000), v3_rowT(F52, "medium", 12000)].join("\n"), v3_opT, normWs, null);
+  ok(partOf(fRecs()[normWs(v3_opT)].openFix, EC).model === F52 && v3_runT(v3_opT, { cmd: null, actual: { model: F52, ts: v3_atT + 12000 }, trail: v3_trailT }) === null && cellOf(v3_opT).modelSettings[F52].effortLevel === "xhigh" && partOf(fRecs()[normWs(v3_opT)].openFix, EC).stale === "medium", "★★(실행) [1m] 모델의 xhigh 답 뒤에 기본 모델이 medium(낡은 값)으로 답해도 기본 칸을 되돌리지 않음(구현 검증 3회차)");
+  // ① 프로젝트 파일은 고치지 못했는데(쓰기 거절) 기억을 거두는 기록 쓰기까지 실패 → 남은 기억은 그 뒤의 정상 저장을 막지 않는다
+  const v3_opG = openCase(), v3_runG = mkFollow(new Map(), new Map());
+  fState.guardOk = false; fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  const v3_rG = v3_runG(v3_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.guardOk = true; fState.failWrite = null;
+  const v3_recG = fRecs()[normWs(v3_opG)], v3_atG = partOf(v3_recG.openFix, EC).at;
+  ok(v3_rG === null && cellOf(v3_opG).modelSettings[F52].effortLevel === "medium" && partOf(v3_recG.openFix, EC).stale === "medium" && partOf(v3_recG.openFix, EC).to === "xhigh", "(전제) 파일은 그대로(medium)인데 기억(고쳤다는 표시)이 기록에 남은 상태");
+  fs.writeFileSync(E.projectLocalFile(v3_opG), JSON.stringify({ model: "opus", modelSettings: { [M55]: { effortLevel: "xhigh" }, [F52]: { effortLevel: "high" } } }, null, 2)); // 그 뒤 프로젝트 값이 high 로 달라짐(다른 가지로 옮김 등)
+  const v3_rG2 = mkFollow(new Map(), new Map())(v3_opG, mkScan(F52, "medium", v3_atG + 80000, v3_atG + 70000));
+  ok(v3_rG2 && v3_rG2.effort === true && cellOf(v3_opG).modelSettings[F52].effortLevel === "medium", "★★(실행) 고치지 못한 채 남은 기억은 그 뒤의 정상 저장(medium)을 막지 않음(구현 검증 3회차: 다시 열 때 값이 high 로 남았다)");
+  // ② 프로젝트 파일은 고쳤는데 뒤의 기록 쓰기가 실패 → '적은 때'는 앞 기록에 이미 있으므로, 고치기 전에 보낸 말의 늦은 답(다른 모델)이 고친 모델을 덮지 않는다
+  const v3_opS = openCase(), v3_runS = mkFollow(new Map(), new Map());
+  fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  v3_runS(v3_opS, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  const v3_recS = fRecs()[normWs(v3_opS)], v3_atS = partOf(v3_recS.openFix, "model").at;
+  ok(cellOf(v3_opS).model === F52 && v3_recS.auto && v3_recS.auto.model >= v3_atS - 50 && v3_recS.auto["e:" + F52] >= v3_atS - 50 && v3_runS(v3_opS, mkScan("claude-sonnet-4-6", "xhigh", v3_atS + 15000, v3_atS - 8000)) === null && cellOf(v3_opS).model === F52, "★★(실행) 뒤의 기록 쓰기가 실패해도 '적은 때'가 남아, 고치기 전에 보낸 말의 늦은 답(Sonnet)이 고친 모델(Fable)을 덮지 않음(구현 검증 3회차)");
+  // ── 구현 검증 4회차의 세 순서 ──
+  // ② 18초 Opus 5.5 답(막힘) → 24초에 다음 말을 보냄 → 30초에 Opus 4.8 을 고름 → 24초 말의 Opus 5.5 답이 42초에 늦게 옴 → 저장하지 않는다 → 그 뒤에 보낸 말의 4.8 답은 저장
+  fState.openedAt = Date.now() - 1000;
+  const v4_opL = openCase(), v4_runL = mkFollow(new Map(), new Map());
+  v4_runL(v4_opL, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v4_atL = partOf(fRecs()[normWs(v4_opL)].openFix, "model").at, v4_pick = { model: "`claude-opus-4-8`", ts: v4_atL + 30000 };
+  ok(v4_runL(v4_opL, mkScan(M55, "xhigh", v4_atL + 18000, v4_atL + 15000)) === null && v4_runL(v4_opL, { ...mkScan(M55, "xhigh", v4_atL + 18000, v4_atL + 15000), cmdSelf: v4_pick }) === null && cellOf(v4_opL).model === F52, "(실행) Opus 5.5 답은 막히고, Opus 4.8 을 고른 직후(새 답 없음)에도 아무것도 쓰지 않음");
+  const v4_late = { ...mkScan(M55, "xhigh", v4_atL + 42000, v4_atL + 24000), cmdSelf: v4_pick }; // 24초에 보낸 말의 답이 42초에 옴(고르기 전의 모델 Opus 5.5)
+  ok(v4_runL(v4_opL, v4_late) === null && cellOf(v4_opL).model === F52 && partOf(fRecs()[normWs(v4_opL)].openFix, "model").until === v4_atL + 30000, "★★(실행) 모델을 고르기 전에 보낸 말의 답은 늦게 와도 저장하지 않음 — 고른 모델(4.8)이 아니라 고르기 전의 모델(5.5)로 나간 답이다(구현 검증 4회차)");
+  const v4_r48 = v4_runL(v4_opL, { ...mkScan("claude-opus-4-8", "xhigh", v4_atL + 60000, v4_atL + 50000), cmdSelf: v4_pick });
+  ok(v4_r48 && v4_r48.model === true && cellOf(v4_opL).model === "claude-opus-4-8" && partOf(fRecs()[normWs(v4_opL)].openFix, "model") === undefined, "★(실행) 고른 뒤에 보낸 말의 답(Opus 4.8)은 따라감");
+  // ① 파일 쓰기 거절 + 뒤의 기록 쓰기 실패로 '고친 적 없는 칸의 기억'이 남음 → 같은 창의 다음 확인이 그 뒤 기록을 다시 써서 거둠 → 그 뒤 프로젝트 값이 우연히 '고치려던 값'이 되어도 정상 저장을 막지 않는다
+  const v4_opG = openCase(), v4_runG = mkFollow(new Map(), new Map(), new Map());
+  fState.guardOk = false; fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  v4_runG(v4_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  const v4_left = fRecs()[normWs(v4_opG)], v4_atG = partOf(v4_left.openFix, EC).at;
+  ok(partOf(v4_left.openFix, EC).to === "xhigh" && v4_left.auto && v4_left.auto["e:" + F52] > 0 && cellOf(v4_opG).modelSettings[F52].effortLevel === "medium", "(전제) 파일은 그대로인데 앞 기록(기억 · 적은 때)이 남은 상태");
+  v4_runG(v4_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000)); // 같은 창의 다음 확인(파일 쓰기는 여전히 거절 — 1분 안이라 다시 시도하지는 않는다)
+  fState.guardOk = true;
+  const v4_clean = fRecs()[normWs(v4_opG)];
+  ok(v4_clean.openFix === undefined && !(v4_clean.auto && v4_clean.auto["e:" + F52]), "★★(실행) 다음 확인이 실패했던 뒤 기록을 다시 써서, 고친 적 없는 칸의 기억과 적은 때를 거둠(구현 검증 4회차)");
+  fs.writeFileSync(E.projectLocalFile(v4_opG), JSON.stringify({ model: "opus", modelSettings: { [M55]: { effortLevel: "xhigh" }, [F52]: { effortLevel: "xhigh" } } }, null, 2)); // 그 뒤 프로젝트 값이 우연히 '고치려던 값'(xhigh)이 됨(다른 가지로 옮김)
+  const v4_rG = mkFollow(new Map(), new Map())(v4_opG, mkScan(F52, "medium", v4_atG + 74000, v4_atG + 70000));
+  ok(v4_rG && v4_rG.effort === true && cellOf(v4_opG).modelSettings[F52].effortLevel === "medium", "★★(실행) 그 뒤 새로 보낸 말의 medium 답은 정상 저장됨(구현 검증 4회차: 남은 기억이 우연히 같은 값을 만나 두 차례를 모두 막았다)");
+  // 다시 쓰기는 그사이 기록이 바뀌었으면 하지 않는다(직접 고른 기록을 덮지 않음)
+  const v4_opH = openCase(), v4_runH = mkFollow(new Map(), new Map(), new Map());
+  fState.guardOk = false; fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  v4_runH(v4_opH, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  setRec(v4_opH, R.stampPick(fRecs()[normWs(v4_opH)], { efforts: { [F52]: "low" } }, Date.now() + 50000)); // 그사이 사용자가 직접 고름(기록이 바뀜)
+  const v4_picked = JSON.stringify(fRecs()[normWs(v4_opH)]);
+  v4_runH(v4_opH, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.guardOk = true;
+  ok(fRecs()[normWs(v4_opH)].picks["e:" + F52] > 0 && JSON.parse(v4_picked).picks["e:" + F52] === fRecs()[normWs(v4_opH)].picks["e:" + F52], "(실행) 그사이 기록이 바뀌었으면(직접 고름) 다시 쓰지 않음 — 고른 기록을 덮지 않는다");
+  // 다시 쓰기도 한 번 실패하면 그 다음 확인에서 또 해 본다
+  const v4_opK = openCase(), v4_runK = mkFollow(new Map(), new Map(), new Map());
+  fState.guardOk = false; fState.writes = 0; fState.failWrite = (n) => n === 2 || n === 3; // 뒤의 기록 쓰기와 첫 다시 쓰기가 실패
+  const v4_scanK = () => mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000);
+  v4_runK(v4_opK, v4_scanK()); v4_runK(v4_opK, v4_scanK());
+  const v4_still = !!fRecs()[normWs(v4_opK)].openFix;
+  v4_runK(v4_opK, v4_scanK());
+  fState.guardOk = true; fState.failWrite = null;
+  ok(v4_still === true && fRecs()[normWs(v4_opK)].openFix === undefined, "(실행) 다시 쓰기가 실패하면 버리지 않고 그 다음 확인에서 또 해 봄");
+  // ③ 기본 칸 하나를 medium → xhigh 로 고친 뒤, 같은 창에서 [1m] 모델이 high 로 두 번 → 그 칸이 high 로 → 같은 [1m] 모델이 medium 으로 두 번 → medium 으로(막지 않는다)
+  const v4_opT = openCase(), v4_runT = mkFollow(new Map(), new Map());
+  v4_runT(v4_opT, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v4_atT = partOf(fRecs()[normWs(v4_opT)].openFix, EC).at, v4_T1 = F52 + "[1m]";
+  const v4_rH = v4_runT(v4_opT, mkScan(v4_T1, "high", v4_atT + 20000, v4_atT + 15000));
+  ok(v4_rH && v4_rH.effort === true && cellOf(v4_opT).modelSettings[F52].effortLevel === "high" && Object.keys(cellOf(v4_opT).modelSettings).length === 2, "(실행) [1m] 모델이 high 로 답하면 그 칸(기본 칸 하나뿐)을 high 로 따라감");
+  const v4_rM = v4_runT(v4_opT, mkScan(v4_T1, "medium", v4_atT + 40000, v4_atT + 35000));
+  ok(v4_rM && v4_rM.effort === true && cellOf(v4_opT).modelSettings[F52].effortLevel === "medium", "★★(실행) 그 뒤 같은 [1m] 모델이 medium 으로 답하면 따라감 — 그 칸은 이미 고친 값(xhigh)이 아니므로 기억이 막지 않는다(구현 검증 4회차: 지키는 값을 옮기는 장치가 이 변경을 막았다 → 걷어냄)");
+  // ── 구현 검증 5회차의 두 순서 ──
+  // ② 기본 칸을 medium → xhigh 로 고친 뒤 같은 창에서 [1m] 모델이 high → xhigh → medium 으로 답함(값이 처음 고친 값으로 돌아왔다가 다시 바뀜) → 모두 따라간다
+  const v5_opT = openCase(), v5_runT = mkFollow(new Map(), new Map());
+  v5_runT(v5_opT, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v5_atT = partOf(fRecs()[normWs(v5_opT)].openFix, EC).at, v5_T1 = F52 + "[1m]";
+  const v5_a = v5_runT(v5_opT, mkScan(v5_T1, "high", v5_atT + 20000, v5_atT + 15000));
+  const v5_gone = partOf(fRecs()[normWs(v5_opT)].openFix, EC) === undefined && partOf(fRecs()[normWs(v5_opT)].openFix, "model").stale === "opus";
+  const v5_b = v5_runT(v5_opT, mkScan(v5_T1, "xhigh", v5_atT + 40000, v5_atT + 35000));
+  const v5_mid = cellOf(v5_opT).modelSettings[F52].effortLevel;
+  const v5_c = v5_runT(v5_opT, mkScan(v5_T1, "medium", v5_atT + 60000, v5_atT + 55000));
+  ok(v5_a && v5_a.effort === true && v5_gone && v5_b && v5_mid === "xhigh" && v5_c && v5_c.effort === true && cellOf(v5_opT).modelSettings[F52].effortLevel === "medium", "★★(실행) [1m] 모델이 high → xhigh → medium 으로 바꾸면 모두 따라감 — 하네스가 그 칸을 다시 적은 순간 그 칸의 기억을 거두므로, 값이 처음 고친 값(xhigh)으로 돌아와도 옛 기억이 되살아나지 않는다(구현 검증 5회차) · 모델 칸의 기억은 그대로");
+  // ① 사용자가 저장한 Fable medium(하네스가 쓴 적 없는 칸 · 소유 목록 비어 있음) → xhigh 로 고치려다 쓰기 거절 + 뒤 기록 쓰기 실패 → 그사이 '처음 볼 때 기억'이 모델 칸을 적으며 앞 기록의 소유를 그대로 넘김 → 다음 확인이 쓰지 못한 칸의 소유만 거둠 → '풀기'가 사용자 값을 지우지 않는다
+  fState.openedAt = Date.now() - 1000;
+  const v5_opG = mkP({ modelSettings: { [F52]: { effortLevel: "medium" } }, permissions: { allow: ["K"] } }, { efforts: [], ts: 1 });
+  const v5_runG = mkFollow(new Map(), new Map(), new Map());
+  fState.guardOk = false; fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  v5_runG(v5_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  const v5_left = fRecs()[normWs(v5_opG)];
+  ok(v5_left.efforts.join() === F52 && !!v5_left.openFix && cellOf(v5_opG).modelSettings[F52].effortLevel === "medium", "(전제) 파일은 사용자 값 그대로인데 앞 기록에 그 칸의 소유·기억이 남은 상태");
+  setRec(v5_opG, { ...v5_left, model: true, ts: Date.now(), auto: { ...(v5_left.auto || {}), model: Date.now() } }); // '처음 볼 때 기억'이 모델 칸을 적으며 고친 기록과 같은 꼴(소유·적은 때·기억을 그대로 넘김)
+  v5_runG(v5_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.guardOk = true;
+  const v5_rec = fRecs()[normWs(v5_opG)], v5_cl = E.clearProjectPin(v5_opG, v5_rec);
+  ok(v5_rec.efforts.length === 0 && v5_rec.model === true && v5_rec.openFix === undefined && !(v5_rec.auto && v5_rec.auto[EC]) && v5_cl.ok === true && cellOf(v5_opG).modelSettings[F52].effortLevel === "medium" && cellOf(v5_opG).permissions.allow[0] === "K", "★★(실행) 그사이 다른 칸이 적혔어도 쓰지 못한 칸의 소유를 거두므로, '풀기'를 눌러도 사용자가 저장한 Fable medium 은 지워지지 않음(구현 검증 5회차: 뒷정리를 통째로 포기해 풀기가 그 값을 지웠다)");
+  // 구현 검증 6회차(마지막 회차)의 순서: 쓰기 거절 + 뒤 기록 실패 → 8초에 같은 칸에서 high 를 직접 골랐지만 그 저장도 거절됨(고른 때와 실패 이유만 남음) → 다음 확인의 뒷정리 → 풀기
+  const v6_opG = mkP({ modelSettings: { [F52]: { effortLevel: "medium" } }, permissions: { allow: ["Q"] } }, { efforts: [], ts: 1 });
+  const v6_runG = mkFollow(new Map(), new Map(), new Map());
+  fState.guardOk = false; fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  v6_runG(v6_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  const v6_left = fRecs()[normWs(v6_opG)];
+  setRec(v6_opG, { ...R.stampPick(v6_left, { efforts: { [F52]: "high" } }, Date.now() + 8000), ts: Date.now(), error: "tracked" }); // 직접 고정이 거절된 뒤의 기록과 같은 꼴(소유는 앞 기록 그대로 · 고른 때와 실패 이유가 남음)
+  v6_runG(v6_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.guardOk = true;
+  const v6_rec = fRecs()[normWs(v6_opG)], v6_cl = E.clearProjectPin(v6_opG, v6_rec);
+  ok(v6_left.efforts.join() === F52 && v6_rec.efforts.length === 0 && v6_rec.picks[EC] > 0 && v6_rec.error === "tracked" && v6_rec.openFix === undefined && v6_cl.ok === true && cellOf(v6_opG).modelSettings[F52].effortLevel === "medium" && cellOf(v6_opG).permissions.allow[0] === "Q", "★★(실행) 같은 칸의 직접 선택도 저장이 거절된 경우에도 쓰지 못한 칸의 소유를 거두므로, '풀기'를 눌러도 사용자가 저장한 Fable medium 은 지워지지 않음(구현 검증 6회차)");
   fState.openedAt = nowR - 60000;
   // 꼬리표만 다른 칸이 둘(구현 검증 2회차): [1m]=low 가 앞, 기본=xhigh 가 뒤 · 기본 이름으로 xhigh 답 → 두 칸 모두 그대로
   const tw = mkP({ modelSettings: { [F52 + "[1m]"]: { effortLevel: "low" }, [F52]: { effortLevel: "xhigh" } } }, { efforts: [F52], ts: 1 });
@@ -534,14 +965,22 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   ok(/try \{ maybeAutoRememberCc\(ws, scan, intent\); \} catch[^\n]*\n[^\n]*\n      let followed: ReturnType<typeof maybeFollowCc> = null;\n      try \{ followed = maybeFollowCc\(ws, scan\); \} catch/.test(ext) && ext.indexOf("try { followed = maybeFollowCc(ws, scan); }") < ext.indexOf("ccEffort = ccEffortDrifts({ trail: scan.trail"), "★따라가기는 '처음 볼 때 기억' 다음 · 경고 계산보다 먼저(고쳤으면 경고가 고친 값을 읽는다)");
   ok(/if \(followed && followed\.model && intent && intent\.source === "settings"\) cbModel = "";/.test(ext) && ext.indexOf('intent.source === "settings") cbModel = "";') < ext.indexOf("const cf = modelFamily(cbModel), cfc = modelFamily(claudeCur);"), "★방금 프로젝트 모델을 고쳤으면 고치기 전 프로젝트 값에서 나온 의도로 모델 경고를 내지 않음(대화 안의 선택·이 창의 선택에서 나온 의도는 그대로 견줌)");
   const mf = pick(ext, "function maybeFollowCc(");
-  ok(/if \(!ccPinEnabled\(\) \|\| !isOwnWorkspaceFolder\(ws\)\) return null;/.test(mf) && /if \(released\(\)\) return null;/.test(mf) && /const lk = withCcPinLock\(ws, \(\) => \{\n    if \(released\(\)\) return null;/.test(mf), "이 창 자신의 작업 폴더 · 프로젝트별 고정을 켠 경우에만 · 풀어 둔 프로젝트는 손대지 않음(잠금 안에서 다시 확인)");
-  ok(/const l2 = readLayers\(\), e2 = planE\(l2\), m2 = planM\(l2\);\n    const ch2 = followChange\(e2, m2, l2\.local, l2\.project\);\n    if \(!ch2 \|\| followPlanSig\(e2, m2\) !== sig\) return null;/.test(mf) && /const change = followChange\(ep, mp, layers\.local, layers\.project\);/.test(mf), "★잠금 안에서 다시 판단 — 그사이 사용자가 고르거나 값이 맞춰졌으면 쓰지 않음(칸 이름은 두 파일을 함께 보고 정함)");
+  ok(/^function maybeFollowCc\(ws: string, scan: CcScan, closing = false\): FollowDone \| null \{\n  if \(!isOwnWorkspaceFolder\(ws\)\) return null;/.test(mf) && /\n  if \(!ccPinEnabled\(\)\) return null;\n  const released = \(\) => \{ const r = readCcPinRecords\(\)\[key\]; return !!\(r && r\.released\); \};\n  if \(released\(\)\) return null;/.test(mf) && mf.indexOf("if (!ccPinEnabled()) return null;") > mf.indexOf("if (g.fix) next.openFix = g.fix; else delete next.openFix;") && mf.indexOf("if (!ccPinEnabled()) return null;") < mf.indexOf("const readLayers = ") && /const lk = withCcPinLock\(ws, \(\) => \{\n    if \(released\(\)\) return null;/.test(mf), "이 창 자신의 작업 폴더 · 프로젝트별 고정을 켠 경우에만 · 풀어 둔 프로젝트는 손대지 않음(잠금 안에서 다시 확인)");
+  ok(/const l2 = readLayers\(\), \{ e: e2, m: m2 \} = plans\(l2\);\n    const ch2 = followChange\(e2, m2, l2\.local, l2\.project\);\n    if \(!ch2 \|\| followPlanSig\(e2, m2\) !== sig\) return null;/.test(mf) && /const change = followChange\(ep, mp, layers\.local, layers\.project\);/.test(mf), "★잠금 안에서 다시 판단 — 그사이 사용자가 고르거나 값이 맞춰졌으면 쓰지 않음(칸 이름은 두 파일을 함께 보고 정함)");
+  ok(/const guardOf = \(rec: PinRecord \| undefined\) => openFixNow\(rec, scan\.trail, lastAnyTs, CC_OPENED_AT, scan\.cmdSelf \|\| null, modelFamily\);/.test(mf) && /const plans = \(layers: ReturnType<typeof readLayers>\) => holdStaleSession\(guardOf\(readCcPinRecords\(\)\[key\]\)\.fix, planE\(layers\), planM\(layers\), typeof scan\.trail\.turnAt === "number" \? scan\.trail\.turnAt : 0, modelFamily\);/.test(mf) && /const \{ e: ep, m: mp \} = plans\(layers\);/.test(mf) && /if \(g\.fix\) next\.openFix = g\.fix; else delete next\.openFix;/.test(mf), "★잠금 밖·안 두 판단 모두 '고치기 전 값으로 돌던 창의 답으로는 되돌리지 않음'을 거침 · 그 기억은 판단할 때마다 고정 기록에서 읽어 지금 상태로 가르고, 바뀌면 기록에 고쳐 적음");
+  ok(/const wantOpen = !closing && \(\(e2\.act === "write" && !!e2\.atOpen\) \|\| \(m2\.act === "write" && !!m2\.atOpen\)\);\n    const kept = guardOf\(before\)\.fix;\n    const fixPlan = wantOpen \? openFixWith\(kept, e2, m2, Object\.keys\(ch2\.efforts\)\[0\], Date\.now\(\), scan\.trail\.last \? scan\.trail\.last\.model : undefined\) : supersedeOpenFix\(kept, e2, m2, Object\.keys\(ch2\.efforts\)\[0\]\);/.test(mf) && !/retargetOpenFix/.test(ext) && /const atOpen = result\.ok && wantOpen;\n    const fix = result\.ok \? fixPlan : kept;[^\n]*\n    if \(fix\) done\.openFix = fix; else delete done\.openFix;/.test(mf) && /const openFixed: OpenFixCell\[\] = atOpen && fix \? fix\.filter\(\(p\) => p\.cell === eCell \|\| p\.cell === mCell\)\.map\(\(p\) => \(\{ cell: p\.cell, at: p\.at \}\)\) : \[\];/.test(mf) && /if \(res\.openFixed\.length\) \{[\s\S]*?ccOpenFixNote\.set\(key, \{ cells: res\.openFixed, sig: [\s\S]*?noteCcOpenFixed\(t\);\n  \} else if \(!closing\) noteCcFollowed\(res\.change, res\.from\);/.test(mf), "다시 연 직후에 고친 것만 기록에 기억·창 알림(닫는 중이면 기억·알림 없음) · 그 밖에는 평소의 잠깐 알림(닫는 중이면 없음)");
+  const nof = pick(ext, "function noteCcOpenFixed(");
+  ok(/showWarningMessage\(tE\(t\.ko, t\.en\), reload\)\.then\(\(pick\) => \{ if \(pick === reload\) void vscode\.commands\.executeCommand\("workbench\.action\.reloadWindow"\); \}\)/.test(nof) && (nof.match(/reloadWindow/g) || []).length === 1 && (ext.match(/workbench\.action\.reloadWindow/g) || []).length >= 1, "★창을 다시 불러오는 것은 사용자가 '창 다시 불러오기'를 눌렀을 때만(스스로 다시 불러오지 않음)");
+  ok(/try \{ ccOpenFixed = ccOpenFixedNoteFor\(ws, scan\); \} catch/.test(ext) && /if \(ccOpenFixed\) bothD\(ccOpenFixed\.sig, ccOpenFixed\.ko, ccOpenFixed\.en\);/.test(ext) && ext.indexOf("ccOpenFixed = ccOpenFixedNoteFor(ws, scan)") > ext.indexOf("followed = maybeFollowCc(ws, scan)"), "다시 연 직후에 고쳤다는 글을 경고 줄에도 올림(따라가기 다음에 읽음)");
+  ok(/if \(lastAnyTs >= CC_OPENED_AT\) return null;\n  const alive = openFixNow\(readCcPinRecords\(\)\[key\], scan\.trail, lastAnyTs, CC_OPENED_AT, scan\.cmdSelf \|\| null, modelFamily\)\.fix \|\| \[\];\n  return note\.cells\.every\(\(c\) => alive\.some\(\(p\) => p\.cell === c\.cell && p\.at === c\.at\)\) \? note : null;/.test(pick(ext, "function ccOpenFixedNoteFor(")), "경고 줄의 글은 글이 말하는 칸의 기억이 기록에 모두 살아 있고 이 창에서 답이 없을 때만(글과 함께 들고 있는 칸으로 견줌)");
+  ok(/const cmdSelf = parseLastModelCommand\(chunk, ws, normWs, true\) \|\| \(base \? base\.cmdSelf \|\| null : null\);/.test(ext) && /cmdSelf: latest\(scans\.map\(\(s\) => s\.cmdSelf \|\| null\)\)/.test(ext) && !/openFixNow\([^\n]*scan\.cmd,/.test(ext), "설정을 고치는 판단에는 Claude Code 가 스스로 적은 모델 선택 줄만 넘김(안내용 판독 결과는 넘기지 않음)");
   ok(!/pendingCcPin/.test(mf) && /if \(nowMs - pendingCcPin\.ts > CC_PIN_PENDING_MAX_MS \|\| !ccPinEnabled\(\)\) pendingCcPin = null;/.test(ext) && !/ccPendingOutdated|pendingOutdated|pendingSuperseded/.test(ext), "따라가기는 대기 칸(잠금 때문에 미뤄 둔 직접 선택)을 건드리지 않음 · 대기 칸 처리는 종전 그대로(알고 둔 한계 — 결정 기록)");
-  ok(/recs\[key\] = plannedPinRecord\(before, ch2, Date\.now\(\)\);\n    if \(!atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\)\) return \{ ok: false, why: "record" \};\n    const result = applyProjectPin\(ws, ch2, undefined, \(\) => g0\);\n    const after = nextPinRecord\(before, ch2, result, Date\.now\(\)\);\n    recs\[key\] = result\.ok \? stampAuto\(after, ch2, Date\.now\(\)\) : after;/.test(mf), "기록 먼저 → 프로젝트 파일 → 기록(적은 칸에 적은 때를 남김) — 직접 고정과 같은 순서");
+  ok(/const planned = stampAuto\(plannedPinRecord\(before, ch2, Date\.now\(\)\), ch2, Date\.now\(\)\);\n    if \(fixPlan\) planned\.openFix = fixPlan; else delete planned\.openFix;\n    recs\[key\] = planned;\n    if \(!atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\)\) return \{ ok: false, why: "record" \};\n    const result = applyProjectPin\(ws, ch2, undefined, \(\) => g0\);\n    const after = nextPinRecord\(before, ch2, result, Date\.now\(\)\);\n    const done = result\.ok \? stampAuto\(after, ch2, Date\.now\(\)\) : after;/.test(mf) && /recs\[key\] = done;\n[^\n]*\n    if \(atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\)\) ccPinRetry\.delete\(key\);\n    else ccPinRetry\.set\(key, \{ planned: JSON\.parse\(JSON\.stringify\(planned\)\) as PinRecord, done \}\);/.test(mf) && /const settled = settleFailedPost\(recs\[key\], retry\.planned, retry\.done\);\n      if \(!settled\) return true;[^\n]*\n      recs\[key\] = settled;\n      return atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\);/.test(mf) && /if \(lr\.ok && lr\.result\) ccPinRetry\.delete\(key\);/.test(mf), "기록 먼저(적는 칸의 적은 때와 다시 연 직후에 고칠 칸의 기억도 여기에) → 프로젝트 파일 → 기록(실패하면 다음 확인 때 뒷정리 — 기록이 그대로면 뒤 기록으로, 그사이 바뀌었으면 앞 기록이 미리 적은 것만 거둠) — 직접 고정과 같은 순서");
   ok(/lastWriteMs: scan\.trail\.last \? lastWriteFor\(readCcPinRecords\(\)\[key\], \{ effortOf: scan\.trail\.last\.model \}\) : 0/.test(mf) && /lastWriteMs: lastWriteFor\(readCcPinRecords\(\)\[key\], "model"\)/.test(mf) && /openedAtMs: CC_OPENED_AT/.test(mf), "칸이 적힌 때는 판단할 때마다 고정 기록에서 다시 읽음 · 창이 켜진 때를 넘김");
   ok(/if \(!closing && !followRetryDue\(ccFollowFailed\.get\(key\), sig, Date\.now\(\), CC_FOLLOW_RETRY_MS\)\) return null;/.test(mf) && /if \(!lk\.ok\) return null;/.test(mf) && /if \(!res\.ok \|\| !\("change" in res\)\) \{ ccFollowFailed\.set\(key, \{ sig, at: Date\.now\(\) \}\); return null; \}/.test(mf) && /const CC_FOLLOW_RETRY_MS = 60000;/.test(ext) && !/ccFollowTried/.test(ext), "쓰지 못한 계획만 표식을 남겨 1분 뒤 다시 · 성공은 표식 없음 · 잠금을 못 잡으면 다음에 다시");
   ok(!/claudeSettingsFile\(\)[^\n]*(writeFile|atomicWrite)/.test(mf) && !/writeFileSync/.test(mf), "공용 설정 파일에는 쓰지 않음");
   ok(/rec\.auto = \{ \.\.\.\(\(before && before\.auto\) \|\| \{\}\), \.\.\.\(res\.effort === "written" && want\.effort \? \{ \["e:" \+ want\.effort\.key\]: autoAt \} : \{\}\), \.\.\.\(res\.model === "written" \? \{ model: autoAt \} : \{\}\) \};/.test(ext), "★'처음 볼 때 기억'이 적은 칸에도 적은 때를 남김(지켜 적은 값을 따라가기가 곧바로 덮지 않게)");
+  ok(/if \(before && before\.openFix\) rec\.openFix = before\.openFix;/.test(ext), "'처음 볼 때 기억'이 기록을 새로 만들 때도 그 기억을 넘김");
   ok(/freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT \}\);\n    \}\n    const links = loadLinks\(\);/.test(ext) && /if \(ws && d\.sig\.startsWith\("cc-effort-opened:"\)\) noteCcOpenedDifferent\(ws, d\);/.test(ext), "★다시 연 직후의 어긋남은 경고 줄과 함께 창이 켜질 때 한 번 띄움(첫 말 전에 눈에 띄게)");
   const nf = pick(ext, "function noteCcFollowed(");
   ok(/최근 답에 맞춤\(다시 열어도 이 값으로 이어져요\)/.test(nf) && /pinNoticeParts\(change, from\)/.test(nf), "고친 직후 무엇을 무엇으로 고쳤는지 잠깐 알림(직접 고른 순간 알림과 같은 조각 글)");
