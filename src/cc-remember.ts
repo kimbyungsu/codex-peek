@@ -181,22 +181,23 @@ export function supersedeOpenFix(prev: OpenFix | undefined, e: FollowEffortPlan,
   return rest.length ? rest : undefined;
 }
 // 따라가기의 '뒤의 기록 쓰기'가 실패한 뒤의 뒷정리 — cur = 지금 기록 · planned = 그때 남은 앞 기록 · done = 쓰려던 뒤 기록. 돌려주는 값 = 적을 기록(없으면 null = 고칠 것 없음).
-// 지금 기록이 앞 기록 그대로면 뒤 기록으로 바꾼다. 그사이 다른 칸이 바뀌었으면(직접 고름 · 처음 볼 때 기억) 통째로 덮지도, 통째로 포기하지도 않고, 앞 기록이 미리 적어 둔 것 가운데
-// 뒤 기록에는 없는 것만 거둔다 — 쓸 칸의 소유(풀기가 지워도 되는 칸의 목록) · 적은 때 · 다시 연 직후에 고칠 칸의 기억. 그 칸을 그사이 누가 '실제로' 다시 적었으면 그 칸의 소유는
-// 손대지 않는다(새로 생긴 소유다). 실제로 적었다는 근거 = 하네스가 스스로 적은 때가 달라짐(쓰지 못하면 뒤 기록이 거둔다) · 또는 직접 고른 때가 달라졌고 그 고정이 실패로 끝나지 않음
-// (직접 고정은 쓰기가 거절돼도 고른 때를 남기고 실패 이유를 적는다). 근거가 없으면 소유를 거둔다 — 풀기가 하네스가 쓰지 않은 값을 지우는 쪽보다, 쓴 값을 하나 남기는 쪽이 안전하다.
-// (구현 검증 5회차: 통째로 포기했더니 쓰지 못한 칸의 소유가 남아 '풀기'가 사용자가 저장한 값까지 지웠다 · 6회차: 고른 때가 달라진 것만으로 '다시 적었다'고 보아, 그 직접 고정도 거절된 경우에 같은 일이 났다)
+// 지금 기록이 앞 기록 그대로면 뒤 기록으로 바꾼다. 그사이 다른 칸이 바뀌었으면(직접 고름 · 처음 볼 때 기억) 통째로 덮지도, 통째로 포기하지도 않고 세 가지만 맞춘다:
+//  · 소유(풀기가 지워도 되는 칸의 목록): 앞 기록에는 새 소유가 없다(프로젝트 파일을 쓰기 전에는 적지 않는다). 뒤 기록에만 있는 소유 = 프로젝트 파일을 실제로 쓴 칸이므로 지금 기록에 더한다.
+//    그사이 사용자가 고정을 풀었어도 더한다(풀어 둠 표시는 그대로) — 풀기는 그때 소유로 적힌 칸만 지우므로 하네스가 쓴 값이 파일에 남아 있다. 소유로 적어 두어야 화면에 고정 칸으로 보이고 다시 풀 수 있다.
+//    앞 기록에 이미 있던 소유는 더하지 않는다 — 이번에 번 소유가 아니다(그사이 풀기가 그 칸을 지웠으면 되살리지 않는다).
+//  · 적은 때: 앞 기록이 미리 적은 값 그대로면 뒤 기록의 값으로(뒤 기록에 없으면 지움 — 쓰지 못한 칸).
+//  · 다시 연 직후에 고칠 칸의 기억: 앞 기록에만 있는 것(쓰지 못한 칸의 것)을 거둔다.
+// (구현 검증: 앞 기록에 소유를 미리 적던 때에는 쓰지 못한 칸의 소유를 여기서 가려 거두려 했는데, '그 칸을 그사이 누가 실제로 다시 적었는가'를 말해 주는 칸별 기록이 없어 —
+//  고른 때는 쓰기가 거절돼도 남고 실패 이유는 프로젝트에 하나뿐이라 다른 칸의 성공이 지운다 — 풀기가 사용자가 저장한 값을 지우는 순서가 세 번 재현됐다. 그래서 미리 적는 것 자체를 그만뒀다)
 export function settleFailedPost(cur: PinRecord | undefined, planned: PinRecord, done: PinRecord): PinRecord | null {
   if (!cur) return null;
   if (JSON.stringify(cur) === JSON.stringify(planned)) return done;
-  const autoOf = (r: PinRecord, k: string): number | undefined => (r.auto || {})[k], pickOf = (r: PinRecord, k: string): number | undefined => (r.picks || {})[k];
-  const rewritten = (k: string): boolean => autoOf(cur, k) !== autoOf(planned, k) || (pickOf(cur, k) !== pickOf(planned, k) && !cur.error);
   const out: PinRecord = { ...cur, efforts: [...(cur.efforts || [])] };
   let changed = false;
-  for (const k of planned.efforts || []) {
-    if (!(done.efforts || []).includes(k) && out.efforts.includes(k) && !rewritten("e:" + k)) { out.efforts = out.efforts.filter((x) => x !== k); changed = true; }
+  for (const k of done.efforts || []) {
+    if (!(planned.efforts || []).includes(k) && !out.efforts.includes(k)) { out.efforts = [...out.efforts, k]; changed = true; }
   }
-  if (planned.model && !done.model && out.model && !rewritten("model")) { delete out.model; changed = true; }
+  if (done.model && !planned.model && !out.model) { out.model = true; changed = true; }
   const pa = planned.auto || {}, da = done.auto || {};
   for (const k of Object.keys(pa)) {
     if (pa[k] === da[k] || (cur.auto || {})[k] !== pa[k]) continue;

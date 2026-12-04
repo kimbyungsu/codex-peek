@@ -4936,9 +4936,11 @@ type OpenFixNote = { cells: OpenFixCell[]; sig: string; ko: string; en: string }
 const ccOpenFixNote = new Map<string, OpenFixNote>();
 type FollowDone = { model: boolean; effort: boolean };
 // 따라가기의 '뒤의 기록 쓰기'가 실패했을 때 다음 확인에서 뒷정리할 것(작업 폴더별 · 이 창이 켜져 있는 동안만) — planned = 그때 기록에 남은 앞 기록 · done = 쓰려던 뒤 기록.
-// 앞 기록에는 쓸 칸의 소유·적은 때·다시 연 직후에 고칠 칸의 기억을 먼저 적으므로, 프로젝트 파일 쓰기가 거절된 채 뒤의 기록 쓰기까지 실패하면 고친 적 없는 칸의 것이 남는다
-// (구현 검증 3·4·5회차). 뒷정리의 판단은 settleFailedPost(src/cc-remember.ts) — 기록이 그대로면 뒤 기록으로, 그사이 다른 칸이 바뀌었으면 앞 기록이 미리 적은 것만 거둔다
+// 앞 기록에는 적은 때와 다시 연 직후에 고칠 칸의 기억을 먼저 적으므로(쓸 칸의 소유는 적지 않는다 — 쓴 뒤의 기록에만), 프로젝트 파일 쓰기가 거절된 채 뒤의 기록 쓰기까지 실패하면
+// 고친 적 없는 칸의 적은 때·기억이 남고, 파일은 썼는데 뒤의 기록 쓰기만 실패하면 쓴 칸의 소유가 빠진다(구현 검증 3·4·5회차와 그 뒤). 뒷정리의 판단은 settleFailedPost(src/cc-remember.ts) —
+// 기록이 그대로면 뒤 기록으로, 그사이 다른 칸이 바뀌었으면 쓴 칸의 소유를 더하고 앞 기록이 미리 적은 적은 때·기억만 맞춘다. 창을 닫는 순간의 확인(finalCcFollowOnClose)도 이 뒷정리를 먼저 한다
 type PinRetry = { planned: PinRecord; done: PinRecord };
+const NO_PIN_CHANGE: ChoiceChange = { efforts: {} }; // 앞 기록용 — 소유를 더하지 않는 빈 변경
 const ccPinRetry = new Map<string, PinRetry>();
 function maybeFollowCc(ws: string, scan: CcScan, closing = false): FollowDone | null {
   if (!isOwnWorkspaceFolder(ws)) return null;
@@ -4948,7 +4950,7 @@ function maybeFollowCc(ws: string, scan: CcScan, closing = false): FollowDone | 
     const lr = withCcPinLock(ws, () => {
       const recs = readCcPinRecords();
       const settled = settleFailedPost(recs[key], retry.planned, retry.done);
-      if (!settled) return true; // 거둘 것이 없다(이미 정리됐거나 그사이 다시 적혔다)
+      if (!settled) return true; // 맞출 것이 없다(이미 정리됐거나 그사이 다시 적혔다)
       recs[key] = settled;
       return atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }));
     });
@@ -5006,7 +5008,10 @@ function maybeFollowCc(ws: string, scan: CcScan, closing = false): FollowDone | 
     const kept = guardOf(before).fix;
     const fixPlan = wantOpen ? openFixWith(kept, e2, m2, Object.keys(ch2.efforts)[0], Date.now(), scan.trail.last ? scan.trail.last.model : undefined) : supersedeOpenFix(kept, e2, m2, Object.keys(ch2.efforts)[0]);
     // 적는 칸의 '적은 때'도 이 기록에 먼저 남긴다 — 뒤의 기록 쓰기가 실패해도, 고치기 전에 보낸 말의 늦은 답이 방금 고친 값을 덮지 않게(구현 검증 3회차). 파일을 쓰지 못하면 뒤의 기록에서 뺀다
-    const planned = stampAuto(plannedPinRecord(before, ch2, Date.now()), ch2, Date.now());
+    // 쓸 칸의 '소유'(풀기가 지워도 되는 칸의 목록)는 이 기록에 미리 적지 않는다 — 프로젝트 파일을 실제로 쓴 뒤의 기록에만 적는다. 미리 적어 두면 파일 쓰기가 거절되고 뒤의 기록 쓰기까지
+    // 실패했을 때 쓰지 않은 칸이 '하네스가 쓴 칸'으로 남고, 그사이의 다른 기록 쓰기(직접 고름 · 처음 볼 때 기억)가 그 목록을 물려받아 풀기가 사용자가 저장한 값을 지운다(구현 검증에서 세 번 재현).
+    // 그 대신 쓰는 도중 꺼지면 쓴 칸이 소유로 적히지 않아 풀기가 그 값을 지우지 않는다(값이 남는 쪽 · 뒤의 기록 쓰기만 실패한 경우는 다음 확인의 뒷정리가 소유를 더한다)
+    const planned = stampAuto(plannedPinRecord(before, NO_PIN_CHANGE, Date.now()), ch2, Date.now());
     if (fixPlan) planned.openFix = fixPlan; else delete planned.openFix;
     recs[key] = planned;
     if (!atomicWrite(CC_PIN_FILE, JSON.stringify({ byWorkspace: recs }))) return { ok: false, why: "record" };

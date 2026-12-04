@@ -379,21 +379,29 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   const p4_recM = recOf([{ cell: "model", stale: "opus", to: F52, at: 1000, until: 3000 }]), p4_mPlan = { act: "write", model: "claude-opus-5-5", from: F52 };
   ok(partOf(R.openFixNow(p4_recM, p4_lateT, 3500, 900).fix, "model").until === 3000 && R.openFixNow(p4_recM, p4_lateT, 3500, 900).changed === false && R.openFixNow(p4_recM, p4_newT, 3500, 900).fix === undefined && partOf(R.openFixNow(p4_recM, p4_noPrompt, 3500, 900).fix, "model").until === 3000 && partOf(R.openFixNow(p4_recM, { ...p4_newT, promptAt: 3600 }, 3500, 900).fix, "model").until === 3000, "★★믿기 시작한 때보다 앞서 보낸 말의 늦은 답으로는 기억을 풀지 않음 · 그 뒤에 보낸 말의 답이 오면 풂 · 사람 말의 때를 모르거나 그 말의 답이 아직 없으면 풀지 않음(구현 검증 4회차)");
   ok(R.holdStaleSession(p4_recM.openFix, noneP, p4_mPlan, 2400, BI.modelFamily).m.why === "stale-session" && R.holdStaleSession(p4_recM.openFix, noneP, p4_mPlan, 3400, BI.modelFamily).m.act === "write" && R.holdStaleSession(p4_recM.openFix, noneP, p4_mPlan, 0, BI.modelFamily).m.why === "stale-session", "★★막는 판정도 차례가 시작된 때로 — 믿기 시작한 때보다 앞서 보낸 말의 답은 늦게 와도 막음 · 차례 시작을 모르면 막음(구현 검증 4회차: 고르기 전에 보낸 말의 늦은 Opus 5.5 답이 저장됐다)");
-  // ★구현 검증 5회차 ①: 뒤의 기록 쓰기가 실패한 뒤의 뒷정리 — 통째로 덮지도 통째로 포기하지도 않고, 앞 기록이 미리 적어 둔 것만 거둔다
-  const p5_planned = { efforts: [F52], ts: 2, auto: { [EC]: 500 }, openFix: [{ cell: EC, key: F52, model: F52, stale: "medium", to: "xhigh", at: 500 }] }, p5_done = { efforts: [], ts: 3, error: "tracked" };
-  ok(JSON.stringify(R.settleFailedPost(JSON.parse(JSON.stringify(p5_planned)), p5_planned, p5_done)) === JSON.stringify(p5_done) && R.settleFailedPost(undefined, p5_planned, p5_done) === null && R.settleFailedPost(p5_done, p5_planned, p5_done) === null, "지금 기록이 앞 기록 그대로면 뒤 기록으로 바꿈 · 기록이 없거나 이미 정리됐으면 고칠 것 없음");
-  const p5_mid = { efforts: [F52], ts: 4, model: true, auto: { [EC]: 500, model: 900 }, openFix: p5_planned.openFix }; // 그사이 '처음 볼 때 기억'이 모델 칸을 적으며 앞 기록의 소유·적은 때·기억을 그대로 넘긴 기록
-  const p5_s = R.settleFailedPost(p5_mid, p5_planned, p5_done);
-  ok(p5_s && p5_s.efforts.length === 0 && p5_s.model === true && p5_s.auto.model === 900 && p5_s.auto[EC] === undefined && p5_s.openFix === undefined && p5_mid.efforts.length === 1, "★★그사이 다른 칸(모델)이 적혔어도, 쓰지 못한 강도 칸의 소유·적은 때·기억은 거둠 — 새로 적힌 모델 칸의 소유와 적은 때는 그대로(구현 검증 5회차: 통째로 포기해 그 칸의 소유가 남았다)");
-  const p5_s2 = R.settleFailedPost({ efforts: [F52], ts: 5, auto: { [EC]: 500 }, picks: { [EC]: 800 }, openFix: p5_planned.openFix }, p5_planned, p5_done);
-  ok(p5_s2 && p5_s2.efforts.join() === F52 && p5_s2.picks[EC] === 800 && p5_s2.openFix === undefined && R.settleFailedPost({ efforts: [F52], ts: 5, auto: { [EC]: 950 } }, p5_planned, p5_done) === null, "그사이 그 칸을 직접 골랐거나 하네스가 다시 적었으면 그 칸의 소유는 그대로(새로 생긴 소유)");
-  // ★구현 검증 6회차(마지막 회차): 그사이 같은 칸을 직접 골랐지만 그 저장도 거절된 경우(직접 고정은 고른 때와 실패 이유를 남긴다) — 실제로 적은 것이 아니므로 소유를 거둔다
-  const p6_refused = R.settleFailedPost({ efforts: [F52], ts: 5, auto: { [EC]: 500 }, picks: { [EC]: 800 }, error: "tracked", openFix: p5_planned.openFix }, p5_planned, p5_done);
-  ok(p6_refused && p6_refused.efforts.length === 0 && p6_refused.picks[EC] === 800 && p6_refused.error === "tracked" && p6_refused.openFix === undefined && p6_refused.auto === undefined, "★★그사이 같은 칸을 직접 골랐어도 그 저장이 거절됐으면(실패 이유가 남아 있음) 소유를 거둠 — 고른 때와 실패 이유는 그대로(구현 검증 6회차: 고른 때만 보고 소유를 남겨 풀기가 사용자 값을 지웠다)");
-  const p5_s3 = R.settleFailedPost({ ...p5_mid }, p5_planned, { efforts: [F52], ts: 6, auto: { [EC]: 510 }, openFix: p5_planned.openFix });
-  ok(p5_s3 && p5_s3.efforts.join() === F52 && p5_s3.auto[EC] === 510 && p5_s3.auto.model === 900 && p5_s3.openFix.length === 1 && p5_s3.model === true, "파일은 고쳤고 뒤 기록만 실패한 경우에는 소유와 기억을 그대로 두고 적은 때만 뒤 기록의 값으로");
-  const p5_m = R.settleFailedPost({ efforts: [], ts: 7, model: true, auto: { model: 500 } }, { efforts: [], ts: 2, model: true, auto: { model: 500 } , picks: undefined }, { efforts: [], ts: 3 });
-  ok(p5_m === null || (p5_m.model === undefined && p5_m.auto === undefined), "모델 칸도 같은 규칙");
+  // ★뒤의 기록 쓰기가 실패한 뒤의 뒷정리 — 앞 기록에는 쓸 칸의 소유를 미리 적지 않는다(쓴 뒤의 기록에만). 뒷정리는 통째로 덮지도 통째로 포기하지도 않는다
+  const p7_part = [{ cell: EC, key: F52, model: F52, stale: "medium", to: "xhigh", at: 500 }];
+  const p7_planned = { efforts: [], ts: 2, auto: { [EC]: 500 }, openFix: p7_part }; // 앞 기록: 적은 때와 기억만(소유 없음)
+  const p7_fail = { efforts: [], ts: 3, error: "tracked" }, p7_okd = { efforts: [F52], ts: 6, auto: { [EC]: 510 }, openFix: p7_part }; // 뒤 기록 둘: 파일을 쓰지 못한 경우 · 쓴 경우
+  ok(JSON.stringify(R.settleFailedPost(JSON.parse(JSON.stringify(p7_planned)), p7_planned, p7_fail)) === JSON.stringify(p7_fail) && JSON.stringify(R.settleFailedPost(JSON.parse(JSON.stringify(p7_planned)), p7_planned, p7_okd)) === JSON.stringify(p7_okd) && R.settleFailedPost(undefined, p7_planned, p7_fail) === null && R.settleFailedPost(p7_fail, p7_planned, p7_fail) === null, "지금 기록이 앞 기록 그대로면 뒤 기록으로 바꿈 · 기록이 없거나 이미 정리됐으면 고칠 것 없음");
+  // 파일을 쓰지 못한 경우 — 그사이 다른 기록 쓰기가 있었어도 그 칸은 소유로 적힌 적이 없다(구현 검증에서 풀기가 사용자 값을 지우던 순서들)
+  const p7_mid = { efforts: [], ts: 4, model: true, auto: { [EC]: 500, model: 900 }, openFix: p7_part }; // 그사이 '처음 볼 때 기억'이 모델 칸을 적음
+  const p7_s = R.settleFailedPost(p7_mid, p7_planned, p7_fail);
+  ok(p7_s && p7_s.efforts.length === 0 && p7_s.model === true && p7_s.auto.model === 900 && p7_s.auto[EC] === undefined && p7_s.openFix === undefined, "★★쓰지 못한 칸은 어디에도 소유로 적히지 않음 — 그사이 다른 칸(모델)이 적혔어도 그 칸의 적은 때와 기억만 거두고, 새로 적힌 모델 칸의 소유와 적은 때는 그대로");
+  // 직접 고정이 쓰는 실제 기록 함수로 만든 순서: 같은 칸의 직접 선택이 거절됨(고른 때 · 실패 이유) → 이미 같은 값인 모델을 고름(파일을 쓸 필요가 없어 성공 · 실패 이유가 지워짐)
+  const p7_pickFail = R.stampPick(E.nextPinRecord(p7_planned, { efforts: { [F52]: "high" } }, { ok: false, why: "tracked" }, 8000), { efforts: { [F52]: "high" } }, 8000);
+  const p7_pickModel = R.stampPick(E.nextPinRecord(p7_pickFail, { efforts: {}, model: "opus" }, { ok: true }, 9100), { efforts: {}, model: "opus" }, 9100);
+  const p7_s2 = R.settleFailedPost(p7_pickModel, p7_planned, p7_fail);
+  ok(p7_pickFail.error === "tracked" && p7_pickFail.picks[EC] === 8000 && p7_pickFail.efforts.length === 0 && p7_pickModel.error === undefined && p7_pickModel.model === true && p7_s2 && p7_s2.efforts.length === 0 && p7_s2.model === true && p7_s2.picks[EC] === 8000 && p7_s2.openFix === undefined, "★★같은 칸의 직접 선택이 거절되고, 이어 다른 칸의 선택이 성공해 실패 이유가 지워져도 쓰지 못한 칸은 소유가 아님(구현 검증: 실패 이유는 프로젝트에 하나뿐이라 다른 칸의 성공이 지운다 — 그것을 근거로 삼던 판정이 뚫렸다)");
+  // 파일은 썼고 뒤 기록만 실패한 경우 — 번 소유를 더한다(그사이 다른 칸이 적혔어도)
+  const p7_s3 = R.settleFailedPost({ ...p7_mid }, p7_planned, p7_okd);
+  ok(p7_s3 && p7_s3.efforts.join() === F52 && p7_s3.auto[EC] === 510 && p7_s3.auto.model === 900 && p7_s3.openFix.length === 1 && p7_s3.model === true && p7_mid.efforts.length === 0, "★파일은 썼고 뒤 기록만 실패한 경우에는 그 칸의 소유를 더함 · 적은 때는 뒤 기록의 값으로 · 기억은 그대로");
+  const p7_rel = R.settleFailedPost({ efforts: [], ts: 9, released: true, picks: { "*": 700 } }, p7_planned, p7_okd);
+  ok(p7_rel && p7_rel.released === true && p7_rel.efforts.join() === F52 && p7_rel.picks["*"] === 700 && p7_rel.auto === undefined && R.settleFailedPost({ efforts: [F52], ts: 9, auto: { [EC]: 510 }, openFix: p7_part }, p7_planned, p7_okd) === null, "그사이 사용자가 고정을 풀었어도 실제로 쓴 칸은 소유로 적음(풀어 둠 표시는 그대로 — 화면에 고정 칸으로 보여 다시 풀 수 있게) · 이미 맞춰져 있으면 고칠 것 없음");
+  const p7_m = R.settleFailedPost({ efforts: [], ts: 7, picks: { [EC]: 800 } }, { efforts: [], ts: 2 }, { efforts: [], ts: 3, model: true });
+  ok(p7_m && p7_m.model === true && p7_m.picks[EC] === 800, "모델 칸도 같은 규칙(쓴 뒤의 기록에만 있는 소유를 더함)");
+  ok(R.settleFailedPost({ efforts: [], ts: 9, released: true, picks: { "*": 700 } }, { efforts: [F52], ts: 2 }, { efforts: [F52], ts: 3 }) === null && R.settleFailedPost({ efforts: [], ts: 9, released: true, picks: { "*": 700 } }, { efforts: [], ts: 2, model: true }, { efforts: [], ts: 3, model: true }) === null, "앞 기록에 이미 있던 소유는 이번에 번 것이 아니므로 더하지 않음 — 그사이 풀기가 그 칸을 지웠으면 되살리지 않는다(강도 칸 · 모델 칸)");
+  ok(R.settleFailedPost({ efforts: [], ts: 7, picks: { [EC]: 800 } }, { efforts: [], ts: 2 }, { efforts: [], ts: 3, error: "tracked" }) === null, "뒤 기록에 모델 소유가 없으면(모델 칸을 쓰지 않음) 모델 소유를 더하지 않음");
   // ★구현 검증 5회차 ②: 살아 있는 기억이 지키는 칸을 하네스가 다시 적으면 그 칸의 기억을 거둔다
   const p5_parts = R.openFixWith(undefined, eAt, mAt, F52, 1000, F52);
   const p5_wE = { act: "write", key: F52, level: "high", from: "xhigh" }, p5_wM = { act: "write", model: "claude-sonnet-4-6", from: F52 };
@@ -574,9 +582,9 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   const fRecs = () => { try { return JSON.parse(fs.readFileSync(fPin, "utf8")).byWorkspace; } catch { return {}; } };
   const fOwn = new Set(), fNotes = [], fOpenNotes = [], fState = { enabled: true, lockBusy: false, guardOk: true, openedAt: 0 };
   // fixMap = 다시 연 직후에 고친 창이 경고 줄에 남길 글(산출물의 ccOpenFixNote 자리 · 고친 칸의 기억 자체는 고정 기록의 openFix 에 있다) · fOpenNotes = 다시 연 직후에 고쳤다는 창 알림
-  const mkFollow = (failMap, fixMap = new Map(), retryMap = new Map()) => new Function("ccPinEnabled", "isOwnWorkspaceFolder", "normWs", "readCcPinRecords", "readSettingsLayer", "projectLocalFile", "projectSharedFile", "claudeSettingsFile", "followEffortPlan", "followModelPlan", "followChange", "followPlanSig", "followRetryDue", "CC_FOLLOW_RETRY_MS", "lastWriteFor", "stampAuto", "trailMatchesActual", "modelFamily", "DRIFT_FRESH_MS", "CC_OPENED_AT_REF", "ccFollowFailed", "projectPinGitGuard", "withCcPinLock", "plannedPinRecord", "nextPinRecord", "applyProjectPin", "atomicWrite", "CC_PIN_FILE", "noteCcFollowed", "openFixWith", "openFixNow", "holdStaleSession", "ccPinRetry", "supersedeOpenFix", "settleFailedPost", "openFixedText", "pinNoticeParts", "ccOpenFixNote", "noteCcOpenFixed", `
+  const mkFollow = (failMap, fixMap = new Map(), retryMap = new Map()) => new Function("ccPinEnabled", "isOwnWorkspaceFolder", "normWs", "readCcPinRecords", "readSettingsLayer", "projectLocalFile", "projectSharedFile", "claudeSettingsFile", "followEffortPlan", "followModelPlan", "followChange", "followPlanSig", "followRetryDue", "CC_FOLLOW_RETRY_MS", "lastWriteFor", "stampAuto", "trailMatchesActual", "modelFamily", "DRIFT_FRESH_MS", "CC_OPENED_AT_REF", "ccFollowFailed", "projectPinGitGuard", "withCcPinLock", "plannedPinRecord", "nextPinRecord", "applyProjectPin", "atomicWrite", "CC_PIN_FILE", "noteCcFollowed", "openFixWith", "openFixNow", "holdStaleSession", "ccPinRetry", "supersedeOpenFix", "settleFailedPost", "NO_PIN_CHANGE", "openFixedText", "pinNoticeParts", "ccOpenFixNote", "noteCcOpenFixed", `
     let lastDriftSync = 1;
-    return ${fseg.replace(/^function maybeFollowCc\(/, "function (").replace(/cc_effort_1\.|cc_remember_1\.|brain_intent_1\./g, "").replace(/CC_OPENED_AT/g, "CC_OPENED_AT_REF.v")};`)(() => fState.enabled, (w) => fOwn.has(normWs(w)), normWs, fRecs, E.readSettingsLayer, E.projectLocalFile, E.projectSharedFile, () => fSettings, R.followEffortPlan, R.followModelPlan, R.followChange, R.followPlanSig, R.followRetryDue, 60000, R.lastWriteFor, R.stampAuto, E.trailMatchesActual, BI.modelFamily, FRESH, { get v() { return fState.openedAt; } }, failMap, () => (fState.guardOk ? { ok: true } : { ok: false, why: "tracked" }), (w, fn) => (fState.lockBusy ? { ok: false } : { ok: true, result: fn() }), E.plannedPinRecord, E.nextPinRecord, E.applyProjectPin, (f, t) => { fState.writes = (fState.writes || 0) + 1; if (fState.failWrite && fState.failWrite(fState.writes)) return false; fs.writeFileSync(f, t); return true; }, fPin, (c, from) => fNotes.push({ c, from }), R.openFixWith, R.openFixNow, R.holdStaleSession, retryMap, R.supersedeOpenFix, R.settleFailedPost, E.openFixedText, E.pinNoticeParts, fixMap, (t) => fOpenNotes.push(t));
+    return ${fseg.replace(/^function maybeFollowCc\(/, "function (").replace(/cc_effort_1\.|cc_remember_1\.|brain_intent_1\./g, "").replace(/CC_OPENED_AT/g, "CC_OPENED_AT_REF.v")};`)(() => fState.enabled, (w) => fOwn.has(normWs(w)), normWs, fRecs, E.readSettingsLayer, E.projectLocalFile, E.projectSharedFile, () => fSettings, R.followEffortPlan, R.followModelPlan, R.followChange, R.followPlanSig, R.followRetryDue, 60000, R.lastWriteFor, R.stampAuto, E.trailMatchesActual, BI.modelFamily, FRESH, { get v() { return fState.openedAt; } }, failMap, () => (fState.guardOk ? { ok: true } : { ok: false, why: "tracked" }), (w, fn) => (fState.lockBusy ? { ok: false } : { ok: true, result: fn() }), E.plannedPinRecord, E.nextPinRecord, E.applyProjectPin, (f, t) => { fState.writes = (fState.writes || 0) + 1; if (fState.failWrite && fState.failWrite(fState.writes)) return false; fs.writeFileSync(f, t); return true; }, fPin, (c, from) => fNotes.push({ c, from }), R.openFixWith, R.openFixNow, R.holdStaleSession, retryMap, R.supersedeOpenFix, R.settleFailedPost, { efforts: {} }, E.openFixedText, E.pinNoticeParts, fixMap, (t) => fOpenNotes.push(t));
   const mkP = (json, rec) => { const w = fs.mkdtempSync(path.join(os.tmpdir(), "cc_follow_p_")); fOwn.add(normWs(w)); fs.mkdirSync(path.dirname(E.projectLocalFile(w)), { recursive: true }); fs.writeFileSync(E.projectLocalFile(w), JSON.stringify(json, null, 2)); if (rec) { const all = fRecs(); all[normWs(w)] = rec; fs.writeFileSync(fPin, JSON.stringify({ byWorkspace: all })); } return w; };
   const nowR = Date.now();
   // 마지막 답 = 5초 전의 xhigh · 그 답이 속한 차례는 6초 전에 시작(사람 말)
@@ -886,7 +894,7 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   v5_runG(v5_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
   fState.failWrite = null;
   const v5_left = fRecs()[normWs(v5_opG)];
-  ok(v5_left.efforts.join() === F52 && !!v5_left.openFix && cellOf(v5_opG).modelSettings[F52].effortLevel === "medium", "(전제) 파일은 사용자 값 그대로인데 앞 기록에 그 칸의 소유·기억이 남은 상태");
+  ok(v5_left.efforts.length === 0 && !!v5_left.openFix && cellOf(v5_opG).modelSettings[F52].effortLevel === "medium", "★(실행) 파일 쓰기가 거절되고 뒤 기록 쓰기까지 실패해도 그 칸은 소유로 적히지 않음(앞 기록에는 적은 때와 기억만 남는다)");
   setRec(v5_opG, { ...v5_left, model: true, ts: Date.now(), auto: { ...(v5_left.auto || {}), model: Date.now() } }); // '처음 볼 때 기억'이 모델 칸을 적으며 고친 기록과 같은 꼴(소유·적은 때·기억을 그대로 넘김)
   v5_runG(v5_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
   fState.guardOk = true;
@@ -903,7 +911,53 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   v6_runG(v6_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
   fState.guardOk = true;
   const v6_rec = fRecs()[normWs(v6_opG)], v6_cl = E.clearProjectPin(v6_opG, v6_rec);
-  ok(v6_left.efforts.join() === F52 && v6_rec.efforts.length === 0 && v6_rec.picks[EC] > 0 && v6_rec.error === "tracked" && v6_rec.openFix === undefined && v6_cl.ok === true && cellOf(v6_opG).modelSettings[F52].effortLevel === "medium" && cellOf(v6_opG).permissions.allow[0] === "Q", "★★(실행) 같은 칸의 직접 선택도 저장이 거절된 경우에도 쓰지 못한 칸의 소유를 거두므로, '풀기'를 눌러도 사용자가 저장한 Fable medium 은 지워지지 않음(구현 검증 6회차)");
+  ok(v6_left.efforts.length === 0 && v6_rec.efforts.length === 0 && v6_rec.picks[EC] > 0 && v6_rec.error === "tracked" && v6_rec.openFix === undefined && v6_cl.ok === true && cellOf(v6_opG).modelSettings[F52].effortLevel === "medium" && cellOf(v6_opG).permissions.allow[0] === "Q", "★★(실행) 같은 칸의 직접 선택도 저장이 거절된 경우에도 쓰지 못한 칸의 소유를 거두므로, '풀기'를 눌러도 사용자가 저장한 Fable medium 은 지워지지 않음(구현 검증 6회차)");
+  // 구현 검증(확인 검증 1회차)의 순서: 쓰기 거절 + 뒤 기록 실패 → 8초에 같은 칸에서 high 를 직접 골랐지만 거절 → 9.1초에 이미 같은 값인 모델을 고름(성공 · 실패 이유가 지워짐) → 다음 확인의 뒷정리 → 풀기
+  const v7_opG = mkP({ model: "opus", modelSettings: { [F52]: { effortLevel: "medium" } }, permissions: { allow: ["R"] } }, { efforts: [], ts: 1 });
+  const v7_runG = mkFollow(new Map(), new Map(), new Map());
+  fState.guardOk = false; fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  v7_runG(v7_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  const v7_left = fRecs()[normWs(v7_opG)], v7_t = Date.now();
+  const v7_pickE = { efforts: { [F52]: "high" } }, v7_pickM = { efforts: {}, model: "opus" };
+  setRec(v7_opG, R.stampPick(E.nextPinRecord(v7_left, v7_pickE, { ok: false, why: "tracked" }, v7_t + 8000), v7_pickE, v7_t + 8000)); // 직접 고정이 거절된 뒤의 기록(실제 기록 함수로)
+  const v7_afterE = fRecs()[normWs(v7_opG)];
+  setRec(v7_opG, R.stampPick(E.nextPinRecord(v7_afterE, v7_pickM, { ok: true }, v7_t + 9100), v7_pickM, v7_t + 9100)); // 이미 같은 값인 모델을 고름 — 성공 · 실패 이유가 지워짐
+  const v7_afterM = fRecs()[normWs(v7_opG)];
+  v7_runG(v7_opG, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000)); // 다음 확인(뒷정리)
+  fState.guardOk = true;
+  const v7_rec = fRecs()[normWs(v7_opG)], v7_cl = E.clearProjectPin(v7_opG, v7_rec);
+  ok(v7_left.efforts.length === 0 && v7_afterE.error === "tracked" && v7_afterM.error === undefined && v7_afterM.efforts.length === 0 && v7_rec.efforts.length === 0 && v7_rec.model === true && v7_rec.openFix === undefined && v7_cl.ok === true && cellOf(v7_opG).modelSettings[F52].effortLevel === "medium" && cellOf(v7_opG).permissions.allow[0] === "R", "★★(실행) 같은 칸의 직접 선택이 거절되고 다른 칸의 선택이 성공한 뒤에도, '풀기'가 사용자가 저장한 Fable medium 을 지우지 않음 — 쓰지 못한 칸은 처음부터 소유로 적히지 않는다(구현 검증: 다른 칸의 성공이 실패 이유를 지워 뒷정리가 소유를 남겼다)");
+  // 파일은 썼고 뒤 기록만 실패한 경우: 다음 확인의 뒷정리가 그 칸의 소유를 더한다(그 전에는 소유가 아니어서 풀기가 그 값을 지우지 않는다 — 값이 남는 쪽)
+  fState.openedAt = Date.now() - 1000;
+  const v7_opO = mkP({ model: "opus", modelSettings: { [M55]: { effortLevel: "xhigh" }, [F52]: { effortLevel: "medium" } } }, { efforts: [], ts: 1 }), v7_runO = mkFollow(new Map(), new Map(), new Map());
+  const v7_own0 = fRecs()[normWs(v7_opO)].efforts.slice();
+  fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  v7_runO(v7_opO, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  const v7_mid = fRecs()[normWs(v7_opO)];
+  v7_runO(v7_opO, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  const v7_fin = fRecs()[normWs(v7_opO)];
+  ok(cellOf(v7_opO).modelSettings[F52].effortLevel === "xhigh" && JSON.stringify(v7_mid.efforts) === JSON.stringify(v7_own0) && v7_fin.efforts.includes(F52) && v7_fin.model === true && !!v7_fin.auto[EC] && partOf(v7_fin.openFix, EC).stale === "medium", "★(실행) 파일은 썼고 뒤 기록만 실패하면 그때는 소유가 늘지 않고, 다음 확인의 뒷정리가 쓴 칸의 소유를 더함");
+  // 그 사이에 사용자가 '풀기'를 누른 경우: 풀기는 그때 소유로 적힌 칸만 지우므로 하네스가 쓴 값이 파일에 남는다 → 다음 확인의 뒷정리가 그 칸을 소유로 적어(풀어 둠 표시는 그대로) 화면에 보이고 다시 풀 수 있다
+  const v7_opR = mkP({ model: "opus", modelSettings: { [M55]: { effortLevel: "xhigh" }, [F52]: { effortLevel: "medium" } } }, { efforts: [], ts: 1 }), v7_runR = mkFollow(new Map(), new Map(), new Map());
+  fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  v7_runR(v7_opR, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  const v7_relCl = E.clearProjectPin(v7_opR, fRecs()[normWs(v7_opR)]), v7_relAt = Date.now();
+  setRec(v7_opR, { efforts: [], ts: v7_relAt, released: true, picks: { "*": v7_relAt } }); // 풀기가 남기는 기록 그대로
+  const v7_relLeft = cellOf(v7_opR).modelSettings[F52].effortLevel;
+  v7_runR(v7_opR, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000)); // 다음 확인(뒷정리)
+  const v7_relRec = fRecs()[normWs(v7_opR)], v7_relCl2 = E.clearProjectPin(v7_opR, v7_relRec), v7_relEnd = cellOf(v7_opR);
+  ok(v7_relCl.ok === true && v7_relLeft === "xhigh" && v7_relRec.released === true && v7_relRec.efforts.includes(F52) && v7_relRec.picks["*"] === v7_relAt && v7_relCl2.ok === true && !(v7_relEnd.modelSettings && v7_relEnd.modelSettings[F52] && v7_relEnd.modelSettings[F52].effortLevel), "★(실행) 파일은 썼고 뒤 기록만 실패한 사이에 풀기를 눌러 하네스가 쓴 값이 남아도, 다음 확인의 뒷정리가 그 칸을 소유로 적어(풀어 둠 표시는 그대로) 다시 풀면 지워짐");
+  // 뒤 기록 쓰기가 실패한 채 창을 닫는 경우: 닫는 순간의 확인(셋째 인자 true)도 뒷정리를 먼저 한다
+  const v7_opC = mkP({ model: "opus", modelSettings: { [M55]: { effortLevel: "xhigh" }, [F52]: { effortLevel: "medium" } } }, { efforts: [], ts: 1 }), v7_runC = mkFollow(new Map(), new Map(), new Map());
+  fState.writes = 0; fState.failWrite = (n) => n >= 2;
+  v7_runC(v7_opC, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000));
+  fState.failWrite = null;
+  const v7_cMid = fRecs()[normWs(v7_opC)].efforts.includes(F52);
+  v7_runC(v7_opC, mkScan(F52, "xhigh", Date.now() - 5000, Date.now() - 6000), true);
+  ok(v7_cMid === false && fRecs()[normWs(v7_opC)].efforts.includes(F52) && fRecs()[normWs(v7_opC)].model === true, "(실행) 뒤 기록 쓰기가 실패한 채 창을 닫아도, 닫는 순간의 확인이 뒷정리를 먼저 해 쓴 칸의 소유를 더함");
   fState.openedAt = nowR - 60000;
   // 꼬리표만 다른 칸이 둘(구현 검증 2회차): [1m]=low 가 앞, 기본=xhigh 가 뒤 · 기본 이름으로 xhigh 답 → 두 칸 모두 그대로
   const tw = mkP({ modelSettings: { [F52 + "[1m]"]: { effortLevel: "low" }, [F52]: { effortLevel: "xhigh" } } }, { efforts: [F52], ts: 1 });
@@ -975,7 +1029,7 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   ok(/if \(lastAnyTs >= CC_OPENED_AT\) return null;\n  const alive = openFixNow\(readCcPinRecords\(\)\[key\], scan\.trail, lastAnyTs, CC_OPENED_AT, scan\.cmdSelf \|\| null, modelFamily\)\.fix \|\| \[\];\n  return note\.cells\.every\(\(c\) => alive\.some\(\(p\) => p\.cell === c\.cell && p\.at === c\.at\)\) \? note : null;/.test(pick(ext, "function ccOpenFixedNoteFor(")), "경고 줄의 글은 글이 말하는 칸의 기억이 기록에 모두 살아 있고 이 창에서 답이 없을 때만(글과 함께 들고 있는 칸으로 견줌)");
   ok(/const cmdSelf = parseLastModelCommand\(chunk, ws, normWs, true\) \|\| \(base \? base\.cmdSelf \|\| null : null\);/.test(ext) && /cmdSelf: latest\(scans\.map\(\(s\) => s\.cmdSelf \|\| null\)\)/.test(ext) && !/openFixNow\([^\n]*scan\.cmd,/.test(ext), "설정을 고치는 판단에는 Claude Code 가 스스로 적은 모델 선택 줄만 넘김(안내용 판독 결과는 넘기지 않음)");
   ok(!/pendingCcPin/.test(mf) && /if \(nowMs - pendingCcPin\.ts > CC_PIN_PENDING_MAX_MS \|\| !ccPinEnabled\(\)\) pendingCcPin = null;/.test(ext) && !/ccPendingOutdated|pendingOutdated|pendingSuperseded/.test(ext), "따라가기는 대기 칸(잠금 때문에 미뤄 둔 직접 선택)을 건드리지 않음 · 대기 칸 처리는 종전 그대로(알고 둔 한계 — 결정 기록)");
-  ok(/const planned = stampAuto\(plannedPinRecord\(before, ch2, Date\.now\(\)\), ch2, Date\.now\(\)\);\n    if \(fixPlan\) planned\.openFix = fixPlan; else delete planned\.openFix;\n    recs\[key\] = planned;\n    if \(!atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\)\) return \{ ok: false, why: "record" \};\n    const result = applyProjectPin\(ws, ch2, undefined, \(\) => g0\);\n    const after = nextPinRecord\(before, ch2, result, Date\.now\(\)\);\n    const done = result\.ok \? stampAuto\(after, ch2, Date\.now\(\)\) : after;/.test(mf) && /recs\[key\] = done;\n[^\n]*\n    if \(atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\)\) ccPinRetry\.delete\(key\);\n    else ccPinRetry\.set\(key, \{ planned: JSON\.parse\(JSON\.stringify\(planned\)\) as PinRecord, done \}\);/.test(mf) && /const settled = settleFailedPost\(recs\[key\], retry\.planned, retry\.done\);\n      if \(!settled\) return true;[^\n]*\n      recs\[key\] = settled;\n      return atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\);/.test(mf) && /if \(lr\.ok && lr\.result\) ccPinRetry\.delete\(key\);/.test(mf), "기록 먼저(적는 칸의 적은 때와 다시 연 직후에 고칠 칸의 기억도 여기에) → 프로젝트 파일 → 기록(실패하면 다음 확인 때 뒷정리 — 기록이 그대로면 뒤 기록으로, 그사이 바뀌었으면 앞 기록이 미리 적은 것만 거둠) — 직접 고정과 같은 순서");
+  ok(/const planned = stampAuto\(plannedPinRecord\(before, NO_PIN_CHANGE, Date\.now\(\)\), ch2, Date\.now\(\)\);\n    if \(fixPlan\) planned\.openFix = fixPlan; else delete planned\.openFix;\n    recs\[key\] = planned;\n    if \(!atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\)\) return \{ ok: false, why: "record" \};\n    const result = applyProjectPin\(ws, ch2, undefined, \(\) => g0\);\n    const after = nextPinRecord\(before, ch2, result, Date\.now\(\)\);\n    const done = result\.ok \? stampAuto\(after, ch2, Date\.now\(\)\) : after;/.test(mf) && /recs\[key\] = done;\n[^\n]*\n    if \(atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\)\) ccPinRetry\.delete\(key\);\n    else ccPinRetry\.set\(key, \{ planned: JSON\.parse\(JSON\.stringify\(planned\)\) as PinRecord, done \}\);/.test(mf) && /const settled = settleFailedPost\(recs\[key\], retry\.planned, retry\.done\);\n      if \(!settled\) return true;[^\n]*\n      recs\[key\] = settled;\n      return atomicWrite\(CC_PIN_FILE, JSON\.stringify\(\{ byWorkspace: recs \}\)\);/.test(mf) && /if \(lr\.ok && lr\.result\) ccPinRetry\.delete\(key\);/.test(mf), "기록 먼저(적는 칸의 적은 때와 다시 연 직후에 고칠 칸의 기억만 — 쓸 칸의 소유는 미리 적지 않음) → 프로젝트 파일 → 기록(실패하면 다음 확인 때 뒷정리 — 기록이 그대로면 뒤 기록으로, 그사이 바뀌었으면 앞 기록이 미리 적은 것만 거둠) — 직접 고정과 같은 순서");
   ok(/lastWriteMs: scan\.trail\.last \? lastWriteFor\(readCcPinRecords\(\)\[key\], \{ effortOf: scan\.trail\.last\.model \}\) : 0/.test(mf) && /lastWriteMs: lastWriteFor\(readCcPinRecords\(\)\[key\], "model"\)/.test(mf) && /openedAtMs: CC_OPENED_AT/.test(mf), "칸이 적힌 때는 판단할 때마다 고정 기록에서 다시 읽음 · 창이 켜진 때를 넘김");
   ok(/if \(!closing && !followRetryDue\(ccFollowFailed\.get\(key\), sig, Date\.now\(\), CC_FOLLOW_RETRY_MS\)\) return null;/.test(mf) && /if \(!lk\.ok\) return null;/.test(mf) && /if \(!res\.ok \|\| !\("change" in res\)\) \{ ccFollowFailed\.set\(key, \{ sig, at: Date\.now\(\) \}\); return null; \}/.test(mf) && /const CC_FOLLOW_RETRY_MS = 60000;/.test(ext) && !/ccFollowTried/.test(ext), "쓰지 못한 계획만 표식을 남겨 1분 뒤 다시 · 성공은 표식 없음 · 잠금을 못 잡으면 다음에 다시");
   ok(!/claudeSettingsFile\(\)[^\n]*(writeFile|atomicWrite)/.test(mf) && !/writeFileSync/.test(mf), "공용 설정 파일에는 쓰지 않음");
