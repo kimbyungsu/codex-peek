@@ -6544,8 +6544,8 @@
     "clears when the underlying problem is fixed (cannot be dismissed)"
    ],
    [
-    "실행부 맞추기(백업 후 갱신)",
-    "Sync runtime (backup first)"
+    "화면 쪽 것으로 맞추기(지금 파일은 보관)",
+    "Use the screen side's copy (current files backed up)"
    ],
    [
     "🔗 GitHub에 문제 신고",
@@ -8782,6 +8782,14 @@
    [
     "고친 실수",
     "fixed mistakes"
+   ],
+   [
+    "설치 어긋남 ",
+    null
+   ],
+   [
+    "건",
+    "install mismatch "
    ]
   ]
  }

@@ -62,6 +62,9 @@
 // - 2026-11-22 수칙서 '제안 대기' 숫자(사용자 지적: 사용자 말 후보가 10건인데 0): 수칙 흐름 카드 제안 칸 '건 승인 대기 — …' 한 짝을 '건 판단 대기 — …'로 바꿈
 //   (정리 담당 제안만 세던 수를 후보 상자의 판단 대기 전체로 — 사라진 것은 이 한 짝뿐). 같이 종류별 내역(사용자 말·정리 담당·칸 다시 보기·구현 담당 상신·
 //   예전 직접 입력·고친 실수)·'종류: '·정리 담당 상한 줄의 새 글자 9짝을 붙임(1,835→1,844 · 마크업 345 그대로).
+// - 2026-12-05 설치 어긋남 안내(사용자 지적: '실행부 맞추기' 안내가 무슨 말인지 판단이 안 된다 · D-2026-12-05-install-truth): 경고 띠의 덮는 단추 글 한 짝
+//   '실행부 맞추기(백업 후 갱신)'을 '화면 쪽 것으로 맞추기(지금 파일은 보관)'으로 바꿈(사라진 것은 이 한 짝뿐 — 내부 용어 '실행부'를 걷어냄). 같이 경고 띠 이름표
+//   '설치 어긋남 N건'의 새 글자 2짝을 붙임(종전에는 이 경보가 '근거 의심'으로 세어졌다 · 1,844→1,846 · 마크업 345 그대로).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -122,7 +125,7 @@ console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
   ok(markupAll.length === 345, `마크업 목록은 345개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1844, `화면 코드 목록은 1844개(지금 ${fixed.code.texts.length})`);
+  ok(fixed.code.texts.length === 1846, `화면 코드 목록은 1846개(지금 ${fixed.code.texts.length})`);
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "여섯 화면 모두 목록에 있음(정찰 탭 포함)");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;

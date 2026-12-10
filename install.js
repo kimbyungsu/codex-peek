@@ -314,7 +314,13 @@ function copyBridge(dryRun) {
   }
   if (!dryRun) {
     fs.mkdirSync(BRIDGE_DIR, { recursive: true });
+    let stampStuck = false;
     const locked = withDeployLock(() => { // 6차 blocker: 복사+manifest를 검사기와 상호 배제(검사 도중 교체 경합 소멸)
+    // 확장 자동배치 stamp 제거 = '수동(레포) 설치 모드' 표시 — 확장이 개발자의 최신 수동본을 옛 번들본으로 덮지 않게 한다(src/extension.ts deployBridgeRuntime 대칭).
+    // 실행 파일을 하나라도 바꾸기 '전에' 거둔다(구현 검증 2회차): 복사 도중 설치기가 강제로 끝나 표식이 남으면, 남은 잠금이 치워진 뒤 확장이 그 표식을 보고
+    // 방금 넣은 실행 파일을 묻지 않고 자기 사본으로 덮는다(경보도 없다). 표식을 거두지 못했으면 아무 파일도 바꾸지 않고 멈춘다.
+    try { fs.unlinkSync(path.join(BRIDGE_DIR, ".bridge-deployed-by.json")); } catch { /* 없으면 무시 — 남아 있는지는 바로 아래에서 본다 */ }
+    if (fs.existsSync(path.join(BRIDGE_DIR, ".bridge-deployed-by.json"))) { stampStuck = true; return; }
     for (const f of BRIDGE_SCRIPTS) fs.copyFileSync(path.join(SRC_BRIDGE, f), path.join(BRIDGE_DIR, f));
     { // C-7(B2): 배포 manifest — 이 설치가 하나의 세대임을 파일별 지문으로 증명(설치본 실행 cutover의 전수 검사 기준)
       // 5차 blocker: 지문은 복사 '원본'(레포 bridge/) 바이트에서 계산 — 목적지 재판독 금지. 대조↔기록 사이 다른
@@ -327,11 +333,15 @@ function copyBridge(dryRun) {
       // 안전 자동 동기화하는 기준(혼합 설치 드리프트 고착 봉합 2026-08-12). 판독 실패=빈값(자동 동기화 없음 — fail-safe).
       let mVer = ""; try { mVer = String(JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8")).version || ""); } catch { mVer = ""; }
       fs.writeFileSync(path.join(BRIDGE_DIR, "deploy-manifest.json"), JSON.stringify({ schema: "deploy-manifest-v1", version: mVer, ts: new Date().toISOString(), files }, null, 1));
+      // 설치 결과 기록의 '임시 판'(D-2026-12-05-install-truth) — 일하는 쪽에 새 세대를 넣은 바로 이 자리에서 '화면 쪽은 아직'이라고 적어 둔다.
+      // 설치기가 여기서 끊기면(강제 종료 · 멈춤) 다음에 창이 켜질 때 확장이 '설치가 한쪽만 됐다(끝나기 전에 멈춤)'를 안다. 끝까지 가면 cmdInstall 이 실제 결과로 바꿔 쓴다.
+      // 쓰지 못했으면 앞선 설치의 기록을 지운다 — 일하는 쪽이 같은 내용이면 세대 값이 같아, 남은 옛 기록이 이번 설치의 것으로 읽힐 수 있다.
+      const provisional = buildInstallResult({ state: "not-updated", why: "interrupted" }, { state: "unchecked", checked: 0, differ: [], target: null }, mVer);
+      if (!atomicWrite(path.join(BRIDGE_DIR, INSTALL_RESULT_FILE), JSON.stringify(provisional, null, 1) + "\n")) { try { fs.unlinkSync(path.join(BRIDGE_DIR, INSTALL_RESULT_FILE)); } catch { /* 없으면 무시 */ } }
     }
-    // 확장 자동배치 stamp 제거 = '수동(레포) 설치 모드' 표시 — 확장이 개발자의 최신 수동본을 옛 번들본으로 덮지 않게 한다(src/extension.ts deployBridgeRuntime 대칭).
-    try { fs.unlinkSync(path.join(BRIDGE_DIR, ".bridge-deployed-by.json")); } catch { /* 없으면 무시 */ }
     });
     if (!locked.ok) { log("❌ 배포 잠금 실패: " + locked.why); process.exit(1); }
+    if (stampStuck) { log("❌ 확장이 관리한다는 표식 파일(.bridge-deployed-by.json)을 지우지 못해 실행 파일을 바꾸지 않았습니다 — 그 파일의 권한·잠금을 확인한 뒤 다시 실행하세요."); process.exit(1); }
   }
   log(`✅ 브릿지 파일 ${BRIDGE_SCRIPTS.length}개 → ${BRIDGE_DIR}${dryRun ? "  (미리보기 — 복사 안 함)" : ""}`);
 }
@@ -459,7 +469,10 @@ function sameVersionOverlayEntries(sourceRoot) {
   const add = (sourceRel, targetRel = sourceRel) => {
     if (fs.existsSync(path.join(sourceRoot, sourceRel))) pairs.push({ sourceRel, targetRel });
   };
-  for (const rel of walkFiles(path.join(sourceRoot, "out")).filter((p) => !p.endsWith(".map"))) add(path.join("out", rel));
+  // 진입 파일(out/extension.js)은 다른 파일을 모두 넣은 뒤 마지막에(package.json 바로 앞) 넣는다 — 복사 도중 끊기면 '새 진입 파일이 아직 없는 새 모듈을 부르는' 상태가 되어
+  // 확장이 아예 켜지지 않는다(구현 검증 지적). 옛 진입 파일은 이미 있는 파일만 부르므로 켜지기는 하고, 설치 결과 기록의 임시 판이 '설치가 끝나기 전에 멈췄다'를 알린다.
+  const outRels = walkFiles(path.join(sourceRoot, "out")).filter((p) => !p.endsWith(".map"));
+  for (const rel of outRels.filter((p) => p !== "extension.js")) add(path.join("out", rel));
   for (const rel of BRIDGE_SCRIPTS) add(path.join("bridge", rel));
   add(path.join(".agents", "plugins", "marketplace.json"));
   add(path.join("codex-plugin", "codex-peek", ".codex-plugin", "plugin.json"));
@@ -468,10 +481,21 @@ function sameVersionOverlayEntries(sourceRoot) {
   add(path.join("docs", "icon.png"));
   add(path.join("docs", "README.en.md"), "readme.md");
   add("LICENSE", "LICENSE.txt");
+  if (outRels.includes("extension.js")) add(path.join("out", "extension.js"));
   add("package.json"); // 활성화 메타는 런타임 파일이 모두 복사된 뒤 마지막에 교체한다.
   return pairs;
 }
 
+// 파일 하나를 통째로 바꿔 넣는다 — 같은 폴더의 임시 파일에 쓰고 바이트를 대조한 뒤 대상 이름으로 바꾼다. 대상에 직접 쓰지 않으므로 도중에 끝나도 대상은 옛 내용이거나 새 내용이다
+// (빈 파일이 남지 않는다). 실패하면 임시 파일을 지우고 던진다. 같은 버전 덮어 넣기의 '넣기'와 '되돌리기'가 함께 쓴다(구현 검증 2 · 3회차).
+function replaceFileWhole(dst, payload, label) {
+  const tmp = dst + ".cb-new-" + process.pid;
+  try {
+    fs.writeFileSync(tmp, payload);
+    if (!payload.equals(fs.readFileSync(tmp))) throw new Error(`복사 대조 실패: ${label}`);
+    fs.renameSync(tmp, dst);
+  } catch (e) { try { fs.unlinkSync(tmp); } catch { /* 없으면 무시 */ } throw e; }
+}
 function overlaySameVersionExtension(sourceRoot, targetDir, expectedId, expectedVersion, backupParent) {
   let srcMeta, dstMeta;
   try {
@@ -511,22 +535,140 @@ function overlaySameVersionExtension(sourceRoot, targetDir, expectedId, expected
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       const parentReal = fs.realpathSync(path.dirname(dst));
       if (parentReal !== rootReal && !parentReal.startsWith(rootReal + path.sep)) throw new Error(`설치 폴더 밖 경로 거부: ${targetRel}`);
-      if (fs.existsSync(dst)) {
+      const had = fs.existsSync(dst);
+      let bak = null;
+      if (had) {
         if (fs.lstatSync(dst).isSymbolicLink()) throw new Error(`심볼릭 링크 파일 거부: ${targetRel}`);
-        const bak = path.join(backupDir, targetRel);
+        bak = path.join(backupDir, targetRel);
         fs.mkdirSync(path.dirname(bak), { recursive: true });
         fs.copyFileSync(dst, bak);
-        existed.push({ dst, bak });
-      } else created.push(dst);
-      fs.writeFileSync(dst, payload);
+      }
+      // 대상 파일은 같은 폴더의 임시 파일에 완성·대조한 뒤 바꿔 넣는다(구현 검증 2회차) — 대상에 직접 쓰면 '비우기'와 '쓰기' 사이에 설치기가 끝났을 때 0바이트 파일이 남는다
+      // (진입 파일이면 확장이 켜지지 않는다). 바꿔 넣기는 파일마다 한 번에 일어나므로, 도중에 끊겨도 각 파일은 옛 것이거나 새 것이다.
+      replaceFileWhole(dst, payload, targetRel);
+      // 되돌릴 목록에는 '실제로 바꿔 넣은' 파일만 넣는다(구현 검증 3회차) — 바꿔 넣기가 실패한 파일은 옛 내용 그대로이므로 되돌릴 것이 없다(되돌린다며 다시 쓰다 끊기면 오히려 망가진다).
+      if (had) existed.push({ dst, bak }); else created.push(dst);
       if (!payload.equals(fs.readFileSync(dst))) throw new Error(`복사 대조 실패: ${targetRel}`);
     }
     return { ok: true, count: entries.length, backupDir };
   } catch (e) {
     for (const dst of created.reverse()) { try { fs.unlinkSync(dst); } catch { /* best-effort rollback */ } }
-    for (const { dst, bak } of existed.reverse()) { try { fs.copyFileSync(bak, dst); } catch { /* best-effort rollback */ } }
+    // 되돌리기도 바꿔 넣기로 한다 — 대상에 직접 복사하면 되돌리는 도중에 끝났을 때 빈 파일이 남을 수 있다(구현 검증 3회차)
+    for (const { dst, bak } of existed.reverse()) { try { replaceFileWhole(dst, fs.readFileSync(bak), path.basename(dst)); } catch { /* best-effort rollback — 못 되돌린 파일은 새 내용으로 남고 보관 폴더에 옛 내용이 있다 */ } }
     return { ok: false, why: e.message, backupDir };
   }
+}
+
+// ── 설치 결과를 사실대로 적기(D-2026-12-05-install-truth) ─────────────────────────────────────
+// 이 프로그램은 두 곳에 들어간다 — 뒤에서 실제로 일하는 쪽(BRIDGE_DIR 의 BRIDGE_SCRIPTS)과 화면 쪽(VS Code 확장 폴더).
+// 종전에는 화면 쪽을 새 판으로 바꾸지 못한 설치도 끝줄이 '설치 완료'였고(확장 단계가 성공으로 돌아옴) 그 사실이 어디에도 남지 않아,
+// 다음에 창이 켜질 때 하네스가 '어느 쪽이 나중 것인지 모른다'고 물을 수밖에 없었다(2026-11-27 · 11-29 실사고).
+// 그래서 ① 확장 단계가 '바꿨다 / 못 바꿨다(이유)'를 돌려주고 ② 설치된 확장 폴더를 지금 폴더의 파일과 실제로 견주며
+// ③ 끝줄과 설치 결과 기록(BRIDGE_DIR/install-result.json)에 그대로 적는다. 확장은 켜질 때 이 기록을 읽어 '설치가 한쪽만 됐다'를 스스로 안다(src/install-half.ts).
+const INSTALL_RESULT_FILE = "install-result.json";
+function sha1OfFile(file) {
+  try { return require("crypto").createHash("sha1").update(fs.readFileSync(file)).digest("hex"); } catch { return null; }
+}
+// 화면 쪽 파일의 목록 — 설치 파일(VSIX)에 실리는 것과 같은 규칙이다(.vscodeignore: out/ 맨 위의 컴파일 산출물만 · 작업 산출물 제외).
+function screenFileSet(root = __dirname) {
+  let names = [];
+  try { names = fs.readdirSync(path.join(root, "out"), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name); } catch { return []; }
+  return names.filter((n) => /\.js$/.test(n) && !/^smoke_/.test(n) && !/\.test\.js$/.test(n)).sort().map((n) => "out/" + n);
+}
+// 일하는 쪽의 '세대'를 한 값으로 — 설치 기록(deploy-manifest.json)의 파일별 지문 표에서 만든다. 확장도 같은 식으로 계산해(src/install-half.ts bridgeGenerationFp)
+// 설치 결과 기록이 '지금 깔려 있는 그 세대'의 것인지 가린다(그 뒤에 일하는 쪽이 다른 판으로 바뀌었으면 이 기록은 더는 그 판의 것이 아니다).
+// 이름의 대소문자는 가리지 않는다(확장이 설치 기록의 표를 찾을 때와 같은 규칙) — 확장이 두 벌이 같다고 보고 설치 기록을 자기가 아는 철자로 다시 쓰면 내용은 그대로인데
+// 이름의 대소문자만 달라질 수 있고, 글자 그대로 넣으면 그때부터 다른 세대로 읽혀 이 기록으로 더는 말하지 못한다(구현 검증 7회차). 줄(이름:지문)을 만든 뒤에 줄을 정렬한다.
+function bridgeGenerationFp(files) {
+  const rows = Object.keys(files || {}).map((k) => k.toLowerCase() + ":" + String(files[k]) + "\n").sort();
+  return require("crypto").createHash("sha1").update(rows.join("")).digest("hex");
+}
+// 설치된 확장 폴더가 지금 폴더의 판과 같은가 — 화면 쪽 파일과, 확장이 품은 실행 파일(bridge/)을 함께 견준다. 없거나 읽지 못하면 '다름'으로 센다.
+function compareInstalledExtension(sourceRoot, targetDir, bridgeFiles = BRIDGE_SCRIPTS) {
+  const screen = screenFileSet(sourceRoot);
+  const rels = [...screen, ...bridgeFiles.map((f) => "bridge/" + f)];
+  const differ = [];
+  for (const rel of rels) {
+    const a = sha1OfFile(path.join(sourceRoot, rel)), b = sha1OfFile(path.join(targetDir, rel));
+    if (!a || !b || a !== b) differ.push(rel);
+  }
+  return { checked: rels.length, differ, screenChecked: screen.length }; // screenChecked 0 = 지금 폴더에 화면 쪽 파일이 없어(만들어 둔 것이 없음) 화면 쪽은 견주지 못했다
+}
+// 확장 단계가 '바꿨다'고 한 경우에만 견준다 — 같은 버전 덮어 넣기는 그 대상 폴더를, 설치 명령은 그 CLI 의 확장 폴더에서 방금 설치한 버전을 찾는다.
+// 폴더를 찾지 못하면 '견주지 못함'(unchecked)이다 — 같다고도 다르다고도 하지 않는다. 지금 폴더에 화면 쪽 파일이 없으면 확장이 품은 실행 파일만 견준 것이므로
+// '같다'(same)가 아니라 '실행 파일만 같음'(bridge-same)이다 — 화면 쪽을 한 파일도 견주지 않고 같다고 하지 않는다(구현 검증 지적).
+function verifyInstalledExtension(ext, sourceRoot = __dirname) {
+  const none = { state: "unchecked", checked: 0, differ: [], target: null, screenChecked: 0 };
+  if (!ext || ext.state !== "updated") return none;
+  let target = ext.target || null;
+  if (!target && ext.codeCli && ext.extensionId) target = findInstalledExtensionDir(extensionRootCandidates(ext.codeCli), ext.extensionId, ext.version);
+  if (!target) return none;
+  const c = compareInstalledExtension(sourceRoot, target);
+  return { state: c.differ.length ? "differs" : (c.screenChecked ? "same" : "bridge-same"), checked: c.checked, differ: c.differ, target, screenChecked: c.screenChecked };
+}
+// 설치 결과 기록의 내용(순수 — 시험이 직접 부른다). bridgeFp = 이번에 일하는 쪽에 넣은 세대 · screen = 이번 설치가 화면 쪽에 넣으려던 파일의 지문.
+function buildInstallResult(ext, verify, version, sourceRoot = __dirname, bridgeFiles = BRIDGE_SCRIPTS, nowIso = new Date().toISOString()) {
+  const files = {};
+  for (const f of bridgeFiles) files[f] = sha1OfFile(path.join(sourceRoot, "bridge", f));
+  const screen = {};
+  for (const rel of screenFileSet(sourceRoot)) { const h = sha1OfFile(path.join(sourceRoot, rel)); if (h) screen[rel] = h; }
+  return {
+    schema: "install-result-v1", ts: nowIso, version: String(version || ""),
+    bridgeFp: bridgeGenerationFp(files),
+    ext: { step: ext && ext.state === "updated" ? "updated" : "not-updated", why: (ext && ext.why) || null, verified: verify.state, differ: verify.differ.length, staleBuild: !!(ext && ext.staleBuild) },
+    screen: Object.keys(screen).length ? screen : null,
+  };
+}
+// 확장을 못 바꾼 이유와 할 일(끝줄용) — 열쇠는 tryInstallVsix 가 돌려주는 why.
+const EXT_WHY_TEXT = {
+  "no-toolchain": ["확장을 만들 도구도, 함께 온 설치 파일(VSIX)도 없습니다.", "'npm install' 을 먼저 실행한 뒤 설치를 다시 돌려 주세요."],
+  "build-failed": ["확장 만들기(빌드)가 실패했고, 남아 있는 설치 파일(VSIX)도 없습니다.", "'npm install' 을 실행한 뒤 설치를 다시 돌려 주세요."],
+  "vsix-missing": ["설치할 확장 파일(VSIX)을 찾지 못했습니다.", "'npm install' 을 실행한 뒤 설치를 다시 돌려 주세요."],
+  "cli-not-found": ["VS Code 명령(code)을 찾지 못했습니다.", "VS Code 안의 터미널에서 설치를 다시 돌리거나, 환경변수 CODE_CLI 에 code 실행 파일 경로를 넣고 다시 돌려 주세요."],
+  "list-unreadable": ["VS Code 에 설치된 확장 목록을 읽지 못했습니다.", "VS Code 를 완전히 닫았다가 다시 연 뒤 설치를 다시 돌려 주세요."],
+  "install-failed": ["확장 설치 명령이 실패했습니다.", "위에 나온 오류를 확인한 뒤 설치를 다시 돌려 주세요."],
+};
+// 화면 쪽이 이번 설치의 판이 아닌가 — 못 바꿨거나, 바꿨다고 했지만 견주니 다르다.
+function screenBehind(ext, verify) { return !ext || ext.state !== "updated" || (!!verify && verify.state === "differs"); }
+// 그때 미리 알릴 것: 창을 다시 열면 덮는 단추가 보일 수 있다 — 이 판보다 앞서 설치된 옛 화면은 설치 결과 기록을 읽지 못해 종전처럼 그 단추('실행부 맞추기')를 낸다.
+// 그 단추는 일하는 쪽의 실행 파일을 그 창(화면 쪽)이 가진 파일로 바꾼다 — 어느 쪽이 나중 것인지는 말하지 않는다(같은 번호의 판끼리는 설치기도 모른다 · 구현 검증 2회차 보완).
+const DONT_PRESS = "   창을 다시 열었을 때 '실행부 맞추기'나 '화면 쪽 것으로 맞추기' 단추가 보여도 누르지 마세요 — 그 단추는 방금 넣은 실행 파일을 그 창(화면 쪽)이 가진 파일로 바꿉니다. 이번 설치를 마치려면 설치를 다시 돌려 주세요.";
+// '설치 미완료'로 끝날 때 덧붙일 줄(순수) — 일하는 쪽은 이미 새 판으로 바뀌었으므로, 화면 쪽이 그 판이 아니면 같은 주의가 필요하다(구현 검증 2회차: 미완료 길에는 그 줄이 없었다).
+function installIncompleteLines(ext, verify) { return screenBehind(ext, verify) ? [DONT_PRESS] : []; }
+// 설치 끝줄(순수 — 시험이 직접 부른다). 확장 단계와 점검이 모두 성공으로 돌아온 뒤에만 불린다(실패는 '설치 미완료' 줄이 따로 맡는다).
+//  · 화면 쪽을 바꿨고 견준 결과가 같음(또는 견주지 못함) → '설치 완료'
+//  · 화면 쪽을 바꿨는데 견주니 다름 · 화면 쪽을 이번에 바꾸지 못함 → '부분 설치'(무엇이 안 됐는지 · 이유 · 할 일)
+function installEndLines(ext, verify, claudeNote) {
+  const done = `설치 완료. VS Code에서 'Developer: Reload Window'를 한 번 실행해야 새 확장·Codex 훅 상태가 현재 창에 적용됩니다. ${claudeNote}`;
+  // 확장 만들기(빌드)가 실패한 채 진행한 경우 — 무엇을 넣었는지는 길에 따라 다르다: 같은 버전 덮어 넣기는 지금 폴더에 있던 파일을 그대로, 설치 명령은 전에 만들어 둔 설치 파일(VSIX)을 넣는다.
+  // 어느 쪽이든 방금 고친 소스로 만든 것이라는 보장이 없다 — 그 사실을 끝줄에 적는다.
+  const staleText = ext.how === "overlay" ? "확장 만들기(빌드)가 실패해, 지금 폴더에 있던 파일을 그대로 넣었습니다" : "확장 만들기(빌드)가 실패해, 전에 만들어 둔 설치 파일(VSIX)로 설치했습니다";
+  // 화면 쪽이 못 바뀐 설치에서 '덮는 단추를 누르지 말라'를 미리 알릴 수 있는 곳은 이 끝줄뿐이다(구현 검증 지적 — 이 판을 처음 넣다가 화면 쪽이 빠진 경우 · 문장은 DONT_PRESS).
+  const dontPress = DONT_PRESS;
+  if (ext.state === "updated" && verify.state !== "differs") {
+    const check = verify.state === "same" ? `🔎 설치 확인: 설치된 확장의 파일 ${verify.checked}개가 지금 폴더의 파일과 같습니다.`
+      : verify.state === "bridge-same" ? `🔎 설치 확인: 설치된 확장이 품은 실행 파일 ${verify.checked}개는 지금 폴더의 파일과 같습니다. 화면 쪽 파일은 지금 폴더에 만들어 둔 것이 없어 견주지 못했습니다.`
+      : "🔎 설치 확인: 확장은 설치했지만, 설치된 확장 폴더를 찾지 못해 파일을 견주지는 못했습니다.";
+    const stale = ext.staleBuild ? [`⚠️ ${staleText} — 방금 고친 소스의 내용이 아닐 수 있습니다. 'npm install' 을 실행한 뒤 설치를 다시 돌리는 것을 권합니다.`] : [];
+    return ["", check, ...stale, done];
+  }
+  if (ext.state === "updated") {
+    return ["",
+      `⚠️ 부분 설치 — 뒤에서 일하는 쪽(브릿지·훅)은 지금 폴더의 판으로 바꿨지만, 화면 쪽(VS Code 확장)은 지금 폴더의 판과 다릅니다(파일 ${verify.differ.length}개).`,
+      "   이유: " + (ext.staleBuild ? staleText + "." : "설치는 끝났지만 설치된 확장의 파일이 지금 폴더의 파일과 다릅니다."),
+      "   할 일: " + (ext.staleBuild ? "'npm install' 을 실행한 뒤 설치를 다시 돌려 주세요." : "설치를 다시 돌려 주세요. 그래도 같으면 VS Code 를 완전히 닫았다가 다시 연 뒤 돌려 주세요."),
+      "   이대로 두면 화면은 다른 판으로 돌고, 창을 다시 열 때 '설치가 한쪽만 됐다'는 안내가 나올 수 있습니다.",
+      dontPress,
+      "   " + claudeNote];
+  }
+  const t = EXT_WHY_TEXT[ext.why] || ["확장 설치를 끝내지 못했습니다.", "설치를 다시 돌려 주세요."];
+  return ["",
+    "⚠️ 부분 설치 — 뒤에서 일하는 쪽(브릿지·훅)은 지금 폴더의 판으로 바꿨지만, 화면 쪽(VS Code 확장)은 이번에 바꾸지 못했습니다.",
+    "   이유: " + t[0],
+    "   할 일: " + t[1],
+    "   화면 쪽이 이미 같은 판이거나 VS Code 확장을 쓰지 않는다면 그대로 써도 됩니다. 다른 판이면 창을 다시 열 때 '설치가 한쪽만 됐다'는 안내가 나올 수 있습니다.",
+    dontPress,
+    "   " + claudeNote];
 }
 
 function hasLocalPackageToolchain(root = __dirname) {
@@ -674,6 +816,7 @@ function tryInstallVsix(dryRun) {
   // 개발 체크아웃은 현재 소스로 다시 빌드해 stale VSIX를 피한다. GitHub 설치 묶음은 node_modules 없이
   // 배포되므로, 정확한 현재 버전의 동봉 VSIX를 릴리스 산출물로 신뢰해 그대로 사용한다.
   let vsix = null;
+  const step = (ok, state, why, extra) => Object.assign({ ok, state, why: why || null, extensionId, version }, extra || {});
   if (dryRun) {
     const cur = currentVsix(files, version);
     if (hasLocalPackageToolchain(__dirname)) {
@@ -686,7 +829,7 @@ function tryInstallVsix(dryRun) {
     }
     const detected = resolveCodeCli();
     log(detected ? `ℹ️  (미리보기) 확장 설치에 쓸 VS Code CLI: ${detected}` : "ℹ️  (미리보기) VS Code CLI(code)를 못 찾음 — CODE_CLI 지정 또는 수동 설치 필요.");
-    return true;
+    return step(true, "preview");
   }
   let b;
   const bundled = currentVsix(files, version);
@@ -695,7 +838,7 @@ function tryInstallVsix(dryRun) {
     b = { status: 0, bundled: true };
   } else if (!hasLocalPackageToolchain(__dirname)) {
     log("ℹ️  확장을 빌드할 도구가 없고 함께 제공된 VSIX도 없습니다. 먼저 'npm install'을 실행하세요.");
-    return true;
+    return step(true, "not-updated", "no-toolchain");
   } else {
     log("ℹ️  현재 소스로 확장을 새로 빌드합니다 (npm run package)…");
     try { b = cp.spawnSync("npm run package", { cwd: __dirname, shell: true, encoding: "utf8", timeout: 300000, stdio: "inherit" }); }
@@ -708,17 +851,17 @@ function tryInstallVsix(dryRun) {
   if (!(b && b.status === 0)) {
     // 빌드 실패(빌드 도구 미설치 / vsce 실패 등): 현재 버전 VSIX가 '실제로' 남아있으면 폴백(경고), 없으면 안내 후 종료.
     if (vsix) log(`⚠️  빌드 실패 — 남아있는 ${vsix}로 설치합니다(최신 소스가 아닐 수 있음). 'npm install' 후 재시도를 권장합니다.`);
-    else { log("ℹ️  VSIX 빌드 실패 + 설치할 VSIX 없음(clean:vsix로 삭제됐을 수 있음) — 'npm install' 후 다시 실행하거나 확장을 수동 설치하세요."); return true; }
+    else { log("ℹ️  VSIX 빌드 실패 + 설치할 VSIX 없음(clean:vsix로 삭제됐을 수 있음) — 'npm install' 후 다시 실행하거나 확장을 수동 설치하세요."); return step(true, "not-updated", "build-failed"); }
   }
   if (!vsix) {
     log("ℹ️  확장 VSIX(codex-bridge-*.vsix)를 못 찾음 — 확장은 수동 설치하세요(또는 마켓플레이스).");
-    return true;
+    return step(true, "not-updated", "vsix-missing");
   }
   const vsixPath = path.join(__dirname, vsix);
   if (!fs.existsSync(vsixPath)) {
     // 최종 안전장치: 설치 직전 파일이 실제로 있는지 확인(빌드 산출물/폴백 불일치 방어 — 없는 파일로 code 설치 시도 방지).
     log(`ℹ️  설치할 VSIX 파일이 실제로 없습니다(${vsix}) — 'npm install' 후 다시 실행하세요.`);
-    return true;
+    return step(true, "not-updated", "vsix-missing");
   }
   const codeCli = resolveCodeCli();
   if (!codeCli) {
@@ -726,14 +869,15 @@ function tryInstallVsix(dryRun) {
     log("ℹ️  VS Code CLI(code)를 못 찾아 확장 자동 설치를 건너뜁니다.");
     log(`   수동: VS Code에서 '확장: VSIX에서 설치'로 ${vsixPath} 선택`);
     log("   또는 환경변수 CODE_CLI 에 code(.cmd) 실행파일 경로 지정 후 재시도.");
-    return true;
+    return step(true, "not-updated", "cli-not-found");
   }
+  const staleBuild = !(b && b.status === 0); // 빌드가 실패해 남아 있던 파일로 진행하는 중인가(끝줄의 이유에 쓴다)
   const installResult = installVsixWithCli(codeCli, vsixPath, extensionId, version);
   if (installResult.kind === "list-unreadable") {
     log(`ℹ️  확장 설치 목록을 읽지 못해 자동 설치를 안전하게 보류합니다(${extensionId}).`);
     log("   미설치로 추측해 강제 교체하면 실행 중인 확장 폴더가 먼저 사라질 수 있습니다.");
     log("   VS Code를 완전히 다시 연 뒤 설치기를 재실행하거나 새 버전 VSIX를 수동 설치하세요.");
-    return true; // 기존 계약: 브릿지·훅 설치는 유지하고 확장만 명시적으로 보류한다.
+    return step(true, "not-updated", "list-unreadable"); // 기존 계약: 브릿지·훅 설치는 유지하고 확장만 명시적으로 보류한다(끝줄은 '부분 설치').
   }
   if (installResult.kind === "same-version") {
     const roots = extensionRootCandidates(codeCli);
@@ -742,25 +886,25 @@ function tryInstallVsix(dryRun) {
       log(`ℹ️  확장 ${extensionId}@${version}의 실제 설치 폴더를 찾지 못해 같은 버전 갱신을 안전하게 보류합니다.`);
       log(`   확인한 위치: ${roots.join(" · ") || "없음"}`);
       log("   비표준 위치라면 CODEX_BRIDGE_EXTENSIONS_DIR에 extensions 폴더를 지정한 뒤 재실행하세요.");
-      return false;
+      return step(false, "not-updated", "target-not-found");
     }
     const over = overlaySameVersionExtension(__dirname, target, extensionId, version);
     if (!over.ok) {
       log(`ℹ️  같은 버전 안전 갱신을 완료하지 못했습니다: ${over.why}`);
       if (over.backupDir) log(`   복구용 백업: ${over.backupDir}`);
-      return false;
+      return step(false, "not-updated", "overlay-failed");
     }
     log(`✅ 같은 버전 안전 갱신: ${extensionId}@${version} 런타임 ${over.count}개 → ${target}`);
     log(`   기존 파일 백업: ${over.backupDir}`);
     log("   VS Code 소유 설치 메타데이터는 보존했습니다. Developer: Reload Window로 새 코드를 불러오세요.");
-    return true;
+    return step(true, "updated", null, { how: "overlay", target, codeCli, staleBuild });
   }
-  if (installResult.kind === "installed") { log(`✅ 확장 설치: ${vsix}  (code: ${codeCli})`); return true; }
+  if (installResult.kind === "installed") { log(`✅ 확장 설치: ${vsix}  (code: ${codeCli})`); return step(true, "updated", null, { how: "vsix", codeCli, staleBuild }); }
   else {
     log(`ℹ️  확장 자동 설치 실패(code: ${codeCli}).`);
     log(`   수동: VS Code에서 '확장: VSIX에서 설치'로 ${vsixPath} 선택`);
     log("   또는 환경변수 CODE_CLI 에 code(.cmd) 실행파일 경로 지정 후 재시도.");
-    return true;
+    return step(true, "not-updated", "install-failed");
   }
 }
 
@@ -909,10 +1053,21 @@ function cmdInstall(dryRun) {
   }
 
   // 5) 확장 + 점검
-  const extensionOk = tryInstallVsix(dryRun);
+  const extension = tryInstallVsix(dryRun);
+  const extensionOk = extension.ok;
+  // 확장 단계가 '바꿨다'고 해도 설치된 폴더를 실제로 견준 뒤에 말한다 · 결과는 기록으로 남겨 확장이 켜질 때 읽는다(실패해도 설치를 막지 않는다 — 기록이 없으면 확장은 종전처럼 묻는다)
+  const extVerify = dryRun ? { state: "unchecked", checked: 0, differ: [], target: null } : verifyInstalledExtension(extension);
+  if (!dryRun) {
+    let wrote = false;
+    try { wrote = atomicWrite(path.join(BRIDGE_DIR, INSTALL_RESULT_FILE), JSON.stringify(buildInstallResult(extension, extVerify, extension.version), null, 1) + "\n"); }
+    catch { wrote = false; }
+    // 실제 결과를 쓰지 못했으면 임시 판('끝나기 전에 멈춤')도 남기지 않는다 — 끝까지 간 설치를 멈춘 설치로 알리지 않게(기록이 없으면 확장은 종전처럼 묻는다). 설치 자체는 계속한다.
+    if (!wrote) { try { fs.unlinkSync(path.join(BRIDGE_DIR, INSTALL_RESULT_FILE)); } catch { /* 없으면 무시 */ } }
+  }
   const doctorOk = dryRun ? true : runDoctor();
   if (!extensionOk || !doctorOk) {
     log("\n❌ 설치 미완료 — 브릿지·훅의 반영 여부와 위 오류를 확인한 뒤 다시 실행하세요.");
+    for (const line of installIncompleteLines(extension, extVerify)) log(line);
     return false;
   }
 
@@ -920,9 +1075,8 @@ function cmdInstall(dryRun) {
   // 규칙을 복제하는 기존 관례를 따른다 — OUR_HOOKS·isOurHookCmd와 동일). 두 문장이 갈라지지 않도록
   // 패리티 테스트로 잠근다. 한쪽만 고치면 테스트가 깨진다.
   const claudeNote = claudeHookApplyNote(hooksRegistrationChanged, !!s.existed);
-  log(dryRun
-    ? "\n미리보기 끝(쓰기 없음)."
-    : `\n설치 완료. VS Code에서 'Developer: Reload Window'를 한 번 실행해야 새 확장·Codex 훅 상태가 현재 창에 적용됩니다. ${claudeNote}`);
+  if (dryRun) log("\n미리보기 끝(쓰기 없음).");
+  else for (const line of installEndLines(extension, extVerify, claudeNote)) log(line);
   return true;
 }
 
@@ -963,6 +1117,7 @@ function cmdUninstall(purge) {
     try { fs.rmSync(BRIDGE_DIR, { recursive: true, force: true }); log(`✅ 브릿지 폴더 삭제: ${BRIDGE_DIR}`); }
     catch (e) { log(`ℹ️  브릿지 폴더 삭제 실패: ${e.message}`); }
   } else {
+    try { fs.unlinkSync(path.join(BRIDGE_DIR, INSTALL_RESULT_FILE)); } catch { /* 없으면 무시 */ }
     log(`ℹ️  브릿지 파일은 남겨둡니다(${BRIDGE_DIR}). 완전 삭제는 'uninstall --purge'.`);
   }
   // 제거도 설정 파일 '변경'이라 감시가 잡는다. 다만 설치용 단서를 그대로 쓰면 안 된다 — 설정 파일이 없던
@@ -997,4 +1152,4 @@ if (require.main === module) {
   else if (!cmdInstall(has("--dry-run") || has("-n"))) process.exitCode = 1;
 }
 
-module.exports = { pickVsix, currentVsix, buildInstallCmd, installedExtensionVersionFromList, installVsixWithCli, extensionRootCandidates, findInstalledExtensionDir, sameVersionOverlayEntries, overlaySameVersionExtension, hasLocalPackageToolchain, resolveCommandOnPath, resolveCodeCli, candidateCodeClis, findRootUpwards, vscodeSignalClis, standardCodeClis, codeCliPriority, bridgeRuntimeParity, OUR_HOOKS, BRIDGE_SCRIPTS, isOurHookCmd, claudeHookApplyNote }; // 뒤 3개: hook-setup.ts와의 규칙 패리티 테스트용
+module.exports = { copyBridge, pickVsix, currentVsix, buildInstallCmd, installedExtensionVersionFromList, installVsixWithCli, extensionRootCandidates, findInstalledExtensionDir, sameVersionOverlayEntries, overlaySameVersionExtension, hasLocalPackageToolchain, resolveCommandOnPath, resolveCodeCli, candidateCodeClis, findRootUpwards, vscodeSignalClis, standardCodeClis, codeCliPriority, bridgeRuntimeParity, screenFileSet, bridgeGenerationFp, compareInstalledExtension, verifyInstalledExtension, buildInstallResult, installEndLines, installIncompleteLines, screenBehind, DONT_PRESS, EXT_WHY_TEXT, INSTALL_RESULT_FILE, OUR_HOOKS, BRIDGE_SCRIPTS, isOurHookCmd, claudeHookApplyNote }; // 뒤 3개: hook-setup.ts와의 규칙 패리티 테스트용

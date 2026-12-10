@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "child_process";
 import { computeVerifyStats, VerifyStats, CodexTokens, parseSessionTokens, ClaudeTokens, sumClaudeUsage, computeProjectStats, ProjectStat, computeScoutCosts, ScoutCosts } from "./verify-stats";
 import * as hookSetup from "./hook-setup";
 import { localizeIntegrityDetail } from "./integrity-i18n";
+import { parseInstallResult, bridgeGenerationFp, installHalfState, composeDriftEvents, type DriftEvent, type DriftAsk, type HalfState } from "./install-half";
 import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
 import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, ccEffortPickNote, pickNoteText, pickFromValues, pinNoticeParts, openFixedText, pickedEffortOf, samePick, type EffortPickNote, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord, type PickFrom, type ChoiceChange, projectPinGitGuard } from "./cc-effort";
 import { autoEffortPlan, autoModelPlan, applyAutoRemember, autoPlanSig, isStalePick, stampPick, followEffortPlan, followModelPlan, followChange, followPlanSig, followRetryDue, lastWriteFor, stampAuto, openFixWith, openFixNow, holdStaleSession, supersedeOpenFix, settleFailedPost, type FollowFail } from "./cc-remember";
@@ -6733,13 +6734,26 @@ class Dashboard {
           void runCodexHookInstallFlow(this.uri.fsPath).then(() => this.post());
         }
         if (m?.type === "syncBridge") {
-          // 배너 1클릭 — 사용자가 직접 눌러 실행부를 확장 세대에 맞춤(백업 후 갱신·관리 모드 전환 — 혼합 설치 드리프트 봉합)
-          const r9 = forceSyncBridgeRuntime(this.uri.fsPath);
-          if (r9.ok) {
-            syncBridgeDriftEvents(dashboardWorkspace(), []); // 해소 — 드리프트 경보 자기치유 소거
-            vscode.window.showInformationMessage(tE(`실행부를 확장 세대로 맞췄어요(기존본 백업: ${r9.backup}). 창을 한 번 리로드하면 완전히 적용됩니다.`, `Bridge runtime aligned to this extension (previous copy backed up: ${r9.backup}). Reload the window once to fully apply.`));
+          // 경고 띠의 덮는 단추 — 사용자가 직접 눌러 일하는 쪽을 화면 쪽이 가진 판으로 맞춤(지금 파일은 보관 · 관리 모드 전환 — 혼합 설치 드리프트 봉합)
+          // 누른 순간에 켜질 때와 같은 판정을 한 번 더 돌리고, 그 판정이 여전히 이 단추를 낼 때에만 덮는다(pressSyncBridge — 실패한 켜짐에 남은 옛 단추가 지금 상태와 맞지 않는 일을 하지 않게)
+          const r9 = pressSyncBridge(this.uri.fsPath);
+          // 누른 뒤의 글 — 있던 실행 파일이 바뀌었으면(단추가 스스로 덮었든 · 누른 순간의 판정이 확장이 관리하는 길로 다시 넣었든) 바꾸기 전 파일을 보관한 곳을 언제나 알린다(r9.backup).
+          // 바뀐 것이 없을 때의 두 글은 '아무 파일도 바뀌지 않았다'고는 말하지 않는다 — 누른 순간의 판정이 없던 자리를 채웠을 수 있다. 말하는 것은 이 단추가 할 일이 없다는 것뿐이다.
+          if (r9.kind === "failed") {
+            vscode.window.showErrorMessage(tE("맞추지 못했어요 — 파일이 잠겨 있을 수 있어요. 잠시 뒤 다시 눌러 주세요.", "Could not align — files may be locked. Try again shortly."));
+          } else if (r9.kind === "replaced") {
+            // 파일은 끝까지 맞춰졌는데 마무리 확인('설치를 한 번 더'가 필요한지 가리기 · 잠금을 풀 때의 확인)을 이번에 하지 못했다 — 맞추지 못했다고 하지 않는다. 보관한 것이 있으면 그곳을 알린다
+            // (없던 자리에 처음 넣은 경우에는 보관한 것이 없다). '다시 불러오면 다시 살펴본다'고 약속하지 않는다 — 잠금을 풀 때의 확인을 끝내 하지 못한 경우에는 잠금이 남아 다시 불러와도 살펴보지 못한다.
+            // 그래서 할 일만 말한다: 다시 불러오고, 그래도 경보가 그대로면 설치를 한 번 더(설치기는 남은 잠금을 알려 준다 · 구현 검증 14회차).
+            vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요.${r9.backup ? ` 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}.` : ""} 다만 마무리 확인(설치를 한 번 더 돌려야 하는지 등)은 이번에 하지 못했어요 — 창을 한 번 다시 불러와 주세요. 그 뒤에도 이 경보가 그대로면 설치를 한 번 더 돌려 주세요.`, `The working side now matches the screen side.${r9.backup ? ` The previous files were kept here: ${r9.backup}.` : ""} However, the final check (such as whether the installer needs to be run once more) could not be completed this time — please reload the window once. If this alert is still there afterwards, run the installer once more.`));
+          } else if (r9.kind === "done" || (r9.backup && !r9.reinstall)) {
+            vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요. 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}. 창을 한 번 다시 불러오면 적용됩니다.`, `The working side now matches the screen side. The previous files were kept here: ${r9.backup}. Reload the window once to apply.`));
+          } else if (r9.backup) {
+            vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요(바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}). 그런데 화면 쪽이 마지막 설치와 다른 판이에요 — 가장 최근에 설치한 판을 쓰려면 설치를 한 번 더 돌려 주세요(경보의 안내를 따라 주세요).`, `The working side now matches the screen side (the previous files were kept here: ${r9.backup}). However, the screen side differs from the last install — to use the most recently installed build, run the installer once more (please follow the alert).`));
+          } else if (r9.reinstall) {
+            vscode.window.showInformationMessage(tE("이 단추로는 맞출 수 없어요 — 지금 다시 살펴보니 화면 쪽이 마지막 설치와 다른 판이에요. 덮기가 아니라 설치를 한 번 더 돌려야 해요(경보의 안내를 따라 주세요).", "This button cannot fix it — on re-checking just now, the screen side differs from the last install. The fix is to run the installer once more, not to overwrite (please follow the alert)."));
           } else {
-            vscode.window.showErrorMessage(tE("실행부 맞추기 실패 — 파일이 잠겨 있을 수 있어요. 잠시 후 다시 시도해 주세요.", "Runtime sync failed — files may be locked. Try again shortly."));
+            vscode.window.showInformationMessage(tE("지금 다시 살펴보니 두 쪽이 같아요 — 이 단추로 덮을 것이 없어요. 남아 있던 경보는 지웠어요.", "On re-checking just now, the two sides match — there is nothing for this button to overwrite. The leftover alert was cleared."));
           }
           this.post(); this.onChange?.();
           return;
@@ -11239,7 +11253,8 @@ class Dashboard {
         const nHookChk = warnEvs.filter(function(e){return e.kind==="codex-hook-missing";}).length; // [2026-10-11] 훅 신뢰 첫 확인 중(노랑) — 근거 의심과 구분
         const nClsUnd = warnEvs.filter(function(e){return e.kind==="classify-undecided";}).length; // [⑤ 3단계] 넘겨받은 분류 결과를 판단하지 않은 채 끝난 차례 — 근거 의심과 구분
         const nHelper = warnEvs.filter(function(e){return e.kind==="claude-helper-old";}).length; // [AFTER-0.1.104-FIXES 설계 A-1] 도우미가 쓰는 Claude Code 가 오래됨 — 근거 의심과 구분
-        const nEvid = warnEvs.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nHelper; // 근거(evidence-*) 계열
+        const nInst = warnEvs.filter(function(e){return e.kind==="bridge-drift";}).length; // [D-2026-12-05-install-truth] 두 곳(화면 쪽 · 일하는 쪽)의 설치가 어긋남 — 근거 의심과 구분(종전에는 근거 의심으로 세어졌다)
+        const nEvid = warnEvs.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nInst - nHelper; // 근거(evidence-*) 계열
         const errParts = [];
         if (nFail) errParts.push(T("검증 실패 "+nFail+"건","verify failed "+nFail)); // 빨강 — Codex 결론이 통과 아님(실패)
         var nSessImpl = errEvs.filter(function(e){return e.kind==="session-missing" && e.sig==="session-missing:implementer";}).length; // [2026-10-09] 구현 세션 고정 전(검증 세션은 있음)을 '세션 없음'으로 뭉뚱그리지 않음
@@ -11254,6 +11269,7 @@ class Dashboard {
         if (nMissing) warnParts.push(T("판정 표지 없음 "+nMissing+"건","no verdict line "+nMissing)); // 마지막 '검증:' 줄 없음 → 색 표시 빔
         if (nMachine) warnParts.push(T("기계 판독 강등·정정 "+nMachine+"건","machine reading demoted/corrected "+nMachine)); // 지적 블록↔판정 불일치(근거 의심 아님 — 2차 [주의])
         if (nEvid) warnParts.push(T("근거 의심 "+nEvid+"건","evidence doubt "+nEvid)); // 인용 근거가 파일/라인과 안 맞음
+        if (nInst) warnParts.push(T("설치 어긋남 "+nInst+"건","install mismatch "+nInst)); // 노랑 — 설치를 다시 하거나 맞추면 사라짐
         if (nEnrich) warnParts.push(T("자동 보강 알림 "+nEnrich+"건","auto-enrich notices "+nEnrich)); // 멈춤·장부 격리 등(대시보드 '자동 보강' 줄 참조)
         if (nDrift) warnParts.push(T("두뇌 설정 어긋남 "+nDrift+"건","brain setting drift "+nDrift)); // 모델/추론 계열 불일치(설정 미적용 가능 — 검증과 무관)
         const errStr = errParts.join(" · ");
@@ -11271,8 +11287,8 @@ class Dashboard {
         } else {
           ih.appendChild(el("span","muted",T("원인을 복구하면 사라져요 (확인으론 안 닫혀요)","clears when the underlying problem is fixed (cannot be dismissed)")));
         }
-        if (iev.some(function(e){return e.kind==="bridge-drift";})) { // 혼합 설치 드리프트 — 1클릭 복구(백업 후 확장 세대로)
-          const sync9 = el("button","secondary",T("실행부 맞추기(백업 후 갱신)","Sync runtime (backup first)"));
+        if (iev.some(function(e){return e.kind==="bridge-drift" && e.act!=="reinstall";})) { // 어느 쪽이 나중인지 모르는 어긋남에만 덮는 단추(지금 파일은 보관) — '한쪽만 설치됨'은 할 일이 설치를 한 번 더라 단추를 내지 않는다
+          const sync9 = el("button","secondary",T("화면 쪽 것으로 맞추기(지금 파일은 보관)","Use the screen side's copy (current files backed up)"));
           sync9.style.marginLeft = "8px";
           sync9.addEventListener("click", function(){ vscode.postMessage({type:"syncBridge"}); });
           ih.appendChild(sync9);
@@ -11570,11 +11586,21 @@ function notifyAutoCutover(ledger: string): void {
   const reload = tE("지금 리로드", "Reload now");
   void vscode.window.showInformationMessage(msg, reload).then((pick) => { if (pick === reload) void vscode.commands.executeCommand("workbench.action.reloadWindow"); });
 }
-function withDeployLockSync<T>(fn: () => T): T | null { // C-7 9차: wx 파일 잠금 — 검사기(map-cutover)·install.js와 동일 프로토콜(".deploy.lock"·wx 원자 생성=신원 동시·read-back fence·자동 탈환 없음[contract-lock v10 결론]). null=획득 실패/소유권 상실(다음 활성화 재시도 — 소비 측은 검사기 fail-closed가 방어)
+function withDeployLockSync<T>(fn: () => T): T | null { // C-7 9차: wx 파일 잠금 — 검사기(map-cutover)·install.js와 동일 프로토콜(".deploy.lock"·wx 원자 생성=신원 동시·read-back fence·자동 탈환 없음[contract-lock v10 결론]). null=획득 실패/소유권 상실/풀기를 끝맺지 못함(다음 활성화 재시도 — 소비 측은 검사기 fail-closed가 방어)
   const lockPath = path.join(BRIDGE_DIR, ".deploy.lock");
   const token = JSON.stringify({ v: 1, pid: process.pid, rnd: crypto.randomBytes(8).toString("hex"), ts: new Date().toISOString() });
   try { fs.mkdirSync(BRIDGE_DIR, { recursive: true }); } catch { /* 부모 생성 실패는 아래 wx가 판정 */ }
   const timeoutMs = Math.max(200, Number(process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS || 5000) || 5000);
+  const nap = (): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); };
+  // 잠금 파일을 읽거나 지우는 일이 한 번 실패한 것(잠겨 있음 등)은 잠금을 잃은 것이 아니다 — 잠깐 뒤 다시 한다(짧게 다섯 번까지). 읽혔는데 내 표식이 아니거나 파일이 없으면 그 자리에서 판정한다(다시 하지 않는다).
+  // 다시 하지 않던 때에는(구현 검증 14회차): 풀기 전의 소유 확인 읽기가 한 번 실패하면 잃은 것으로 보아 한 일의 결과를 버리고 잠금 파일을 남겼다 — 남은 잠금은 스스로 거두지 않으므로 그 뒤의 켜짐과 누름이 모두 막힌다.
+  // 만든 직후의 확인 읽기가 한 번 실패하면 제한시간까지 기다리다 자기 잠금을 남긴 채 포기했고, 지우기가 한 번 실패해도 잠금이 남았다. 끝내 되지 않으면 잠금은 종전대로 남고(스스로 거두지 않는다), 부른 쪽에는 null 로 알린다(읽지 못함 = 확인하지 못함 · 지우지 못함 = 풀지 못함 — 아래 풀기의 주석).
+  const readLock = (): string | null => { // 내용 · 파일이 없으면 "" · 끝내 읽지 못하면 null
+    for (let i = 0; i < 5; i++) {
+      try { return fs.readFileSync(lockPath, "utf8"); } catch (e: any) { if (e && e.code === "ENOENT") return ""; if (i < 4) nap(); }
+    }
+    return null;
+  };
   const t0 = Date.now();
   for (;;) {
     if (Date.now() - t0 > timeoutMs) return null;
@@ -11582,46 +11608,172 @@ function withDeployLockSync<T>(fn: () => T): T | null { // C-7 9차: wx 파일 �
     try { fs.writeFileSync(lockPath, token, { flag: "wx" }); locked = true; }
     catch (e: any) { if (!e || (e.code !== "EEXIST" && e.code !== "EPERM")) return null; }
     if (locked) {
-      let back: string | null = null;
-      try { back = fs.readFileSync(lockPath, "utf8"); } catch { back = null; }
-      if (back === token) break; // read-back fence — 실패=삭제 없이 재시도(확인-후-삭제 TOCTOU 폐기)
+      if (readLock() === token) break; // read-back fence — 실패=삭제 없이 재시도(확인-후-삭제 TOCTOU 폐기)
     }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    nap();
   }
+  // 풀기를 끝맺지 못한 것은 두 가지다 — 풀기 전의 소유 확인을 끝내 하지 못함(읽히지 않음 · 내 표식이 아님) · 내 잠금인 것은 확인했는데 끝내 지우지 못함. 어느 쪽이든 null 을 돌려준다:
+  // 잠금 파일이 남아 그 뒤의 켜짐과 누름이 일하지 못하므로, 부른 쪽이 '다 끝났다'로 다루면 안 된다(경보를 맞추거나 모든 프로젝트의 경보를 지우지 않는다 — 한 일이 끝까지 됐는지는
+  // 부른 쪽이 따로 적어 둔 것으로 안다: forceSyncBridgeRuntime 의 ran · 배치 함수의 judged.put).
+  // 15회차 전에는 지우지 못한 것을 알리지 않았다(구현 검증 15회차): 지우기만 다섯 번 모두 실패하면 일의 결과를 그대로 돌려줘, 단추가 덮은 뒤에는 잠금이 남았는데도 다 맞춘 것으로 답해
+  // 다른 프로젝트가 확인해 둔 경보까지 지웠고, 처음 넣기를 끝까지 한 누름은 '덮을 것이 없어요'라고 답했다.
   let result: T; let lockLost = false;
   try { result = fn(); }
   finally {
-    let cur: string | null = null;
-    try { cur = fs.readFileSync(lockPath, "utf8"); } catch { cur = null; }
-    lockLost = cur !== token;
-    if (!lockLost) { try { fs.unlinkSync(lockPath); } catch { /* 드묾 — 다음 획득자에게 stale 안내 */ } }
+    lockLost = readLock() !== token;
+    if (!lockLost) {
+      let freed = false;
+      for (let i = 0; i < 5; i++) { // 지우기도 한 번의 실패로 잠금을 남기지 않는다(끝내 지우지 못하면 종전대로 남는다 — 다음 획득자에게 stale 안내)
+        try { fs.unlinkSync(lockPath); freed = true; break; } catch (e: any) { if (e && e.code === "ENOENT") { freed = true; break; } if (i < 4) nap(); }
+      }
+      if (!freed) lockLost = true; // 끝내 지우지 못했다 — 잠금이 남는다(풀기를 끝맺지 못함)
+    }
   }
   return lockLost ? null : result!;
 }
-function bundleDriftFiles(src: string): string[] { // 4차 blocker①: 설치본↔번들 sha1 전수 대조(부재/판독 불가=드리프트) — manifest는 이 검증을 통과한 상태에서만 기록
-  const bad: string[] = [];
+// 일하는 쪽과 확장이 품은 사본을 전수 대조한다(4차 blocker①: manifest 는 이 검증을 통과한 상태에서만 기록).
+// names = 다른 파일(없는 파일 포함 · 읽지 못한 파일도 다른 것으로 친다 — 종전 그대로, 묻지 않고 넘어가는 길을 막는 쪽).
+// 일하는 쪽에 없는 파일은 확장의 사본이 읽히든 말든 확실히 다른 것이다(사본은 읽지 않는다).
+// rtUnsure = 일하는 쪽에 '있는데 읽히지 않은' 파일이 있다(없음이 아닌 읽기 오류) — 손댔는지 아닌지를 가리지 못한다.
+// srcUnsure = 일하는 쪽 파일은 읽혔는데 견줄 확장의 사본이 읽히지 않았다 — 같은지 다른지를 가리지 못한다(손댄 흔적의 셈은 설치 기록과 견주므로 그대로 확실하다).
+function bundleDriftScan(src: string): { names: string[]; rtUnsure: boolean; srcUnsure: boolean } {
+  const names: string[] = [];
+  let rtUnsure = false, srcUnsure = false;
   for (const f of hookSetup.BRIDGE_SCRIPTS) {
-    try {
-      const cur = crypto.createHash("sha1").update(fs.readFileSync(path.join(BRIDGE_DIR, f))).digest("hex");
-      const want = crypto.createHash("sha1").update(fs.readFileSync(path.join(src, f))).digest("hex");
-      if (cur !== want) bad.push(f);
-    } catch { bad.push(f); }
+    const cur = extFileState(path.join(BRIDGE_DIR, f));
+    if (cur === "absent") { names.push(f); continue; }
+    if (cur === null) { rtUnsure = true; names.push(f); continue; }
+    const want = extFileState(path.join(src, f));
+    if (want === null) { srcUnsure = true; names.push(f); continue; }
+    if (cur !== want) names.push(f);
   }
-  return bad;
+  return { names, rtUnsure, srcUnsure };
 }
-function writeDeployManifest(src: string): void { // install.js와 동일 규약(deploy-manifest-v1) — C-7 배포 세대 전수 대조 기준
+function bundleDriftFiles(src: string): string[] { return bundleDriftScan(src).names; }
+// 일하는 쪽의 실행 파일이 있는가 — 있다 / 없다 / 이번에는 알 수 없다. '없다'는 운영체제가 없다고 답했을 때뿐이다(ENOENT). 조회가 다른 이유로 실패하면(잠겨 있음 · 권한 등) 알 수 없음이다.
+// fs.existsSync 는 그런 실패도 '없다'(false)로 돌려준다 — 그 답으로 있는 파일을 없는 것으로 보면, 보관에서 빠진 채 덮이거나 '없는 자리 채우기'로 덮인다(구현 검증 13회차:
+// 사람이 고쳐 둔 실행 파일이 조회 실패 한 번으로 보관 없이 덮였다). 부르는 쪽은 알 수 없음을 없는 것으로도 있는 것으로도 치지 않는다 — 그 켜짐(또는 누름)은 아무것도 바꾸지 않는다.
+function runtimeFileHere(f: string): "present" | "absent" | "unsure" {
+  try { fs.statSync(path.join(BRIDGE_DIR, f)); return "present"; } catch (e: any) { return e && e.code === "ENOENT" ? "absent" : "unsure"; }
+}
+// 손댄 흔적 — 일하는 쪽에 있는 파일 가운데 설치기가 넣은 내용(설치 기록의 지문)이 아닌 것의 수. 없는 파일은 세지 않는다(없음은 손댄 흔적이 아니다).
+// 설치 기록에 이름이 없는 파일은 확장이 가진 것과 같으면 무해, 다르면 출처를 모르는 내용이다(묻지 않고 맞추는 조건의 셈과 같은 규칙). 설치 기록이 없으면 셀 수 없음(n = null).
+// unsure = 읽지 못한 파일이 있다 — 손댔는지 아닌지 가리지 못한다(수에는 넣는다 · 묻지 않고 맞추는 조건의 셈과 같게).
+// 묻지 않고 맞추는 조건(decideManualBridgeSync)에 넘기는 셈은 종전 그대로다 — 이 값은 '무엇이라고 알릴지'에만 쓴다.
+// 확장은 한쪽만 설치됨인 동안 다른 판의 파일을 채우지 않으므로(deployBridgeRuntime 의 묻는 갈래), '확장이 채운 파일'이 이 셈에 걸리는 일은 없다 — 채운 것을 따로 적어 두는 기록은 두지 않는다.
+// 세는 이름은 이 확장이 아는 이름과 설치 기록의 표에 있는 이름을 합친 것이다(unionNames) — 그 설치가 새로 넣은 파일(이 확장은 모르는 이름)을 사람이 고친 것도 손댄 흔적이다.
+// 이 확장이 아는 이름만 세면, 그 파일을 고쳐 둔 사람에게 '설치를 한 번 더'만 권하고 그 설치가 고친 내용을 덮는다(구현 검증 6회차).
+function driftForeignCount(src: string, mani: any): { n: number | null; unsure: boolean } {
+  if (!mani || !mani.files || typeof mani.files !== "object") return { n: null, unsure: false };
+  const table = maniTable(mani.files);
+  let n = 0, unsure = false;
+  for (const u of unionNames(table)) {
+    const cur = extFileState(path.join(BRIDGE_DIR, u.name));
+    if (cur === "absent") continue;
+    if (cur === null) { n++; unsure = true; continue; }
+    const mh = table.get(u.key);
+    if (!mh) { // 설치 기록에 이름이 없는 파일(이 확장이 아는 이름뿐이다)
+      const want = extFileState(path.join(src, u.name));
+      if (want === null) { n++; unsure = true; } else if (cur !== want) n++;
+      continue;
+    }
+    if (cur !== mh.hash) n++;
+  }
+  return { n, unsure };
+}
+// 설치 기록의 파일별 지문 표를 이름으로 찾는 표 — 한쪽만 설치됨 판정 · 손댄 흔적 셈 · 채우기 규칙이 함께 쓴다(찾는 곳이 여럿이면 한 곳만 다르게 찾아 서로 어긋난다).
+//  · 이름의 대소문자를 가리지 않는다. Windows 에서는 대소문자만 다른 이름이 같은 파일이고, 이 프로그램은 Windows 에도 깔리므로 대소문자만 다른 두 파일을 함께 싣지 않는다.
+//    글자 그대로 견주면 같은 파일 하나를 '그 설치가 넣지 않은 파일'과 '확장에 없는 파일' 둘로 보아, 두 곳이 같은데도 다른 판이라고 알린다(구현 검증 6회차).
+//  · 지문이 글자 값이고 폴더 바로 아래의 파일 이름 꼴인 항목만 받는다(그 이름으로 파일을 읽으므로 폴더 밖을 가리키는 이름은 받지 않는다).
+function maniTable(files: any): Map<string, { name: string; hash: string }> {
+  const m = new Map<string, { name: string; hash: string }>();
+  if (!files || typeof files !== "object") return m;
+  for (const k of Object.keys(files)) {
+    if (typeof files[k] === "string" && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(k)) m.set(k.toLowerCase(), { name: k, hash: String(files[k]) });
+  }
+  return m;
+}
+// 견줄 이름 = 이 확장이 아는 이름 + 설치 기록의 표에만 있는 이름(그 설치가 넣었는데 이 확장은 모르는 파일). key = 표를 찾는 열쇠 · name = 파일을 읽을 때 쓰는 철자(이 확장이 아는 철자가 먼저다).
+function unionNames(table: Map<string, { name: string; hash: string }>): Array<{ key: string; name: string }> {
+  const spell = new Map<string, string>();
+  table.forEach((v, k) => { spell.set(k, v.name); });
+  for (const f of hookSetup.BRIDGE_SCRIPTS) spell.set(f.toLowerCase(), f);
+  return [...spell.keys()].sort().map((k) => ({ key: k, name: spell.get(k) as string }));
+}
+// 묻는 갈래에서 무엇을 알릴지 — 견준 결과 셋(두 벌 견주기 · 손댄 흔적 · 한쪽만 설치됨 판정)을 한 곳에서 가린다.
+//  ask: undefined = 가리지 못함(경보를 건드리지 않는다) · null = 남은 차이 없음 · 값 = 남은 차이
+//  soft = 읽지 못한 것이 걸렸지만, 읽힌 것만으로 할 일이 '설치를 한 번 더'(덮는 단추 없음)로 확실한 경우. 이때는 그 경보가 있게만 한다(syncBridgeDriftEvents 의 soft).
+// 읽지 못한 것이 걸린 켜짐의 규칙: 덮는 단추가 달린 경보는 새로 만들지 않고, 있던 경보는 지우지도 바꾸지도 않는다 — 확인해 둔 '설치를 한 번 더' 경보가
+// 읽기 실패 한 번으로 덮는 단추로 바뀌면, 그 단추가 방금 넣은 새 판을 옛 판으로 되돌린다(구현 검증 5회차).
+function askOutcome(scan: { names: string[]; rtUnsure: boolean; srcUnsure: boolean }, fc: { n: number | null; unsure: boolean }, hn: HalfState): { ask: DriftAsk | null | undefined; soft: boolean } {
+  if (scan.rtUnsure || fc.unsure || hn.state === "unsure") return { ask: undefined, soft: false };
+  const partial = scan.srcUnsure || (hn.state === "half" && hn.partial);
+  if (partial && !(hn.state === "half" && (hn.known || hn.older) && fc.n === 0)) return { ask: undefined, soft: false };
+  return { ask: scan.names.length ? { names: scan.names, mismatch: fc.n } : null, soft: partial };
+}
+// 돌려주는 값 = 설치 기록을 실제로 썼는가. 부르는 쪽은 쓰지 못했으면 표식을 쓰지 않는다 — 실행 파일은 새 판인데 설치 기록만 옛 판인 채로 '확장이 관리한다'는 표식이 붙으면,
+// 그 뒤로는 아무도 설치 기록을 다시 쓰지 않아 옛 설치와의 묶음이 남고 '한쪽만 설치됨' 경보가 되풀이된다(구현 검증 6회차).
+// bodies = 부르는 쪽이 방금 넣으려고 먼저 읽어 둔 원본(이름 → 내용). 있으면 그 내용에서 지문을 만든다 — 같은 파일을 한 번 더 읽지 않는다
+// (다시 읽다가 실패하면 넣은 파일과 설치 기록이 어긋난다). 없는 이름만 원본에서 읽는다(두 벌이 같아 올리기만 하는 길).
+// ver = 설치 기록에 적을 버전. 부르는 쪽이 이미 가진 확장 버전을 넘긴다 — 여기서 package.json 을 다시 읽지 않는다. 다시 읽으면, 있는 설치 기록을 살필 때의 읽기는 되고
+// 쓸 때의 읽기만 실패한 켜짐에 빈 버전이 적힌 채 성공으로 끝나고, 그 뒤로는 두 벌이 같아 아무도 고쳐 쓰지 않았다(구현 검증 9회차).
+function writeDeployManifest(src: string, bodies: Map<string, string> | undefined, ver: string): boolean { // install.js와 동일 규약(deploy-manifest-v1) — C-7 배포 세대 전수 대조 기준
   // 5차 blocker: 지문은 배포 '원본'(번들 src) 바이트에서 계산 — 설치본(BRIDGE_DIR) 재판독 금지. 대조↔기록
   // 사이 다른 프로세스가 설치본을 교체하는 경합에서 혼합 결과를 해시해 정상 manifest로 승인하는 창을 제거
   // (경합 시 manifest[번들]≠디스크[교체본] → cutover 전수 대조가 거부 — fail-closed 방향으로 반전).
   try {
     const files: Record<string, string> = {};
-    for (const f of hookSetup.BRIDGE_SCRIPTS) files[f] = crypto.createHash("sha1").update(fs.readFileSync(path.join(src, f))).digest("hex");
+    for (const f of hookSetup.BRIDGE_SCRIPTS) {
+      const body = bodies ? bodies.get(f) : undefined;
+      files[f] = crypto.createHash("sha1").update(body !== undefined ? Buffer.from(body, "utf8") : fs.readFileSync(path.join(src, f))).digest("hex");
+    }
     // version: 배포 세대 기록(install.js와 동일 규약) — 수동 모드 전환 후에도 '무수정+구세대' 자동 동기화 판정 기준이 남게
-    let mVer = ""; try { mVer = String(JSON.parse(fs.readFileSync(path.join(src, "..", "package.json"), "utf8")).version || ""); } catch { mVer = ""; }
-    hookSetup.atomicWriteFile(path.join(BRIDGE_DIR, "deploy-manifest.json"), JSON.stringify({ schema: "deploy-manifest-v1", version: mVer, ts: new Date().toISOString(), files }, null, 1));
-  } catch { /* 실패=검사 fail-closed가 안내(다음 활성화 재시도) */ }
+    return !!hookSetup.atomicWriteFile(path.join(BRIDGE_DIR, "deploy-manifest.json"), JSON.stringify({ schema: "deploy-manifest-v1", version: ver, ts: new Date().toISOString(), files }, null, 1));
+  } catch { return false; } // 원본을 읽지 못함 등 — 쓰지 않았다(다음 켜짐이 다시 한다)
 }
-function ensureDeployManifest(src: string): void { if (!fs.existsSync(path.join(BRIDGE_DIR, "deploy-manifest.json"))) writeDeployManifest(src); }
+// 있는 설치 기록이 '이 확장의 파일'(bodies = 넣으려는, 또는 지금 든 내용)에 대해 무엇을 말하는가.
+//  same    = 이미 그대로 말한다 — 꼴 표시가 맞고, 버전이 이 확장의 것(ver)이고, 이 확장이 아는 이름마다(글자 그대로) 적힌 지문이 그 내용의 지문과 같다.
+//            이름이 더 실려 있는 것은 상관하지 않는다(그 설치만 아는 이름 — 그 이름을 지키려는 것이다).
+//  differs = 읽혔는데 다른 말을 한다(깨졌거나 · 꼴 표시나 버전이 다르거나 · 이 확장의 이름이 빠졌거나 · 지문이 다르다) — 확실히 고쳐 써야 하는 기록이다.
+//  absent  = 설치 기록이 없다.   busy = 있는데 이번에는 읽히지 않는다(잠겨 있음 등), 또는 견줄 내용이 다 주어지지 않았다 — 가리지 못한다.
+// 표식이 있는 두 길이 묻는다. 다시 넣는 길(deployBridgeRuntime 의 keepMani): same 이면 설치 기록을 다시 쓰지 않는다 — 내용이 같은 다시 넣기(파일 하나가 잠깐 읽히지 않아 '다르다'로 본
+// 켜짐 등)가 설치 기록을 이 확장이 아는 이름만으로 다시 쓰면, 그 설치만 아는 이름이 빠져 설치 결과 기록과의 묶음(세대 값)이 끊기고 실제 화면 차이를 알리지 못한다(8회차 뒤 스스로 찾음).
+// 아무것도 넣지 않는 지름길(settleManagedManifest): absent 면 채우고 differs 면 고쳐 쓴다 · busy 면 건드리지 않고 그 켜짐은 경보도 건드리지 않는다.
+// 두 길이 busy 를 달리 다루는 까닭: 지름길은 넣을 파일이 없어 기다려도 잃는 것이 없다. 다시 넣는 길은 파일을 넣어야 하고, 넣는 파일과 설치 기록이 맞아야 하므로
+// 그대로 말하는지 확인되지 않으면 넣을 내용으로 설치 기록을 먼저 다시 쓴다(쓰지 못하면 아무 파일도 넣지 않는다) — 읽히지 않는 설치 기록 때문에 새 판 넣기가 끝없이 미뤄지지 않게 한다.
+function manifestSays(bodies: Map<string, string>, ver: string): "same" | "differs" | "absent" | "busy" {
+  let raw: string;
+  try { raw = fs.readFileSync(path.join(BRIDGE_DIR, "deploy-manifest.json"), "utf8"); } catch (e: any) { return e && e.code === "ENOENT" ? "absent" : "busy"; }
+  let m: any = null;
+  try { m = JSON.parse(raw); } catch { return "differs"; }
+  if (!m || m.schema !== "deploy-manifest-v1" || !m.files || typeof m.files !== "object") return "differs";
+  if (String(m.version || "") !== ver) return "differs";
+  for (const f of hookSetup.BRIDGE_SCRIPTS) {
+    const body = bodies.get(f);
+    if (body === undefined) return "busy";
+    if (m.files[f] !== crypto.createHash("sha1").update(Buffer.from(body, "utf8")).digest("hex")) return "differs";
+  }
+  return "same";
+}
+// 표식이 있는 지름길(같은 버전 · 두 벌이 같다고 방금 견준 켜짐 — 아무 파일도 넣지 않는다)에서 설치 기록을 살핀다.
+// 돌려주는 값 = 이 함수가 끝난 지금, 설치 기록이 이 확장의 파일을 그대로 말하고 있음이 확인됐는가(이미 그랬거나 · 방금 그렇게 썼다).
+//  · 그대로 말하고 있으면(manifestSays 의 same) 건드리지 않는다 — 그 설치만 아는 이름이 더 실린 설치 기록도 그대로다(7회차에는 '이름의 수까지 같아야 한다'로 보아 그 이름을 빼고 다시 써서
+//    설치 결과 기록과의 묶음이 끊겼다 — 구현 검증 8회차).
+//  · 없으면 채우고(종전 그대로), 있는 설치 기록이 지금 든 내용과 다른 말을 하는 것이 확실하면(differs) 고쳐 쓴다. 이전 판은 통째로 넣은 뒤 설치 기록 쓰기가 실패해도
+//    표식을 썼고, 그 뒤로는 두 벌이 같아 이 지름길만 타므로 옛 지문(또는 빈 버전)이 끝내 남았다 — 설치 기록과 파일을 견주는 점검이 그동안 계속 거부한다(구현 검증 7회차 · 9회차).
+//    지금의 통째로 넣는 길은 설치 기록을 먼저 써서 그 상태를 새로 만들지 않지만, 이미 그 상태인 PC 는 그 길에 들어서지 않으므로 여기서 고친다.
+//    고쳐 쓸 때는 이 확장이 아는 이름으로 통째로 다시 쓴다(통째로 넣는 길이 쓰는 것과 같다) — 다른 말을 하는 기록의 나머지 이름은 믿고 남길 근거가 없다.
+//  · 설치 기록이나 견줄 사본이 이번에 읽히지 않으면(busy) 건드리지 않는다 — 읽기 실패를 '다르다'로 치지 않는다(구현 검증 8회차).
+//  · 확인되지 않은 켜짐(읽히지 않음 · 채우거나 고쳐 써야 하는데 쓰지 못함)은 거짓 — 부르는 쪽은 그 켜짐에 경보를 건드리지 않는다. 설치 기록이 옛 것일 수 있는 채로 경보를 맞추면,
+//    옛 설치와의 묶음으로 가린 경보가 한 번 떴다가(또는 있던 경보가 한 번 지워졌다가) 다음 켜짐에 뒤집힌다 — 읽지 못한 때와 쓰지 못한 때를 같은 규칙으로 둔다. 다음 켜짐이 다시 한다.
+function settleManagedManifest(src: string, ver: string): boolean {
+  const bodies = new Map<string, string>();
+  try { for (const f of hookSetup.BRIDGE_SCRIPTS) bodies.set(f, fs.readFileSync(path.join(src, f), "utf8")); } catch { return false; }
+  const says = manifestSays(bodies, ver);
+  if (says === "same") return true;
+  if (says === "busy") return false;
+  return writeDeployManifest(src, bodies, ver); // 없음 또는 다른 말을 함
+}
 // ── 혼합 설치 세대 불일치 봉합(2026-08-12 실사고 → 사용자 결정: 다중 사용자 하네스로서 재발 금지) ──
 // 문제: 레포 설치기(전체 설치 묶음 포함)가 stamp를 지워 '수동 모드'가 되면, 이후 마켓 업데이트가 실행부를
 // 영영 안 덮어 '확장=신형·실행부=구형' 고착(다시 점검·다시 시도 전부 무효). 처방 3면:
@@ -11641,28 +11793,120 @@ function decideManualBridgeSync(homeVsBundleDrift: number, homeVsManifestMismatc
   return "notice"; // 수정 감지·manifest 부재·개발자의 더 새로운 수동 빌드(세대 역전 포함) → 자동 금지+가시 안내
 }
 // bridge-drift 경보 동기화 — brain-drift와 같은 자기치유 계약(유효 sig만 보존·해소되면 자동 소거·ack 유지)
-function syncBridgeDriftEvents(ws: string | null, drifts: { sig: string; detailKo: string; detailEn: string }[]): void {
+// soft = 읽지 못한 것이 걸린 켜짐(drifts 는 '설치를 한 번 더' 경보 하나 — finishBridgeDriftEvents 가 보장한다): 이미 있는 '설치를 한 번 더' 경보는 글·확인함 그대로 두고(다른 파일 수가
+// 이번에 덜 읽혀 달라 보여도 바꾸지 않는다), 덮는 단추가 달린 경보만 걷어 낸다. '설치를 한 번 더' 경보가 하나도 없을 때만 이번 것을 넣는다.
+function syncBridgeDriftEvents(ws: string | null, drifts: DriftEvent[], soft = false): void {
   withIntegrityLockExt(() => {
     if (!ws) return;
     const KIND = "bridge-drift";
     const events = readIntegrity() as any[];
     const wsMatch = (e: any) => !e.workspace || normWs(e.workspace) === normWs(ws);
     const curSigs = new Set(drifts.map((d) => d.sig));
-    const kept = events.filter((e) => e.kind !== KIND || !wsMatch(e) || curSigs.has(e.sig));
+    const kept = events.filter((e) => e.kind !== KIND || !wsMatch(e) || (soft ? e.act === "reinstall" : curSigs.has(e.sig)));
+    if (soft && kept.some((e) => e.kind === KIND && wsMatch(e))) drifts = [];
     const present = new Set(kept.filter((e) => e.kind === KIND && wsMatch(e)).map((e) => e.sig));
     for (const d of drifts) {
       if (present.has(d.sig)) continue;
-      kept.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ack: false, ts: new Date().toISOString(), session: "", workspace: ws, kind: KIND, severity: "warning", detail: tE(d.detailKo, d.detailEn), detailKo: d.detailKo, detailEn: d.detailEn, sig: d.sig });
+      kept.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ack: false, ts: new Date().toISOString(), session: "", workspace: ws, kind: KIND, severity: "warning", detail: tE(d.detailKo, d.detailEn), detailKo: d.detailKo, detailEn: d.detailEn, sig: d.sig, act: d.act }); // act — 화면이 '덮는 단추'를 낼지 가른다(reinstall = 할 일이 '설치를 한 번 더'라 단추 없음)
     }
     if (kept.length !== events.length || kept.some((e, i) => e !== events[i])) atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: kept.slice(-50) }));
   });
 }
+// 맞추기 단추가 성공한 뒤 — 두 벌은 이 PC 의 어느 창에서 보든 같아졌다. 다른 프로젝트 앞으로 남은 같은 종류의 경보도 함께 지운다
+// (종전에는 누른 창의 프로젝트 것만 지워, 다른 창에는 파일이 이미 같은데도 경보와 단추가 남았다 — D-2026-12-05-install-truth)
+function clearBridgeDriftEventsEverywhere(): void {
+  withIntegrityLockExt(() => {
+    const events = readIntegrity() as any[];
+    const kept = events.filter((e) => e.kind !== "bridge-drift");
+    if (kept.length !== events.length) atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: kept.slice(-50) }));
+  });
+}
+const sha1Hex = (s: string): string => crypto.createHash("sha1").update(s).digest("hex");
+// 설치가 한쪽만 됐는가 — 설치기가 남긴 설치 결과 기록과 지금 설치 기록의 세대, 그리고 이 확장 폴더의 화면 쪽 파일을 읽어 판정 함수에 넘긴다(판정·글 = src/install-half.ts).
+// '화면 쪽이 그 설치와 다르다'의 근거는 확장 폴더의 파일을 그 설치의 기록과 직접 견준 것뿐이다 — 화면 쪽 코드는 설치 결과 기록의 지문과, 확장이 품은 실행 파일은 설치 기록의 지문과.
+// 일하는 쪽의 지금 파일은 근거로 쓰지 않는다(일하는 쪽에서 파일이 빠졌을 뿐인데 화면이 다른 판이라고 알리지 않게 — 구현 검증 4회차). 없는 파일은 다른 것이다.
+// 읽지 못한 것은 같다고도 다르다고도 치지 않는다(구현 검증 5회차). 기록을 읽지 못하면 가리지 못함(unsure)이다. 파일 몇 개만 읽지 못했으면 읽힌 것으로 가린다 —
+// 읽힌 것만으로 이미 다르면 한쪽만 설치됨이고(partial = 다른 파일의 이름과 수는 적어도 이만큼), 읽힌 것이 모두 같으면 가리지 못함이다.
+function extFileState(p: string): string | null { // 지문 · 없으면 "absent" · 읽지 못하면 null
+  try { return crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex"); } catch (e: any) { return e && e.code === "ENOENT" ? "absent" : null; }
+}
+function installHalfNow(extRoot: string, extVersion: string): HalfState {
+  // 기록이 '있는데 이번에는 읽히지 않으면'(없음이 아닌 읽기 오류) 가리지 못함(unsure)이다 — 없는 것으로 보고 묻는 경보로 바꾸면, 확인해 둔 한쪽만 설치됨 경보가
+  // 읽기 실패 한 번으로 덮는 단추로 바뀐다(구현 검증 5회차). 깨진 기록(읽혔지만 해석되지 않음)은 종전처럼 없는 것으로 본다.
+  let recRaw: string | null = null;
+  try { recRaw = fs.readFileSync(path.join(BRIDGE_DIR, "install-result.json"), "utf8"); } catch (e: any) { if (!(e && e.code === "ENOENT")) return { state: "unsure" }; }
+  if (recRaw === null) return { state: "none" };
+  let rec = null as ReturnType<typeof parseInstallResult>;
+  try { rec = parseInstallResult(JSON.parse(recRaw)); } catch { rec = null; }
+  if (!rec) return { state: "none" };
+  let table: Record<string, unknown> | null = null; // 설치 기록의 파일별 지문 표
+  let maniRaw: string | null = null;
+  try { maniRaw = fs.readFileSync(path.join(BRIDGE_DIR, "deploy-manifest.json"), "utf8"); } catch (e: any) { if (!(e && e.code === "ENOENT")) return { state: "unsure" }; }
+  if (maniRaw !== null) {
+    try { const mani = JSON.parse(maniRaw); if (mani && mani.files && typeof mani.files === "object") table = mani.files; } catch { table = null; }
+  }
+  const fpNow = table ? bridgeGenerationFp(table, sha1Hex) : null;
+  let screenNames: string[] | null = null; // 화면 쪽 파일 가운데 그 설치와 다른 것(기록에 화면 쪽 지문이 없으면 견주지 못함 = null)
+  const bundleNames: string[] = [];         // 확장이 품은 실행 파일 가운데 그 설치가 넣은 것과 다른 것
+  let unknown = 0;                          // 견주려 했지만 읽히지 않은 파일의 수
+  if (table && fpNow === rec.bridgeFp) {    // 세대가 맞을 때만 파일을 읽는다(안 맞으면 어차피 말하지 않는다)
+    if (rec.screen) {
+      screenNames = [];
+      for (const rel of Object.keys(rec.screen)) {
+        const cur = extFileState(path.join(extRoot, rel));
+        if (cur === null) { unknown++; continue; }
+        if (cur !== rec.screen[rel]) screenNames.push(rel);
+      }
+    }
+    // 견줄 이름 = 그 설치가 넣은 이름(설치 기록의 표) + 이 확장이 아는 이름. 이 확장이 아는 이름만 돌면, 그 설치가 새로 넣은 실행 파일이 확장에 없어도 세지 못한다(구현 검증 5회차).
+    // 표에만 있는 이름은 확장에 없으면 다른 것이고, 확장에만 있는 이름은 그 설치가 넣지 않은 파일이므로 다른 것이다. 표의 이름은 폴더 바로 아래의 파일 이름 꼴만 받고, 이름의 대소문자는 가리지 않는다(maniTable).
+    const tb = maniTable(table);
+    for (const u of unionNames(tb)) {
+      const mh = tb.get(u.key);
+      const cur = extFileState(path.join(extRoot, "bridge", u.name));
+      if (cur === null) { unknown++; continue; }
+      if (cur !== (mh ? mh.hash : "absent")) bundleNames.push(u.name);
+    }
+  }
+  const st = installHalfState(rec, fpNow, extVersion, screenNames, bundleNames);
+  if (unknown === 0) return st;
+  if (st.state === "half") return { ...st, partial: true }; // 읽힌 것만으로 이미 한쪽만 설치됨 — 다른 파일의 이름과 수는 적어도 이만큼
+  // 읽힌 것은 모두 같다. 버전이 같을 때는 파일이 판정을 가르므로 가리지 못함이고, 버전이 달라 말하지 않는 경우는 파일과 무관하게 그대로다.
+  return rec.version === extVersion ? { state: "unsure" } : st;
+}
+// 켜질 때의 배치가 끝난 뒤 이 종류의 경보를 한 번에 맞춘다 — ask: undefined = 이번에는 가리지 못함(경보를 건드리지 않는다) · null = 자동으로 맞출 수 없는 차이가 없음 · 값 = 있음.
+// 차이도 없고 한쪽만 설치된 것도 아니면 빈 목록이 넘어가 남아 있던 경보가 지워진다(종전에는 '모두 같음'으로 끝나는 갈래가 남은 경보를 지우지 않았다).
+// halfIn = 배치 함수가 잠금 안에서 이미 읽어 둔 판정(있으면 다시 읽지 않는다 — 같은 켜짐에서 두 번 읽어 서로 다른 답을 쓰지 않게). 판정이 가리지 못함이면 경보를 건드리지 않는다.
+// softIn = 묻는 갈래가 '읽지 못한 것이 걸렸다'고 알려 준 경우. 판정이 partial(파일 몇 개를 읽지 못함)이어도 같다. 그런 켜짐에는 남길 경보가 '설치를 한 번 더' 하나일 때만
+// 그 경보가 있게 하고(syncBridgeDriftEvents 의 soft), 아니면 경보를 건드리지 않는다 — 덮는 단추가 달린 경보를 새로 만들지도, 있던 경보를 지우지도 않는다.
+// 돌려주는 값 = 이번에 가린 '남길 경보'(빈 목록 = 남길 것이 없음) · null = 이번에는 가리지 못해 경보를 건드리지 않았다. 덮는 단추가 누른 순간의 판정을 알려고 쓴다(pressSyncBridge).
+function finishBridgeDriftEvents(extRoot: string, ver: string, ask: DriftAsk | null | undefined, halfIn?: HalfState, softIn = false): DriftEvent[] | null {
+  if (ask === undefined) return null;
+  const wsA = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || null;
+  const half = halfIn || installHalfNow(extRoot, ver);
+  if (half.state === "unsure") return null;
+  const ev = composeDriftEvents(ver, ask, half, sha1Hex);
+  const soft = softIn || (half.state === "half" && half.partial);
+  if (soft && !(ev.length === 1 && ev[0].act === "reinstall")) return null;
+  syncBridgeDriftEvents(wsA, ev, soft);
+  return ev;
+}
 // 배너 1클릭 복구 — 기존 실행부를 백업 폴더로 옮겨 두고 번들 세대로 전체 배치+관리 모드 전환(이후 자동)
-function forceSyncBridgeRuntime(extRoot: string): { ok: boolean; backup: string } {
+function forceSyncBridgeRuntime(extRoot: string, verIn?: string): { ok: boolean; backup: string; unsettled?: boolean } {
   try {
     const src = path.join(extRoot, "bridge");
-    let ver = ""; try { ver = String(JSON.parse(fs.readFileSync(path.join(extRoot, "package.json"), "utf8")).version || ""); } catch { ver = ""; }
-    const lk = withDeployLockSync<{ ok: boolean; backup: string }>(() => {
+    // 확장의 버전은 한 번만 읽어 설치 기록과 표식에 함께 쓴다(설치 기록을 쓸 때 다시 읽지 않는다 — 구현 검증 9회차). 읽히지 않으면 넣을 원본이 읽히지 않은 것과 같게
+    // 아무것도 바꾸지 않는다 — 버전을 모르는 채로 넣으면 설치 기록에 빈 버전이 적히고 표식도 쓰지 못한 반쪽 상태가 된다. 다시 누르면 된다.
+    // 덮는 단추(pressSyncBridge)는 누른 순간에 이미 읽은 버전을 넘긴다(verIn) — 여기서 다시 읽지 않는다. 다시 읽으면, 판정까지 마친 뒤의 둘째 읽기만 실패해도 덮지 못한다
+    // (구현 검증 12회차 — 단추가 한 번 · 이 함수가 한 번, 같은 값을 두 번 읽었다). 넘겨받지 않았을 때만 여기서 한 번 읽는다.
+    let ver = verIn || "";
+    if (!ver) { try { ver = String(JSON.parse(fs.readFileSync(path.join(extRoot, "package.json"), "utf8")).version || ""); } catch { ver = ""; } }
+    if (!ver) return { ok: false, backup: "" };
+    const work = (): { ok: boolean; backup: string } => { // 잠금 안에서 하는 일(아래에서 잠금을 잡고 부른다)
+      // 넣을 원본을 먼저 모두 읽는다 — 하나라도 읽히지 않으면 보관 폴더도 만들지 않고 아무 파일도 바꾸지 않는다
+      // (읽으면서 넣으면, 읽히지 않는 파일 앞에서 멈춘 채 앞의 파일만 바뀌어 두 판이 섞인다).
+      const bodies = new Map<string, string>();
+      try { for (const f of hookSetup.BRIDGE_SCRIPTS) bodies.set(f, fs.readFileSync(path.join(src, f), "utf8")); } catch { return { ok: false, backup: "" }; }
       const backup = path.join(BRIDGE_DIR, `runtime-backup-${new Date().toISOString().replace(/[:.]/g, "-")}`);
       // 백업은 전제 조건(재검증 blocker②): 존재하는 파일이 하나라도 백업에 실패하면 아무것도 덮지 않고 중단 —
       // '백업 후 갱신' 약속이 문구가 아니라 실행 순서로 보장된다(백업 실패=수정본 소실 위험이므로 fail-closed).
@@ -11670,39 +11914,145 @@ function forceSyncBridgeRuntime(extRoot: string): { ok: boolean; backup: string 
       try { fs.mkdirSync(backup, { recursive: true }); } catch { backupOk = false; }
       if (backupOk) {
         for (const f of hookSetup.BRIDGE_SCRIPTS) {
-          if (!fs.existsSync(path.join(BRIDGE_DIR, f))) continue;      // 원본 없음=백업 대상 아님
+          const st = runtimeFileHere(f);
+          if (st === "absent") continue;                               // 원본 없음=백업 대상 아님(운영체제가 없다고 답한 파일만)
+          if (st === "unsure") { backupOk = false; break; }            // 있는지 알 수 없는 파일 — 없는 것으로 보고 보관에서 빼면 보관 없이 덮게 된다(구현 검증 13회차). 아무것도 바꾸지 않고 끝낸다
           try { fs.copyFileSync(path.join(BRIDGE_DIR, f), path.join(backup, f)); } catch { backupOk = false; break; }
         }
       }
       if (!backupOk) return { ok: false, backup: "" };                 // 덮어쓰기 진입 전 중단(파괴 0)
+      // 설치 기록을 먼저 쓰고 그다음에 파일을 넣는다. 설치 기록은 넣을 내용(위에서 먼저 읽어 둔 것)으로 만든다 — 원본을 한 번 더 읽지 않는다(구현 검증 6회차).
+      // 설치 기록을 쓰지 못하면 아무 파일도 바꾸지 않고 '맞추지 못했다'로 알린다 — 경보와 단추는 그대로 남아, 창을 다시 연 뒤에도 다시 누를 수 있다.
+      // 파일을 먼저 넣으면 '파일은 화면 쪽 판인데 설치 기록만 옛 설치의 것'인 상태가 남을 수 있다: 그 상태로 창을 다시 열면 두 벌이 같아 덮는 단추가 사라지고, 옛 설치와의 묶음 때문에
+      // 올리기도 미뤄져 '설치를 한 번 더' 경보만 남는다 — 사용자가 고른 맞추기를 마칠 길이 없다(구현 검증 7회차). 켜질 때의 판정은 그 상태를 '사람이 옛 판으로 손수 맞춘 경우'와 가를 수 없으므로
+      // (둘 다 두 벌이 같고 일하는 쪽이 설치 기록과 다르다) 그 상태 자체를 만들지 않는다.
+      // 설치 기록을 쓴 뒤 파일 넣기가 일부만 되면, 쓰지 못한 파일에 실제 차이가 남은 경우에 설치 기록(화면 쪽 판)과 일하는 쪽이 어긋난 채 남는다. 옛 설치와의 묶음은 설치 기록의 세대 값(이름과 파일별 지문)이 달라질 때만 끊긴다 —
+      // 확장이 품은 실행 파일이 그 설치가 넣은 것과 달랐다면 여기서 끊기고, 실행 파일은 그 설치와 같은 판이고 화면 쪽 코드만 달랐다면 세대 값이 같아 묶음은 그대로다(구현 검증 10회차).
+      // 어긋난 채 남았다면 다음 켜짐은 쓰지 못한 파일을 남은 차이로 보고 종전 규칙대로 가리고(바뀌지 않은 옛 파일이 남아 있으면 덮는 단추로 묻는다), 설치 기록과 파일을 견주는 점검은 그동안 통과시키지 않는다
+      // (섞인 판을 정상으로 치지 않는다). 쓰지 못한 파일이 이미 넣으려던 내용과 같았다면 남은 차이가 없다 — 설치 기록은 두 파일 모두와 맞고, 이 함수는 '맞추지 못했다'로 끝나 표식만 쓰지 않았을 뿐이다.
+      // 다음 켜짐은 두 벌이 같은 갈래로 들어가 올린다(표식을 쓰고 남은 경보를 지운다 · 그 설치와 묶인 화면 차이가 남아 있으면 올리기를 미룬다 — 구현 검증 11회차: 조건 없이 '어긋난 채 남는다'고 적었다).
+      // 이 단계의 실패는 되돌리기가 아니다 — '맞추지 못했다'로 답할 뿐, 이미 성공한 쓰기는 남는다: 보관 폴더(보관을 마친 뒤의 실패) · 설치 기록(쓴 뒤의 실패) · 쓰인 파일.
+      // 파일 쓰기는 하나를 쓰지 못해도 멈추지 않는다 — 나머지 파일을 계속 시도하고, 성공한 파일은 쓰기 순서와 관계없이 남는다(가운데 파일만 쓰지 못하면 앞뒤 파일은 새 내용이고
+      // 그 파일만 옛 내용이다 — 위의 '일부만 되면'). 아무 실행 파일도 바뀌지 않고 끝나는 것은 설치 기록을 쓰기 전의 실패뿐이다(원본 읽기 · 보관 · 있는가 조회 · 설치 기록 쓰기 —
+      // 그때에도 보관 폴더는 남을 수 있다 · 구현 검증 15회차: '그 단계만 물린다'고 적어 쓴 것까지 되돌아가는 것처럼 읽혔다 · 16회차: '실패한 자리에서 끝난다'고 적었는데 파일 쓰기는 끝까지 돈다).
+      if (!writeDeployManifest(src, bodies, ver)) return { ok: false, backup };
       let allOk = true;
       for (const f of hookSetup.BRIDGE_SCRIPTS) {
-        const body = fs.readFileSync(path.join(src, f), "utf8");
+        const body = bodies.get(f) as string;
         if (!hookSetup.atomicWriteFile(path.join(BRIDGE_DIR, f), body)) allOk = false;
       }
-      if (allOk) { writeDeployManifest(src); if (ver) hookSetup.atomicWriteFile(BRIDGE_STAMP, JSON.stringify({ version: ver, ts: new Date().toISOString() }) + "\n"); }
+      if (allOk && ver) hookSetup.atomicWriteFile(BRIDGE_STAMP, JSON.stringify({ version: ver, ts: new Date().toISOString() }) + "\n");
       return { ok: allOk, backup };
-    });
-    return lk === null ? { ok: false, backup: "" } : lk;
+    };
+    // 잠금 안의 일이 끝까지 돌았으면 그 결과를 적어 둔다(ran). 잠금 함수는 풀기를 끝맺지 못하면(풀 때의 소유 확인을 끝내 하지 못함 · 잠금 파일을 끝내 지우지 못함 — 구현 검증 15회차)
+    // 결과를 버리고 null 을 돌려준다(잠금을 잡지 못한 때와 같은 값이다) —
+    // 덮기를 모두 마친 뒤라면 그것은 '맞추지 못함'이 아니다: 파일은 이미 바뀌었고 보관도 됐다. 그때는 unsettled 로 알려, 단추가 바꾼 것과 보관한 곳을 말하게 한다
+    // (확인하지 못했으므로 ok 는 거짓 그대로다 — 맞췄다고 단정하지도, 모든 프로젝트의 경보를 지우지도 않는다 · 잠금 파일은 남아 있을 수 있다 ·
+    // 구현 검증 14회차: 다 덮어 놓고 '맞추지 못했어요'라고 알렸고 보관한 곳을 잃었다).
+    let ran: { ok: boolean; backup: string } | null = null;
+    const lk = withDeployLockSync<{ ok: boolean; backup: string }>(() => { const r = work(); ran = r; return r; });
+    if (lk !== null) return lk;
+    const did = ran as { ok: boolean; backup: string } | null;
+    return did && did.ok ? { ok: false, backup: did.backup, unsettled: true } : { ok: false, backup: "" };
   } catch { return { ok: false, backup: "" }; }
 }
-function deployBridgeRuntime(context: vscode.ExtensionContext): boolean {
+// 경고 띠의 덮는 단추를 눌렀을 때. 단추는 경보가 만들어진 때의 판정으로 떠 있다 — 그 뒤의 켜짐이 한 번 실패해 경보를 건드리지 못했다면(표식 · 설치 기록 · 설치 결과 기록이 읽히지 않음,
+// 설치 기록을 쓰지 못함, 잠금을 잡지 못함) 지금 상태와 맞지 않는 옛 경보와 단추가 그대로 남아 있을 수 있다. 그래서 덮기 전에 켜질 때와 같은 판정을 한 번 더 돌린다
+// (배치 함수를 그대로 부른다 — 켜질 때 하는 일을 그대로 하고, 이 프로젝트의 경보도 그 판정대로 맞춰진다. 단추를 위한 판정을 따로 두지 않는다).
+//  · 그 판정이 여전히 덮는 단추를 내면(남길 경보에 act = sync 가 있다) 종전대로 덮고, 성공하면 어느 프로젝트 앞으로 남은 것이든 이 종류의 경보를 지운다.
+//  · 그 판정이 단추를 내지 않으면(차이가 없어졌거나 · 할 일이 '설치를 한 번 더'로 바뀜) 덮지 않는다 — 맞추기 함수를 부르지 않고,
+//    다른 프로젝트의 경보도 건드리지 않는다. 그 사이에 바뀌는 것은 켜질 때의 판정이 하는 일뿐이다(다음 켜짐이 했을 일 — 결과는 그 켜짐과 같다: 표식은 올려도 되는 상태일 때만
+//    그 판정이 붙이고, 올리기를 미뤄야 하는 상태면 붙지 않는다).
+//  · 가리지 못했으면(위의 실패가 누른 순간에 또 일어남) 덮지 않는다 — 다시 누르면 다시 가린다.
+// 보관의 약속: 단추와 경보의 글은 '지금 파일은 보관'이라고 말한다. 그래서 단추가 부른 판정이 스스로 있던 실행 파일을 바꾸게 되는 길(확장이 관리하는 길의 다시 넣기 ·
+// 묻지 않고 맞추기 — 켜질 때는 보관 없이 넣는 길이다)로 들어가면, 바꾸기 전에 지금 파일을 보관하고(deployBridgeRuntime 이 judged 를 받았을 때만 · 보관하지 못하면 아무것도 바꾸지 않는다)
+// 보관한 곳을 돌려준다(judged.backup → 누른 뒤의 글이 알린다). 없던 자리를 채우는 것은 있던 파일을 바꾸지 않으므로 보관하지 않는다
+// (구현 검증 12회차: 누른 순간의 판정이 확장 관리 길로 들어가 있던 파일 둘을 보관 없이 바꿨다 — 종전 단추는 같은 입력에서 보관한 뒤 덮었다).
+// 적는 버전은 이 확장 폴더의 package.json 에서 한 번만 읽어(읽히지 않으면 아무것도 하지 않는다) 판정과 덮기에 함께 쓴다 — 맞추기 함수에 넘겨 다시 읽지 않게 한다(구현 검증 12회차).
+// (구현 검증 11회차: 실패한 켜짐에 남은 단추를 다음 켜짐 전에 누르면, 덮을 것이 없는데도 맞추기가 성공으로 끝나 다른 프로젝트가 확인해 둔 '설치를 한 번 더' 경보까지 지워졌고
+//  — 그 프로젝트의 다음 켜짐에 새 번호 · 확인 안 함으로 돌아왔다 — 올리기를 미뤄야 할 상태에 표식도 붙었다.)
+// 그 판정이 통째로 넣기를 끝까지 마친 뒤에(넣을 파일이 모두 들어갔다 — judged.put) 경보를 가리지 못한 경우(표식이 읽히지 않은 누름 · 넣은 뒤에 설치 결과 기록이나 설치 기록이 읽히지 않음 ·
+// 잠금 풀기를 끝맺지 못함 — 확인 읽기나 지우기가 끝내 되지 않아 잠금이 남았다 · 구현 검증 15회차: 처음 넣기를 끝까지 한 누름이 지우기만 끝내 실패했을 때 '덮을 것이 없어요'라고 답했다)는
+// '맞추지 못했다'가 아니다: 파일은 이미 맞춰졌다. 바꾼 것과 보관한 곳을 알리고, '설치를 한 번 더'가 필요한지는 이번에 확인하지 못했다고 함께 말한다(kind = replaced · 경보는 그대로 두고, 다음에 배포 잠금을 잡은 켜짐이 가린다 —
+// 잠금이 남아 있으면 그 뒤의 켜짐도 잠금을 잡지 못해 살피지 못한다: 화면 글이 '그 뒤에도 그대로면 설치를 한 번 더'라고 말하는 까닭이다 · 구현 검증 16회차: 조건 없이 '다음 켜짐이 가린다'고 적었다).
+// 13회차 전에는 그 경우도 failed 로 답해, 다 맞춰 놓고 '맞추지 못했어요 · 다시 눌러 주세요'라고 알렸고 다시 누르면 '두 쪽이 같아요'로 끝나 첫 누름이 보관한 곳을 끝내 알리지 않았다(구현 검증 13회차).
+type PressJudged = { ev: DriftEvent[] | null; backup: string; put: boolean }; // ev = 누른 순간의 판정이 가린 '남길 경보'(null = 가리지 못함) · backup = 그 판정이 있던 파일을 바꾸기 전에 보관한 곳("" = 보관한 것이 없다) · put = 그 판정이 통째로 넣기를 끝까지 마쳤다
+type PressOutcome = { kind: "done"; backup: string } | { kind: "stale"; reinstall: boolean; backup: string } | { kind: "replaced"; backup: string } | { kind: "failed" };
+function pressSyncBridge(extRoot: string): PressOutcome {
+  let ver = ""; try { ver = String(JSON.parse(fs.readFileSync(path.join(extRoot, "package.json"), "utf8")).version || ""); } catch { ver = ""; }
+  if (!ver) return { kind: "failed" };
+  const judged: PressJudged = { ev: null, backup: "", put: false };
+  deployBridgeRuntime({ extensionPath: extRoot, extension: { packageJSON: { version: ver } } }, judged);
+  if (judged.ev === null) return judged.put ? { kind: "replaced", backup: judged.backup } : { kind: "failed" };
+  if (!judged.ev.some((e) => e.act === "sync")) return { kind: "stale", reinstall: judged.ev.some((e) => e.act === "reinstall"), backup: judged.backup };
+  const r = forceSyncBridgeRuntime(extRoot, ver);
+  if (!r.ok) return r.unsettled ? { kind: "replaced", backup: r.backup } : { kind: "failed" }; // unsettled = 덮기는 끝까지 됐는데 잠금을 풀 때의 확인을 하지 못했다 — 맞추지 못한 것이 아니다(바꾼 것과 보관한 곳을 알린다 · 모든 프로젝트의 경보는 지우지 않는다)
+  clearBridgeDriftEventsEverywhere(); // 두 벌이 같아졌다 — 어느 프로젝트 앞으로 남은 것이든 이 종류의 경보를 지운다
+  return { kind: "done", backup: r.backup };
+}
+// 일하는 쪽에 지금 있는 실행 파일을 보관 폴더로 복사한다(덮는 단추가 부른 판정이 있던 파일을 바꾸기 전에 쓴다). 돌려주는 값 = 보관 폴더 · "" = 보관할 파일이 하나도 없다(처음 넣기) ·
+// null = 보관하지 못했다(부르는 쪽은 아무것도 바꾸지 않는다 — 보관 없이 바꾸지 않는다는 약속이 실행 순서로 지켜진다).
+// have = 있는 파일의 이름들. 부르는 쪽(배치 함수)이 그 켜짐의 첫머리에서 한 번 물어 둔 답이다 — 여기서 다시 묻지 않는다(같은 것을 두 번 물으면 한쪽만 실패했을 때 서로 다른 답으로 일한다).
+function backupRuntimeForPress(have: string[]): string | null {
+  if (have.length === 0) return "";
+  const backup = path.join(BRIDGE_DIR, `runtime-backup-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+  try { fs.mkdirSync(backup, { recursive: true }); for (const f of have) fs.copyFileSync(path.join(BRIDGE_DIR, f), path.join(backup, f)); } catch { return null; }
+  return backup;
+}
+// context = 확장이 켜질 때 받는 것(여기서 쓰는 것은 확장 폴더의 자리와 버전뿐 — 덮는 단추는 그 둘만 넣어 부른다). judged = 덮는 단추가 부를 때만 준다: 이번에 가린 '남길 경보'를 적어 주고
+// (가리지 못했으면 null 그대로), 있던 실행 파일을 바꾸게 되면 바꾸기 전에 보관해 그곳을 적어 준다. 그 밖의 동작은 켜질 때와 같다.
+type DeployCtx = { extensionPath: string; extension: { packageJSON: any } };
+function deployBridgeRuntime(context: DeployCtx, judged?: PressJudged): boolean {
   try {
     const src = path.join(context.extensionPath, "bridge");
     if (!fs.existsSync(src)) return false; // 번들에 bridge 없음(구버전 vsix) → 아무것도 안 함
-    const lk = withDeployLockSync<boolean>(() => { // 6차 blocker: 대조·복사·manifest·stamp 전체를 검사기와 상호 배제
     const ver = String((context.extension.packageJSON as any)?.version || "");
-    const absent = hookSetup.BRIDGE_SCRIPTS.filter((f) => !fs.existsSync(path.join(BRIDGE_DIR, f)));
+    // 자동으로 맞출 수 없는 차이가 있는가 — 경보는 잠금을 푼 뒤 finishBridgeDriftEvents 가 한 번에 맞춘다(D-2026-12-05-install-truth).
+    // undefined = 이번에는 가리지 못함 — 배포 잠금을 잡지 못했거나, 묻지 않고 맞추려던 파일 넣기가 실패해 두 벌이 같아졌는지 모른다(경보를 건드리지 않는다)
+    // null = 없음(두 벌이 모두 같음 · 묻지 않고 맞추는 데 성공) · 값 = 있음(견준 결과 자동으로 맞출 수 없는 차이가 있다).
+    // 가림은 '견준 결과'에 달려 있다 — 두 벌이 같다고 견준 뒤의 표식 쓰기 실패는 그 가림을 바꾸지 않는다(배치 함수가 false 를 돌려줘도 경보는 견준 대로 맞춘다).
+    // 설치 기록 쓰기 실패는 어느 길에서나 같다 — 쓰지 못한 켜짐에는 경보를 건드리지 않는다: 올리기만 하는 길은 쓴 뒤의 설치 기록으로 한쪽만 설치됨을 다시 가리므로 쓰지 못하면 가릴 것이 없고
+    // (아래 끝의 주석 · 구현 검증 10회차), 통째로 넣는 길은 설치 기록을 먼저 쓰므로 쓰지 못하면 아무 파일도 넣지 않는다(아래 wholesale). 표식이 있는 지름길은 설치 기록을 살핀 뒤에 한쪽만 설치됨을 가리므로,
+    // 설치 기록이 이 확장의 파일을 그대로 말하는 것이 확인되지 않은 켜짐(읽히지 않음 · 써야 하는데 쓰지 못함)에는 경보를 건드리지 않는다(settleManagedManifest).
+    // 묻는 갈래의 없는 파일 채우기는 다르다 — 채우기가 온전히 되지 않은 켜짐은 '견줄 사본이 읽히지 않은 켜짐'으로 가린다(아래 fillUnsure · 구현 검증 6회차)
+    // stampBusy = 확장이 관리한다는 표식이 '있는데 이번 켜짐에 읽히지 않았다'(없음이 아닌 읽기 오류) — 그 켜짐에는 이 종류의 경보를 건드리지 않는다(아래 표식을 읽는 자리의 주석).
+    const out: { ask: DriftAsk | null | undefined; half?: HalfState; soft: boolean; stampBusy: boolean } = { ask: undefined, soft: false, stampBusy: false }; // half = 잠금 안에서 읽어 둔 '한쪽만 설치됨' 판정(읽었으면 경보를 맞출 때 그대로 쓴다) · soft = 읽지 못한 것이 걸린 켜짐(askOutcome)
+    const lk = withDeployLockSync<boolean>(() => { // 6차 blocker: 대조·복사·manifest·stamp 전체를 검사기와 상호 배제
+    // 실행 파일마다 '있는가'를 한 번만 묻는다 — 아래의 모든 갈래(없는 파일 고르기 · 묻지 않고 맞추는 셈 · 단추용 보관)가 이 답 하나를 함께 쓴다.
+    // 있는지 알 수 없는 파일이 하나라도 있으면(조회가 '없음'이 아닌 이유로 실패) 이 켜짐은 가리지 못한 것이다 — 경보도 파일도 건드리지 않고(out.ask 는 undefined) 다음 켜짐이 다시 본다.
+    // 알 수 없는 것을 없는 것으로 치면 '없는 자리 채우기'가 있던 파일을 덮고, 단추용 보관에서는 그 파일이 빠진다(runtimeFileHere 의 주석 · 구현 검증 13회차).
+    const here = hookSetup.BRIDGE_SCRIPTS.map((f) => runtimeFileHere(f));
+    if (here.includes("unsure")) return false;
+    const absent = hookSetup.BRIDGE_SCRIPTS.filter((_f, i) => here[i] === "absent");
     let stamp: any = null;
-    try { stamp = JSON.parse(fs.readFileSync(BRIDGE_STAMP, "utf8")); } catch { /* 없음/깨짐 = 수동 or 최초 */ }
+    // 표식이 없거나(ENOENT) 읽혔지만 깨져 있으면 종전대로 '표식 없음'이다(수동 or 최초) — 그 판정은 켤 때마다 같다.
+    // 표식이 있는데 이번 켜짐에 읽히지 않으면(잠겨 있음 등) 파일은 종전대로 표식이 없는 길의 규칙으로 다룬다 — 묻지 않고 맞추는 조건에 들지 않는 한 있던 파일을 바꾸지 않고(없는 파일만 채운다), 두 벌이 같으면
+    // 올리기만 하는 길의 규칙 그대로다: 설치 기록을 먼저 쓰고, 쓴 뒤에 다시 가려 한쪽만 설치됨도 아니고 가리지 못함도 아닐 때에만 표식을 새로 쓴다(한쪽만 설치됨이면 설치 기록만 쓰이고 표식은 미뤄진다 — 아래 끝의 주석).
+    // (읽히지 않는 표식 때문에 새 판 넣기가 멈추지 않게 · 표식이 계속 읽히지 않는 PC 도 새로 쓰이면 풀린다.) 그 켜짐이 없는 파일을 채워 두 벌이 같아졌다면, 표식이 읽히는 다음 켜짐은 — 읽힌 표식의 버전이
+    // 이 확장과 같으면 — 넣을 차이가 없어 지름길로 끝난다(통째로 넣지 않는다 — 구현 검증 11회차). 표식의 버전이 다르면 두 벌의 내용이 같아도 그 켜짐이 통째로 다시 넣고 표식을 새로 쓴다
+    // (지름길의 조건은 없는 파일 없음 · 표식의 버전이 같음 · 두 벌이 같음 셋이다 — 구현 검증 13회차). 다만 이 종류의 경보는 그 켜짐에 건드리지 않는다(아래의 stampBusy 표시):
+    // 표식이 없는 길의 판정은 표식이 읽혔다면 달랐을 수 있다 — 그 판정으로 경보를 맞추면, 확인해 둔 '설치를 한 번 더' 경보가 지워지거나 묻는 경보(덮는 단추)로 바뀌었다가
+    // 다음 정상 켜짐에 같은 경보가 새 번호 · 확인 안 함으로 돌아온다(구현 검증 10회차). 설치 기록 · 설치 결과 기록이 읽히지 않은 켜짐과 같은 규칙이다 — 다음 켜짐이 다시 본다.
+    let stampRaw: string | null = null;
+    try { stampRaw = fs.readFileSync(BRIDGE_STAMP, "utf8"); } catch (e: any) { if (!(e && e.code === "ENOENT")) out.stampBusy = true; }
+    if (stampRaw !== null) { try { stamp = JSON.parse(stampRaw); } catch { /* 깨짐 = 수동 or 최초 */ } }
     // 흐름 구분(Codex 실패 반영): ①stamp 있음=확장 관리 모드 → 버전 다르거나 파일 누락 시 전체 재배치.
     // ②stamp 없음+전부 없음=마켓 fresh → 전체 배치+관리 모드 전환. ③stamp 없음+일부만 없음=손상된 수동 설치 →
     //   누락분만 채우고 stamp는 안 씀(수동 모드 유지 — 개발자가 고친 나머지 파일을 번들로 덮지 않음).
     // ④stamp 없음+전부 있음=정상 수동 설치 → 절대 안 덮음.
     let targets: string[];
     let writeStamp: boolean;
+    let asked = false;       // 묻는 갈래(자동으로 맞출 수 없는 차이)를 탔는가 — 이 갈래의 out.ask 는 아래에서 직접 정한다
+    let askMani: any = null; // 묻는 갈래에서 읽은 설치 기록 — 없는 파일을 채운 뒤 다시 셀 때 쓴다
+    let fillUnsure = false;  // 묻는 갈래에서 채울지를 가리려던 확장의 사본이 읽히지 않았다(없음이 아닌 읽기 오류)
     if (stamp) {
-      if (absent.length === 0 && stamp.version === ver && bundleDriftFiles(src).length === 0) { ensureDeployManifest(src); return false; } // 4차 blocker①: manifest 보충은 번들 검증 통과 상태에서만 — 같은 버전이라도 드리프트(이전 커밋 세대·변조)면 전체 재배치로 진입해 혼합 세대 정본화 차단
+      if (absent.length === 0 && stamp.version === ver && bundleDriftFiles(src).length === 0) { // 지름길 — 아무 파일도 넣지 않는다
+        // 4차 blocker①: manifest 보충은 번들 검증 통과 상태에서만 — 같은 버전이라도 드리프트(이전 커밋 세대·변조)면 전체 재배치로 진입해 혼합 세대 정본화 차단.
+        // 설치 기록은 없으면 채우고, 이 확장의 파일에 대해 확실히 다른 말을 하면 고쳐 쓴다(settleManagedManifest). 설치 기록이 이 확장의 파일을 그대로 말하는 것이 확인되지 않은 켜짐
+        // (이번에 읽히지 않음 · 써야 하는데 쓰지 못함)은 경보를 건드리지 않는다(out.ask 는 undefined).
+        if (!settleManagedManifest(src, ver)) return false;
+        out.ask = null; return false;
+      }
       targets = hookSetup.BRIDGE_SCRIPTS; writeStamp = true;          // 업그레이드/복구/드리프트: 전체 재배치
     } else if (absent.length === hookSetup.BRIDGE_SCRIPTS.length) {
       targets = hookSetup.BRIDGE_SCRIPTS; writeStamp = true;          // 마켓 fresh 설치
@@ -11710,18 +12060,32 @@ function deployBridgeRuntime(context: vscode.ExtensionContext): boolean {
       // stamp 없음(수동 모드)+일부 또는 전부 존재 — '무조건 존중'과 '누락분만 조용히 보충'은 혼합 설치 드리프트
       // 고착의 원인이었다(실사고 2026-08-12 + 재검증 blocker: 새 파일이 추가되는 업데이트가 판정을 우회해 혼합 세대).
       // 부재·기존 파일을 한 판정으로 통합: 무수정 설치기 배포본+구세대=자동 전체 동기화 / 불일치=경보+부재분만 보충 / 동세대=승격만.
-      const wsA = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || null;
-      const drift = bundleDriftFiles(src);                             // 부재·판독 불가 포함 전수 대조
+      const scan = bundleDriftScan(src);                               // 부재·판독 불가 포함 전수 대조
+      const drift = scan.names;
       if (drift.length === 0) {
-        targets = []; writeStamp = true;                               // 같은 세대 → 관리 모드 승격만(다음 업데이트부터 자동)
-        syncBridgeDriftEvents(wsA, []);                                // 잔존 드리프트 경보 자기치유 소거
+        // 두 벌이 같다 → 관리 모드로 올린다(다음 업데이트부터 자동 · 표식과 경보는 끝에서 설치 기록을 쓴 뒤에 다시 가린 판정을 따른다 — 묻는 경보는 지워진다). 다만 설치 결과 기록이 '그 설치와 화면 쪽이 다르다'고 말하는 동안에는 올리지 않는다 —
+        // 올리면서 설치 기록을 확장의 사본으로 다시 쓰면 그 기록과의 묶음(세대 값)이 끊겨, 화면 쪽이 여전히 그 설치와 다른데 경보가 사라진다(구현 검증 5회차). 설치를 한 번 더 돌리면 풀린다.
+        // 가리지 못한 켜짐에도 올리지 않는다(out.ask 가 undefined 로 남아 경보를 건드리지 않는다).
+        // 이 갈래에서 남는 경보는 덮는 단추가 없는 것뿐이다(두 벌이 같아 덮을 것이 없다) — 파일 몇 개를 읽지 못한 판정(partial)이면 끝에서 그 경보가 있게만 한다.
+        // 이 갈래는 일하는 쪽의 파일이 설치 기록과 같은지를 보지 않는다 — 사람이 빠진 파일을 화면 쪽이 가진 옛 판으로 손수 채워 두 벌이 같아진 경우에도 미룬다(구현 검증 5회차).
+        // 그래서 '파일은 화면 쪽 판으로 바뀌었는데 설치 기록만 옛 설치의 것'인 상태를 파일을 통째로 바꾸는 쪽이 남기지 않게 한다 — 맞추기 단추(forceSyncBridgeRuntime · 구현 검증 7회차)도
+        // 켜질 때 통째로 넣는 길(아래 wholesale · 구현 검증 8회차)도 설치 기록을 먼저 쓰고 그다음에 파일을 넣는다.
+        const hn = installHalfNow(context.extensionPath, ver);
+        out.half = hn;
+        if (hn.state !== "none") { if (hn.state === "half") out.ask = null; return true; }
+        targets = []; writeStamp = true;
       } else {
-        let mani: any = null; try { mani = JSON.parse(fs.readFileSync(path.join(BRIDGE_DIR, "deploy-manifest.json"), "utf8")); } catch { mani = null; }
+        // maniBusy = 설치 기록이 있는데 이번에는 읽히지 않음(잠겨 있음 등 — 없는 것·깨진 것과 다르다). 그 켜짐은 묻지 않고 맞추지도 않고(아래 셈이 null 이라 자동 금지),
+        // 묻는 갈래에서 '가리지 못함'으로 끝난다 — 없는 것으로 보고 묻는 경보를 내지 않는다(다음 켜짐이 다시 읽는다).
+        let mani: any = null, maniBusy = false, maniRaw: string | null = null;
+        try { maniRaw = fs.readFileSync(path.join(BRIDGE_DIR, "deploy-manifest.json"), "utf8"); } catch (e: any) { maniBusy = !(e && e.code === "ENOENT"); }
+        if (maniRaw !== null) { try { mani = JSON.parse(maniRaw); } catch { mani = null; } }
         let mismatch: number | null = null;
+        let mismatchUnsure = false; // 아래 셈에서 '있는데 읽히지 않은' 파일이 있었다(없음이 아닌 읽기 오류) — 셈은 종전대로 손댄 것으로 치되, 무엇이라고 알릴지는 가리지 못한다
         if (mani && mani.files && typeof mani.files === "object") {
           mismatch = 0;
           for (const f of hookSetup.BRIDGE_SCRIPTS) {
-            if (!fs.existsSync(path.join(BRIDGE_DIR, f))) continue;    // 부재=수정 증거 아님(드리프트로만 집계 — 재배치가 채움)
+            if (absent.includes(f)) continue;                          // 부재=수정 증거 아님(드리프트로만 집계 — 재배치가 채움 · 첫머리에서 물어 둔 답을 쓴다)
             const mh = mani.files[f];
             if (typeof mh !== "string") {
               // manifest에 키가 없는 '존재' 파일: 번들과 같으면 무해(새 세대 파일이 이미 채워진 상태).
@@ -11731,35 +12095,125 @@ function deployBridgeRuntime(context: vscode.ExtensionContext): boolean {
                 const curK = crypto.createHash("sha1").update(fs.readFileSync(path.join(BRIDGE_DIR, f))).digest("hex");
                 const wantK = crypto.createHash("sha1").update(fs.readFileSync(path.join(src, f))).digest("hex");
                 if (curK !== wantK) mismatch++;
-              } catch { mismatch++; }
+              } catch (e: any) { mismatch++; if (!(e && e.code === "ENOENT")) mismatchUnsure = true; }
               continue;
             }
-            try { if (crypto.createHash("sha1").update(fs.readFileSync(path.join(BRIDGE_DIR, f))).digest("hex") !== mh) mismatch++; } catch { mismatch++; }
+            try { if (crypto.createHash("sha1").update(fs.readFileSync(path.join(BRIDGE_DIR, f))).digest("hex") !== mh) mismatch++; } catch (e: any) { mismatch++; if (!(e && e.code === "ENOENT")) mismatchUnsure = true; }
           }
         }
         const decision = decideManualBridgeSync(drift.length, mismatch, mani && typeof mani.version === "string" && mani.version ? mani.version : null, ver);
         if (decision === "auto") {
-          targets = hookSetup.BRIDGE_SCRIPTS; writeStamp = true;       // 설치기 배포본 그대로(무수정)+구세대 → 안전 자동 전체 동기화(새 파일 포함)
-          syncBridgeDriftEvents(wsA, []);
+          targets = hookSetup.BRIDGE_SCRIPTS; writeStamp = true;       // 설치기 배포본 그대로(무수정)+구세대 → 안전 자동 전체 동기화(새 파일 포함 · 남은 경보는 끝에서 지운다)
         } else {
-          // 자동 금지(수정 감지·manifest 부재·세대 역전) — 조용한 고착 대신 가시 경보+배너 1클릭 복구 안내.
-          // 부재 파일만 보충(기능 회복·기존 파일은 안 덮음 — 종전 '손상 수동 설치' 보충의 안전 부분만 유지).
-          syncBridgeDriftEvents(wsA, [{
-            sig: `bridge-drift:${ver}:${drift.length}`,
-            detailKo: `실행부(브릿지)가 확장과 다른 세대예요(파일 ${drift.length}개) — 직접 설치·수정 이력을 존중해 자동으로 덮지 않았어요. 이 상태로는 지도 점검·자동 보강이 계속 보류될 수 있어요. 배너의 '실행부 맞추기'를 누르면 백업 후 확장 세대로 맞춥니다.`,
-            detailEn: `The bridge runtime differs from this extension's generation (${drift.length} file(s)) — not overwritten automatically out of respect for a manual install/edits. Map checks and auto-enrichment may stay parked in this state. Click 'Sync runtime' in the banner to back up and align it.`,
-          }]);
-          if (absent.length === 0) return false;
-          targets = absent; writeStamp = false;
+          // 자동 금지(수정 감지·manifest 부재·세대 역전) — 조용한 고착 대신 보이는 경보로. 무엇이라고 알릴지(한쪽만 설치됨 / 어느 쪽이 나중인지 모름)는
+          // 끝에서 설치 결과 기록과 함께 정한다. 부재 파일만 보충(기능 회복·기존 파일은 안 덮음 — 종전 '손상 수동 설치' 보충의 안전 부분만 유지).
+          asked = true;
+          askMani = mani;
+          const hn = installHalfNow(context.extensionPath, ver);
+          const fc = driftForeignCount(src, mani);
+          out.half = hn;
+          // 이번 켜짐에 '있는데 읽히지 않은' 것이 판정에 걸리면 가리지 못함이다 — 경보도 파일도 건드리지 않는다(있던 경보와 확인함 그대로 · 다음 켜짐이 다시 본다).
+          // 없는 것으로 보거나 다른 것으로 쳐서 묻는 경보를 내면, 확인해 둔 한쪽만 설치됨 경보가 읽기 실패 한 번으로 덮는 단추로 바뀐다(구현 검증 5회차).
+          // mismatchUnsure = 위의 셈(묻지 않고 맞출지를 정한 셈)에서 읽히지 않은 파일이 있었다 — 읽혔다면 묻지 않고 맞추는 길이었을 수 있다(그 셈은 읽지 못한 것을 손댄 것으로 친다).
+          // 두 셈의 값을 서로 견주어 알아내지 않는다: 방금 다시 센 값(fc)은 설치 기록에만 있는 이름도 세고 이름의 대소문자도 가리지 않아, 읽기 실패가 없어도 위의 셈과 다를 수 있다.
+          if (maniBusy || mismatchUnsure) return false; // 가리지 못함 — 경보도 파일도 그대로 둔다(다음 켜짐이 다시 본다)
+          // 없는 파일 채우기(기능 회복 · 있던 파일은 안 덮음). 한쪽만 설치됨인 동안에는 확장의 사본이 '그 설치가 넣은 내용'(설치 기록의 지문)과 같은 파일만 채운다 —
+          // 다른 판의 사본으로 채우면 새 판과 옛 판이 섞이고, 채운 파일이 다음 켜짐부터 손댄 흔적으로 세어져 한쪽만 설치됨 경보가 덮는 단추로 바뀐다(구현 검증 3회차).
+          // 채우지 않은 파일은 설치를 한 번 더 돌리면 들어온다(경보가 그렇게 말한다). 설치 기록에 이름이 없는 파일(그 설치가 넣지 않은 파일)은 종전대로 채운다.
+          // 채울지를 가리려고 확장의 사본을 읽다가 읽히지 않으면(fillUnsure) 채울 수 있는 파일인지 모른다 — 그 파일은 채우지 않고, 이 켜짐은 '견줄 사본이 읽히지 않은 켜짐'과 같은 규칙으로 가린다
+          // (askOutcome 의 srcUnsure). 읽혔다면 채워져 차이에서 빠졌을 파일을 '남은 차이'로 알리면, 확인해 둔 한쪽만 설치됨 경보가 읽기 실패 한 번으로 덮는 단추로 바뀐다(구현 검증 6회차).
+          // 그래서 무엇이라고 알릴지는 채울 파일을 고른 뒤에 한 번 가린다(고르기 전과 뒤에 따로 가리면 한쪽의 가림을 다른 쪽이 뒤집을 수 있다).
+          const fillTable = maniTable(mani && mani.files);
+          const fillable = hn.state === "half"
+            ? absent.filter((f) => {
+              const mh = fillTable.get(f.toLowerCase());
+              if (!mh) return true;
+              const st = extFileState(path.join(src, f));
+              if (st === null) { fillUnsure = true; return false; }
+              return st === mh.hash;
+            })
+            : absent;
+          const o1 = askOutcome({ names: scan.names, rtUnsure: scan.rtUnsure, srcUnsure: scan.srcUnsure || fillUnsure }, fc, hn);
+          if (o1.ask === undefined) return false; // 가리지 못함 — 경보도 파일도 그대로 둔다(읽힌 다른 파일도 채우지 않는다)
+          out.ask = o1.ask; out.soft = o1.soft;
+          if (fillable.length === 0) return false;
+          targets = fillable; writeStamp = false;
         }
       }
     }
-    let allOk = true;
-    for (const f of targets) {
-      const body = fs.readFileSync(path.join(src, f), "utf8");
-      if (!hookSetup.atomicWriteFile(path.join(BRIDGE_DIR, f), body)) allOk = false; // 실행 중 훅과의 충돌 최소화(tmp+rename)
+    // 넣을 원본을 먼저 모두 읽는다. 읽지 못해도(잠겨 있음 등) 예외를 내보내지 않는다 — 빠져나가면 다시 견주기도 경보 맞추기도 건너뛴다(구현 검증 3회차).
+    // 통째로 바꾸는 길(표식이 있는 길 · 처음 넣기 · 묻지 않고 맞추기 = writeStamp)에서는 하나라도 못 읽으면 아무 파일도 바꾸지 않는다 — 읽힌 것만 넣으면 옛 것과 새 것이 섞이고,
+    // 표식 없는 길에서는 확장이 넣은 새 파일이 다음 켜짐부터 '손댄 흔적'으로 세어져 묻지 않고 맞추는 길이 막힌다(구현 검증 4회차). 그대로 두면 다음 켜짐이 같은 길을 다시 탄다.
+    // 묻는 갈래의 '없는 파일 채우기'는 읽힌 것만 채운다(없던 자리를 채울 뿐 있던 파일을 바꾸지 않는다).
+    const bodies = new Map<string, string>();
+    let readOk = true;
+    for (const f of targets) { try { bodies.set(f, fs.readFileSync(path.join(src, f), "utf8")); } catch { readOk = false; } }
+    let allOk = readOk;
+    // 통째로 넣는 길(표식이 있는 길 · 처음 넣기 · 묻지 않고 맞추기 — 넣을 파일이 있다)은 설치 기록을 먼저 쓰고 그다음에 파일을 넣는다(맞추기 단추와 같은 순서 — forceSyncBridgeRuntime).
+    // 설치 기록을 쓰지 못하면 아무 파일도 넣지 않는다: 경보도 그대로 두고(out.ask 는 undefined) 다음 켜짐이 같은 길을 처음부터 다시 탄다.
+    // 파일을 먼저 넣으면 '파일은 새 판인데 설치 기록만 옛 것'인 상태가 남는다 — 표식이 없으면 다음 켜짐부터는 두 벌이 같아 올리기를 미루는 갈래로만 들어가고(그 갈래는 이 상태를
+    // 사람이 손수 맞춘 경우와 가를 수 없다), 옛 설치 기록이 앞선 설치의 설치 결과 기록과 묶여 있으면 켤 때마다 '설치를 한 번 더' 경보가 뜬다(구현 검증 7회차 · 8회차 — 확장을 지웠다가
+    // 같은 버전의 다른 판을 넣은 첫 켜짐). 설치 기록을 쓴 뒤 파일 넣기가 일부만 되면 표식을 쓰지 않는다. 그 뒤는 쓰지 못한 파일에 실제 차이가 남았는지에 달려 있다 — 남았다면
+    // 표식이 있던 길은 다음 켜짐이 다시 통째로 넣고, 표식이 없던 길은 다음 켜짐이 바뀌지 않은 파일을 남은 차이로 보고 종전 규칙대로 가린다(설치 기록과 파일을 견주는 점검은 그동안
+    // 통과시키지 않는다 — 섞인 판을 정상으로 치지 않는다). 쓰지 못한 파일이 이미 넣으려던 내용과 같았다면 남은 차이가 없다 — 표식이 있던 길(같은 버전)은 다음 켜짐이 지름길로 끝나고,
+    // 표식이 없던 길은 다음 켜짐이 두 벌이 같은 갈래로 들어가 올린다(그 설치와 묶인 화면 차이가 남아 있으면 올리기를 미룬다 — 구현 검증 9회차).
+    // 표식이 있는 길에서, 있는 설치 기록이 넣으려는 내용을 이미 그대로 말하고 있으면(keepMani — manifestSays 의 same) 설치 기록은 다시 쓰지 않고 파일만 넣는다 — 지름길(두 벌이 같아
+    // 아무것도 넣지 않는 켜짐)과 같은 결과다. 설치 기록이 없거나 · 다른 말을 하거나 · 이번에 읽히지 않으면 종전대로 먼저 다시 쓴다. 처음 넣기와 묻지 않고 맞추기는 종전대로 언제나
+    // 다시 쓴다(실행 파일이 없던 자리나 설치기의 옛 판 위에 이 확장의 판을 새로 세우는 길이다). 적는 버전은 이 켜짐이 가진 확장 버전(ver)이다 — package.json 을 다시 읽지 않는다.
+    const wholesale = writeStamp && targets.length > 0;
+    const keepMani = wholesale && readOk && !!stamp && manifestSays(bodies, ver) === "same";
+    // 덮는 단추가 부른 판정(judged 가 있다)이 있던 실행 파일을 바꾸게 되면, 바꾸기 전에 지금 파일을 보관한다 — 단추와 경보의 글이 '지금 파일은 보관'이라고 약속한다
+    // (pressSyncBridge 의 주석 · 구현 검증 12회차). 순서는 맞추기 함수와 같다: 보관 → 설치 기록 → 파일. 보관하지 못하면 아무것도 바꾸지 않는다(out.ask 는 undefined 로 남아
+    // 단추는 '맞추지 못했어요'로 끝나고, 다시 누를 수 있다). 켜질 때의 부름(judged 없음)은 종전대로 보관 없이 넣는다 — 확장이 관리하는 길의 종전 동작이다.
+    if (judged && wholesale && readOk) {
+      const bk = backupRuntimeForPress(hookSetup.BRIDGE_SCRIPTS.filter((_f, i) => here[i] === "present"));
+      if (bk === null) return false;
+      judged.backup = bk;
     }
-    if (allOk && writeStamp) writeDeployManifest(src); // 4차 blocker①: manifest는 전체 재배치(설치본=번들 보장) 후에만 — 부분 보충(수동 모드) 경로가 혼합 세대를 새 정상으로 정본화하는 것 금지(수동 흐름의 manifest는 install.js 소관)
+    if (wholesale && readOk && !keepMani && !writeDeployManifest(src, bodies, ver)) return false;
+    if (readOk || !writeStamp) {
+      for (const f of targets) {
+        const body = bodies.get(f);
+        if (body === undefined) continue;
+        if (!hookSetup.atomicWriteFile(path.join(BRIDGE_DIR, f), body)) allOk = false; // 실행 중 훅과의 충돌 최소화(tmp+rename)
+      }
+    }
+    // 단추가 부른 판정이 통째로 넣기를 끝까지 마쳤다(넣을 파일이 모두 들어갔다) — 이 뒤의 표식 쓰기나 경보를 가리는 읽기가 실패해도, 단추는 바꾼 것과 보관한 곳을 알린다(pressSyncBridge 의 replaced).
+    if (judged && wholesale && allOk) judged.put = true;
+    if (asked) {
+      // 묻는 갈래에서 없는 파일을 채운 뒤에는 다시 견준다 — 경보가 말하는 것은 '지금 남은 차이'다(구현 검증 2회차: 채우기 전의 목록을 그대로 써서, 채워서 이미 같아진 파일에
+      // 경보와 덮는 단추가 떴고, 일부만 채워졌을 때는 확인함을 누른 경보가 다음 켜짐에 다시 떴다).
+      // 다시 견줄 때 읽지 못한 것이 걸리면 처음 견줄 때와 같은 규칙으로 가린다(askOutcome — 가리지 못함이면 경보를 건드리지 않는다).
+      // 채우기가 온전히 되지 않은 켜짐(채울지를 가릴 사본이 읽히지 않음 · 넣을 내용이 읽히지 않음 · 넣기 실패 = fillUnsure || !allOk)도 '견줄 사본이 읽히지 않은 켜짐'으로 가린다 —
+      // 채워졌다면 차이에서 빠졌을 파일이 이번에만 차이로 남은 것이라, 그것을 '남은 차이'로 알리면 다음 켜짐에 채워지면서 경보가 또 바뀐다(확인함이 풀리고, 한쪽만 설치됨이면 덮는 단추가 붙는다).
+      // 이때 이미 채워진 파일은 그대로 남는다(없던 자리를 채운 것뿐이다 — 한쪽만 설치됨인 동안에 채운 파일 가운데 설치 기록에 이름과 지문이 있는 것은 그 설치가 넣은 것과 같은 내용이고,
+      // 설치 기록에 이름이 없는 파일(그 설치가 넣지 않은 파일)과 설치 결과 기록으로 말할 수 없는 갈래에서 채운 파일은 확장의 사본이다 — 구현 검증 7회차 · 8회차).
+      const rs = bundleDriftScan(src);
+      const o2 = askOutcome({ names: rs.names, rtUnsure: rs.rtUnsure, srcUnsure: rs.srcUnsure || fillUnsure || !allOk }, driftForeignCount(src, askMani), out.half || { state: "unsure" });
+      out.ask = o2.ask; out.soft = o2.soft;
+      // 채워서 두 벌이 같아졌으면(다시 견주어 남은 차이가 없고 · 읽지 못한 것이 걸리지 않았고 · 채우기가 온전함) 올리기만 하는 길과 같은 상태다 — 같은 켜짐에 그 길의 규칙을
+      // 그대로 탄다(아래: 설치 기록 쓰기 → 다시 가리기 → 표식). 다음 켜짐으로 미루면, 설치 기록만 옛 것이던 PC 에서는 이 켜짐이 채우기 전의 판정(어긋남 없음)으로 경보를 지우고
+      // 다음 켜짐이 설치 기록을 고쳐 쓰면서 '설치를 한 번 더'로 뒤집힌다 — 확인해 둔 경보는 새 번호 · 확인 안 함으로 돌아오고, 덮는 단추는 '덮을 것이 없다'고 알린 뒤에 다음 켜짐이
+      // 다른 말을 한다(10회차 뿌리의 형제 길 · 구현 검증 12회차). 쓰기 전의 판정이 한쪽만 설치됨이면 종전대로 올리지 않는다(설치 기록을 쓰지 않는다 — 구현 검증 5회차).
+      if (o2.ask === null && !o2.soft && allOk && out.half && out.half.state === "none") writeStamp = true;
+    }
+    if (allOk && !asked && out.ask === undefined) out.ask = null; // 물을 것 없음이 확정되는 것은 배치가 모두 성공했을 때뿐(일부 실패 = 가리지 못함 · 묻는 갈래는 위에서 정했다)
+    // 4차 blocker①: manifest는 전체 재배치 길과 올리기 길에서만 쓴다 — 부분 보충(수동 모드) 경로가 혼합 세대를 새 정상으로 정본화하는 것 금지(수동 흐름의 manifest는 install.js 소관).
+    // 없는 파일을 채운 뒤 다시 견주어 두 벌이 모두 같아진 것이 확인된 켜짐은 올리기 길이다(위 — 남은 차이가 하나라도 있으면 쓰지 않는다).
+    // 통째로 넣는 길의 설치 기록은 위에서 파일보다 먼저 썼다(wholesale). 여기서 쓰는 것은 올리기만 하는 길(두 벌이 같아 넣은 파일이 없다)뿐이다 — 쓰지 못했으면 표식을 쓰지 않는다
+    // (다음 켜짐이 같은 길을 다시 탄다 — writeDeployManifest 의 주석). 이 길은 한쪽만 설치됨을 '쓰기 전의 설치 기록'으로 가려 두었다(out.half) — 그 판정은 설치 기록을 고쳐 쓸지를 정하는 데만 쓴다.
+    // 설치 기록을 쓴 뒤에는 쓴 뒤의 설치 기록으로 한 번 더 가리고, 표식과 경보는 그 판정을 따른다: 옛 지문이 남아 있던 설치 기록을 고쳐 쓰면 설치 결과 기록과의 묶음이 되살아날 수 있다
+    // (파일은 그 설치가 넣은 판인데 설치 기록만 옛 것이던 상태) — 쓰기 전의 판정(아님)으로 맞추면 확인해 둔 '설치를 한 번 더' 경보가 지워졌다가 다음 켜짐에 새 번호 · 확인 안 함으로 돌아온다(구현 검증 10회차).
+    // 다시 가린 것이 한쪽만 설치됨이면 위의 규칙 그대로 올리기를 미룬다(표식을 쓰지 않는다 — 설치 기록이 처음부터 맞았던 경우와 끝 상태가 같다 · 경보는 그 판정으로 맞춘다).
+    // 가리지 못했으면(읽히지 않음) 표식도 쓰지 않고 경보도 건드리지 않는다(경보를 맞추는 쪽이 가리지 못한 판정을 받으면 그대로 둔다) — 다음 켜짐이 같은 길을 다시 탄다.
+    // 설치 기록을 쓰지 못한 켜짐에는 경보를 건드리지 않는다(out.ask 를 undefined 로 되돌린다) — 통째로 넣는 길 · 지름길과 같은 규칙이다(설치 기록이 이 확장의 파일을 그대로 말하는 것이
+    // 확인되지 않은 켜짐). 다음 켜짐이 같은 길을 다시 타서 쓰고, 그때 가린다.
+    if (allOk && writeStamp && !wholesale) {
+      if (!writeDeployManifest(src, bodies, ver)) { out.ask = undefined; return false; }
+      const hn2 = installHalfNow(context.extensionPath, ver);
+      out.half = hn2;
+      if (hn2.state !== "none") return true;
+    }
     // stamp는 '전부 성공'일 때만 — 일부 실패 상태를 최신으로 표시하면 다음 활성화가 스킵해 낡은 런타임이 방치됨(Codex 지적).
     // stamp 쓰기 자체도 실패하면 false 반환(관리 모드 표식 없이 파일만 있는 상태 = 다음 활성화가 '수동'으로 오인 — 드물지만 성공으로 위장하지 않음).
     if (writeStamp && allOk) {
@@ -11767,7 +12221,8 @@ function deployBridgeRuntime(context: vscode.ExtensionContext): boolean {
     }
     return allOk;
     });
-    return lk === null ? false : lk; // 잠금 실패/타임아웃=이번 활성화 배치 보류(다음 활성화 재시도 — 소비 측은 검사기 fail-closed가 방어)
+    if (lk !== null && !out.stampBusy) { try { const ev9 = finishBridgeDriftEvents(context.extensionPath, ver, out.ask, out.half, out.soft); if (judged) judged.ev = ev9; } catch { /* 경보 맞추기 실패가 확장 켜짐을 막지 않는다 */ } }
+    return lk === null ? false : lk; // 잠금 실패/타임아웃=이번 활성화 배치 보류(다음 활성화 재시도 — 소비 측은 검사기 fail-closed가 방어) · 잠금 풀기를 끝맺지 못한 켜짐도 null 이다(안의 일은 돌았을 수 있다 — 경보는 건드리지 않는다 · 잠금이 남아 다음 켜짐은 일하지 못한다)
   } catch { return false; } // best-effort — 배치 실패가 확장 활성화를 막지 않음
 }
 
@@ -12444,9 +12899,11 @@ export function activate(context: vscode.ExtensionContext): void {
       const nHookChk = warns.filter((e) => e.kind === "codex-hook-missing").length; // [2026-10-11] 훅 신뢰 첫 확인 중 — 근거 의심과 구분(배너와 동일 분리)
       const nClsUnd = warns.filter((e) => e.kind === "classify-undecided").length; // [⑤ 3단계] 분류 결과 판단 없이 끝난 차례 — 근거 의심과 구분(배너와 동일 분리)
       const nHelper = warns.filter((e) => e.kind === "claude-helper-old").length; // [설계 A-1] 도우미 Claude Code 오래됨 — 근거 의심과 구분(배너와 동일 분리)
-      const nEvid = warns.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nHelper;
-      const kinds = [nVerdict > 0, nMissing > 0, nEvid > 0, nDrift > 0, nMachine > 0, nEnrich > 0, nHookChk > 0, nClsUnd > 0, nHelper > 0].filter(Boolean).length;
+      const nInst = warns.filter((e) => e.kind === "bridge-drift").length; // [D-2026-12-05-install-truth] 두 곳(화면 쪽 · 일하는 쪽)의 설치가 어긋남 — 근거 의심과 구분(배너와 동일 분리 · 종전에는 근거 의심으로 세어졌다)
+      const nEvid = warns.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nInst - nHelper;
+      const kinds = [nVerdict > 0, nMissing > 0, nEvid > 0, nDrift > 0, nMachine > 0, nEnrich > 0, nHookChk > 0, nClsUnd > 0, nInst > 0, nHelper > 0].filter(Boolean).length;
       const label = kinds > 1 ? tE("Codex 주의","Codex warnings")
+                  : nInst ? tE("설치 어긋남","Install mismatch")
                   : nHookChk ? tE("Codex 훅 확인 중","Checking Codex hooks")
                   : nClsUnd ? tE("분류 결과 판단 누락","User-words results undecided")
                   : nHelper ? tE("도우미 Claude Code 오래됨","Helper Claude Code outdated")
@@ -12460,6 +12917,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (nHookChk) parts.push(tE(`훅 확인 중 — 끝나기 전엔 모든 턴 검증 보장 안 됨`,`checking hooks — verify-every-turn not guaranteed yet`));
       if (nClsUnd) parts.push(tE(`분류 결과 판단 없이 끝난 차례 ${nClsUnd}건`,`turns ended without deciding results ${nClsUnd}`));
       if (nHelper) parts.push(tE(`도우미가 쓰는 Claude Code 오래됨 ${nHelper}건`,`helper Claude Code outdated ${nHelper}`));
+      if (nInst) parts.push(tE(`설치 어긋남 ${nInst}건`,`install mismatch ${nInst}`));
       if (nVerdict) parts.push(tE(`보류·불가 ${nVerdict}건`,`hold/unable ${nVerdict}`));
       if (nMissing) parts.push(tE(`판정 표지 없음 ${nMissing}건`,`no verdict line ${nMissing}`));
       if (nMachine) parts.push(tE(`기계 판독 강등·정정 ${nMachine}건`,`machine demoted/corrected ${nMachine}`));

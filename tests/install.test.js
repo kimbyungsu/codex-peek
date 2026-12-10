@@ -464,7 +464,7 @@ function cleanup(sb) { try { fs.rmSync(sb.dir, { recursive: true, force: true })
   ok(extensionRootCandidates("code", {}, path.join(tmp, "home")).length === 0, "절대경로로 결속 못 한 bare code는 다른 설치본 추측 없이 거부");
 
   const installSource = fs.readFileSync(INSTALL, "utf8");
-  ok(/const extensionOk = tryInstallVsix\(dryRun\);[\s\S]{0,300}if \(!extensionOk \|\| !doctorOk\)[\s\S]{0,200}return false;/.test(installSource), "확장 동일 버전 갱신 실패는 설치 완료 경로로 진행하지 않음");
+  ok(/const extension = tryInstallVsix\(dryRun\);\s*const extensionOk = extension\.ok;[\s\S]{0,900}if \(!extensionOk \|\| !doctorOk\)[\s\S]{0,200}return false;/.test(installSource), "확장 동일 버전 갱신 실패는 설치 완료 경로로 진행하지 않음");
   ok(/else if \(!cmdInstall\([\s\S]{0,80}process\.exitCode = 1/.test(installSource), "설치 미완료는 CLI 종료코드 1로 전달");
   fs.rmSync(tmp, { recursive: true, force: true });
 })();
@@ -762,6 +762,45 @@ console.log("[9j] 판독 실패 사유는 언어 중립 값으로 전달된다")
   const d3 = HS.detectHooks(sb.settings);
   ok(d3 && !d3.kind && d3.unreadable === null, "정상 판독은 kind 없음·unreadable=null(기존 의미 유지)");
   cleanup(sb);
+})();
+
+// 설치 결과를 사실대로 적기(D-2026-12-05-install-truth) — 사용자 지적 2026-11-30 · 12-05: 설치가 화면 쪽(VS Code 확장)에 들어가지 않았는데도
+// 끝줄이 '설치 완료'였고, 그 뒤 창을 열면 하네스가 '어느 쪽이 나중인지 모른다'고 물었다(실사고 2026-11-27 · 11-29).
+console.log("[10] 설치 끝줄과 설치 결과 기록은 사실대로");
+(() => {
+  const I = require(INSTALL);
+  // (도우미의 순수 판단 — 화면 쪽 파일 목록 · 견주기 · 기록의 내용 · 끝줄 — 은 tests/install-truth.test.js 가 본다. 여기서는 실제 설치기를 돌려 확인한다)
+
+  // 실제 실행: 가짜 code 명령(찾지 못함)으로 설치 → 부분 설치 · 기록이 남음 · 종료 코드는 0(일하는 쪽과 훅은 설치됨)
+  const sb = freshSandbox("truth");
+  const r = run(sb, ["install"]);
+  const out = String(r.stdout || "") + String(r.stderr || "");
+  ok(r.status === 0 && /⚠️ 부분 설치/.test(out) && /이유: VS Code 명령\(code\)을 찾지 못했습니다/.test(out) && !/\n설치 완료\./.test(out), "★★(실행) code 명령을 찾지 못한 설치는 끝줄이 '부분 설치'(종료 코드 0 — 일하는 쪽과 훅은 설치됨)");
+  let recd = null, mani = null;
+  try { recd = readJson(path.join(sb.bridgeDir, "install-result.json")); mani = readJson(path.join(sb.bridgeDir, "deploy-manifest.json")); } catch { /* 아래에서 실패로 잡힘 */ }
+  ok(recd && mani && recd.schema === "install-result-v1" && recd.ext.step === "not-updated" && recd.ext.why === "cli-not-found" && recd.bridgeFp === I.bridgeGenerationFp(mani.files) && recd.screen && Object.keys(recd.screen).includes("out/extension.js"), "★★(실행) 설치 결과 기록이 남음 — 못 바꾼 이유 · 세대 값은 같은 설치가 쓴 설치 기록의 지문 표와 맞음 · 화면 쪽 지문");
+  // 설치가 중간에 끊긴 경우: 일하는 쪽에 새 판을 넣는 단계(copyBridge)까지만 돌고 끝난 설치 — 임시 기록이 '화면 쪽은 아직(끝나기 전에 멈춤)'을 말해 준다
+  const cut = freshSandbox("truthcut");
+  const rc = cp.spawnSync(process.execPath, ["-e", "require(process.argv[1]).copyBridge(false);", INSTALL], { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: cut.claudeDir, CODEX_BRIDGE_HOME: cut.bridgeDir }) });
+  let cutRec = null, cutMani = null;
+  try { cutRec = readJson(path.join(cut.bridgeDir, "install-result.json")); cutMani = readJson(path.join(cut.bridgeDir, "deploy-manifest.json")); } catch { /* 아래에서 실패로 잡힘 */ }
+  ok(rc.status === 0 && cutRec && cutMani && cutRec.ext.step === "not-updated" && cutRec.ext.why === "interrupted" && cutRec.bridgeFp === I.bridgeGenerationFp(cutMani.files) && !fs.existsSync(path.join(cut.bridgeDir, ".bridge-deployed-by.json")), "★★(실행) 일하는 쪽에 새 판을 넣은 데서 설치가 끊겨도 기록이 남음 — '화면 쪽은 아직(끝나기 전에 멈춤)' · 세대 값은 그때 쓴 설치 기록과 맞음");
+  let HALF = null;
+  try { HALF = require(path.join(REPO, "out", "install-half.js")); } catch { /* 미빌드 */ }
+  if (!HALF) ok(false, "out/install-half.js 를 불러오지 못함(빌드 필요)");
+  else {
+    const sha1x = (s) => require("crypto").createHash("sha1").update(s).digest("hex");
+    const parsed = HALF.parseInstallResult(cutRec), parsedFull = HALF.parseInstallResult(recd);
+    const st = parsed ? HALF.installHalfState(parsed, HALF.bridgeGenerationFp(cutMani.files, sha1x), parsed.version, ["out/extension.js"], 0) : null;
+    ok(parsed && parsedFull && st && st.state === "half" && st.known === true && st.why === "interrupted" && /설치가 끝나기 전에 멈춤/.test(HALF.halfEvent(st, sha1x).detailKo), "★★(실행) 설치기가 실제로 쓴 기록을 확장의 판정이 그대로 읽음 — 끊긴 설치는 '설치가 한쪽만 됐어요(이유: 설치가 끝나기 전에 멈춤)'");
+  }
+  cleanup(cut);
+  const dry = freshSandbox("truthdry");
+  const rd = run(dry, ["install", "--dry-run"]);
+  ok(rd.status === 0 && /미리보기 끝\(쓰기 없음\)/.test(String(rd.stdout || "")) && !fs.existsSync(path.join(dry.bridgeDir, "install-result.json")), "(실행) 미리보기는 기록을 쓰지 않음");
+  const un = run(sb, ["uninstall"]);
+  ok(un.status === 0 && !fs.existsSync(path.join(sb.bridgeDir, "install-result.json")) && fs.existsSync(path.join(sb.bridgeDir, "codex-bridge.js")), "(실행) 제거는 설치 결과 기록도 지움(실행 파일은 남기는 제거에서)");
+  cleanup(sb); cleanup(dry);
 })();
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
