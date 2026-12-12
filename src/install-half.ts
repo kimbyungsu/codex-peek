@@ -97,7 +97,10 @@ const WHY_KO: Record<string, [string, string]> = {
   "vsix-missing": ["설치할 확장 파일이 없었음", "'npm install' 을 실행한 뒤 설치를 한 번 더 돌려 주세요."],
   "target-not-found": ["설치된 확장 폴더를 찾지 못함", "설치를 한 번 더 돌려 주세요."],
   "overlay-failed": ["확장 폴더에 파일을 넣지 못함", "VS Code 를 완전히 닫았다가 다시 연 뒤 설치를 한 번 더 돌려 주세요."],
-  "target-checkout": ["확장 폴더가 저장소의 작업 사본(.git 이 있음)이라 설치기가 덮지 않음", "그 작업 사본을 직접 맞춰 주세요 — 설치를 다시 돌려도 설치기는 작업 사본의 파일을 덮지 않습니다."],
+  // '직접 맞춰 주세요'라고만 하지 않는다(사용자 지적 2026-12-12) — 그 작업 폴더에서 무엇을 하는지 적는다(install.js EXT_WHY_TEXT 의 같은 열쇠와 같은 뜻).
+  // 이 경보는 그 설치와 다른 판인 창이면 어느 창에서나 뜬다 — 설치 결과 기록에는 '설치기가 넣으려던 폴더가 작업 폴더였다'는 것만 있고 그 폴더가 이 창의 폴더라는 근거는 없다.
+  // 그래서 '이 확장이 깔린 폴더'라고 단정하지 않고, 이 폴더를 옮기라고도 하지 않는다(구현 검증 2026-12-12 1회차: 다른 창의 보통 설치본을 작업 폴더라고 부르고 옮기라고 했다).
+  "target-checkout": ["설치기가 넣으려던 확장 폴더가 git 으로 관리하는 작업 폴더(.git 이 있음)라, 고치고 계신 파일을 덮지 않으려고 설치기가 손대지 않음", "그 작업 폴더에서 설치한 판과 같은 코드를 받은 뒤(예: git pull) 'npm run compile' 을 실행하고, 그 폴더의 확장을 쓰는 창을 다시 불러오세요 — 어느 폴더인지는 설치를 돌린 터미널의 끝줄에 적혀 있어요. 설치를 다시 돌려도 설치기는 작업 폴더의 파일을 덮지 않아요."],
   "differs": ["설치된 확장의 파일이 설치하려던 판과 달랐음", "설치를 한 번 더 돌려 주세요."],
   "interrupted": ["설치가 끝나기 전에 멈춤", "설치를 한 번 더 돌려 주세요."], // 설치기가 일하는 쪽에 새 판을 넣은 뒤 화면 쪽 단계를 마치기 전에 끝난 경우(임시 기록이 그대로 남음)
 };
@@ -110,7 +113,7 @@ const WHY_EN: Record<string, [string, string]> = {
   "vsix-missing": ["there was no extension file to install", "Run 'npm install', then run the installer once more."],
   "target-not-found": ["the installed extension folder was not found", "Run the installer once more."],
   "overlay-failed": ["files could not be written into the extension folder", "Fully close and reopen VS Code, then run the installer once more."],
-  "target-checkout": ["the extension folder is a repository working copy (it has .git), so the installer did not overwrite it", "Update that working copy yourself — running the installer again will not overwrite a working copy's files."],
+  "target-checkout": ["the extension folder the installer was going to update is a git working folder (it has .git), so the installer left it alone to avoid overwriting files you are editing", "In that working folder, pull the same code as the installed build (e.g. git pull), run 'npm run compile', then reload the window that uses that folder's extension — the installer's closing lines in the terminal say which folder it is. Running the installer again will not overwrite a working folder's files."],
   "differs": ["the installed extension's files differed from the build being installed", "Run the installer once more."],
   "interrupted": ["the installer stopped before it finished", "Run the installer once more."],
 };

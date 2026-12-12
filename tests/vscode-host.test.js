@@ -86,6 +86,10 @@ hostBusy = I.standardCodeClis(bareEnv()).some((p) => { try { return fs.statSync(
 const putExt = (dir, id = ID, ver = "0.1.110") => { const [pub, nm] = id.split("."); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ publisher: pub, name: nm, version: ver })); };
 const boom = (code) => { const e = new Error(code); e.code = code; return e; };
 const fsWith = (over) => Object.assign({}, fs, over);
+// VS Code 가 확장 폴더에 두는 등록 목록(extensions.json)의 한 줄(이 PC 의 실제 목록에서 본 꼴): 폴더 이름만 적은 값(relativeLocation)이 있으면 그것으로, 없으면 전체 위치(location)로 읽는다
+const uriOf = (p) => ({ $mid: 1, path: (isWin ? "/" : "") + String(p).replace(/\\/g, "/"), scheme: "file" });
+const regLine = (id, ver, dir, how = "name") => Object.assign({ identifier: { id }, version: ver, location: uriOf(dir), metadata: {} }, how === "name" ? { relativeLocation: path.basename(dir) } : {});
+const putList = (d, lines) => fs.writeFileSync(path.join(d, "extensions.json"), typeof lines === "string" ? lines : JSON.stringify(lines));
 // 셸이 환경 값으로 바꿔 읽는 꼴의 이름(Windows = 퍼센트로 둘러싼 이름 · 그 밖 = 달러 이름) — 그 이름의 환경 값을 정해 둔 채로 돌린다
 const oddName = (n) => (isWin ? "%" + n + "%" : "$" + n);
 // 가짜 code 가 받은 설치 인자의 꼴(Windows 의 대본은 따옴표째 적고 · 그 밖의 대본은 따옴표가 풀린 글을 적는다)
@@ -267,7 +271,7 @@ console.log("[6] 설치기 — 확장을 넣을 폴더는 VS Code 명령이 스�
   const strayHost = recOf(rec, path.join(tmp, "custom-ext-dir"));
   ok(roots[0] === path.join(rec.root, "data", "extensions") && JSON.stringify(I.extensionRootCandidates(rec.cli, {}, homeDir, fs, strayHost)) === JSON.stringify(roots) && !roots.includes(path.resolve(path.join(tmp, "custom-ext-dir"))), "★★설치본을 찾을 후보는 고른 명령에서 유도한 자리와 홈의 자리뿐 — 기록의 폴더를 섞지 않음(그 폴더로 VS Code 명령을 이끌지 않는다)");
   const goneNames = ["recordedTargetDir", "installTargetRoots", "recordedExtensionsDir", "hostForPicked", "codeSpawnEnv", "shellPlainPath", "cliFromHostRecord", "sameFsPath"];
-  ok(goneNames.every((k) => !(k in I)) && !/VSCODE_EXTENSIONS\s*[:=][^=]/.test(instSrc) && !/extensions-dir/.test(instSrc), "설치기에 확장 폴더를 기록에서 정하던 함수와 그 환경 값 · 옵션을 넣는 코드가 남아 있지 않음");
+  ok(goneNames.every((k) => !(k in I)) && (instSrc.match(/VSCODE_EXTENSIONS\s*[:=][^=]/g) || []).length === 1 && /function installIntoCopyDir\([\s\S]{0,3600}?VSCODE_EXTENSIONS: parent/.test(instSrc) && !/extensions-dir/.test(instSrc), "설치기에 확장 폴더를 기록에서 정하던 함수와 옵션이 남아 있지 않음 — 주 설치는 그 환경 값을 넣지 않고, 넣는 곳은 옛 버전의 그 폴더에 이번 버전을 하나 더 넣는 함수 한 곳뿐(2026-12-12: 사용자에게 넘기던 일을 설치기가 한다)");
   // ── 마지막으로 켜졌던 설치본(기록에 적힌 그 폴더)을 따로 다뤄야 하는가 — 견주는 것은 '실제로 바꾼 폴더'뿐이다(짐작한 후보가 아니다) ──
   const custom = path.join(tmp, "custom-ext-dir");
   const A = path.join(custom, ID + "-0.1.110");
@@ -383,7 +387,7 @@ console.log("[6] 설치기 — 확장을 넣을 폴더는 VS Code 명령이 스�
   const endAt = bodyAll.indexOf("\nfunction ", 10);
   const body = endAt > 0 ? bodyAll.slice(0, endAt) : bodyAll;
   ok(/const installResult = installVsixWithCli\(codeCli, vsixPath, extensionId, version\);/.test(body) && /const roots = extensionRootCandidates\(codeCli\);/.test(body) && /findInstalledExtensionDir\(extensionRootCandidates\(ext\.codeCli\), ext\.extensionId, ext\.version\)/.test(instSrc), "배선: 목록 조회 · 설치 · 덮어 넣기의 대상 찾기 · 설치 뒤의 확인은 고른 명령만 받음(신호로 찾았을 때와 같은 길 — 기록의 폴더로 이끌지 않는다)");
-  ok(/const alsoO = alsoUpdateLastActiveCopy\(copyOf\(picked, target\), extensionId, version, \{ log, staleBuild \}\);\s*return step\(true, "updated", null, \{ how: "overlay", target, codeCli, staleBuild, also: alsoO \}\);/.test(body) && /const alsoV = alsoUpdateLastActiveCopy\(copyOf\(picked, findInstalledExtensionDir\(extensionRootCandidates\(codeCli\), extensionId, version\)\), extensionId, version, \{ log, staleBuild \}\);\s*return step\(true, "updated", null, \{ how: "vsix", codeCli, staleBuild, also: alsoV \}\);/.test(body) && (body.match(/alsoUpdateLastActiveCopy\(/g) || []).length === 2, "★배선: 확장 단계가 '바꿨다'로 끝나는 두 곳(덮어 넣기 · 설치 명령) 모두에서 실제로 바꾼 폴더와 견주어 그 설치본도 맞추고, 그 결과를 설치 뒤의 확인에 넘김");
+  ok(/const alsoO = alsoUpdateLastActiveCopy\(copyOf\(picked, target\), extensionId, version, \{ log, staleBuild, host: hostForCopy\(picked\), vsixPath, vsixOk: vsixFresh \}\);\s*return step\(true, "updated", null, \{ how: "overlay", target, codeCli, staleBuild, also: alsoO, vsixPath \}\);/.test(body) && /const alsoV = alsoUpdateLastActiveCopy\(copyOf\(picked, findInstalledExtensionDir\(extensionRootCandidates\(codeCli\), extensionId, version\)\), extensionId, version, \{ log, staleBuild, host: hostForCopy\(picked\), vsixPath, vsixOk: vsixFresh \}\);\s*return step\(true, "updated", null, \{ how: "vsix", codeCli, staleBuild, also: alsoV, vsixPath \}\);/.test(body) && (body.match(/alsoUpdateLastActiveCopy\(/g) || []).length === 2, "★배선: 확장 단계가 '바꿨다'로 끝나는 두 곳(덮어 넣기 · 설치 명령) 모두에서 실제로 바꾼 폴더와 견주어 그 설치본도 맞추고, 그 결과를 설치 뒤의 확인에 넘김");
   ok(/const hostForCopy = \(picked\) => \(picked && picked\.cli && picked\.source !== "explicit" \? host : null\);/.test(body) && /const copyOf = \(picked, mainTarget\) => lastActiveCopy\(hostForCopy\(picked\), extensionId, version, mainTarget \|\| null, \{ noWrite: !!process\.env\.CODEX_BRIDGE_EXTENSIONS_DIR \}\);/.test(body) && /hostRaw\.extensionId\.toLowerCase\(\) === extensionId\.toLowerCase\(\) \? hostRaw : null/.test(body) && /const canInstallDry = !!detected && \(hasLocalPackageToolchain\(__dirname\) \|\| !!cur\);/.test(body) && !("managedExtensionRoots" in I), "★배선: 사용자가 명령을 직접 정한 설치는 그 설치본을 보지 않음(종전과 같은 길) · 확장 폴더를 직접 정한 설치는 그 설치본을 보되 쓰지 않음(구현 검증 10회차: 보지 않아 그 창에 되돌리는 단추가 열렸다) · 이 확장의 이름이 적힌 기록일 때만 씀 · 미리보기는 확장 설치를 할 수 있을 때에만 그 한 줄을 정함 · 후보 폴더로 '다뤄졌다'를 가리던 함수는 남아 있지 않음");
   // 설치본 찾기: 읽지 못함은 없음이 아니다(구현 검증 2회차의 입력 — 두 폴더에 같은 버전이 있고 앞 폴더를 읽는 일만 실패한다)
   const first = path.join(tmp, "first-root");
@@ -512,10 +516,10 @@ console.log("[8] (실행) 설치기를 실제로 띄운 미리보기 — 아무�
   const chosen = (out) => ((out.split(/\r?\n/).find((l) => /\(미리보기\) 확장 설치에 쓸 VS Code CLI: /.test(l)) || "").replace(/^.*VS Code CLI: /, "").trim());
   const real = fs.realpathSync(rec.cli);
   const canInstall = I.hasLocalPackageToolchain(ROOT) || !!I.currentVsix(fs.readdirSync(ROOT), REAL_VER); // 이 폴더에서 확장 설치를 할 수 있는가(없으면 미리보기가 보류를 알린다)
-  const ruleLine = (dir) => "(미리보기) 이 확장이 마지막으로 켜졌던 자리의 설치본(" + dir + ")이 이번 설치가 바꾸는 폴더와 다른 자리이면, 확장 설치 뒤에 그것도 같은 판으로 맞춥니다.";
+  const ruleLine = (dir) => "(미리보기) " + I.LAST_USED + "(" + dir + ")가 이번 설치가 바꾸는 폴더와 다른 자리이면, 확장 설치 뒤에 그것도 같은 판으로 맞춥니다(이번 판의 파일로 바꿉니다).";
   const a = run();
   ok(a.status === 0 && sameP(chosen(a.out), real), "★★값이 하나도 없는 셸에서 띄운 설치기가 확장이 적어 둔 VS Code 를 스스로 찾음(종전: 못 찾음 — 사용자에게 다시 돌리라고 함)");
-  const noteLine = a.out.split(/\r?\n/).find((l) => /VS Code 위치: 확장이 마지막으로 켜졌을 때 적어 둔 곳을 씁니다\(/.test(l)) || "";
+  const noteLine = a.out.split(/\r?\n/).find((l) => l.includes("VS Code 위치: " + I.BRIDGE_EXT + "이 마지막으로 켜졌을 때 적어 둔 곳을 씁니다(")) || "";
   ok(!!noteLine && noteLine.includes("명령: ") && !/확장 폴더/.test(noteLine) && !/값이 없어/.test(a.out) && a.out.includes(ruleLine(inside)) === canInstall, "그렇게 찾았다는 것을 한 줄로 알림(명령만 적는다) · 마지막으로 켜졌던 설치본에 대해서는 어느 폴더가 이번 설치가 바꾸는 폴더가 될지 짐작하지 않고 규칙을 조건문 그대로 알림(구현 검증 6 ~ 8회차: 짐작이 실제 설치와 어긋났다)");
   ok(fs.readdirSync(bridge).join(",") === "vscode-host.json", "미리보기는 일하는 쪽 폴더에 아무것도 쓰지 않음(기록도 그대로)");
   const b = run({ CODE_CLI: rec.cli });
@@ -532,10 +536,10 @@ console.log("[8] (실행) 설치기를 실제로 띄운 미리보기 — 아무�
   const g2 = run({ VSCODE_CWD: rec.root });
   ok(g2.status === 0 && g2.out.includes(gLine) === canInstall, "신호로 VS Code 를 고른 셸에서도 같음(그 설치본을 맞추는 일은 VS Code 를 어느 길로 찾았는지와 무관하다)");
   const g3 = run({ CODE_CLI: rec.cli }), g4 = run({ CODEX_BRIDGE_EXTENSIONS_DIR: rec.extRoot });
-  ok(g3.status === 0 && g4.status === 0 && [g3, g4].every((x) => !/마지막으로 켜졌던 자리의 설치본/.test(x.out)), "★사용자가 명령이나 확장 폴더를 직접 정했으면 미리보기가 그 설치본을 맞춘다고 예고하지 않음(명령을 직접 정하면 기록을 보지 않고 · 확장 폴더를 직접 정하면 그 설치본을 읽어 보되 쓰지 않는다)");
+  ok(g3.status === 0 && g4.status === 0 && [g3, g4].every((x) => !/마지막으로 쓰던 브릿지 확장/.test(x.out)), "★사용자가 명령이나 확장 폴더를 직접 정했으면 미리보기가 그 설치본을 맞춘다고 예고하지 않음(명령을 직접 정하면 기록을 보지 않고 · 확장 폴더를 직접 정하면 그 설치본을 읽어 보되 쓰지 않는다)");
   write(recReal(outsideOld));
   const h = run();
-  ok(h.status === 0 && !/마지막으로 켜졌던 자리의 설치본/.test(h.out), "따로 둔 폴더의 다른 버전 설치본: 미리보기는 말하지 않음(실제 설치가 그것을 어떻게 다룰지는 방금 바꾼 폴더가 정해져야 안다 — 모르는 것을 예고하지 않는다)");
+  ok(h.status === 0 && !/마지막으로 쓰던 브릿지 확장/.test(h.out), "따로 둔 폴더의 다른 버전 설치본: 미리보기는 말하지 않음(실제 설치가 그것을 어떻게 다룰지는 방금 바꾼 폴더가 정해져야 안다 — 모르는 것을 예고하지 않는다)");
   write(Object.assign(recReal(inside), { extensionId: "someone.else" }));
   const e = run();
   ok(e.status === 0 && !sameP(chosen(e.out), real) && !/적어 둔 곳을 씁니다/.test(e.out), "다른 확장의 이름이 적힌 기록은 쓰지 않음");
@@ -644,27 +648,34 @@ console.log("[8] (실행) 설치기를 실제로 띄운 미리보기 — 아무�
     const bodyAll = instSrc.slice(instSrc.indexOf("function tryInstallVsix("));
     const endAt = bodyAll.indexOf("\nfunction ", 10);
     const body = endAt > 0 ? bodyAll.slice(0, endAt) : bodyAll;
-    ok(/const targetIs = checkoutState\(target\);\s+if \(targetIs === "yes"\) \{[\s\S]{0,400}?return step\(true, "not-updated", "target-checkout"\);\s+\}\s+if \(targetIs === "unsure"\) \{[\s\S]{0,400}?return step\(false, "not-updated", "overlay-failed"\);\s+\}\s+const over = overlaySameVersionExtension\(__dirname, target, extensionId, version\);/.test(body) && /const host = hostRaw && hostRaw\.unreadable \? hostRaw : /.test(body) && Array.isArray(I.EXT_WHY_TEXT["target-checkout"]) && I.EXT_WHY_TEXT["target-checkout"].length === 2, "★★배선: 주 대상이 작업 사본이면 덮어 넣기를 부르기 전에 부분 설치(까닭 target-checkout)로, 작업 사본인지 끝내 확인하지 못했으면 덮어 넣기 실패로 끝남(구현 검증 7 ~ 9회차: 사용자가 고친 작업 사본의 파일을 덮었다) · 끝내 읽지 못한 위치 기록은 버리지 않고 넘김 · 그 까닭의 끝줄 글이 있음");
+    ok(/const targetIs = checkoutState\(target\);\s+if \(targetIs === "yes"\) \{[\s\S]{0,400}?checkoutTarget = target;[^\n]*\n\s+return step\(true, "not-updated", "target-checkout"\);\s+\}\s+if \(targetIs === "unsure"\) \{[\s\S]{0,400}?return step\(false, "not-updated", "overlay-failed"\);\s+\}\s+const over = overlaySameVersionExtension\(__dirname, target, extensionId, version\);/.test(body) && /const host = hostRaw && hostRaw\.unreadable \? hostRaw : /.test(body) && Array.isArray(I.EXT_WHY_TEXT["target-checkout"]) && I.EXT_WHY_TEXT["target-checkout"].length === 2, "★★배선: 주 대상이 작업 사본이면 덮어 넣기를 부르기 전에 부분 설치(까닭 target-checkout)로, 작업 사본인지 끝내 확인하지 못했으면 덮어 넣기 실패로 끝남(구현 검증 7 ~ 9회차: 사용자가 고친 작업 사본의 파일을 덮었다) · 끝내 읽지 못한 위치 기록은 버리지 않고 넘김 · 그 까닭의 끝줄 글이 있음");
   }
 
-  console.log("[13] 설치 끝줄 — 마지막으로 켜졌던 설치본을 맞추지 못했으면 그 까닭과 할 일을 적음");
+  console.log("[13] 설치 끝줄 — VS Code 창이 마지막으로 쓰던 브릿지 확장 폴더를 바꾸지 못했으면 어느 폴더인지 · 까닭 · 할 일의 차례를 적음");
   {
     const V = (differ, alsoWhy) => ({ state: "differs", checked: 94, differ, target: "T", screenChecked: 30, alsoWhy });
     const end = (ext, verify) => I.installEndLines(ext, verify, "").join("\n");
     const RERUN = "이번 설치를 마치려면 설치를 다시 돌려 주세요";
     const eS = end({ state: "updated", how: "vsix", staleBuild: true }, V([], "stale-build"));
-    ok(/부분 설치/.test(eS) && !/파일 \d+개/.test(eS) && eS.includes("마지막으로 켜졌던 자리의 설치본은 이번 판으로 맞추지 못했습니다") && eS.includes("전에 만들어 둔 설치 파일(VSIX)로 설치했습니다 — 그래서 이 확장이 마지막으로 켜졌던 자리의 설치본에는 넣지 않았습니다.") && /npm install/.test(eS) && !eS.includes("화면은 다른 판으로 돌고") && eS.includes("그 설치본이 이번 판과 같은지는 설치기가 확인하지 못했습니다") && eS.includes(RERUN), "★★다른 파일이 하나도 없으면 파일 수를 적지 않고 까닭을 적으며, 화면이 다른 판으로 돈다고 단정하지 않음 — 확장 만들기가 실패한 채 진행한 설치(구현 검증 6 · 7회차)");
-    const eP = end({ state: "updated", how: "vsix" }, V([], "protected")), eL = end({ state: "updated", how: "vsix" }, V([], "linked")), eF = end({ state: "updated", how: "vsix" }, V([], "foreign")), eOut = end({ state: "updated", how: "vsix", vsixFresh: true }, V(["out/extension.js"], "outside"));
-    const eO = end({ state: "updated", how: "vsix", vsixFresh: true }, V(["out/extension.js", "bridge/a.js"], "other-version"));   // vsixFresh = 이번 설치에서 설치 파일을 새로 만들었다(그때만 그 파일을 넣으라고 안내한다)
-    const eT = end({ state: "not-updated", why: "target-checkout" }, { state: "unchecked", checked: 0, differ: [], target: null });
-    ok(eP.includes("저장소의 작업 사본(.git 이 있음)이라 이번 설치가 쓰지 않았습니다") && eL.includes("다른 곳으로 이어진 연결이라 이번 설치가 쓰지 않았습니다") && eF.includes("폴더 이름이 설치된 확장의 꼴이 아니라") && eOut.includes("직접 정한 확장 폴더 밖에 있어 이번 설치가 쓰지 않았고") && /파일 2개/.test(eO) && eO.includes("다른 버전이라 이번 설치가 바꾸지 않았습니다") && eO.includes("'확장: VSIX에서 설치'") && eT.includes("VS Code 가 쓰는 확장 폴더가 저장소의 작업 사본(.git 이 있음)이라 설치기가 덮지 않았습니다"), "까닭마다 그 까닭과 할 일을 적음: 작업 사본 · 연결 · 직접 둔 폴더 · 직접 정한 확장 폴더 밖 · 다른 버전(실제로 다른 파일이 있으면 그 수도) · 주 대상이 작업 사본");
+    ok(/부분 설치/.test(eS) && !/파일 \d+개/.test(eS) && eS.includes(I.LAST_USED + "는 이번 판으로 바꾸지 못했습니다") && eS.includes("전에 만들어 둔 설치 파일(VSIX)로 설치했습니다 — 덜 만들어졌을 수 있는 파일이라, 그 폴더에까지는 넣지 않았습니다.") && /npm install --include=dev/.test(eS) && !eS.includes("화면은 다른 판으로 돌고") && eS.includes("그 폴더의 확장이 이번 판과 같은지는 설치기가 확인하지 못했습니다") && eS.includes(RERUN), "★★다른 파일이 하나도 없으면 파일 수를 적지 않고 까닭을 적으며, 화면이 다른 판으로 돈다고 단정하지 않음 — 확장 만들기가 실패한 채 진행한 설치(구현 검증 6 · 7회차)");
+    const fresh = { state: "updated", how: "vsix", vsixFresh: true, vsixPath: "/x/codex-bridge-9.9.9.vsix" };   // vsixFresh = 이번 설치에서 설치 파일을 새로 만들었다(그때만 그 파일을 넣으라고 안내한다)
+    const eP = end({ state: "updated", how: "vsix" }, V([], "protected")), eL = end({ state: "updated", how: "vsix" }, V([], "linked")), eF = end({ state: "updated", how: "vsix" }, V([], "foreign")), eOut = end(fresh, V(["out/extension.js"], "outside"));
+    const eO = end(Object.assign({}, fresh, { also: { target: "/ext/old", state: "other-version", version: "0.0.9", tried: "command-failed", detail: "VSIX failed: no space" } }), V(["out/extension.js", "bridge/a.js"], "other-version"));
+    const eT = end({ state: "not-updated", why: "target-checkout", target: "/ext/work" }, { state: "unchecked", checked: 0, differ: [], target: null });
+    ok(eP.includes("git 으로 관리하는 작업 폴더(.git 이 있음)입니다") && eP.includes("할 일(차례대로):") && eP.includes("1) 그 작업 폴더에서 이 폴더와 같은 코드로 맞춘 뒤") && eP.includes("설치를 다시 돌려도 설치기는 그 자리에 쓰지 않습니다") && eL.includes("다른 폴더로 이어진 연결(바로 가기 폴더)입니다") && eL.includes("1) 연결이 가리키는 폴더에서") && eF.includes("이름이 설치기나 VS Code 가 넣는 꼴(확장 이름-버전)이 아닙니다") && eOut.includes("확장을 넣을 폴더를 직접 정하신 설치") && /파일 2개/.test(eO) && eO.includes("옛 버전(0.0.9)") && eO.includes("그 설치 명령이 실패했습니다(그 명령이 낸 글: VSIX failed: no space).") && !eO.includes("위에 나온 오류") && eO.includes("어느 폴더: /ext/old\n   어느 확장: " + I.BRIDGE_EXT) && eO.includes("할 일(차례대로):") && eO.includes("파일 고르는 창에서 이 파일을 고릅니다: /x/codex-bridge-9.9.9.vsix") && eT.includes("어느 폴더: /ext/work\n   어느 확장: " + I.BRIDGE_EXT) && eT.includes("그 작업 폴더에서 이 폴더와 같은 코드를 받은 뒤") && ![eP, eL, eF, eOut, eO, eT].some((t) => t.includes("직접 맞춰 주세요") || t.includes("확장 폴더 밖으로 옮긴") || t.includes("둘 가운데 하나")) && [eP, eL, eF, eOut, eO, eT].every((t) => t.includes("Claude Code 확장이나 Codex 확장과는 다른 것입니다")) && [eP, eL, eF, eOut, eO].every((t) => t.includes("브릿지 화면(대시보드)을 쓰지 않는다면 할 일이 없습니다")), "까닭마다 어느 폴더인지 · 까닭 · 할 일의 차례를 적음: 작업 폴더 · 연결 · 직접 둔 폴더 · 직접 정한 확장 폴더 밖 · 다른 버전(실제로 다른 파일이 있으면 그 수도 · 그 설치 명령이 낸 글도) · 주 대상이 작업 폴더 — '직접 맞춰 주세요'로 끝내지 않고, 어느 확장인지 이름을 밝히며, 화면을 쓰지 않으면 할 일이 없음을 적음(사용자 지적 2026-12-12) · 폴더를 옮기고 다시 돌리라는 길은 적지 않음(구현 검증 1회차: 확장 폴더를 따로 쓰는 창에서는 그 길이 그 창에 확장을 넣지 못한다)");
     ok([eP, eL, eF, eOut, eO, eT].every((t) => /누르지 마세요/.test(t) && !t.includes(RERUN)) && I.DONT_PRESS.includes(RERUN) && !I.DONT_PRESS_NO_RERUN.includes(RERUN), "★다시 돌려도 바뀌지 않는 까닭에는 단추 주의만 적고 '설치를 다시 돌려 주세요'를 붙이지 않음(구현 검증 7 · 8회차: 할 일 줄은 다시 돌려도 소용없다고 하는데 두 줄 뒤에서 다시 돌리라고 했다)");
     const eN = end({ state: "updated", how: "vsix" }, { state: "differs", checked: 94, differ: ["out/ui.js"], target: "T" });
     const eU = end({ state: "updated", how: "vsix" }, V([], "처음-보는-이름"));
-    ok(/파일 1개/.test(eN) && eN.includes("설치는 끝났지만 설치된 확장의 파일이 지금 폴더의 파일과 다릅니다.") && !/마지막으로 켜졌던/.test(eN) && eN.includes(RERUN) && /부분 설치/.test(eU) && !/설치 완료/.test(eU) && eU.includes("읽지 못해 맞추지 못했습니다"), "그 까닭이 없는 보통의 '다름'은 종전 글 그대로 · 모르는 이름의 까닭이어도 '설치 완료'가 아니라 부분 설치");
+    ok(/파일 1개/.test(eN) && eN.includes("설치는 끝났지만 설치된 확장의 파일이 지금 폴더의 파일과 다릅니다.") && !/마지막으로 쓰던/.test(eN) && eN.includes(RERUN) && /부분 설치/.test(eU) && !/설치 완료/.test(eU) && eU.includes("그 폴더를 읽지 못해 이번 판으로 바꾸지 못했습니다"), "그 까닭이 없는 보통의 '다름'은 종전 글 그대로 · 모르는 이름의 까닭이어도 '설치 완료'가 아니라 부분 설치");
     // 이번 설치에서 설치 파일을 새로 만들지 못한 설치(만들기 실패 · 만들 도구 없이 전부터 있던 파일을 씀): 그 파일을 그 창에 넣으라고 하지 않는다
     const eOS = end({ state: "updated", how: "overlay", staleBuild: true }, V(["out/extension.js"], "outside")), eVS = end({ state: "updated", how: "vsix", staleBuild: true }, V(["out/a.js"], "other-version")), eOB = end({ state: "updated", how: "overlay" }, V(["out/extension.js"], "outside"));
-    ok([eOS, eVS, eOB].every((t) => t.includes("'npm install --include=dev' 를 실행한 뒤 설치를 다시 돌려 주세요") && !t.includes("골라 넣어 주세요") && t.includes("이번 판으로 만든 것인지 설치기가 확인하지 못했습니다") && t.includes(RERUN)) && eOS.includes("직접 정한 확장 폴더 밖에 있어") && eOS.includes("지금 폴더에 있던 파일을 그대로 넣었습니다") && eVS.includes("다른 버전이라 이번 설치가 바꾸지 않았습니다") && eVS.includes("전에 만들어 둔 설치 파일(VSIX)로 설치했습니다") && !eOB.includes("확장 만들기(빌드)가 실패해"), "★★설치 파일을 이번 설치에서 새로 만들지 못했으면(확장 만들기 실패 · 만들 도구가 없어 전부터 있던 파일을 씀) 그 파일을 그 창에 넣으라고 하지 않음 — 먼저 새로 만들어 설치를 돌리라고 하고, 그 파일이 이번 판인지 확인하지 못했다고 밝힘(구현 검증 12 · 13회차: 옛 설치 파일을 유일한 복구 방법으로 안내했고, 그대로 넣으면 그 설치본이 더 옛 판이 됐다) · 그 명령은 개발용 도구까지 받게 적음(14회차: 개발용을 빼고 받는 셸에서는 도구가 받아지지 않아 같은 안내가 되풀이됐다)");
+    ok([eOS, eVS, eOB].every((t) => t.includes("npm install --include=dev 를 실행합니다") && !t.includes("파일 고르는 창에서") && t.includes("이번 판으로 만든 것인지 설치기가 확인하지 못했습니다") && t.includes(RERUN)) && eOS.includes("확장을 넣을 폴더를 직접 정하신 설치") && eOS.includes("지금 폴더에 있던 파일을 그대로 넣었습니다") && eVS.includes("다른 버전") && eVS.includes("전에 만들어 둔 설치 파일(VSIX)로 설치했습니다") && !eOB.includes("확장 만들기(빌드)가 실패해"), "★★설치 파일을 이번 설치에서 새로 만들지 못했으면(확장 만들기 실패 · 만들 도구가 없어 전부터 있던 파일을 씀) 그 파일을 그 창에 넣으라고 하지 않음 — 먼저 새로 만들어 설치를 돌리라고 하고, 그 파일이 이번 판인지 확인하지 못했다고 밝힘(구현 검증 12 · 13회차: 옛 설치 파일을 유일한 복구 방법으로 안내했고, 그대로 넣으면 그 설치본이 더 옛 판이 됐다) · 그 명령은 개발용 도구까지 받게 적음(14회차: 개발용을 빼고 받는 셸에서는 도구가 받아지지 않아 같은 안내가 되풀이됐다)");
+    // 옛 버전의 그 폴더에 설치기가 이번 버전을 넣지 못한 까닭마다 글이 갈린다(넣어 보지 않은 까닭 skip · 넣어 봤는데 안 된 까닭 tried)
+    const endO = (also, extra) => end(Object.assign({}, fresh, { also: Object.assign({ target: "/ext/old", state: "other-version", version: "0.0.9" }, also) }, extra || {}), V([], "other-version"));
+    const eNewer = endO({ skip: "newer", version: "9.9.9" }), eNoCli = endO({ tried: "no-cli" });
+    ok(eNewer.includes("할 일: 없습니다 — 그 폴더에는 더 새 버전이 그대로 있습니다.") && eNewer.includes("더 새 버전을 낮추지 않습니다") && eNewer.includes("자기 버전의 것으로 다시 바꿀 수 있습니다") && !eNewer.includes("같은지는 설치기가 확인하지 못했습니다") && !eNewer.includes("할 일(차례대로)") && !eNewer.includes(RERUN) && eNoCli.includes("그 VS Code 의 명령을 찾지 못했습니다") && eNoCli.includes("그 VS Code 를 더 쓰지 않는다면 할 일이 없습니다") && eNoCli.includes("파일 고르는 창에서 이 파일을 고릅니다: /x/codex-bridge-9.9.9.vsix") && !eNoCli.includes(RERUN), "★옛 버전의 그 폴더에 넣지 못한 까닭마다 글이 갈림: 그 폴더가 더 새 버전이면 낮추지 않았고 할 일이 없다고 적음 · 그 VS Code 의 명령을 찾지 못했으면 그 사실과 마지막 수단의 차례(어느 창에서 · 무엇을 누르고 · 어느 파일을 고르는지)를 적음");
+    const eThere = endO({ tried: "other-copy", existing: "/ext/zz-work", existingVersion: "0.0.5", from: "/ext/old" }, { version: "0.1.110" }), eTaken = endO({ tried: "name-taken", existing: "/ext/that-name", self: true }), eNewerThere = endO({ tried: "other-copy", existing: "/ext/n", existingVersion: "9.9.9" }, { version: "0.1.110" }), eStaleO = endO({ skip: "stale-build" }, { staleBuild: true, vsixFresh: false }), eDiff = endO({ tried: "differs", target: "/ext/new", from: "/ext/old" });
+    ok(eThere.includes("이 확장의 폴더가 하나 더 있습니다(/ext/zz-work · 버전 0.0.5)") && eThere.includes("설치기가 그 명령을 부르지 않았습니다") && eThere.includes("1) 그 다른 폴더(/ext/zz-work)를 남겨 두실 것이면") && eThere.includes("파일 고르는 창에서 이 파일을 고릅니다") && !eThere.includes(RERUN) && !eThere.includes("다시 실행합니다") && eTaken.includes("이번 버전이 들어갈 자리(/ext/that-name)에 이미 폴더가 있습니다(기록의 그 폴더 자신입니다") && eTaken.includes("1) 그 자리의 폴더에 따로 두신 파일을 남겨 두실 것이면") && eTaken.includes("파일 고르는 창에서") && eNewerThere.includes("더 새 버전(9.9.9)의 폴더(/ext/n)가 이미 있습니다") && eNewerThere.includes("할 일: 없습니다") && !eNewerThere.includes("파일 고르는 창에서") && eStaleO.includes("덜 만들어졌을 수 있는 판이라, 그 폴더(옛 버전 0.0.9)에까지는 넣지 않았습니다") && (eStaleO.match(/전에 만들어 둔 설치 파일\(VSIX\)로 설치했습니다/g) || []).length === 1 && eStaleO.includes("npm install --include=dev") && eStaleO.includes(RERUN) && eDiff.includes("어느 폴더: /ext/old\n") && !eDiff.includes("어느 폴더: /ext/new"), "★설치기가 일부러 그 설치 명령을 부르지 않은 경우(같은 확장의 다른 폴더 · 이번 버전이 들어갈 자리에 이미 폴더)에는 그렇게 적고, 어느 배치에서도 끝나는 차례를 적음 — 남겨 둘 폴더를 먼저 옮겨 두고 그 창에서 설치 파일을 넣는다(구현 검증 2회차: 창을 다시 불러온 뒤 다시 실행하라는 차례는 기록이 그대로인 배치에서 같은 결과를 되풀이했다) · 더 새 버전의 폴더가 있으면 낮추지 않았고 할 일이 없다고 적음 · 확장 만들기가 실패한 채 진행한 설치는 그 사실을 한 번만 적고 먼저 새로 만들게 함 · 넣었지만 견주니 달랐던 경우에도 어느 폴더 줄은 기록의 그 폴더");
   }
 
   console.log("[14] 설치기 — 같은 확장 폴더에 이번 판과 같은 이번 버전의 설치본이 있으면, 방금 바꾼 폴더로 찾은 것이 다른 확장 폴더여도 볼 것이 없음");
@@ -682,6 +693,154 @@ console.log("[8] (실행) 설치기를 실제로 띄운 미리보기 — 아무�
     const c = I.lastActiveCopy(realHost(aOld), REAL_ID, REAL_VER, B, { sourceRoot: ROOT });
     const a = I.alsoUpdateLastActiveCopy(c, REAL_ID, REAL_VER, { log: () => {}, sourceRoot: ROOT, overlayImpl: () => { throw new Error("부르면 안 됨"); } });
     ok(okA && okB && c.state === "none" && a === null, "★★셸이 확장 폴더를 정해 둔 설치의 버전 올리기: 기록의 옛 버전 옆에 방금 깔린 이번 판이 있으면 볼 것이 없음 — 설치기가 방금 바꾼 폴더로 찾은 것이 홈에 전부터 있던 같은 판이어도(구현 검증 10회차: 이웃을 증거로 보는 것을 '방금 바꾼 폴더를 모를 때'로 좁혔더니 이 정상적인 설치가 부분 설치로 바뀌었다)");
+  }
+  // ── 사용자 지적(2026-12-12)으로 새로 생긴 동작의 시험 — 새로 쓰는 시험은 기능 하나에 여덟 개 이하(사용자 고정 계약) ──
+  console.log("[15] 설치기 — 옛 버전의 그 폴더에도 설치기가 직접 이번 버전을 넣음(그 폴더를 쓰던 VS Code 의 설치 명령으로 — 사용자에게 '그 창에서 넣으라'고 넘기지 않는다)");
+  {
+    const rec = mkVscode("direct-rec");
+    const putReal = (dir, body, ver = REAL_VER) => { putExt(dir, REAL_ID, ver); fs.mkdirSync(path.join(dir, "out"), { recursive: true }); fs.mkdirSync(path.join(dir, "bridge"), { recursive: true }); fs.writeFileSync(path.join(dir, "out", "extension.js"), body); fs.writeFileSync(path.join(dir, "bridge", "codex-bridge.js"), body); };
+    const hostOf = (extPath, r = rec) => ({ execPath: r.exec, appRoot: r.appRoot, extensionPath: extPath, extensionId: REAL_ID, version: "0.0.9" });
+    const vsix = path.join(tmp, "direct.vsix"); fs.writeFileSync(vsix, "x");
+    const mkDir = (name) => { const d = path.join(tmp, name); const old = path.join(d, REAL_ID + "-0.0.9"); putReal(old, "OLD", "0.0.9"); putList(d, [regLine(REAL_ID, "0.0.9", old)]); return { d, old, fresh: path.join(d, REAL_ID + "-" + REAL_VER), copy: { state: "match", dir: old, version: "0.0.9" } }; };   // 등록 목록에는 기록의 그 폴더가 이 확장의 자리로 적혀 있다(VS Code 가 실제로 두는 것)
+    // 가짜 VS Code: 버전을 물으면 답하고, 설치 명령을 받으면 받은 환경 값(VSCODE_EXTENSIONS)의 폴더에 이번 버전의 폴더를 만든다(land = 무엇이 들어가는가)
+    const fakeSpawn = (land, calls) => (cmd, o) => {
+      calls.push({ cmd, env: (o && o.env) || {} });
+      if (/--version/.test(cmd)) return { status: 0, stdout: "1.0.0" };
+      if (land === "fail") return { status: 1, stderr: "VSIX failed:\n  no space" };
+      if (land === "nothing") return { status: 0 };
+      const dst = path.join(o.env.VSCODE_EXTENSIONS, REAL_ID + "-" + REAL_VER);
+      putReal(dst, "STALE");
+      if (land === "this-build" && !I.overlaySameVersionExtension(ROOT, dst, REAL_ID, REAL_VER, path.join(tmp, "direct-bak")).ok) return { status: 1 };
+      return { status: 0 };
+    };
+    const run = (x, land, calls = [], host = hostOf(x.old)) => I.installIntoCopyDir(x.copy, host, vsix, REAL_ID, REAL_VER, { sourceRoot: ROOT, env: {}, spawnSyncImpl: fakeSpawn(land, calls) });
+    const A = mkDir("direct-a"), callsA = [];
+    putExt(path.join(A.d, "other.ext-1.0.0"), "other.ext", "1.0.0"); fs.mkdirSync(path.join(A.d, REAL_ID + "-backup"), { recursive: true }); fs.writeFileSync(path.join(A.d, REAL_ID + "-backup", "ui.js"), "KEEP");   // 다른 확장과, 정보 파일이 없는 폴더(이름이 이 확장의 꼴인 보관 폴더)는 막지 않는다
+    const r1 = run(A, "this-build", callsA);
+    const inst = callsA.find((c) => /--install-extension/.test(c.cmd));
+    ok(r1.ok === true && sameP(r1.dir, A.fresh) && sameP(r1.cli, rec.cli) && !!inst && sameP(inst.env.VSCODE_EXTENSIONS, A.d) && !inst.cmd.includes("direct-a") && !inst.cmd.includes("direct.vsix") && !/--force/.test(inst.cmd) && fs.readFileSync(path.join(A.old, "out", "extension.js"), "utf8") === "OLD", "★★(실행) 그 확장 폴더에 이 확장이 기록의 옛 버전 폴더 하나뿐이면 이번 버전을 넣음 — 그 폴더를 쓰던 VS Code 의 명령을 부르고, 넣을 확장 폴더는 환경 값으로 넘기며(명령 줄에 경로가 없다), 버전을 낮추는 선택값을 주지 않고, 넣은 뒤 지금 폴더의 파일과 견줘 같을 때 넣었다고 함(옛 버전의 폴더 자체에는 쓰지 않는다 · 다른 확장의 폴더와 정보 파일이 없는 보관 폴더는 막지 않는다 — 구현 검증 2회차: 이름만으로 다른 설치본으로 봤다)");
+    // 이번 버전이 들어갈 자리에 이미 무엇이 있거나 이 확장의 다른 폴더가 있으면 설치 명령을 부르지 않는다 — VS Code 의 설치 명령은 그런 폴더를 지우거나 치운다(구현 검증 1 · 2회차의 입력들)
+    const callsA2 = [], callsN1 = [], callsN2 = [], callsS = [];
+    const r2 = run(A, "this-build", callsA2);                                                             // 이번 버전의 폴더가 이미 있다(방금 넣은 것)
+    const N1 = mkDir("direct-n1"); const work = path.join(N1.d, "zz-work"); putReal(work, "LOCAL-EDIT"); fs.mkdirSync(path.join(work, ".git"), { recursive: true });   // 이름이 설치 꼴이 아닌 작업 폴더(같은 확장 · 이번 버전)
+    const N2 = mkDir("direct-n2"); const newer = path.join(N2.d, REAL_ID + "-9.9.9"); putReal(newer, "NEWER", "9.9.9");                                      // 이미 설치된 더 새 버전(기록은 옛 버전에 머물러 있다)
+    const sd = path.join(tmp, "direct-self"); const selfDir = path.join(sd, REAL_ID + "-" + REAL_VER); putReal(selfDir, "OLD-IN-NEW-NAME", "0.0.9");       // 기록의 그 폴더 자신: 이름은 이번 버전인데 안의 내용은 옛 버전
+    const rn1 = run(N1, "this-build", callsN1), rn2 = run(N2, "this-build", callsN2);
+    const rs = I.installIntoCopyDir({ state: "match", dir: selfDir, version: "0.0.9" }, hostOf(selfDir), vsix, REAL_ID, REAL_VER, { sourceRoot: ROOT, env: {}, spawnSyncImpl: fakeSpawn("this-build", callsS) });
+    ok(r2.ok === false && r2.why === "name-taken" && sameP(r2.existing, A.fresh) && r2.self === false && callsA2.length === 0 && rs.ok === false && rs.why === "name-taken" && rs.self === true && callsS.length === 0 && fs.readFileSync(path.join(selfDir, "out", "extension.js"), "utf8") === "OLD-IN-NEW-NAME" && I.targetTakenIn(A.d, REAL_ID, "0.0").state === "none" && I.targetTakenIn(A.d, REAL_ID, "0.0.9").state === "exists", "★★이번 버전이 들어갈 자리에 이미 무엇이 있으면 설치 명령을 부르지 않음 — 다른 폴더든 기록의 그 폴더 자신이든(구현 검증 2회차: 기록의 그 폴더 자신을 빼고 살펴, 이름은 이번 버전인데 내용은 옛 버전인 폴더가 지워지는 길이 열렸다) · 버전 글자가 앞부분만 같은 다른 버전은 치지 않음");
+    ok(rn1.ok === false && rn1.why === "other-copy" && sameP(rn1.existing, work) && rn1.existingVersion === REAL_VER && callsN1.length === 0 && fs.readFileSync(path.join(work, "bridge", "codex-bridge.js"), "utf8") === "LOCAL-EDIT" && !fs.existsSync(N1.fresh) && rn2.ok === false && rn2.why === "other-copy" && sameP(rn2.existing, newer) && rn2.existingVersion === "9.9.9" && callsN2.length === 0 && !fs.existsSync(N2.fresh), "★★그 확장 폴더에 이 확장의 다른 폴더가 있으면 설치 명령을 부르지 않음: 이름이 설치 꼴이 아닌 작업 폴더(정보 파일로 알아봄) · 이미 설치된 더 새 버전(구현 검증 1회차: 이름만 살펴 이웃의 작업 폴더가 지워지는 길과 더 새 버전이 낮춰지는 길이 열렸다)");
+    const U = mkDir("direct-u"); fs.mkdirSync(path.join(U.d, "broken"), { recursive: true }); fs.writeFileSync(path.join(U.d, "broken", "package.json"), "{ 깨진 글");
+    const callsU = [];
+    const ru = run(U, "this-build", callsU);
+    ok(ru.ok === false && ru.why === "unsure" && callsU.length === 0 && I.otherCopiesIn(A.d, REAL_ID, A.old, fsWith({ readdirSync: () => { throw boom("EACCES"); } })).state === "unsure" && I.otherCopiesIn(N1.d, "other.ext", N1.old).state === "none", "★이웃의 정보 파일이 깨져 있거나 목록을 끝내 읽지 못하면 모름 — 설치 명령을 부르지 않음(모르는 것을 없다고 치지 않는다) · 다른 확장을 물으면 없음");
+    const B = mkDir("direct-b"), callsB = [];
+    const gone = { execPath: path.join(tmp, "direct-gone", isWin ? "Code.exe" : "code"), appRoot: path.join(tmp, "direct-gone", "resources", "app"), extensionPath: B.old, extensionId: REAL_ID, version: "0.0.9" };
+    const r3 = run(B, "this-build", callsB, gone);
+    ok(r3.ok === false && r3.why === "no-cli" && callsB.length === 0 && !fs.existsSync(B.fresh), "★그 폴더를 쓰던 VS Code 의 명령이 없으면(옮겼거나 지움) 넣지 않고 그 까닭을 돌려줌 — 다른 VS Code 의 명령으로 대신 넣지 않는다");
+    const C1 = mkDir("direct-c1"), C2 = mkDir("direct-c2"), C3 = mkDir("direct-c3");
+    const rf = run(C1, "fail"), rn = run(C2, "nothing"), rd = run(C3, "stale");
+    ok(rf.ok === false && rf.why === "command-failed" && rf.detail === "VSIX failed: no space" && rn.ok === false && rn.why === "not-landed" && rd.ok === false && rd.why === "differs" && sameP(rd.dir, C3.fresh), "★넣지 못한 까닭을 갈라 돌려줌: 설치 명령이 실패(그 명령이 낸 글을 함께) · 명령은 끝났는데 그 확장 폴더에 이번 버전이 없음 · 넣었지만 지금 폴더의 파일과 다름(넣었다고 하지 않고 새로 생긴 폴더를 돌려준다)");
+    // 그 폴더에 한 일(alsoUpdateLastActiveCopy)과 설치 뒤의 확인까지
+    const E = mkDir("direct-e"), logsE = [];
+    const T = path.join(rec.extRoot, REAL_ID + "-" + REAL_VER); putReal(T, "OLD");
+    const tOk = I.overlaySameVersionExtension(ROOT, T, REAL_ID, REAL_VER, path.join(tmp, "direct-bak-t")).ok;   // 주 설치가 방금 바꾼 폴더 노릇
+    const cE = I.lastActiveCopy(hostOf(E.old), REAL_ID, REAL_VER, T, { sourceRoot: ROOT });
+    const aE = I.alsoUpdateLastActiveCopy(cE, REAL_ID, REAL_VER, { log: (l) => logsE.push(l), sourceRoot: ROOT, host: hostOf(E.old), vsixPath: vsix, vsixOk: true, env: {}, spawnSyncImpl: fakeSpawn("this-build", []), overlayImpl: () => { throw new Error("부르면 안 됨"); } });
+    const vE = I.verifyInstalledExtension({ state: "updated", how: "vsix", codeCli: rec.cli, extensionId: REAL_ID, version: REAL_VER, target: T, also: aE }, ROOT);
+    const F = mkDir("direct-f"), logsF = [];
+    const aF = I.alsoUpdateLastActiveCopy(F.copy, REAL_ID, REAL_VER, { log: (l) => logsF.push(l), sourceRoot: ROOT, host: hostOf(F.old), vsixPath: vsix, vsixOk: true, env: {}, spawnSyncImpl: fakeSpawn("stale", []) });
+    const vF = I.verifyInstalledExtension({ state: "updated", how: "vsix", codeCli: rec.cli, extensionId: REAL_ID, version: REAL_VER, target: T, also: aF }, ROOT);
+    ok(tOk && cE.state === "match" && cE.version === "0.0.9" && aE && aE.state === "updated" && aE.how === "vsix" && sameP(aE.target, E.fresh) && sameP(aE.from, E.old) && vE.state === "same" && I.buildInstallResult({ state: "updated", how: "vsix" }, vE, REAL_VER, ROOT).ext.verified === "same" && logsE.some((l) => l.includes("이번 버전을 넣었습니다") && l.includes(E.fresh)) && I.lastActiveCopy(hostOf(E.old), REAL_ID, REAL_VER, T, { sourceRoot: ROOT }).state === "none" && aF.state === "other-version" && aF.tried === "differs" && sameP(aF.target, F.fresh) && sameP(aF.from, F.old) && vF.state === "differs" && vF.differ.length > 0 && vF.alsoWhy === "other-version", "★★(실행) 설치의 흐름에서: 기록의 폴더가 옛 버전이면 그 확장 폴더에 이번 버전을 넣고 '바꿨다'로 돌려주며, 설치 뒤의 확인이 새로 생긴 폴더를 견줘 '같다'로 적음(종전: '다른 버전'으로 알리고 사용자에게 그 창에서 넣으라고 했다) · 다시 돌리면 볼 것이 없음 · 넣었지만 견주니 달랐으면 '다름'이고 다른 파일은 새로 생긴 폴더에서 센다");
+    // 넣어 보지 않는 경우: 그 폴더가 더 새 버전 · 버전의 앞뒤를 모름 · 직접 정한 확장 폴더 밖 · 확장 만들기가 실패한 채 진행한 설치 · 기록이나 설치 파일을 받지 못함 · 설치 파일이 확인되지 않음
+    const never = () => { throw new Error("부르면 안 됨"); };
+    const G = mkDir("direct-g");
+    const skipOf = (copy, extra) => I.alsoUpdateLastActiveCopy(copy, REAL_ID, REAL_VER, Object.assign({ log: () => {}, sourceRoot: ROOT, host: hostOf(G.old), vsixPath: vsix, vsixOk: true, installImpl: never, overlayImpl: never }, extra || {}));
+    const sNew = skipOf({ state: "match", dir: G.old, version: "9.9.9" }), sUnk = skipOf({ state: "match", dir: G.old, version: "dev" }), sOut = skipOf({ state: "outside", dir: G.old, version: "0.0.9" }), sStale = skipOf(G.copy, { staleBuild: true }), sNoVsix = skipOf(G.copy, { vsixPath: null }), sNoHost = skipOf(G.copy, { host: null }), sUnv = skipOf(G.copy, { vsixOk: false });
+    const bodyAll = instSrc.slice(instSrc.indexOf("function tryInstallVsix("));
+    ok([sNew, sUnk, sOut, sStale, sNoVsix, sNoHost, sUnv].every((x) => x && x.state === "other-version" && x.target === G.old && x.tried === null) && sNew.skip === "newer" && sUnk.skip === "unknown-version" && sOut.skip === "outside" && sStale.skip === "stale-build" && sNoVsix.skip === "no-means" && sNoHost.skip === "no-means" && sUnv.skip === "unverified-vsix" && I.installEndLines({ state: "updated", how: "vsix", also: sUnv }, { state: "differs", checked: 1, differ: [], target: "T", screenChecked: 1, alsoWhy: "other-version" }, "").join("\n").includes("이번 판으로 만든 것인지도 확인되지 않아, 설치기가 그 파일을 그 폴더에까지 넣지 않았습니다") && (bodyAll.match(/vsixOk: vsixFresh \}/g) || []).length === 2 && !/vsixOk: (?!vsixFresh)/.test(bodyAll), "★넣어 보지 않는 경우에는 설치 명령을 부르지 않고 그 까닭을 돌려줌: 그 폴더가 더 새 버전(낮추지 않는다) · 버전의 앞뒤를 견줄 수 없음 · 직접 정한 확장 폴더 밖(쓰는 곳은 사용자가 정한 폴더뿐) · 확장 만들기가 실패한 채 진행한 설치 · 기록이나 설치 파일이 없음 · 설치 파일이 이번 판으로 만든 것인지 확인되지 않음 — 그 확인은 두 부름 자리 모두 '이번 설치에서 새로 만든 파일인가' 하나뿐이다(구현 검증 1회차: 방금 설치한 폴더로 찾은 것을 근거로 삼아, 확인되지 않은 설치 파일을 다른 폴더에 넣었다)");
+  }
+  // ── 구현 검증 3회차(2026-12-12)의 배치들 — 새로 쓰는 시험은 기능 하나에 여덟 개 이하(사용자 고정 계약) ──
+  console.log("[16] 설치기 — VS Code 의 설치 명령이 기존 설치본을 찾는 세 길(이번 버전 이름의 자리 · 폴더의 정보 파일 · 등록 목록)을 모두 살핀 뒤에만 그 명령을 부름");
+  {
+    const rec = mkVscode("survey-rec");
+    const putReal = (dir, body, ver = REAL_VER) => { putExt(dir, REAL_ID, ver); fs.mkdirSync(path.join(dir, "out"), { recursive: true }); fs.mkdirSync(path.join(dir, "bridge"), { recursive: true }); fs.writeFileSync(path.join(dir, "out", "extension.js"), body); fs.writeFileSync(path.join(dir, "bridge", "codex-bridge.js"), body); };
+    const hostOf = (extPath) => ({ execPath: rec.exec, appRoot: rec.appRoot, extensionPath: extPath, extensionId: REAL_ID, version: "0.0.9" });
+    const vsix = path.join(tmp, "survey.vsix"); fs.writeFileSync(vsix, "x");
+    const OLD = REAL_ID + "-0.0.9";
+    const mkDir = (name) => { const d = path.join(tmp, name); const old = path.join(d, OLD); putReal(old, "OLD", "0.0.9"); putList(d, [regLine(REAL_ID, "0.0.9", old)]); return { d, old, fresh: path.join(d, REAL_ID + "-" + REAL_VER), copy: { state: "match", dir: old, version: "0.0.9" } }; };   // 보통의 배치: 등록 목록에 기록의 그 폴더가 적혀 있다
+    // 가짜 VS Code: 설치 명령을 받으면 받은 환경 값의 폴더에 이번 판을 넣는다(불렸는지는 calls 로 본다)
+    const fakeSpawn = (calls) => (cmd, o) => {
+      calls.push({ cmd, env: (o && o.env) || {} });
+      if (/--version/.test(cmd)) return { status: 0, stdout: "1.0.0" };
+      const dst = path.join(o.env.VSCODE_EXTENSIONS, REAL_ID + "-" + REAL_VER);
+      putReal(dst, "STALE");
+      return I.overlaySameVersionExtension(ROOT, dst, REAL_ID, REAL_VER, path.join(tmp, "survey-bak")).ok ? { status: 0 } : { status: 1 };
+    };
+    const run = (x, calls) => I.installIntoCopyDir(x.copy, hostOf(x.old), vsix, REAL_ID, REAL_VER, { sourceRoot: ROOT, env: {}, spawnSyncImpl: fakeSpawn(calls) });
+
+    // ① 등록만 남고 정보 파일이 없어진 작업 폴더(3회차 차단 1): 설치기에게는 이 확장이 아닌 폴더로 보이지만 VS Code 는 등록 목록으로 기존 설치본으로 보고 통째로 지운다
+    const R = mkDir("survey-reg"), callsR = [];
+    const work = path.join(R.d, "zz-work"); fs.mkdirSync(path.join(work, ".git"), { recursive: true }); fs.writeFileSync(path.join(work, "local.txt"), "LOCAL-EDIT");
+    putList(R.d, [regLine("other.ext", "1.0.0", path.join(R.d, "other.ext-1.0.0")), regLine(REAL_ID, "0.0.9", R.old), regLine(REAL_ID.toUpperCase(), REAL_VER, work)]);
+    const rR = run(R, callsR);
+    ok(rR.ok === false && rR.why === "other-copy" && rR.registered === true && sameP(rR.existing, work) && rR.existingVersion === REAL_VER && callsR.length === 0 && fs.readFileSync(path.join(work, "local.txt"), "utf8") === "LOCAL-EDIT" && !fs.existsSync(R.fresh) && I.otherCopiesIn(R.d, REAL_ID, R.old).state === "none", "★★등록 목록에 이 확장의 자리로 적힌 곳이 기록의 그 폴더 말고 있으면 설치 명령을 부르지 않음 — 그 자리의 정보 파일이 없어져 폴더만 봐서는 이 확장이 아니어도(구현 검증 3회차: 등록만 남은 작업 폴더가 통째로 지워지는 길이 열렸다) · 확장 이름의 대소문자는 가리지 않음");
+
+    // ② 부르는 것은 등록 목록이 기록의 그 폴더를 이 확장의 자리로 적어 둔 것이 확인될 때뿐이다 — 목록이 없거나 적혀 있지 않으면 부르지 않는다
+    const N = mkDir("survey-normal"), callsN = [];
+    putList(N.d, [regLine("other.ext", "1.0.0", path.join(N.d, "other.ext-1.0.0")), regLine(REAL_ID, "0.0.9", N.old)]);
+    const rN = run(N, callsN), regN = I.registeredCopiesIn(N.d, REAL_ID, N.old, "0.0.9");
+    ok(rN.ok === true && sameP(rN.dir, N.fresh) && callsN.some((c) => /--install-extension/.test(c.cmd)) && regN.state === "none" && regN.selfRegistered === true && regN.noList === false && I.registeredCopiesIn(N.d, REAL_ID, path.join(N.d, "zz-else"), "0.0.9").state === "exists" && I.registeredCopiesIn(N.d, REAL_ID, N.old, "0.0.8").selfRegistered === false, "★(실행) 등록 목록에 이 확장이 기록의 그 폴더 · 그 버전으로만 적혀 있으면(VS Code 가 스스로 쓰는 꼴 — 폴더 이름만 적은 값) 이번 버전을 넣음 · 같은 목록이라도 기록의 폴더가 다른 자리이거나 버전이 다르면 확인이 아님");
+    const Z = mkDir("survey-nolist"), callsZ = []; fs.rmSync(path.join(Z.d, "extensions.json"));
+    const Q = mkDir("survey-notreg"), callsQ = []; putList(Q.d, [regLine("other.ext", "1.0.0", path.join(Q.d, "other.ext-1.0.0"))]);
+    const rZ = run(Z, callsZ), rQ = run(Q, callsQ), regZ = I.registeredCopiesIn(Z.d, REAL_ID, Z.old, "0.0.9"), regQ = I.registeredCopiesIn(Q.d, REAL_ID, Q.old, "0.0.9");
+    const endT = (tried) => I.installEndLines({ state: "updated", how: "vsix", vsixFresh: true, vsixPath: "/x/b.vsix", version: "0.1.110", also: { target: "/ext/old", state: "other-version", version: "0.0.9", tried } }, { state: "differs", checked: 94, differ: [], target: "T", screenChecked: 30, alsoWhy: "other-version" }, "").join("\n");
+    const eZ = endT("no-list"), eQ = endT("not-registered");
+    ok(rZ.ok === false && rZ.why === "no-list" && callsZ.length === 0 && !fs.existsSync(Z.fresh) && regZ.state === "none" && regZ.noList === true && regZ.selfRegistered === false && rQ.ok === false && rQ.why === "not-registered" && callsQ.length === 0 && !fs.existsSync(Q.fresh) && regQ.state === "none" && regQ.noList === false && regQ.selfRegistered === false && eZ.includes("등록 목록(extensions.json)이 없습니다") && eQ.includes("등록 목록(extensions.json)에 이 확장이 적혀 있지 않습니다") && [eZ, eQ].every((t) => t.includes("설치기가") && t.includes("그 명령을 부르지 않았습니다") && t.includes("파일 고르는 창에서 이 파일을 고릅니다: /x/b.vsix") && !t.includes("이번 설치를 마치려면 설치를 다시 돌려 주세요")), "★★다른 자리가 없다는 것만으로는 부르지 않음 — 그 확장 폴더에 등록 목록이 없거나(VS Code 가 설치기가 모르는 옛 자리의 목록을 가져와 쓸 수 있다) 목록에 그 폴더가 이 확장의 자리로 적혀 있지 않으면(그 창이 기본이 아닌 프로필을 쓴다) 설치 명령을 부르지 않고, 그 창 안에서 넣는 차례를 적음");
+
+    // ③ 등록 목록을 읽지 못하거나 꼴을 알 수 없으면 모름 — 부르지 않는다
+    const U1 = mkDir("survey-u1"), U2 = mkDir("survey-u2"), U3 = mkDir("survey-u3"), U4 = mkDir("survey-u4"), callsU = [];
+    putList(U1.d, "[ 깨진 글"); putList(U2.d, JSON.stringify({ not: "list" })); putList(U3.d, [{ version: "1.0.0" }]); putList(U4.d, [{ identifier: { id: REAL_ID }, version: "0.0.9" }]);
+    const us = [U1, U2, U3, U4].map((x) => run(x, callsU));
+    ok(us.every((r) => r.ok === false && r.why === "list-broken") && callsU.length === 0 && endT("list-broken").includes("받아들일 수 없는 내용이 있습니다") && endT("list-broken").includes("파일 고르는 창에서 이 파일을 고릅니다: /x/b.vsix") && !endT("list-broken").includes("다시 실행합니다") && I.registeredCopiesIn(N.d, REAL_ID, N.old, "0.0.9", fsWith({ readFileSync: () => { throw boom("EACCES"); } })).state === "unsure", "★등록 목록의 글이 깨져 있거나 · 목록 꼴이 아니거나 · 어느 확장인지 · 어느 자리인지 알 수 없는 줄이 있으면 설치 명령을 부르지 않고(다시 돌려도 같은 상태라 다시 실행이 아니라 그 창 안에서 넣는 차례를 적는다) · 끝내 읽지 못하면 모름 — 부르지 않음(모르는 것을 없다고 치지 않는다)");
+
+    // ③-2 VS Code 보다 너그럽게 읽지 않는다(4회차의 입력들): 확인되는 꼴은 하나뿐이고, 그 밖의 이 확장 줄은 모두 다르게 적힌 줄이다 · 받아들여지지 않는 줄이 하나라도 있으면 모름
+    const S1 = mkDir("survey-s1"), S2 = mkDir("survey-s2"), S3 = mkDir("survey-s3"), S4 = mkDir("survey-s4"), S5 = mkDir("survey-s5"), S6 = mkDir("survey-s6"), callsS = [];
+    const workS = path.join(S1.d, "zz-work"); fs.mkdirSync(path.join(workS, ".git"), { recursive: true }); fs.writeFileSync(path.join(workS, "local.txt"), "LOCAL-EDIT");
+    putList(S1.d, [{ identifier: { id: REAL_ID }, version: REAL_VER, location: Object.assign(uriOf(workS), { fsPath: S1.old }) }]);   // 전체 위치의 두 값이 어긋남(하나는 작업 폴더 · 하나는 기록의 그 폴더) — 설치기는 전체 위치를 풀어 읽지 않는다
+    putList(S2.d, [{ identifier: { id: REAL_ID }, version: "0.0.9", location: OLD }]);                                                    // 위치가 글자로만 적힌 줄(VS Code 1.146 은 그 줄을 무시한다)
+    putList(S3.d, [regLine(REAL_ID, "0.0.9", S3.old, "full")]);                                                                           // 전체 위치만 적힌 줄(옛 꼴)
+    putList(S4.d, [regLine(REAL_ID, "9.9.9", S4.old)]);                                                                                   // 기록의 그 폴더가 더 새 버전으로 적혀 있음(폴더 안의 내용은 0.0.9)
+    putList(S5.d, [regLine(REAL_ID, "0.0.9", S5.old), { identifier: { id: "other.ext" }, version: "1.0.0" }]);                           // 다른 확장의 줄에 위치가 없음(VS Code 는 그런 목록을 통째로 받지 않는다)
+    putList(S6.d, [Object.assign(regLine(REAL_ID, "0.0.9", S6.old), { version: undefined })]);                                            // 이 확장의 줄에 버전이 없음
+    const [s1, s2, s3, s4, s5, s6] = [S1, S2, S3, S4, S5, S6].map((x) => run(x, callsS));
+    const logsS = [];   // 설치 도중의 알림 줄(등록 목록으로 알아본 더 새 버전 — 5회차 보완: 끝줄만 고치고 이 짧은 글은 더 새 버전이 있다고 말했다)
+    const aS4 = I.alsoUpdateLastActiveCopy(S4.copy, REAL_ID, REAL_VER, { log: (l) => logsS.push(l), sourceRoot: ROOT, host: hostOf(S4.old), vsixPath: vsix, vsixOk: true, env: {}, spawnSyncImpl: fakeSpawn(callsS) });
+    ok([s1, s2, s3].every((r) => r.ok === false && r.why === "other-copy" && r.registered === true) && s4.ok === false && s4.why === "other-copy" && s4.registered === true && s4.existingVersion === "9.9.9" && sameP(s4.existing, S4.old) && [s5, s6].every((r) => r.ok === false && r.why === "list-broken") && aS4.state === "other-version" && aS4.tried === "other-copy" && aS4.registered === true && logsS.some((l) => l.includes("VS Code 의 등록 목록에 더 새 버전이 적혀 있어 낮추지 않음")) && !logsS.some((l) => l.includes("그 확장 폴더에 더 새 버전이 이미 있어")) && callsS.length === 0 && [S1, S2, S3, S4, S5, S6].every((x) => !fs.existsSync(x.fresh)) && fs.readFileSync(path.join(workS, "local.txt"), "utf8") === "LOCAL-EDIT" && I.validRegistryEntry(regLine(REAL_ID, "0.0.9", S1.old)) && !I.validRegistryEntry({ identifier: { id: REAL_ID }, version: "0.0.9" }) && !I.validRegistryEntry(null), "★★등록 목록을 VS Code 보다 너그럽게 읽지 않음(구현 검증 4회차): 전체 위치의 두 값이 어긋난 줄 · 위치가 글자로만 적힌 줄 · 전체 위치만 적힌 줄은 확인으로 치지 않고 다르게 적힌 줄로 봄(전체 위치를 풀어 읽지 않는다) · 기록의 그 폴더가 더 새 버전으로 적혀 있으면 그 버전을 더 새 버전 살피기에 넣음 · 어느 확장의 줄이든 VS Code 가 받지 않는 줄이 있으면 모름 — 여섯 배치 모두 설치 명령을 부르지 않음");
+
+    // ④ 기록의 그 폴더를 가리키는 다른 이름의 연결(3회차 차단 2): 자신은 그 이름의 항목 하나뿐이다 — 연결을 풀어 자신으로 치지 않는다
+    const L = mkDir("survey-link"), callsL = [];
+    const link = path.join(L.d, "zz-link");
+    let madeLink = false;
+    try { fs.symlinkSync(L.old, link, isWin ? "junction" : "dir"); madeLink = true; } catch { madeLink = false; }
+    const rL = madeLink ? run(L, callsL) : null;
+    ok(!madeLink || (rL.ok === false && rL.why === "other-copy" && sameP(rL.existing, link) && rL.existingVersion === "0.0.9" && callsL.length === 0 && !fs.existsSync(L.fresh)), "★★기록의 그 폴더를 가리키는 다른 이름의 연결이 있으면 설치 명령을 부르지 않음 — 자신을 뺄 때 연결을 풀어 견주지 않고 그 확장 폴더 안의 항목 이름으로만 가림(구현 검증 3회차: 그 연결까지 자신으로 빠져 설치 명령이 불렸다)" + (madeLink ? "" : " (이 PC 에서는 연결을 만들지 못해 건너뜀)"));
+
+    // ⑤ 이 확장의 다른 폴더가 여럿(3회차 차단 3): 처음 찾은 것이 아니라 가장 새 버전을 돌려준다 — 이번 버전의 자리가 차 있어도 더 새 버전이 먼저다
+    const M = mkDir("survey-many"), callsM = [];
+    putReal(path.join(M.d, REAL_ID + "-0.0.5"), "OLDER", "0.0.5"); const top = path.join(M.d, REAL_ID + "-9.9.9"); putReal(top, "NEWER", "9.9.9");
+    const T = mkDir("survey-taken"), callsT = [];
+    fs.mkdirSync(T.fresh, { recursive: true }); fs.writeFileSync(path.join(T.fresh, "keep.txt"), "KEEP"); const topT = path.join(T.d, REAL_ID + "-9.9.9"); putReal(topT, "NEWER", "9.9.9");
+    const rM = run(M, callsM), rT = run(T, callsT), all = I.otherCopiesIn(M.d, REAL_ID, M.old);
+    const logsM = []; I.alsoUpdateLastActiveCopy(M.copy, REAL_ID, REAL_VER, { log: (l) => logsM.push(l), sourceRoot: ROOT, host: hostOf(M.old), vsixPath: vsix, vsixOk: true, env: {}, spawnSyncImpl: fakeSpawn(callsM) });
+    ok(rM.ok === false && rM.why === "other-copy" && sameP(rM.existing, top) && rM.existingVersion === "9.9.9" && logsM.some((l) => l.includes("그 확장 폴더에 더 새 버전이 이미 있어 낮추지 않음")) && callsM.length === 0 && all.state === "exists" && all.list.length === 2 && all.version === "9.9.9" && rT.ok === false && rT.why === "other-copy" && sameP(rT.existing, topT) && rT.existingVersion === "9.9.9" && callsT.length === 0 && fs.readFileSync(path.join(T.fresh, "keep.txt"), "utf8") === "KEEP" && I.newestCopy([{ version: "0.1.9" }, { version: "0.1.10" }, { version: "dev" }]).version === "0.1.10" && I.newestCopy([]) === null, "★★이 확장의 다른 폴더가 여럿이면 모두 훑어 가장 새 버전을 돌려줌 — 옛 버전이 먼저 보여도 · 이번 버전의 자리가 차 있어도 더 새 버전이 있다는 사실이 먼저(구현 검증 3회차: 처음 찾은 옛 버전만 돌려줘, 더 새 버전이 있는데 옛 설치 파일을 넣으라고 안내했다)");
+
+    // ⑥ 이번 버전이 들어갈 자리를 파일이 차지한 경우(3회차 보완): 부르지 않고, 끝줄은 그것을 폴더라고 단정하지 않는다 · 등록 목록에서 알아본 자리는 그렇게 적는다
+    const F = mkDir("survey-file"), callsF = [];
+    fs.writeFileSync(F.fresh, "나는 파일");
+    const rF = run(F, callsF);
+    const endOf = (also, ver) => I.installEndLines({ state: "updated", how: "vsix", vsixFresh: true, vsixPath: "/x/b.vsix", version: ver || "0.1.110", also: Object.assign({ target: "/ext/old", state: "other-version", version: "0.0.9" }, also) }, { state: "differs", checked: 94, differ: [], target: "T", screenChecked: 30, alsoWhy: "other-version" }, "").join("\n");
+    const eFile = endOf({ tried: "name-taken", existing: F.fresh, self: false }), eReg = endOf({ tried: "other-copy", existing: "/ext/zz-work", existingVersion: "0.1.110", registered: true }), eRegNew = endOf({ tried: "other-copy", existing: "/ext/zz-new", existingVersion: "9.9.9", registered: true }), eUn = endOf({ tried: "unsure" });
+    ok(rF.ok === false && rF.why === "name-taken" && rF.self === false && callsF.length === 0 && fs.readFileSync(F.fresh, "utf8") === "나는 파일" && eFile.includes("이미 같은 이름의 것이 있습니다(폴더일 수도 파일일 수도 있습니다)") && !eFile.includes("이미 폴더가 있습니다") && !eFile.includes("기록의 그 폴더 자신") && eFile.includes("1) 그 자리에 있는 것을(폴더라면 그 안에 따로 두신 파일을) 남겨 두실 것이면") && eReg.includes("등록 목록(extensions.json)에 이 확장이 그 폴더 · 그 버전(0.0.9)과 다르게 적혀 있습니다(적힌 자리: /ext/zz-work · 적힌 버전: 0.1.110)") && eReg.includes("1) 등록 목록에 적힌 그 자리(/ext/zz-work)에 있는 것을 남겨 두실 것이면") && eReg.includes("파일 고르는 창에서 이 파일을 고릅니다: /x/b.vsix") && eRegNew.includes("등록 목록(extensions.json)에 이 확장의 더 새 버전(9.9.9)의 등록이 남아 있습니다(적힌 자리: /ext/zz-new · 적힌 버전: 9.9.9)") && eRegNew.includes("할 일: 없습니다 — 더 새 버전의 등록이 남아 있어, 설치기는 낮추지 않았습니다.") && !eRegNew.includes("폴더가 그대로 있습니다") && !eRegNew.includes("파일 고르는 창에서") && eUn.includes("등록 목록(extensions.json)을 읽지 못했습니다"), "★이번 버전이 들어갈 자리를 파일이 차지해도 부르지 않고, 끝줄은 그것을 폴더라고 단정하지 않음(구현 검증 3회차 보완) · 등록 목록에서 알아본 자리는 그렇게 밝혀 적음 · 등록 목록에 더 새 버전이 적혀 있으면 할 일이 없다고 적음 · 읽지 못했으면 무엇을 읽지 못했는지 적음");
   }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* 무해 */ }
   console.log(`결과: ${pass} 통과 / ${fail} 실패`);
