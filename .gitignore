@@ -7,3 +7,6 @@ out/
 bridge/links.json
 bridge/contract.json
 _backups/
+
+# 확장이 적는 VS Code 위치 기록(이 PC 안의 절대 경로) — 일하는 쪽 폴더를 저장소 안에 두는 경우에도 저장소에 올라가지 않게(쓰는 도중의 임시 파일도 함께)
+vscode-host.json*

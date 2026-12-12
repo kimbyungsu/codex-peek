@@ -97,6 +97,7 @@ const WHY_KO: Record<string, [string, string]> = {
   "vsix-missing": ["설치할 확장 파일이 없었음", "'npm install' 을 실행한 뒤 설치를 한 번 더 돌려 주세요."],
   "target-not-found": ["설치된 확장 폴더를 찾지 못함", "설치를 한 번 더 돌려 주세요."],
   "overlay-failed": ["확장 폴더에 파일을 넣지 못함", "VS Code 를 완전히 닫았다가 다시 연 뒤 설치를 한 번 더 돌려 주세요."],
+  "target-checkout": ["확장 폴더가 저장소의 작업 사본(.git 이 있음)이라 설치기가 덮지 않음", "그 작업 사본을 직접 맞춰 주세요 — 설치를 다시 돌려도 설치기는 작업 사본의 파일을 덮지 않습니다."],
   "differs": ["설치된 확장의 파일이 설치하려던 판과 달랐음", "설치를 한 번 더 돌려 주세요."],
   "interrupted": ["설치가 끝나기 전에 멈춤", "설치를 한 번 더 돌려 주세요."], // 설치기가 일하는 쪽에 새 판을 넣은 뒤 화면 쪽 단계를 마치기 전에 끝난 경우(임시 기록이 그대로 남음)
 };
@@ -109,6 +110,7 @@ const WHY_EN: Record<string, [string, string]> = {
   "vsix-missing": ["there was no extension file to install", "Run 'npm install', then run the installer once more."],
   "target-not-found": ["the installed extension folder was not found", "Run the installer once more."],
   "overlay-failed": ["files could not be written into the extension folder", "Fully close and reopen VS Code, then run the installer once more."],
+  "target-checkout": ["the extension folder is a repository working copy (it has .git), so the installer did not overwrite it", "Update that working copy yourself — running the installer again will not overwrite a working copy's files."],
   "differs": ["the installed extension's files differed from the build being installed", "Run the installer once more."],
   "interrupted": ["the installer stopped before it finished", "Run the installer once more."],
 };

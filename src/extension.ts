@@ -8,6 +8,7 @@ import { computeVerifyStats, VerifyStats, CodexTokens, parseSessionTokens, Claud
 import * as hookSetup from "./hook-setup";
 import { localizeIntegrityDetail } from "./integrity-i18n";
 import { parseInstallResult, bridgeGenerationFp, installHalfState, composeDriftEvents, type DriftEvent, type DriftAsk, type HalfState } from "./install-half";
+import { VSCODE_HOST_FILE, buildHostRecord, sameHostRecord, hostRecordText } from "./vscode-host";
 import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
 import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, ccEffortPickNote, pickNoteText, pickFromValues, pinNoticeParts, openFixedText, pickedEffortOf, samePick, type EffortPickNote, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord, type PickFrom, type ChoiceChange, projectPinGitGuard } from "./cc-effort";
 import { autoEffortPlan, autoModelPlan, applyAutoRemember, autoPlanSig, isStalePick, stampPick, followEffortPlan, followModelPlan, followChange, followPlanSig, followRetryDue, lastWriteFor, stampAuto, openFixWith, openFixNow, holdStaleSession, supersedeOpenFix, settleFailedPost, type FollowFail } from "./cc-remember";
@@ -6745,7 +6746,9 @@ class Dashboard {
             // 파일은 끝까지 맞춰졌는데 마무리 확인('설치를 한 번 더'가 필요한지 가리기 · 잠금을 풀 때의 확인)을 이번에 하지 못했다 — 맞추지 못했다고 하지 않는다. 보관한 것이 있으면 그곳을 알린다
             // (없던 자리에 처음 넣은 경우에는 보관한 것이 없다). '다시 불러오면 다시 살펴본다'고 약속하지 않는다 — 잠금을 풀 때의 확인을 끝내 하지 못한 경우에는 잠금이 남아 다시 불러와도 살펴보지 못한다.
             // 그래서 할 일만 말한다: 다시 불러오고, 그래도 경보가 그대로면 설치를 한 번 더(설치기는 남은 잠금을 알려 준다 · 구현 검증 14회차).
-            vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요.${r9.backup ? ` 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}.` : ""} 다만 마무리 확인(설치를 한 번 더 돌려야 하는지 등)은 이번에 하지 못했어요 — 창을 한 번 다시 불러와 주세요. 그 뒤에도 이 경보가 그대로면 설치를 한 번 더 돌려 주세요.`, `The working side now matches the screen side.${r9.backup ? ` The previous files were kept here: ${r9.backup}.` : ""} However, the final check (such as whether the installer needs to be run once more) could not be completed this time — please reload the window once. If this alert is still there afterwards, run the installer once more.`));
+            // 보관한 것이 없을 때에도 보관 문장을 빼지 않는다 — 빼면 '보관한다고 했는데 왜 말이 없나(지워졌나)'로 읽힌다(2026-12-10 사용자 지적). 그 경우는 하나뿐이다:
+            // 일하는 쪽에 실행 파일이 하나도 없던 자리에 처음 넣었다(바꾸기 전에 있던 파일이 없다). 보관한 파일을 지우는 흐름은 없다.
+            vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요.${r9.backup ? ` 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}.` : " 바꾸기 전에 있던 파일이 없어 보관한 것은 없어요."} 다만 마무리 확인(설치를 한 번 더 돌려야 하는지 등)은 이번에 하지 못했어요 — 창을 한 번 다시 불러와 주세요. 그 뒤에도 이 경보가 그대로면 설치를 한 번 더 돌려 주세요.`, `The working side now matches the screen side.${r9.backup ? ` The previous files were kept here: ${r9.backup}.` : " There were no previous files, so nothing was kept."} However, the final check (such as whether the installer needs to be run once more) could not be completed this time — please reload the window once. If this alert is still there afterwards, run the installer once more.`));
           } else if (r9.kind === "done" || (r9.backup && !r9.reinstall)) {
             vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요. 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}. 창을 한 번 다시 불러오면 적용됩니다.`, `The working side now matches the screen side. The previous files were kept here: ${r9.backup}. Reload the window once to apply.`));
           } else if (r9.backup) {
@@ -11518,6 +11521,22 @@ function syncClaudeBin(selfId: string): void {
   }
 }
 
+// 이 창을 띄운 VS Code 의 위치와 이 확장이 깔린 폴더를 ~/.codex-bridge/vscode-host.json 에 적는다(설치기가 읽는다 — src/vscode-host.ts 의 머리말 · D-2026-12-10-self-execute 조각 가).
+// 확장이 켜질 때마다 본다. 적힌 내용이 같으면 다시 쓰지 않는다(시각만 다른 고쳐 쓰기를 하지 않는다). 적지 못해도 켜짐을 막지 않는다 — 설치기는 종전의 다른 신호로 찾는다.
+// host = 실행 파일 · 프로그램 폴더 · 확장 폴더 · 확장 이름 · 버전(켜질 때 받은 값 그대로). 돌려주는 값 = 이번에 파일을 썼는가(시험용).
+function syncVscodeHost(host: { execPath?: string; appRoot?: string; extensionPath?: string; extensionId?: string; version?: string }): boolean {
+  try {
+    const rec = buildHostRecord(host);
+    if (!rec) return false;
+    const f = path.join(BRIDGE_DIR, VSCODE_HOST_FILE);
+    if (sameHostRecord(readTextSafe(f), rec)) return false;
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    return atomicWrite(f, hostRecordText(rec, new Date().toISOString()));
+  } catch {
+    return false;
+  }
+}
+
 // V11: codex가 실제 쓰는 home을 'codex doctor'로 1회 탐지 → codex-home.txt 기록 + 메모리 SESSIONS_DIR 갱신.
 // 브릿지(codex-home.txt 읽음)와 대시보드가 같은 세션 폴더를 보게 한다. 못 찾으면(또는 PATH-only codex) 스킵·폴백.
 function syncCodexHome(onDone: (changed: boolean) => void): void {
@@ -12610,6 +12629,9 @@ export function activate(context: vscode.ExtensionContext): void {
   deployBridgeRuntime(context); // 마켓 설치: 번들 브릿지를 ~/.codex-bridge에 자동 배치(레포 수동 설치는 stamp 없음 → 존중)
   syncCodexBin(); // 브릿지가 쓸 codex 경로를 최신 확장 기준으로 기록
   syncClaudeBin(context.extension.id); // 도우미가 쓸 Claude Code 위치를 이 창에 올라온 확장 기준으로 기록
+  // 설치기가 쓸 이 VS Code 의 위치와 이 확장의 폴더를 기록(설치기가 VS Code 를 스스로 찾고, 마지막으로 켜졌던 설치본도 같은 판으로 맞추게). 정식으로 설치돼 켜진 경우에만 적는다 —
+  // 개발 모드(작업 사본을 띄운 창)나 시험 모드에서는 확장 폴더가 설치된 자리가 아니라 작업 사본이고, 그렇게 띄운 VS Code 는 이 확장이 설치된 VS Code 가 아닐 수 있다(구현 검증: 켜진 방식을 가리지 않고 적었다).
+  if (context.extensionMode === vscode.ExtensionMode.Production) syncVscodeHost({ execPath: process.execPath, appRoot: vscode.env.appRoot, extensionPath: context.extensionPath, extensionId: context.extension.id, version: String((context.extension.packageJSON as any)?.version || "") });
   // 확장 목록이 바뀌면(설치·업데이트·되돌리기) Codex·Claude 위치 기록을 함께 다시 맞춘다(Codex 는 종전 활성화·설정 변경 때만)
   context.subscriptions.push(vscode.extensions.onDidChange(() => { syncCodexBin(); syncClaudeBin(context.extension.id); }));
   ensureLangInitialized(); // 첫 실행: language.json 없으면 VS Code UI 언어로 초기값 저장(이후엔 대시보드 토글이 정본)

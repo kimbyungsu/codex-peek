@@ -175,7 +175,7 @@ node install.js            # 또는: sh install.sh   /   Windows: install.cmd �
 - 여러 번 돌려도 안전(멱등). 옛 형태로 등록돼 있던 우리 훅은 새 형태로 업그레이드되고, **memento 등 다른 훅은 그대로 보존**됩니다.
 - 설정을 고치기 전 항상 타임스탬프 백업(`settings.json.bak.<시각>`)을 남깁니다. 설정이 올바른 JSON이 아니면 **건드리지 않고 중단**합니다.
 - 훅이 쓸 `node` 경로는 셸에서 실제 실행되는지 확인해 **절대경로로 고정**합니다(공백 있는 경로·`PATH`에 node 없는 환경 대응).
-- **확장 설치는 `PATH`에 `code`가 없어도 됩니다** — 지금 실행 중인 VS Code(포터블/무설치형 포함)와 OS 표준 설치 위치를 자동탐지합니다(여러 VS Code가 있으면 *지금 띄운* 그 VS Code 우선). 아주 비표준 환경(예: code-server·비표준 Flatpak·특이 포터블 경로)이라 못 찾으면 `CODE_CLI`에 `code`(Windows는 `code.cmd`) 실행파일 경로를 지정하세요. `--dry-run`이 어떤 `code`를 쓸지 미리 보여줍니다.
+- **확장 설치는 `PATH`에 `code`가 없어도 됩니다** — 지금 실행 중인 VS Code(포터블/무설치형 포함)와 OS 표준 설치 위치를 자동탐지합니다(여러 VS Code가 있으면 *지금 띄운* 그 VS Code 우선). 이 후보들로 못 찾으면 확장이 켜질 때 적어 둔 VS Code 위치를 씁니다(VS Code 밖의 터미널에서 돌려도 찾습니다). 아주 비표준 환경(예: code-server·비표준 Flatpak·특이 포터블 경로)이라 못 찾으면 `CODE_CLI`에 `code`(Windows는 `code.cmd`) 실행파일 경로를 지정하세요. `--dry-run`이 어떤 `code`를 쓸지 미리 보여줍니다.
 - 미리보기: `node install.js --dry-run` (아무것도 쓰지 않고 무엇을 바꿀지 보여줌).
 - 제거: `node install.js uninstall` (우리 훅만 제거, 백업 보존) / 완전삭제 `node install.js uninstall --purge`.
 - 낯선 환경 조정 환경변수: `CODEX_BRIDGE_HOME`(브릿지 폴더) · `CLAUDE_CONFIG_DIR`(Claude 설정 폴더) · `CODEX_BRIDGE_NODE`(훅용 node 절대경로) · `CODE_CLI`(VS Code `code` 경로).

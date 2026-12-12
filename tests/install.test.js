@@ -453,7 +453,7 @@ function cleanup(sb) { try { fs.rmSync(sb.dir, { recursive: true, force: true })
   const pathEnv = { ...process.env, PATH: pathBin };
   delete pathEnv.CODE_CLI; delete pathEnv.VSCODE_CWD; delete pathEnv.VSCODE_GIT_ASKPASS_NODE; delete pathEnv.CLAUDE_CODE_EXECPATH;
   const resolvedBare = resolveCommandOnPath("code", pathEnv);
-  const selectedBare = resolveCodeCli(pathEnv);
+  const selectedBare = resolveCodeCli(pathEnv, null); // null = 확장이 적어 둔 위치 없음(이 PC 의 실제 기록에 기대지 않는다 — 그 길은 tests/vscode-host.test.js 가 본다)
   const realPathCli = fs.realpathSync(pathCli);
   const sameFsPath = (a, b) => process.platform === "win32"
     ? String(a).toLowerCase() === String(b).toLowerCase()
