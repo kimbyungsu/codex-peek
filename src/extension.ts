@@ -4,7 +4,9 @@ import * as os from "os";
 import * as path from "path";
 import * as crypto from "crypto";
 import { spawn, spawnSync } from "child_process";
-import { computeVerifyStats, VerifyStats, CodexTokens, parseSessionTokens, ClaudeTokens, sumClaudeUsage, computeProjectStats, ProjectStat, computeScoutCosts, ScoutCosts } from "./verify-stats";
+import { Worker } from "worker_threads";
+import { performance } from "perf_hooks";
+import { computeVerifyStats, VerifyStats, CodexTokens, parseSessionTokens, ClaudeTokens, computeProjectStats, ProjectStat, computeScoutCosts, ScoutCosts } from "./verify-stats";
 import * as hookSetup from "./hook-setup";
 import { localizeIntegrityDetail } from "./integrity-i18n";
 import { parseInstallResult, bridgeGenerationFp, installHalfState, composeDriftEvents, type DriftEvent, type DriftAsk, type HalfState } from "./install-half";
@@ -33,6 +35,8 @@ import { firstImplementerMetaFromHistory } from "./implementer-baseline";
 import { assessCodexHookHeartbeat, assessCodexHookTrust, CodexHookTrustCache, codexHookTrustRecheckDue, stageCodexHookMiss, CodexHookMissStage } from "./codex-hook-health";
 import { collectCurrentMapState, collectMapHistoryState, CurrentMapState, MapAutomationStats, MapUsageStats, RunLockObservation } from "./map-stats";
 import { syncClaudeBinFrom } from "./claude-bundle";
+import { pickTokenFilesDetail, nextTokenMemo, tokenMemoStale, type TokenMemo, type TokenPick } from "./cc-tokens";
+import { createAutoTicker, unseenSinceRun } from "./tick-budget";
 
 const HOME = os.homedir();
 // 자체 namespace 폴더. CODEX_BRIDGE_HOME으로 override(확장 호스트≠훅 home 환경 대비 — 브릿지·훅과 동일 규칙).
@@ -240,7 +244,7 @@ interface BridgeState {
   verifyStats: VerifyStats;    // 탭2 검증 통계(기간별 분포·전환·히트맵) — verify-stats.ts computeVerifyStats 결과
   codexTokens: CodexTokens | null; // 연결 코덱스 세션 누적 토큰(없으면 null) — 검증 비용 카드
   implementerTokens: CodexTokens | null; // Codex↔Codex 구현 세션 누적 토큰. Claude↔Codex에서는 null.
-  claudeTokens: ClaudeTokens;      // 이 폴더 클로드 대화기록 28일 토큰 + 턴수 — 작업 비용(코덱스 검증 비용과 분리)
+  claudeTokens: ClaudeTokensView;  // (pending = 아직 세는 중 · failed = 마지막 시도가 실패) 이 폴더 클로드 대화기록 28일 토큰 + 턴수 — 작업 비용(코덱스 검증 비용과 분리)
   projectStats: Record<string, ProjectStat>; // 프로젝트별 비교(3c) — 모든 폴더 28일 검증 분포(전체 group-by, 이 폴더 통계와 별개)
   scope: ScopeState | null; // 범위 장부(L0) 후보 — scoutMode=on(3트랙)일 때만 계산(advisory·로컬 git만·외부전송 0). null=2트랙
   scoutMaps: ScoutMapsView | null; // 영향지도 게시판 — 러너가 브릿지 홈 scouts/에 보관한 지도 목록+최신 본문(3트랙에서만). null=2트랙
@@ -4684,6 +4688,9 @@ const CC_INTENT_FILE = path.join(BRIDGE_DIR, "cc-intent.json");
 let focusStartMs: number | null = null; // 이 창이 포커스를 얻은 시각(비포커스로 시작했으면 null)
 let focusEndMs: number | null = null;   // 포커스를 잃은 시각(null=지금 포커스 중이거나 이력 없음)
 let lastSeenSettingsModel = "";         // 직전 관찰한 설정 모델(활성화 시 초기화 — 초기값 자체는 귀속하지 않음)
+// [D-2026-12-12-exthost-freeze] 이 창이 사용자의 선택을 기록한 뒤 아직 스스로 도는 갱신이 시작되지 않았는가 — 급한 갱신을 청할 까닭을 가리는 데 쓴다(src/tick-budget.ts unseenSinceRun).
+// 선택을 기록하는 두 자리(maybeAttributeSettingsChange · maybePinClaudeChoice)가 세우고, 스스로 도는 갱신이 시작될 때 지운다.
+let ccUserWroteSinceRun = false;
 function readCcIntentFor(ws: string): { model: string; ts: number } | null {
   try {
     const j = JSON.parse(fs.readFileSync(CC_INTENT_FILE, "utf8"));
@@ -4715,6 +4722,7 @@ function maybeAttributeSettingsChange(): boolean {
   if (shouldAttributeSettingsChange(mtime, focusStartMs, focusEndMs, Date.now(), prev, cur)) {
     writeCcIntentFor(ws, cur);
     lastDriftSync = 0; // drift 1.5s throttle 해제 — 다음 render(디바운스 ~0.8s)에서 즉시 재계산 = '전환 몇 초 내 경고' 보장(Codex 지적 수용)
+    ccUserWroteSinceRun = true; // [D-2026-12-12-exthost-freeze] 이 창의 선택으로 기록했다 — 다음 갱신이 반영해야 한다
     return true;
   }
   return false;
@@ -4816,6 +4824,7 @@ function maybePinClaudeChoice(): boolean {
       const p = pendingCcPin;
       const st0 = pinNow(p.ws, p.change, p.choiceTs, p.from);
       if (st0 === "busy") return false;
+      if (st0 !== "stale") ccUserWroteSinceRun = true; // 고정 기록을 썼다(낡은 선택으로 버린 것은 아무것도 쓰지 않는다)
       pendingCcPin = null;
       lastDriftSync = 0;
       return true;
@@ -4840,10 +4849,14 @@ function maybePinClaudeChoice(): boolean {
   for (const k of Object.keys(change.efforts)) { const v = change.efforts[k]; if (v) writeCcEffortPickFor(ws, { model: k, effort: v, ts: mtime, win: CC_PICK_WIN }); }
   const picked = pickedEffortOf(change, mtime); // 이번 선택이 강도를 고른 것이면 그 값 — 모델만 바꾼 선택이면 null(강도 알림을 다시 내지 않는다 · 구현 검증 2회차)
   if (!ccPinEnabled()) noteCcPickedOnly(ws, picked); // 프로젝트별 고정을 꺼 둔 경우 — '고정했어요' 알림이 없으므로 바뀐 사실만 잠깐(D-2026-12-02-cc-pick-note · 구현 검증 1회차)
+  // [D-2026-12-12-exthost-freeze] 이 선택으로 무엇인가 기록했는가 — 강도를 고른 선택이면 그렇다(강도 기록 · 고른 순간 알림). 모델만 바꾼 선택이고 프로젝트별 고정이 꺼져 있으면 아무것도 기록하지 않는다
+  // (그때의 급한 청은 마지막 갱신이 이미 본 것이면 보통의 청이 된다 — activate 의 scheduleRenderNow).
+  if (picked || Object.keys(change.efforts).some((k) => !!change.efforts[k])) ccUserWroteSinceRun = true;
   if (ccPinEnabled()) {
     const from = ccPickFromFor(ws, change); // 고른 순간 알림의 '이전 값' — 프로젝트 파일에 옮겨 적기 전에 읽는다(D-2026-12-02-cc-pick-note)
     // 기록 먼저: 기록에 못 쓰면 프로젝트 파일도 쓰지 않고 다음 확인 때 다시 시도한다(풀 수 없는 값을 남기지 않음). 도중에 꺼져도 칸 목록이 남아 표시·풀기가 유지된다.
     if (pinNow(ws, change, mtime, from) === "busy") { pendingCcPin = { ws, change, ts: nowMs, choiceTs: mtime, from }; return false; } // 잠금을 못 잡았거나 기록 실패 — 대기 칸에 두고 다음 확인 때 먼저 다시
+    ccUserWroteSinceRun = true; // [D-2026-12-12-exthost-freeze] 고정 기록을 다뤘다 — 다음 갱신이 반영해야 한다(낡은 선택으로 버린 드문 경우에도 세운다 — 그때 급하게 한 번 도는 것은 종전과 같다)
   }
   lastDriftSync = 0;
   return true;
@@ -5636,38 +5649,46 @@ function readDeepseekView(): { hasKey: boolean; masked: string; model: string } 
   return { hasKey: !!key.trim(), masked: maskKey(key), model: typeof j.model === "string" && j.model ? j.model : "deepseek-v4-flash" };
 }
 
-// 이 폴더(ws)의 클로드 대화기록에서 최근 28일 토큰을 합한다 — 코덱스 토큰(검증 비용)과 분리한 '작업 비용'. cwd 필터(다른 폴더 제외)·사이드체인 제외는 sumClaudeUsage가 담당. !ws면 빈(프로젝트별 원칙).
-// 60s TTL: 28일 통계라 초 단위 신선도가 무의미한데, 대화기록이 커지면 이 집계 혼자 1s+를 먹어(실측 34%)
-// 워처 폭주 시 호스트 포화의 주범이 된다. TTL 안에서는 마지막 값 재사용.
-function readClaudeTokens(ws: string | null, now = Date.now()): ClaudeTokens {
-  return cachedRead("cctok|" + (ws ? normWs(ws) : ""), 60 * 1000, () => readClaudeTokensUncached(ws, now));
-}
-function readClaudeTokensUncached(ws: string | null, now = Date.now()): ClaudeTokens {
-  const acc: ClaudeTokens = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, total: 0, turns: 0 };
-  if (!ws) return acc;
-  const files: { f: string; m: number }[] = [];
-  const walk = (d: string, depth: number) => {
-    if (depth > 4) return;
-    let items: fs.Dirent[];
-    try { items = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-    for (const it of items) {
-      const full = path.join(d, it.name);
-      if (it.isDirectory()) walk(full, depth + 1);
-      else if (it.isFile() && it.name.endsWith(".jsonl") && !it.name.startsWith("agent-")) {
-        try { files.push({ f: full, m: fs.statSync(full).mtimeMs }); } catch { /* ignore */ }
-      }
-    }
+// 이 폴더(ws)의 클로드 대화기록에서 최근 28일 토큰을 합한다 — 코덱스 토큰(검증 비용)과 분리한 '작업 비용'. cwd 필터(다른 폴더 제외)·사이드체인 제외는 누적기(verify-stats claudeUsageAcc)가 담당. !ws면 빈(프로젝트별 원칙).
+// [D-2026-12-12-exthost-freeze] 여기서는 대화 기록을 읽지 않는다 — 따로 도는 일꾼(out/cc-tokens-worker.js · worker_threads)이 조각조각 읽어 합계를 내고, 이 함수는 마지막 결과만 돌려준다.
+// 종전에는 60초마다 최근 28일의 대화 기록을 통째로 읽었다(fs.readFileSync). 대화를 오래 이어 쓰면 그 파일이 수백 MB 가 되어(실측 440MB + 331MB · 창마다) 읽는 동안 다른 확장이
+// 모두 멈췄고, 통째로 올린 글자가 메모리를 바닥내 확장 실행 쪽이 죽었다(사용자 실보고 2026-12-12 — 개발 도중 VS Code 가 자꾸 중단 · 죽을 때마다 진행 중이던 Claude 대화가 끊긴다).
+//  · 결과가 아직 없으면(켜진 뒤 첫 계산이 끝나기 전) pending 으로 알린다 — 화면은 '기록이 없다'가 아니라 '세는 중'이라고 적는다.
+//  · 결과가 오래됐으면(온전한 결과와 실패는 5분 · 읽지 못한 파일이 있던 결과는 1분 — src/cc-tokens.ts tokenMemoStale) 일꾼을 다시 띄우고, 그동안은 앞의 결과를 그대로 돌려준다. 일꾼은 한 번에 하나만 돈다.
+//  · 일꾼을 띄우지 못했거나 · 일꾼이 실패하거나 · 고른 대화 기록을 하나도 읽지 못했으면 failed 로 알리고 앞의 성공 값을 그대로 둔다(nextTokenMemo) — 통째로 읽는 옛 길로 돌아가지 않는다.
+//  · 결과가 오래됐는지는 PC 의 시각 조정에 영향받지 않는 단조 시계(performance.now)로 잰다. 28일의 기준 시각만 벽시계(now)다.
+type ClaudeTokensView = ClaudeTokens & { pending?: boolean; failed?: boolean };
+const CC_TOK_ZERO: ClaudeTokens = { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, total: 0, turns: 0 };
+const ccTokMemo = new Map<string, TokenMemo>(); // 작업 폴더별 마지막 결과(failed = 마지막 시도가 실패 — val 은 그 앞의 성공 값이거나 0 · partial = 읽지 못한 파일이 있던 결과)
+let ccTokBusy = false;                         // 일꾼이 도는 중인가(한 번에 하나)
+let ccTokOnReady: (() => void) | null = null;  // 결과가 도착하면 화면을 다시 그리게 하는 자리(켜질 때 채운다)
+function startClaudeTokenJob(ws: string, key: string, now: number): void {
+  if (ccTokBusy) return;
+  const settle = (msg: unknown): void => { // msg = 일꾼이 돌려준 것(없으면 null — 죽었거나 띄우지 못함)
+    ccTokMemo.set(key, nextTokenMemo(ccTokMemo.get(key), msg, performance.now()));
+    if (ccTokMemo.size > 20) { for (const k of ccTokMemo.keys()) { if (k !== key) { ccTokMemo.delete(k); break; } } }
+    try { if (ccTokOnReady) ccTokOnReady(); } catch { /* 화면 갱신 실패가 결과 보관을 막지 않는다 */ }
   };
-  try { walk(claudeProjectsDir(), 0); } catch { /* ignore */ }
-  const cutoff = now - 28 * 24 * 60 * 60 * 1000;
-  const seenReq = new Set<string>(); // 파일 간 공유 — resume/fork로 복사된 줄의 requestId/턴 uuid 중복 합산 방지
-  for (const fl of files.sort((a, b) => b.m - a.m).slice(0, 120)) { // 최근 수정 120개로 bounded(다른 프로젝트가 최근목록을 채워 이 폴더 transcript가 밀릴 여지 줄임)
-    if (fl.m < cutoff) continue; // 28일 안에 수정된 transcript만(오래된 파일 스캔 회피)
-    let raw: string; try { raw = fs.readFileSync(fl.f, "utf8"); } catch { continue; }
-    const t = sumClaudeUsage(raw.split(/\n/), now, ws, normWs, seenReq);
-    acc.input += t.input; acc.output += t.output; acc.cacheRead += t.cacheRead; acc.cacheCreate += t.cacheCreate; acc.total += t.total; acc.turns += t.turns;
-  }
-  return acc;
+  let picked: TokenPick;
+  try { picked = pickTokenFilesDetail(claudeProjectsDir(), now); } catch { settle(null); return; }
+  ccTokBusy = true;
+  let done = false;
+  const finish = (msg: unknown): void => { if (done) return; done = true; ccTokBusy = false; settle(msg); };
+  try {
+    const w = new Worker(path.join(__dirname, "cc-tokens-worker.js"), { workerData: { files: picked.files, ws, now, listFailed: picked.listFailed } });
+    w.unref(); // 이 일꾼 때문에 프로세스가 끝나지 못하는 일이 없게
+    w.once("message", (m: unknown) => finish(m));
+    w.once("error", () => finish(null));
+    w.once("exit", () => finish(null)); // 결과 없이 끝난 경우(결과를 이미 받았으면 아무 일도 하지 않는다)
+  } catch { finish(null); }
+}
+function readClaudeTokens(ws: string | null, now = Date.now()): ClaudeTokensView {
+  if (!ws) return { ...CC_TOK_ZERO };
+  const key = normWs(ws);
+  const hit = ccTokMemo.get(key);
+  if (tokenMemoStale(hit, performance.now())) startClaudeTokenJob(ws, key, now);
+  if (!hit) return { ...CC_TOK_ZERO, pending: true };
+  return hit.failed ? { ...hit.val, failed: true } : { ...hit.val };
 }
 
 // 프로젝트별 비교(3c) — ws 필터 없이 모든 폴더의 28일 검증 분포. '이 폴더 통계'와 별개 섹션. 연 폴더 규칙과 무관(전체 group-by가 목적).
@@ -9423,7 +9444,7 @@ class Dashboard {
   function renderClaudeTokens(ct){
     var wrap = $("claudeTokCards"), note = $("claudeTokNote"); if(!wrap) return;
     while(wrap.firstChild) wrap.removeChild(wrap.firstChild);
-    if(!ct || !ct.total){ var d=document.createElement("div"); d.className="muted"; d.textContent=T("이 폴더의 최근 28일 클로드 토큰 기록이 없어요.","No Claude token records for this folder in the last 28 days."); wrap.appendChild(d); if(note) note.textContent=""; return; }
+    if(!ct || !ct.total){ var d=document.createElement("div"); d.className="muted"; d.textContent=(ct&&ct.pending)?T("최근 28일 클로드 토큰을 세는 중이에요 — 대화 기록이 커서 뒤에서 세고 있어요(잠시 뒤 채워져요).","Counting Claude tokens for the last 28 days — the conversation log is large, so this runs in the background (it fills in shortly)."):(ct&&ct.failed)?T("이번에는 클로드 토큰을 세지 못했어요 — 몇 분 뒤 스스로 다시 세요.","Couldn't count Claude tokens this time — it retries by itself in a few minutes."):T("이 폴더의 최근 28일 클로드 토큰 기록이 없어요.","No Claude token records for this folder in the last 28 days."); wrap.appendChild(d); if(note) note.textContent=""; return; }
     [[T("사용자 턴수","user turns"),ct.turns,"s-blue",true],[T("총 토큰","total"),ct.total,"s-green",false],[T("입력","input"),ct.input,"s-orange",false],[T("출력","output"),ct.output,"s-purple",false],[T("캐시 읽기(재사용)","cache read (reused)"),ct.cacheRead,"s-blue",false],[T("캐시 생성","cache write"),ct.cacheCreate,"s-green",false]].forEach(function(c){
       var card=document.createElement("div"); card.className="stat-card "+c[2];
       var num=document.createElement("div"); num.className="stat-num"; num.textContent=c[3]?String(c[1]):fmtTok(c[1]); // 턴수는 그대로, 토큰은 k 단위
@@ -12961,16 +12982,35 @@ export function activate(context: vscode.ExtensionContext): void {
     status.show();
   };
 
-  let debounce: NodeJS.Timeout | undefined;
-  const scheduleRender = () => {
-    if (debounce) clearTimeout(debounce);
-    debounce = setTimeout(() => {
+  // [D-2026-12-12-exthost-freeze] 스스로 조절 — 스스로 도는 갱신(폴더 변화 · 15초 주기)이 확장들이 함께 쓰는 한 줄 서기를 차지하는 몫에 상한을 둔다(src/tick-budget.ts).
+  // 앞의 갱신이 오래 걸렸으면 그만큼 다음 갱신을 미룬다(미룬 것은 하나로 모은다 — 그 사이의 변화는 그 한 번이 함께 반영한다). 사용자가 화면에서 직접 누른 일
+  // (dashboard.onChange · 화면이 부르는 post)은 이 길을 거치지 않는다 — 바로 반영한다.
+  // 차례를 정하는 일은 따로 뗀 장치가 한다(createAutoTicker — 기다림은 한 번만 정하고 · 갱신이 돌면 기다리던 예약을 거두고 · 주기는 마지막 갱신 뒤 15초 · 걸린 시간은 PC 의 시각 조정에
+  // 영향받지 않는 단조 시계로 잰다 — 구현 검증 1회차의 두 지적).
+  let settingsMtimeAtRun = NaN; // 마지막으로 스스로 돈 갱신이 시작될 때의 Claude 설정 파일의 고친 시각(읽지 못했으면 NaN — 그 뒤의 급한 청은 급하게 돈다)
+  const claudeSettingsMtime = (): number => { try { return fs.statSync(claudeSettingsFile()).mtimeMs; } catch { return NaN; } };
+  const autoTicker = createAutoTicker({
+    now: () => performance.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (h) => clearTimeout(h as NodeJS.Timeout),
+    run: () => {
+      // 이 갱신이 무엇을 본 채로 도는지 적어 둔다 — 그 뒤에 들어오는 급한 청이 '이 갱신이 아직 보지 못한 것'인지 가리는 기준이다(scheduleRenderNow)
+      ccUserWroteSinceRun = false;
+      settingsMtimeAtRun = claudeSettingsMtime();
       // render(상태바)와 post(대시보드 전송)를 예외 격리 — render 후반부가 던지면 '상태바엔 새 경고가 떴는데
       // 대시보드만 조용히 영구 미갱신'이 된다(사용자 실측 2026-07-07: 두뇌 경고가 상태바에만 뜸). 한쪽 실패가 다른쪽을 못 막게.
       try { render(); } catch (e) { console.warn("codex-bridge: status render failed", e); }
       dashboard.post();
-    }, 800);
-  };
+    },
+  });
+  // 폴더 변화 같은 스스로 도는 갱신의 청 — 장치가 0.8초 동안 모았다가 몫이 허락하는 때에 돈다(모으는 타이머도 장치 안에 있다)
+  const scheduleRender = () => autoTicker.request();
+  // 사용자가 이 창에서 방금 한 일(Claude 의 모델 · 생각 강도를 바꿈)은 스스로 도는 갱신이 아니다 — 몫을 따지지 않고 종전처럼 0.8초 뒤에 반영한다(그 경고가 몇 초 안에 뜨는 것이 종전의 약속이다).
+  // 보통의 청과 같은 0.8초 모으기를 함께 쓴다(타이머를 따로 두지 않는다 — 구현 검증 2회차: 따로 뒀더니 한 번의 모델 변경에 두 번 계산했다). 모은 청에 이것이 섞여 있으면 그 한 번을 바로 돈다.
+  // 다만 급하게 도는 것은 마지막으로 스스로 돈 갱신이 아직 보지 못한 것이 있을 때뿐이다(이 창이 그 뒤에 선택을 기록했거나 · 설정 파일이 그 뒤에 바뀜 — unseenSinceRun). 그 갱신이 이미 반영한
+  // 선택을 뒤늦게 다시 알아본 것이면 보통의 청으로 넣는다(구현 검증 3회차: 기다리던 갱신이 새 모델을 반영한 직후 같은 선택으로 한 번 더 계산했다).
+  const scheduleRenderNow = () => autoTicker.request(unseenSinceRun(ccUserWroteSinceRun, claudeSettingsMtime(), settingsMtimeAtRun));
+  ccTokOnReady = scheduleRender; // Claude 토큰 합계가 도착하면 화면에 반영
   dashboard.onChange = render; // 대시보드 변경(예: 무결성 ack) 시 상태바를 즉시 render(디바운스 없이 바로 반영, watcher 비의존)
 
   const watchers: fs.FSWatcher[] = [];
@@ -13007,8 +13047,9 @@ export function activate(context: vscode.ExtensionContext): void {
   try {
     watchers.push(fs.watch(path.dirname(claudeSettingsFile()), (_e, fn) => {
       if (fn && fn !== "settings.json") return;
-      try { maybeAttributeSettingsChange(); } catch { /* 귀속 실패가 render를 막지 않음 */ }
-      scheduleRender();
+      let mine = false;
+      try { mine = maybeAttributeSettingsChange(); } catch { /* 귀속 실패가 render를 막지 않음 */ }
+      if (mine) scheduleRenderNow(); else scheduleRender(); // 이 창에서 방금 바꾼 것이면 바로(종전처럼 0.8초 뒤) · 아니면 스스로 도는 갱신의 차례로
     }));
   } catch {
     /* ignore */
@@ -13035,19 +13076,19 @@ export function activate(context: vscode.ExtensionContext): void {
   // §7 증분 2 — 기동 자가 복구: 중단된 수칙서 승인 전이(WAL 잔존)를 도장 시점 내용으로 수렴(멱등·없으면 no-op).
   // 실패해도 카드 배지+ask 차단이 상태를 가시화하므로 침묵 유실 없음.
   try { const ws0 = dashboardWorkspace(); if (ws0) { const CL0: any = require(path.join(BRIDGE_DIR, "contract-lib.js")); if (typeof CL0.envelopeTransState === "function" && CL0.envelopeTransState(ws0) === "recover-needed" && typeof CL0.recoverEnvelopeTransition === "function") CL0.recoverEnvelopeTransition(ws0); } } catch { /* 기동 차단 금지 */ }
-  const driftPoll = setInterval(() => { try { render(); } catch (e) { console.warn("codex-bridge: status render failed", e); } dashboard.post(); }, 15000); // render 예외가 post를 못 막게 격리(위 scheduleRender와 동일 원칙)
+  autoTicker.start(); // 주기 — 마지막으로 스스로 돈 갱신 뒤 15초(바깥의 청이 없어도 한 번). render 예외가 post를 못 막게 격리한 것은 위 autoTicker 의 run — scheduleRender와 같은 길
   // settings.json은 Claude Code가 원자 교체할 때 Windows fs.watch 이벤트가 실제로 누락될 수 있다. 포커스된 창에서만
   // 작은 설정 파일을 짧게 폴링해 변경을 프로젝트에 귀속하고, 잡힌 경우 즉시 경고를 다시 계산한다.
   // 다른 VS Code 창은 OS 포커스가 없으므로 같은 전역 설정 변경을 자기 프로젝트로 오귀속하지 않는다.
   const settingsPoll = setInterval(() => {
     if (!vscode.window.state.focused) return;
-    try { if (maybeAttributeSettingsChange()) scheduleRender(); } catch { /* best-effort */ }
-    try { if (maybePinClaudeChoice()) scheduleRender(); } catch { /* best-effort */ }
+    try { if (maybeAttributeSettingsChange()) scheduleRenderNow(); } catch { /* best-effort */ }
+    try { if (maybePinClaudeChoice()) scheduleRenderNow(); } catch { /* best-effort */ }
   }, 750);
 
   context.subscriptions.push(
     status,
-    { dispose: () => clearInterval(driftPoll) },
+    { dispose: () => autoTicker.dispose() },
     vscode.commands.registerCommand("codexBridge.openDashboard", () => dashboard.show()),
     // 상태바 '확인함' — 호버 툴팁의 클릭 링크(command:codexBridge.ackHere)에서 호출. 이 창에 보이는 미확인 경보만 읽음 처리.
     // ★ 호출 '시점'에 경보 재읽기(렌더 시점 값 재사용 금지) ★ 이 창 id만(다른 창 보존) ★ 실패 정직 보고 ★ 직후 즉시 갱신.
@@ -13065,7 +13106,7 @@ export function activate(context: vscode.ExtensionContext): void {
       try { render(); } catch (e) { console.warn("codex-bridge: status render failed", e); }
       dashboard.post();
     }),
-    { dispose: () => { watchers.forEach((w) => w.close()); if (debounce) clearTimeout(debounce); if (pulseTimer) clearInterval(pulseTimer); clearInterval(settingsPoll); } },
+    { dispose: () => { watchers.forEach((w) => w.close()); autoTicker.dispose(); ccTokOnReady = null; if (pulseTimer) clearInterval(pulseTimer); clearInterval(settingsPoll); } },
   );
 
   render();

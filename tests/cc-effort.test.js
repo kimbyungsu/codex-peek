@@ -676,7 +676,7 @@ console.log("[7] 고정 흐름 — 산출물 코드 실제 실행(두 창)");
 
 console.log("[8] 배선");
 {
-  ok(/const settingsPoll = setInterval\(\(\) => \{\n    if \(!vscode\.window\.state\.focused\) return;[\s\S]{0,200}try \{ if \(maybePinClaudeChoice\(\)\) scheduleRender\(\); \} catch/.test(ext), "★포커스 중인 창의 폴링에서 호출");
+  ok(/const settingsPoll = setInterval\(\(\) => \{\n    if \(!vscode\.window\.state\.focused\) return;[\s\S]{0,200}try \{ if \(maybePinClaudeChoice\(\)\) scheduleRenderNow\(\); \} catch/.test(ext), "★포커스 중인 창의 폴링에서 호출");
   ok((ext.match(/maybePinClaudeChoice\(\)/g) || []).length === 2, "★그 밖에서는 부르지 않음(정의+폴링 1곳 — 포커스 없는 창의 감시 이벤트로 쓰지 않음)");
   ok((ext.match(/focusEndMs = null; claimCcFocusOwner\(\);/g) || []).length === 2, "★포커스를 얻을 때(시작·전환) 표식을 적음");
   ok(/if \(scan\.trail\.last && trailMatchesActual\(scan\.trail, scan\.actual\)\) ccEffort = /.test(ext), "★경고도 최신 답과 같은 기록일 때만");

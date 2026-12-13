@@ -225,7 +225,11 @@ export function parseSessionTokens(rawTail: string): CodexTokens | null {
 //   도구 왕복마다 1씩 늘어 사용자 체감 턴(질문 몇 번)과 수십 배 어긋났다(실측: 질문 430개가 10706으로 표시).
 export type ClaudeTokens = { input: number; output: number; cacheRead: number; cacheCreate: number; total: number; turns: number };
 // seenReq(선택): 호출측이 여러 파일에 걸쳐 공유하는 requestId 집합 — resume/fork로 이전 기록 줄이 새 파일에 복사돼도 파일 간 중복 합산 방지.
-export function sumClaudeUsage(lines: string[], now: number, ws: string | null, normWs: (p: string) => string, seenReq?: Set<string>): ClaudeTokens {
+// 누적기: 한 파일의 줄을 하나씩 받아(push) 더하고, 다 받은 뒤(finish) 합계를 낸다 — 큰 대화 기록을 통째로 메모리에 올리지 않고 조각조각 읽어 넘기기 위한 꼴이다
+// (D-2026-12-12-exthost-freeze · src/cc-tokens.ts 가 쓴다). 줄마다 하는 판단은 종전 sumClaudeUsage 의 본문 그대로다.
+// 다른 파일과 함께 쓰는 집합(seenReq)에는 finish 때 한꺼번에 넣는다 — 그 파일을 읽다가 실패해 버리는 경우(finish 를 부르지 않음)에 그 집합을 더럽히지 않는다.
+// 같은 파일 안의 중복 판단은 그 파일만의 집합(local)으로 종전과 같게 한다(seenReq 가 없으면 종전처럼 중복을 가리지 않는다).
+export function claudeUsageAcc(now: number, ws: string | null, normWs: (p: string) => string, seenReq?: Set<string>): { push: (ln: string) => void; finish: () => ClaudeTokens } {
   const d28 = now - 28 * 24 * 60 * 60 * 1000;
   const n = (x: any) => (typeof x === "number" && isFinite(x) ? x : 0);
   type U = { input: number; output: number; cacheRead: number; cacheCreate: number };
@@ -236,32 +240,44 @@ export function sumClaudeUsage(lines: string[], now: number, ws: string | null, 
     cacheCreate: n(u.cache_creation_input_tokens) || (n(u.cache_creation && u.cache_creation.ephemeral_5m_input_tokens) + n(u.cache_creation && u.cache_creation.ephemeral_1h_input_tokens)),
   });
   const byReq: Record<string, U> = {}; // requestId → 마지막 usage(같은 요청의 쪼개진 줄들은 동일 usage — 마지막이 최종)
+  const local = new Set<string>();     // 이 파일에서 센 사용자 턴의 열쇠(u:<uuid>) — finish 때 seenReq 로 옮긴다
+  const wsKey = ws ? normWs(ws) : "";
   let input = 0, output = 0, cacheRead = 0, cacheCreate = 0, turns = 0;
-  for (const ln of lines) {
-    if (!ln || !ln.trim()) continue;
-    if (ln.indexOf("usage") < 0 && !/"type"\s*:\s*"user"/.test(ln)) continue; // 빠른 사전 필터(usage 합산용 + 턴수용) — 직렬화 공백 변형도 허용(Codex 보완 수용)
-    let o: any; try { o = JSON.parse(ln); } catch { continue; }
-    if (o.isSidechain) continue; // 서브에이전트(사이드체인) 제외 — 메인 대화 비용만
-    if (ws && (!o.cwd || normWs(String(o.cwd)) !== normWs(ws))) continue; // 이 폴더(cwd)만 — cwd 없는 줄도 제외(프로젝트별 누수 차단, verdict 통계의 workspace 정책과 동일)
+  const push = (ln: string): void => {
+    if (!ln || !ln.trim()) return;
+    if (ln.indexOf("usage") < 0 && !/"type"\s*:\s*"user"/.test(ln)) return; // 빠른 사전 필터(usage 합산용 + 턴수용) — 직렬화 공백 변형도 허용(Codex 보완 수용)
+    let o: any; try { o = JSON.parse(ln); } catch { return; }
+    if (!o || typeof o !== "object") return;
+    if (o.isSidechain) return; // 서브에이전트(사이드체인) 제외 — 메인 대화 비용만
+    if (ws && (!o.cwd || normWs(String(o.cwd)) !== wsKey)) return; // 이 폴더(cwd)만 — cwd 없는 줄도 제외(프로젝트별 누수 차단, verdict 통계의 workspace 정책과 동일)
     const ts = Date.parse(o.timestamp);
-    if (!Number.isFinite(ts) || ts < d28 || ts > now) continue; // 28일 내만
+    if (!Number.isFinite(ts) || ts < d28 || ts > now) return; // 28일 내만
     // 턴수 — 사용자가 직접 보낸 질문만: 도구 결과 반환(type:"user"지만 tool_result)·메타 줄·시스템 주입(origin.kind: 태스크 알림 등)은 제외
     if (o.type === "user" && o.message && !o.isMeta && !(o.origin && o.origin.kind)) {
       const c = o.message.content;
       const isToolResult = Array.isArray(c) && c.some((x: any) => x && x.type === "tool_result");
       const uk = o.uuid ? "u:" + String(o.uuid) : ""; // 파일 간 중복(resume/fork 복사 줄) 방지 — requestId와 같은 집합에 접두사로 격리
-      if (!isToolResult && !(seenReq && uk && seenReq.has(uk))) { turns++; if (seenReq && uk) seenReq.add(uk); }
+      if (!isToolResult && !(seenReq && uk && (seenReq.has(uk) || local.has(uk)))) { turns++; if (seenReq && uk) local.add(uk); }
     }
     const u = o.message && o.message.usage;
-    if (!u) continue;
+    if (!u) return;
     if (o.requestId) byReq[String(o.requestId)] = readU(u); // 같은 요청의 쪼개진 줄은 덮어쓰기(마지막 승리) → 1회만 합산
     else { const v = readU(u); input += v.input; output += v.output; cacheRead += v.cacheRead; cacheCreate += v.cacheCreate; }
-  }
-  for (const k of Object.keys(byReq)) {
-    if (seenReq) { if (seenReq.has(k)) continue; seenReq.add(k); } // 파일 간 중복(resume/fork 복사 줄) 방지
-    const v = byReq[k]; input += v.input; output += v.output; cacheRead += v.cacheRead; cacheCreate += v.cacheCreate;
-  }
-  return { input, output, cacheRead, cacheCreate, total: input + output + cacheRead + cacheCreate, turns };
+  };
+  const finish = (): ClaudeTokens => {
+    if (seenReq) for (const uk of local) seenReq.add(uk);
+    for (const k of Object.keys(byReq)) {
+      if (seenReq) { if (seenReq.has(k)) continue; seenReq.add(k); } // 파일 간 중복(resume/fork 복사 줄) 방지
+      const v = byReq[k]; input += v.input; output += v.output; cacheRead += v.cacheRead; cacheCreate += v.cacheCreate;
+    }
+    return { input, output, cacheRead, cacheCreate, total: input + output + cacheRead + cacheCreate, turns };
+  };
+  return { push, finish };
+}
+export function sumClaudeUsage(lines: string[], now: number, ws: string | null, normWs: (p: string) => string, seenReq?: Set<string>): ClaudeTokens {
+  const acc = claudeUsageAcc(now, ws, normWs, seenReq);
+  for (const ln of lines) acc.push(ln);
+  return acc.finish();
 }
 
 // ── 프로젝트별 비교(3c) — ws 필터 없이 모든 workspace의 28일 검증 분포를 group-by. '이 폴더 통계'와 별개 섹션 ──
