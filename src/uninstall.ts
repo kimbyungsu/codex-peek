@@ -4,10 +4,13 @@
 //  · .bridge-deployed-by.json(확장 자동배치 stamp)이 있으면: 브릿지 스크립트 5개+stamp 삭제.
 //  · 표식이 없으면(레포 install.js 설치) 아무것도 안 건드림 — CLI 하네스는 install.js uninstall이 담당.
 //  · 사용자 데이터(links.json·contracts/·stats/·proofs/ 등)는 항상 보존 — 완전 삭제는 PRIVACY 안내대로 폴더 삭제.
+//  · 확장이 코덱스 대화 기록을 읽어 둔 저장본(rollout-cache/ — 대화 글의 사본 · 확장만 쓰고 읽는다)은 표식과 무관하게 지운다:
+//    사용자가 만든 데이터가 아니라 확장의 작업 파일이고, 확장이 없어진 뒤에 대화 글의 사본이 남아 있을 까닭이 없다(D-2026-12-13-rollout-resume).
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { removeHooks, BRIDGE_SCRIPTS } from "./hook-setup";
+import { removeRolloutCache } from "./rollout-cache";
 
 type UninstallTestHooks = { onCodexOwnerLock?: () => void };
 export function doUninstall(bridgeDir: string, claudeDir: string, _codexHome?: string, testHooks?: UninstallTestHooks): { hooksRemoved: boolean; codexHooksRemoved: boolean; bridgeRemoved: boolean } {
@@ -49,6 +52,8 @@ export function doUninstall(bridgeDir: string, claudeDir: string, _codexHome?: s
     });
     if(!locked||locked.ok===false)codexHookCleanupOk=false;
   } catch { codexHookCleanupOk = false; }
+  // 확장이 읽어 둔 저장본(대화 글의 사본)은 위의 성패 · 표식과 무관하게 지운다 — 우리가 쓴 이름의 파일만, 폴더는 비었을 때만
+  try { removeRolloutCache(path.join(bridgeDir, "rollout-cache")); } catch { /* 지우지 못한 것은 PRIVACY 안내대로 폴더 삭제로 */ }
   return { hooksRemoved, codexHooksRemoved, bridgeRemoved };
 }
 

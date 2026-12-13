@@ -535,7 +535,10 @@ function sameVersionOverlayEntries(sourceRoot) {
   };
   // 진입 파일(out/extension.js)은 다른 파일을 모두 넣은 뒤 마지막에(package.json 바로 앞) 넣는다 — 복사 도중 끊기면 '새 진입 파일이 아직 없는 새 모듈을 부르는' 상태가 되어
   // 확장이 아예 켜지지 않는다(구현 검증 지적). 옛 진입 파일은 이미 있는 파일만 부르므로 켜지기는 하고, 설치 결과 기록의 임시 판이 '설치가 끝나기 전에 멈췄다'를 알린다.
-  const outRels = walkFiles(path.join(sourceRoot, "out")).filter((p) => !p.endsWith(".map"));
+  // 확장이 코덱스 대화 기록을 읽어 둔 저장본(rollout-cache/ — 대화 글의 사본)은 어느 폴더에 있든 넣지 않는다(.vscodeignore 의 같은 줄과 같은 규칙).
+  // 폴더 이름의 대소문자는 가리지 않는다 — Windows 에서는 이름의 대소문자만 다른 기존 폴더(Rollout-Cache)에 확장이 그대로 저장한다(구현 검증 2회차).
+  // 일하는 쪽 폴더를 이 저장소의 out 아래로 지정해 쓰는 배치에서 저장본이 설치된 확장 폴더로 복사되면, 원본과 저장본을 지운 뒤에도 그 사본이 남는다(D-2026-12-13-rollout-resume 구현 검증 1회차).
+  const outRels = walkFiles(path.join(sourceRoot, "out")).filter((p) => !p.endsWith(".map") && !p.split(path.sep).slice(0, -1).some((seg) => seg.toLowerCase() === "rollout-cache")); // 폴더 마디만 본다(같은 이름의 파일은 종전대로 넣는다 — 구현 검증 3회차)
   for (const rel of outRels.filter((p) => p !== "extension.js")) add(path.join("out", rel));
   for (const rel of BRIDGE_SCRIPTS) add(path.join("bridge", rel));
   add(path.join(".agents", "plugins", "marketplace.json"));

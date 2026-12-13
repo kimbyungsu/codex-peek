@@ -29,6 +29,7 @@ import { observeBridgeStale, bridgeWriteStale, FileIdent } from "./bridge-stale"
 import { appendApproved, parseApprovedFromMap, normSig } from "./map-ledger";
 import { parseEventsJsonl, deriveLedger, computeScoutHealth, promotableConfirm, HEALTH_MIN_SAMPLE, computeAliasCandidates } from "./ledger-events";
 import { catchUp, TailState, makeRolloutAcc, headFirstUserMessage, Msg, RolloutAcc, TURN_CAP } from "./rollout-scan";
+import { rolloutCacheFile, rolloutCodeMark, serializeTail, parseTail, tailMatchesFile, tailSaveAction, saveRolloutCacheFor, removeRolloutCacheFor, removeRolloutCacheOfId, removeRolloutCacheWhere, removeUnattributedTmp, pruneRolloutCache, ROLLOUT_CACHE_KEEP, ROLLOUT_CACHE_MIN_BYTES, ROLLOUT_TMP_STALE_MS, type SavedMark } from "./rollout-cache";
 import { applyAutoPinUpdate, autoPinReplacementReady, autoPinWriteAllowed, chooseImplementerAutoPin, clearImplementerLinkFields, hookActiveTsForGate, resolvePromptProject } from "./implementer-auto-pin";
 import { scoutDirectiveText, scoutLedgerNotes } from "./scope-package";
 import { firstImplementerMetaFromHistory } from "./implementer-baseline";
@@ -1999,15 +2000,101 @@ function readSliceOf(file: string, start: number, end: number): Buffer {
 // 연결 세션은 보통 1~2개라 맵이 작지만, 세션 교체가 쌓이면 무한 성장하므로 상한.
 const rolloutTails = new Map<string, TailState<RolloutAcc>>();
 const rolloutMk = makeRolloutAcc(isInjected, normWs);
+// [D-2026-12-13-rollout-resume] 읽은 결과를 하네스 폴더에 저장해 두고, 창이 그 대화 기록을 처음 볼 때 거기서 이어 읽는다(src/rollout-cache.ts).
+// 종전에는 창을 열거나 다시 불러올 때마다 연결된 대화 기록을 처음부터 읽었다(이 PC: 1.06GB · 5.4초 — 그동안 다른 확장이 모두 멈춘다).
+//  · 저장본에서 이어 읽어도 되는지는 종전의 확인(catchUp → advanceTail 의 크기 · 머리 표본 · 직전 지문 · 고친 시각)이 그대로 가린다.
+//  · 옛 규칙으로 읽어 둔 저장본은 받지 않는다 — 읽는 코드가 바뀌면 지문(rolloutMark)이 달라진다(사람이 번호를 올리는 것에 기대지 않는다).
+//  · 저장은 큰 대화 기록만, 달라진 것이 있을 때만, 한동안 모아서(rollout-cache.ts tailSaveAction) · 창이 닫힐 때 한 번 더(deactivate → flushRolloutTails).
+//  · 원본이 없어진 대화 기록의 저장본은 두지 않는다(saveRolloutTail 의 확인 · 영구 삭제 purgeRollout · 읽다가 원본이 없음을 알았을 때 · 정리 pruneRolloutCache · 확장 제거 uninstall.ts).
+const ROLLOUT_CACHE_DIR = path.join(BRIDGE_DIR, "rollout-cache");
+const rolloutSaved = new Map<string, SavedMark>();   // 대화 기록별로 마지막으로 저장한(또는 저장본에서 받은) 자리와 그때(단조 시계)
+const rolloutCacheTried = new Set<string>();         // 저장본을 이미 읽어 본 대화 기록(창마다 한 번만 읽어 본다)
+let rolloutPrunedAt = -Infinity;                     // 마지막으로 저장본을 정리한 때(단조 시계)
+// 저장본 정리 — 대화 기록을 읽는 일과 따로 돈다: 켜진 뒤 첫 정기 처리 때 한 번, 그 뒤로 ROLLOUT_TMP_STALE_MS 마다(runStateUpkeep — 읽을 대화 기록이 하나도 없는 창에서도 ·
+// 쓰다 만 임시 파일이 '오래된 것'이 된 뒤에도 치울 기회가 온다), 저장본을 저장할 때마다(남기는 수를 넘지 않게), 이미 원본이 없는 대화를 영구 삭제하려 할 때(구현 검증 1 · 2회차).
+function pruneRolloutCacheNow(): void {
+  rolloutPrunedAt = performance.now();
+  try { pruneRolloutCache(ROLLOUT_CACHE_DIR, ROLLOUT_CACHE_KEEP); } catch { /* 정리 실패가 다른 일을 막지 않는다 */ }
+}
+function maybePruneRolloutCache(): void { if (performance.now() - rolloutPrunedAt >= ROLLOUT_TMP_STALE_MS) pruneRolloutCacheNow(); }
+let rolloutMarkMemo: string | null | undefined;      // 읽는 규칙의 지문(한 번만 계산) — null = 제 코드를 읽지 못함(저장본을 읽지도 쓰지도 않는다)
+function rolloutMark(): string | null {
+  if (rolloutMarkMemo === undefined) rolloutMarkMemo = rolloutCodeMark([isInjected.toString(), normWs.toString()]);
+  return rolloutMarkMemo;
+}
+function loadRolloutTail(file: string): TailState<RolloutAcc> | undefined {
+  if (rolloutCacheTried.has(file)) return undefined;
+  rolloutCacheTried.add(file);
+  const mark = rolloutMark();
+  if (!mark) return undefined;
+  maybePruneRolloutCache();
+  const cacheFile = rolloutCacheFile(ROLLOUT_CACHE_DIR, file);
+  let text: string;
+  try { text = fs.readFileSync(cacheFile, "utf8"); } catch { return undefined; } // 저장본이 없거나 읽지 못함 — 종전처럼 처음부터 읽는다
+  const st = parseTail(text, file, mark, rolloutMk.init);
+  // 받을 수 없는 저장본(옛 규칙 · 깨짐)과 지금의 파일과 맞지 않는 저장본(같은 자리에 다른 내용 · 줄어든 파일 · 없어진 파일)은 쓰지 않고 남겨 두지도 않는다.
+  // 표본을 여기서 직접 보는 까닭: 읽는 쪽의 확인(advanceTail)은 크기와 고친 시각이 같으면 표본을 보기 전에 '달라진 것 없음'으로 돌아간다(구현 검증 1회차).
+  // 읽은 자리가 저장 기준보다 작은 저장본도 받지 않는다 — 이 확장은 그런 저장본을 쓰지 않는다(구현 검증 3회차).
+  if (!st || st.offset < ROLLOUT_CACHE_MIN_BYTES || !tailMatchesFile(file, st, statInfoOf, readSliceOf)) { removeRolloutCacheFile(file); return undefined; }
+  // 쓴 때가 아니라 '쓰인 때' 순으로 남기려고 고친 시각을 지금으로 — 오래 바뀌지 않았어도 창이 열 때마다 쓰는 저장본이 정리에서 밀려나지 않게
+  try { const t = new Date(); fs.utimesSync(cacheFile, t, t); } catch { /* 무해 */ }
+  rolloutSaved.set(file, { offset: st.offset, mtimeMs: st.mtimeMs, at: performance.now() });
+  return st;
+}
+function saveRolloutTail(file: string, st: TailState<RolloutAcc>): void {
+  const now = performance.now();
+  const mark = rolloutMark();
+  const prev = rolloutSaved.get(file);
+  // 원본이 있는 대화 기록의 저장본만 남는다 — 원본이 있는지를 쓴 뒤에 다시 본다(rollout-cache.ts saveRolloutCacheFor: 다른 창의 영구 삭제와 겹쳐도 지운 대화의 글이 되살아나지 않는다)
+  let res: "saved" | "failed" | "source-gone" = "failed";
+  try {
+    const text = mark ? serializeTail(file, mark, st) : null; // null = 지문이 없거나, 경로가 길어 저장본의 머리에 들어가지 않는 대화 기록(저장본을 만들지 않는다)
+    if (text !== null) res = saveRolloutCacheFor(ROLLOUT_CACHE_DIR, file, text);
+  } catch { res = "failed"; }
+  if (res === "saved") {
+    rolloutSaved.set(file, { offset: st.offset, mtimeMs: st.mtimeMs, at: now });
+    pruneRolloutCacheNow(); // 저장할 때마다 정리한다 — 남기는 수를 넘지 않게(이 창이 '전에 저장했다'고 기억하는 저장본이 다른 창의 정리로 이미 지워졌을 수 있어, 새로 만든 것인지를 기억으로 가리지 않는다 — 구현 검증 2회차)
+    return;
+  }
+  // 못 썼거나 원본이 없다 — 실패로 적어 둔다(계산마다 다시 쓰려 들지 않고 한동안 뒤에 다시 해 본다). 못 쓴 경우 앞서 저장한 자리는 그대로이고, 원본이 없는 경우에는 저장본도 없다.
+  const keep = res === "failed" && prev;
+  rolloutSaved.set(file, { offset: keep ? prev.offset : -1, mtimeMs: keep ? prev.mtimeMs : NaN, at: now, failed: true });
+}
+// 그 대화 기록의 저장본과 쓰다 남은 임시 파일을 지운다(작아진 대화 기록 · 영구 삭제 · 원본이 없어짐 · 받을 수 없는 저장본) — 그 뒤로는 '저장본이 없는' 상태로 다룬다
+function removeRolloutCacheFile(file: string): void {
+  try { removeRolloutCacheFor(ROLLOUT_CACHE_DIR, file); } catch { /* 지우지 못한 것은 정리가 다시 본다 */ }
+  rolloutSaved.delete(file);
+}
+// 그 대화의 저장본과 임시 파일을 대화의 번호로 지운다. 저장본의 이름은 대화의 번호에서 나오므로(rollout-cache.ts rolloutCacheKey) 번호만으로 이름을 계산해 바로 지운다
+// — 원본의 경로를 몰라도 · 머리가 손상됐어도 · 다른 경로 표기로 읽은 창이 썼어도 놓치지 않는다(구현 검증 5번째 판정). 그 위에, 번호의 일부만 넘어온 경우를 위해 저장본의
+// 머리에 적힌 원본 경로에서도 찾는다(찾는 규칙은 findRolloutById 와 같다: 이름에 번호가 들어 있고 .jsonl 로 끝남). 번호가 비었거나 너무 짧으면 하지 않는다(아무 저장본이나 맞는 일을 막는다).
+function removeRolloutCacheOfSession(id: string): void {
+  if (!id || id.length < 8) return;
+  try { removeRolloutCacheOfId(ROLLOUT_CACHE_DIR, id); } catch { /* 남으면 정리가 다시 본다 */ }
+  try { removeRolloutCacheWhere(ROLLOUT_CACHE_DIR, (src) => path.basename(src).includes(id) && src.endsWith(".jsonl")); } catch { /* 남으면 정리가 다시 본다 */ }
+  // 마지막 그물: 위의 어느 길로도 닿지 않은, 누구 것인지 읽히지 않는 임시 파일을 남기지 않는다(지운 대화의 글이 들었을 수 있다 — 구현 검증 7번째 판정)
+  try { removeUnattributedTmp(ROLLOUT_CACHE_DIR); } catch { /* 남으면 정리가 다시 본다 */ }
+}
+function dropRolloutTail(file: string): void { rolloutTails.delete(file); rolloutSaved.delete(file); rolloutCacheTried.delete(file); }
+// 창이 닫힐 때: 저장본보다 더 읽은 것이 있으면 마저 저장한다 — 다음에 열 때 이어 읽을 것이 거의 없게(모으는 시간을 기다리지 않는다)
+function flushRolloutTails(): void {
+  for (const [file, st] of rolloutTails) {
+    if (tailSaveAction(rolloutSaved.get(file), st.offset, st.mtimeMs, Infinity) === "save") saveRolloutTail(file, st);
+  }
+}
 function rolloutAccFor(file: string): RolloutAcc {
   // 반환 acc는 다음 호출에서 제자리 병합되는 살아있는 참조 — 동기 소비 전용(현재 소비처 전부 즉시 slice/순회).
   try {
-    const st = catchUp(file, rolloutTails.get(file), rolloutMk.init, rolloutMk.merge, statInfoOf, readSliceOf);
+    const st = catchUp(file, rolloutTails.get(file) || loadRolloutTail(file), rolloutMk.init, rolloutMk.merge, statInfoOf, readSliceOf);
     rolloutTails.set(file, st);
-    if (rolloutTails.size > 20) { for (const k of rolloutTails.keys()) { if (k !== file) { rolloutTails.delete(k); break; } } }
+    const act = tailSaveAction(rolloutSaved.get(file), st.offset, st.mtimeMs, performance.now());
+    if (act === "save") saveRolloutTail(file, st); else if (act === "drop") removeRolloutCacheFile(file);
+    if (rolloutTails.size > 20) { for (const k of rolloutTails.keys()) { if (k !== file) { dropRolloutTail(k); break; } } }
     return st.acc;
   } catch {
     rolloutTails.delete(file);
+    // 읽지 못한 까닭이 '원본이 없어졌다'이면 저장본도 지금 지운다 — 다른 곳에서 지운 대화 기록의 글이 다음 창의 정리 때까지 남지 않게
+    try { if (!fs.existsSync(file)) removeRolloutCacheFile(file); } catch { /* 무해 */ }
     return rolloutMk.init();
   }
 }
@@ -3385,6 +3472,7 @@ function mapActualRepoFor(ws: string | null, contract: any): string | null {
 type StateUpkeep = { ws: string | null; intentBase: { repo: string; recovery: any; sweep: any } | null; rvSnap: any | null; cutRepo: string | null; envelope: ReturnType<typeof readEnvelopeView> };
 function runStateUpkeep(): StateUpkeep {
   const ws = dashboardWorkspace();
+  try { maybePruneRolloutCache(); } catch { /* 저장본 정리(켜진 뒤 한 번 · 그 뒤 10분마다) — 실패=다음 차례 */ }
   syncCodexImplementerAutoPin(ws);
   try { bridgeStaleView(); } catch { /* 판 어긋남 관측·1회 알림 — 실패=다음 차례 */ }
   syncBrainDriftFor(ws);
@@ -4483,8 +4571,21 @@ function backfillImplementerBaseline(ws: string, sessionId: string, model: strin
 function purgeRollout(id: string): boolean {
   try {
     const f = findRolloutById(id);
-    if (!f) return true;
+    if (!f) {
+      // 원본이 이미 없다 — 경로를 알 수 없으므로 그 대화의 번호로 저장본과 쓰다 남은 임시 파일을 찾아 지금 지우고(임시 파일은 정리가 10분이 지난 것만 치운다 — 구현 검증 2회차),
+      // 그 밖의 원본 없는 저장본은 이어지는 정리가 치운다.
+      removeRolloutCacheOfSession(id);
+      pruneRolloutCacheNow();
+      return true;
+    }
     fs.unlinkSync(f);
+    // 그 대화 기록을 읽어 둔 저장본(내용의 사본)과 쓰다 남은 임시 파일도 함께 지운다 — 지운 원본의 글이 하네스 폴더에 남지 않게(D-2026-12-13-rollout-resume).
+    // 순서가 뜻을 가진다: 원본을 먼저, 저장본을 나중에 지운다 — 저장 쪽은 쓴 뒤에 원본이 있는지 다시 보므로(saveRolloutCacheFor) 다른 창의 저장과 겹쳐도 둘 가운데 하나는 반드시 지운다.
+    dropRolloutTail(f);
+    removeRolloutCacheFile(f);
+    // 같은 원본을 다른 경로 표기로 읽은 창이 따로 만든 저장본과 임시 파일까지 — 그 대화의 번호로 찾아 지운다(저장본의 이름은 경로 표기에서 나온다 — 구현 검증 3회차)
+    removeRolloutCacheOfSession(id);
+    pruneRolloutCacheNow(); // 머리가 우리 글자 그대로가 아닌 최종 저장본도 지금 치운다(영구 삭제가 끝나면 남는 것은 다른 대화의 것으로 온전히 읽히는 파일뿐이게)
     return true;
   } catch {
     return false;
@@ -13112,4 +13213,4 @@ export function activate(context: vscode.ExtensionContext): void {
   render();
 }
 
-export function deactivate(): void { try { finalCcFollowOnClose(); } catch { /* 닫는 길을 막지 않는다 */ } }
+export function deactivate(): void { try { finalCcFollowOnClose(); } catch { /* 닫는 길을 막지 않는다 */ } try { flushRolloutTails(); } catch { /* 닫는 길을 막지 않는다 */ } }

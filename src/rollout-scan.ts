@@ -22,8 +22,8 @@ export type TailState<S> = {
   acc: S;           // 누적 상태(소비자별 — 병합 규칙은 mergeLine이 정의)
 };
 
-const ANCHOR_MAX = 256;
-const TAIL_MAX = 64;
+export const ANCHOR_MAX = 256; // 저장본을 받을 때 표본의 길이를 확인하는 데에도 쓴다(src/rollout-cache.ts)
+export const TAIL_MAX = 64;
 
 export type ReadSlice = (file: string, start: number, end: number) => Buffer; // [start, end) 바이트 원본(버퍼)
 export type StatInfo = (file: string) => { size: number; mtimeMs: number }; // 실패 시 throw
@@ -85,7 +85,9 @@ export function advanceTail<S>(
       try { JSON.parse(s); mergeLine(st.acc, s); carry = Buffer.alloc(0); } catch { /* 미완성 — 대기 */ }
     }
   }
-  const tail = (st.tail + buf.toString("latin1")).slice(-TAIL_MAX); // offset 직전 경계 지문(롤링)
+  // offset 직전 경계 지문(롤링) — 조각이 지문 길이보다 길면 조각의 끝부분만 본다(값은 같다: 이어 붙인 것의 마지막 TAIL_MAX 글자가 곧 조각의 마지막 TAIL_MAX 바이트다).
+  // 종전에는 조각 전체(한 번에 64MB)를 글자로 바꾼 뒤 끝만 잘라 썼다 — 처음부터 읽을 때 조각마다 그만큼의 글자를 만들고 버렸다(D-2026-12-13-rollout-resume).
+  const tail = buf.length >= TAIL_MAX ? buf.toString("latin1", buf.length - TAIL_MAX) : (st.tail + buf.toString("latin1")).slice(-TAIL_MAX);
   return { offset: hardEnd, carry, anchor: st.anchor, tail, mtimeMs, acc: st.acc };
 }
 
