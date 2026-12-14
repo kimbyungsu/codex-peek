@@ -1,3 +1,5 @@
+// ★첫 번째 import 여야 한다 — 진입 파일을 읽은 순간의 내용 지문(자기 코드 판 어긋남 감지 · D-2026-12-14-own-code-stale · src/own-code-load-mark.ts 머리 주석)
+import { ENTRY_AT_LOAD, stopLoadHashing, loadedHashOf } from "./own-code-load-mark";
 import * as vscode from "vscode";
 import * as fs from "fs";
 import * as os from "os";
@@ -41,6 +43,7 @@ import { createAutoTicker, unseenSinceRun } from "./tick-budget";
 import { execFile } from "child_process";
 import { sweepClaudeGhosts, ownPidDomain, procQueryScript, encodedPsCommand, parseProcQuery, GHOST_SWEEP_EVERY_MS, type ProcInfo } from "./claude-ghost";
 import { pickTimeOf, newTail, readNewLines, planPickNotice, gitGuardReadOnly, stillNoticeAfterGit, keepPickNotice, pickNoticeText, PICK_SETTLE_MS, PICK_MAX_AGE_MS, PICK_NOTICE_SHOW_MS, type TailIo, type GitRun, type PickNoticePlan } from "./cc-pick-notice";
+import { ownCodeFiles, takeOwnCodeSnapshot, initOwnCodeWatch, stepOwnCodeWatch, newerInstallView, ownCodeTexts, probeSig, bridgePromptPlan, OWN_CODE_ENTRY_REL, type Probe, type OwnCodeIo, type OwnCodeSnapshot, type OwnCodeWatch } from "./own-code-stale";
 
 const HOME = os.homedir();
 // 자체 namespace 폴더. CODEX_BRIDGE_HOME으로 override(확장 호스트≠훅 home 환경 대비 — 브릿지·훅과 동일 규칙).
@@ -278,6 +281,7 @@ interface BridgeState {
   scoutTarget: { repo: string; differs: boolean; invalid: boolean; configured: boolean; inherited: boolean; drift: { repo: string; sample: number; agree: number } | null } | null; // P1 정찰 대상 + 어긋남 자기진단(2026-07-10). null=2트랙
   scoutGate: { eff: string; raw: string | null } | null; // 실효 플랜 게이트(표시 전용 — 3트랙에서만, 계약에 저장 안 함). null=2트랙/ws 없음
   bridgeStale: { stale: boolean; changed: string[] } | null; // 이 창이 캐시한 브릿지 모듈이 디스크 판보다 오래됐는가(D-2026-09-19-bridge-stale-banner) — stale 이면 화면 판독은 재로드 전까지 불확실
+  ownCodeStale: { stale: boolean; key: string; soloKo: string; soloEn: string; bothKo: string; bothEn: string } | null; // 이 창이 켜질 때 읽은 확장 자신의 코드가 설치로 바뀌었는가(D-2026-12-14-own-code-stale) — 띠 글(브릿지도 바뀌었으면 both)
   scoutNames: ScoutNames; // 정찰 담당 표시명 묶음(배포 브릿지 scoutArmNames 정본 · 한/영 동시) — 화면은 이름을 짓지 않고 여기서 고른다(문구 감사 2026-09-21)
   scoutArm: { raw: string | null; eff: "self" | "deepseek" | "codex"; hasKey: boolean; slot?: string; defaultArm?: "self" | "codex"; ready?: boolean; reason?: string | null; noKeyArm?: "self" | "codex"; noKeyReady?: boolean } | null; // noKeyArm/noKeyReady=키 없을 때 실행될 담당과 그 담당의 준비 상태(5판 blocker — 키 있는 DeepSeek 의 ready 로 키 없는 담당을 보장하지 않게) // defaultArm/ready/reason=묶음 (다) 모드 기본·정찰 준비 // 정찰 담당(2026-07-20·P6 codex 추가) — raw=명시 선택(반대 언어 슬롯 상속·null=미지정), eff=실효(deepseek는 키 없으면 self 강등·codex는 강등 없음), slot=계산 언어. null=2트랙/ws 없음
   mapLedger: MapLedgerView | null; // MAP 장부(stable 2층) — 대기 제안·승인/기각 이력·확정층 요약(3트랙에서만). null=2트랙
@@ -2276,9 +2280,35 @@ let bridgeStalePromptedFor = ""; // 같은 변경 묶음에 대해 알림은 1�
 function bridgeStaleView(): { stale: boolean; changed: string[] } {
   try {
     const r = observeBridgeStale(Object.keys(require.cache), BRIDGE_DIR, bridgeLoadedIdents, (p) => { try { const s = fs.statSync(p); return { mtimeMs: s.mtimeMs, size: s.size }; } catch { return null; } });
-    if (r.stale) { const key = r.changed.join(","); if (bridgeStalePromptedFor !== key) { bridgeStalePromptedFor = key; void promptBridgeReload(r.changed); } }
+    if (r.stale) {
+      const key = r.changed.join(",");
+      if (bridgeStalePromptedFor !== key) {
+        // [사용자 결정 2026-12-14] 두 쪽이 함께 바뀌는 설치 도중에는 이 알림을 미뤘다가 설치가 끝나면 알림 하나로(src/own-code-stale.ts bridgePromptPlan) —
+        // 화면 쪽까지 바뀌었으면 자기 코드 알림('뒤에서 일하는 쪽도' 문장이 든 것)이 대신하고, 화면 쪽이 그대로면 그때 이 알림을 띄운다. 2분이 넘으면 그대로 띄운다.
+        const plan = bridgePromptPlanNow(key);
+        if (plan !== "wait") { bridgeStalePromptedFor = key; if (plan === "show") void promptBridgeReload(r.changed); }
+      }
+    }
     return { stale: r.stale, changed: r.changed };
   } catch { return { stale: false, changed: [] }; }
+}
+let bridgePromptSeen: { key: string; at: number } | null = null; // 미루는 중인 변화 묶음과 처음 본 때(2분 상한을 재는 기준)
+// 미루는 동안만 돈다 — 판단마다 배포 잠금 파일의 정보 하나를 보고 설치 결과 기록 하나를 읽는다(판단은 정기 처리 차례마다 한 번 · 대시보드가 보이면 화면 계산에서 한 번 더 ·
+// 자동 보강 판단이 도는 차례에는 또 한 번).
+// 잠금을 먼저 보고 기록을 나중에 읽는다 — 잠금이 없으면 그 설치의 임시 기록은 이미 쓰였다(설치기는 임시 기록을 쓴 뒤 잠금을 푼다 · 구현 검증 7회차 ①). 잠금 조회가 '없음' 밖의
+// 이유로 실패하거나 기록을 읽지 못하면(ENOENT 는 없음 · 그 밖의 실패와 쓰는 도중의 깨진 글) 이번 차례는 판단하지 않고 다시 본다(6회차 ③ · 8회차 ②) · 해석기가 받지 않는 글은 없음과 같다.
+function bridgePromptPlanNow(key: string): "show" | "wait" | "covered" {
+  try {
+    const now = Date.now();
+    if (!bridgePromptSeen || bridgePromptSeen.key !== key) bridgePromptSeen = { key, at: now };
+    let lockAtMs: number | null = null, lockUnknown = false; // 잠근 때(잠금 파일의 고친 시각) — 이 변화를 만든 배포의 잠금인지는 판단 함수가 처음 본 때와 견줘 가린다
+    try { const st = fs.statSync(path.join(BRIDGE_DIR, ".deploy.lock")); if (st.isFile()) lockAtMs = st.mtimeMs; }
+    catch (e: any) { lockUnknown = !(e && (e.code === "ENOENT" || e.code === "ENOTDIR")); } // 없음 = 배포 중 아님 · 그 밖의 실패 = 이번 차례는 모름(다시 본다)
+    let rec: ReturnType<typeof parseInstallResult> = null, recBad = false;
+    try { rec = parseInstallResult(JSON.parse(fs.readFileSync(path.join(BRIDGE_DIR, "install-result.json"), "utf8"))); }
+    catch (e: any) { rec = null; recBad = !(e && (e.code === "ENOENT" || e.code === "ENOTDIR")); }
+    return bridgePromptPlan({ nowMs: now, firstSeenMs: bridgePromptSeen.at, rec, recBad, lockAtMs, lockUnknown, detectorOn: !!(ownSnap && ownWatch), ownAlertedAt: ownAlerted ? ownAlertedAt : null, ownAlertedBoth, ownPending: !!(ownWatch && ownWatch.pending), ownLastJudgedAt });
+  } catch { return "show"; } // 판단 실패 = 종전대로 띄운다
 }
 // [RULE-SUPPLY-CORRECTION ⑦ 묶음 4(E) · D-c] 옛 코드 쓰기 차단 — 수칙서·후보 장부에 쓰는 화면 동작(승인·한꺼번에 처리·빼기·초안 승인/취소/복구) 직전에
 // 이 창이 읽어 둔 브릿지가 설치본과 같은지 대조한다. 다르면 쓰지 않고 창 다시 불러오기를 요구한다(배너·1회 알림만으로는 옛 코드가 계속 쓸 수 있었음).
@@ -2306,6 +2336,173 @@ async function promptBridgeReload(changed: string[]): Promise<void> {
   const reload = tE("지금 다시 로드", "Reload now");
   const pick = await vscode.window.showWarningMessage(tE("브릿지 파일이 갱신됐어요 — 이 창은 아직 이전 판으로 읽고 있어요. 창을 다시 로드해야 새 판이 적용돼요 (" + changed.slice(0, 3).join(", ") + ")", "The bridge files were updated — this window is still reading with the previous version. Reload the window to use the new version (" + changed.slice(0, 3).join(", ") + ")"), reload);
   if (pick === reload) void vscode.commands.executeCommand("workbench.action.reloadWindow");
+}
+// ── 자기 코드 판 어긋남(D-2026-12-14-own-code-stale): 이 창이 켜질 때 읽어 둔 확장 자신의 코드 vs 디스크의 지금 내용 ──
+// 위의 브릿지 판 어긋남은 브릿지 홈의 모듈만 본다 — 확장 폴더의 코드가 설치로 바뀐 것은 몰랐다(2026-12-13 사고: 설치 뒤 다시 불러오지 않은 두 창이 옛 코드로 돌다 멈춤).
+// 사용자 결정(2026-12-13): 알림과 단추만 — 스스로 다시 불러오지 않는다. 판정 · 글은 src/own-code-stale.ts. 지문 저장소와 1회 열쇠는 브릿지 쪽과 따로 둔다
+// (bridgeLoadedIdents · bridgeStalePromptedFor 를 읽지도 쓰지도 않는다 — 브릿지 쪽은 옛 코드 쓰기 관문의 판정에도 쓰인다). 디스크에는 아무것도 쓰지 않는다.
+type OwnCodeBanner = { stale: boolean; key: string; soloKo: string; soloEn: string; bothKo: string; bothEn: string };
+let ownSnap: OwnCodeSnapshot | null = null;     // 켜질 때의 기준(대상 파일 · 읽힌 순간의 지문) — 없으면 감지기 꺼짐
+let ownWatch: OwnCodeWatch | null = null;       // 문(자기 package.json) · 판정 대기 · 판정
+let ownAlerted = false;                         // 옛 코드로 판정된 동안 알림은 이 창에서 1번 — 판정이 풀리면(읽힌 내용으로 되돌아옴) 다시 무장한다 · 판정 대기 중에는 무장하지 않는다
+let ownAlertedAt: number | null = null;         // 지금 판정의 알림을 띄운 때 · 그 글에 '뒤에서 일하는 쪽도' 문장이 있었나 — 설치 도중 미룬 브릿지 알림을 그 알림이 대신했는지 가린다
+let ownAlertedBoth = false;
+let ownLastJudgedAt: number | null = null;      // 판정을 마친 마지막 관측 시각(판정 대기 아님 · 설치 결과 기록까지 다 읽음) — 미룬 브릿지 알림을 띄울지 정할 때(그 설치 뒤에 화면 쪽 판정을 마쳤는가)
+let ownBridgeNow = false;                       // 같은 차례의 브릿지 판 어긋남(상태 표시줄을 눌러 알림을 다시 띄울 때 글 고르기)
+let ownAlertNow: { solo: { ko: string; en: string }; both: { ko: string; en: string } } | null = null; // 지금 판정의 알림 글
+// [사용자 결정 2026-12-14] 다시 불러올 때까지 상태 표시줄에도 표시 — 띠와 같은 때 보이고 숨는다. 누르면 같은 경고 알림이 다시 뜨고, 그 단추를 눌러야만 다시 불러온다
+// (표시를 실수로 눌러 답하던 AI 대화가 끊기지 않게 — 알림 글에 그 주의가 들어 있다). activate 가 만든다.
+let ownStaleItem: vscode.StatusBarItem | null = null;
+let ownStaleShown = "";                         // 지금 보이는 표시의 열쇠(같으면 다시 그리지 않는다)
+function syncOwnStaleItem(banner: OwnCodeBanner | null): void {
+  try {
+    if (!ownStaleItem) return;
+    if (!banner) { if (ownStaleShown) { ownStaleItem.hide(); ownStaleShown = ""; } return; }
+    const en = loadLangExt() === "en";
+    const both = ownBridgeNow; // 풍선 글 = 대시보드 띠와 같은 글(브릿지도 어긋난 차례면 '뒤에서 일하는 쪽도' 문장이 든 것)
+    const tip = en ? (both ? banner.bothEn : banner.soloEn) : (both ? banner.bothKo : banner.soloKo);
+    // 다시 그릴지는 언어와 풍선 글 자체로 정한다 — 같은 빌드를 다시 넣으면 판정 열쇠는 같아도 설치 시각(글)이 바뀐다(구현 검증 6회차 ⑥)
+    const key = (en ? "en\n" : "ko\n") + tip;
+    if (key === ownStaleShown) return;
+    ownStaleItem.text = "$(sync) " + (en ? "Reload needed" : "창 다시 불러오기 필요");
+    ownStaleItem.tooltip = tip;
+    ownStaleItem.show();
+    ownStaleShown = key;
+  } catch { /* 표시 실패 무해 */ }
+}
+// 상태 표시줄 표시를 눌렀을 때 — 지금 판정의 알림을 다시 띄운다(다시 불러오기는 그 알림의 단추로만)
+function promptOwnCodeReloadAgain(): void {
+  try { const a = ownAlertNow ? (ownBridgeNow ? ownAlertNow.both : ownAlertNow.solo) : null; if (a) promptOwnCodeReload(a.ko, a.en); } catch { /* 무해 */ }
+}
+// 화면 계산(computeState — 같은 갱신의 정기 처리 바로 뒤에서만 불린다)이 브릿지를 다시 관측한 결과로 풍선과 다시 띄울 알림 글을 맞춘다 — 대시보드에 보낼 상태를 만든 직후
+// 그 상태의 두 칸(bridgeStale · ownCodeStale)으로 부른다. 띠는 그 관측으로 혼자 · 둘 다 글을 고르므로, 두 관측 사이에 브릿지가 바뀌어도 같은 갱신의 띠와 풍선이 같은 글이 된다
+// (구현 검증 7회차 ③). 알림 횟수 · 판정에는 손대지 않는다.
+function ownCodeFollowBridge(bs: { stale: boolean; changed: string[] } | null, banner: OwnCodeBanner | null): { stale: boolean; changed: string[] } | null {
+  try { if (banner) { ownBridgeNow = !!(bs && bs.stale); syncOwnStaleItem(banner); } } catch { /* 무해 */ }
+  return bs;
+}
+let ownName = "", ownVersion = "", ownId = "";
+let ownStartedAt = 0;                           // 이 창이 켜진 때(판 올림 설치가 그 뒤인지)
+let ownInstallGate = "";                        // 설치 결과 기록의 마지막 지문 — 바뀔 때만 다시 읽는다(다 읽고 판단을 마친 뒤에만 넘긴다)
+let ownNewer: { version: string; ts: string } | null = null;
+const OWN_HOST_STARTED_MS = performance.timeOrigin; // 확장 실행 쪽 프로세스가 뜬 때 — 읽기 시작한 때의 표식이 없을 때 대신 쓴다(더 앞이라 판정 대기가 늘 뿐 놓치지 않는다)
+const OWN_INSTALL_RESULT = path.join(BRIDGE_DIR, "install-result.json");
+function ownCodeIo(): OwnCodeIo {
+  return {
+    stat: (p: string): Probe => { try { const s = fs.statSync(p); return s.isFile() ? { kind: "file", ino: s.ino, mtimeMs: s.mtimeMs, size: s.size } : { kind: "unreadable" }; } catch (e: any) { return e && (e.code === "ENOENT" || e.code === "ENOTDIR") ? { kind: "missing" } : { kind: "unreadable" }; } },
+    sha1: (p: string): string | null => { try { return crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex"); } catch { return null; } },
+  };
+}
+// 켜질 때 한 번 — activate 의 첫 문장에서 부른다(deployBridgeRuntime 이 이 창의 폴더에 무엇을 쓰기 전). 읽힌 순간의 지문 기록을 먼저 끈다.
+// 대상 = require.cache 가운데 이 확장 폴더 아래 .js(브릿지 홈 아래는 뺌) 중 읽힌 순간의 지문이 있는 것 — 진입 파일은 표식이 읽은 지문.
+// 디스크의 대상 파일은 여기서 읽지 않는다(문 하나만 본다). 대상이 없거나 예외면 감지기를 끈다(조용히 · 경고 한 줄).
+function captureOwnCodeAtLoad(context: vscode.ExtensionContext): void {
+  stopLoadHashing();
+  ownSnap = null; ownWatch = null; ownAlerted = false; ownNewer = null;
+  ownAlertedAt = null; ownAlertedBoth = false; ownLastJudgedAt = null; ownBridgeNow = false; ownAlertNow = null; ownStaleShown = "";
+  const ext: any = context && (context as any).extension;
+  const pj: any = (ext && ext.packageJSON) || {};
+  ownName = typeof pj.displayName === "string" ? pj.displayName : "";
+  ownVersion = String(pj.version || "");
+  ownId = String((ext && ext.id) || "");
+  ownStartedAt = Date.now();
+  const io = ownCodeIo();
+  ownInstallGate = probeSig(io.stat(OWN_INSTALL_RESULT));
+  const root = path.dirname(__dirname);
+  const loadedOf = (rel: string): string | null => (rel === OWN_CODE_ENTRY_REL ? (ENTRY_AT_LOAD ? ENTRY_AT_LOAD.sha1 : null) : loadedHashOf(rel));
+  const loadAt = ENTRY_AT_LOAD && Number.isFinite(ENTRY_AT_LOAD.at) ? ENTRY_AT_LOAD.at : OWN_HOST_STARTED_MS;
+  const snap = takeOwnCodeSnapshot(ownCodeFiles(Object.keys(require.cache), root, [BRIDGE_DIR]), path.join(root, "package.json"), io, loadedOf, loadAt);
+  if (!snap) { console.warn("codex-bridge: own-code watch off — no loaded files to track"); return; }
+  ownSnap = snap;
+  ownWatch = initOwnCodeWatch(snap);
+}
+// 이 확장 폴더 옆의 그 버전 폴더(이름 = id 소문자-버전 · 없으면 그 이름으로 시작하는 폴더 — 플랫폼 꼬리)가 가진 package.json 의 id · version.
+// 그런 폴더가 없으면 null · 확장 폴더 목록이나 그 폴더의 package.json 을 지금 못 읽으면 'retry'(다음 차례에 다시 본다 — 한 번 못 읽은 것을 '없음'으로 기억하지 않는다).
+function ownNeighborMeta(version: string): { id: string; version: string } | null | "retry" {
+  if (!ownId || !version) return null;
+  const root = path.dirname(__dirname), parent = path.dirname(root);
+  const base = (ownId + "-" + version).toLowerCase();
+  let names: string[];
+  try { names = fs.readdirSync(parent); } catch { return "retry"; }
+  const hit = names.find((n) => n.toLowerCase() === base) || names.find((n) => n.toLowerCase().startsWith(base + "-"));
+  if (!hit) return null;
+  const dir = path.join(parent, hit);
+  if (normWs(dir) === normWs(root)) return null;
+  try {
+    const pj = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    return { id: String(pj.publisher || "") + "." + String(pj.name || ""), version: String(pj.version || "") };
+  } catch { return "retry"; }
+}
+// 정기 처리(runStateUpkeep)에서 한 번 — 평소 비용 = 지문 2번(자기 package.json · 설치 결과 기록). 옛 코드로 판정되면 그동안 경고 알림 1번(풀리면 다시 무장).
+// bridgeNow = 같은 차례의 브릿지 판 어긋남 — 둘 다면 '뒤에서 일하는 쪽도' 문장을 넣은 글. 돌려주는 값 = 대시보드 띠 재료(없으면 null).
+// 같은 폴더의 코드 교체(replaced)가 판 올림 설치(newer)보다 먼저다.
+function ownCodeUpkeep(bridgeNow: boolean): OwnCodeBanner | null {
+  if (!ownSnap || !ownWatch) return null;
+  ownBridgeNow = bridgeNow;
+  const now = Date.now(); // 이번 차례의 관측 시각 — 판정을 마친 때(ownLastJudgedAt)도 이 값(관측보다 늦은 시각을 적지 않는다)
+  const io = ownCodeIo();
+  const step = stepOwnCodeWatch(ownSnap, ownWatch, now, io);
+  ownWatch = step.watch;
+  const ir = io.stat(OWN_INSTALL_RESULT);
+  const irSig = probeSig(ir);
+  let recRetry = ir.kind === "unreadable"; // 설치 결과 기록을 이번에 다 읽지 못함 — 판정을 마친 것으로 적지 않는다(다음 차례에 다시)
+  if (ir.kind !== "unreadable" && irSig !== ownInstallGate) { // 기록의 지문을 이번에 못 읽었으면 건너뛴다(앞 지문을 덮어쓰지 않음)
+    let retry = false;
+    if (ir.kind === "file") {
+      let rec: ReturnType<typeof parseInstallResult> = null;
+      try { rec = parseInstallResult(JSON.parse(fs.readFileSync(OWN_INSTALL_RESULT, "utf8"))); } catch { retry = true; } // 못 읽음 · 쓰는 도중 — 다음 차례에 다시
+      // 최종 기록(화면 쪽까지 바꾼 설치)마다 다시 정한다 — 두 번째 판 올림이면 새 버전으로, 되돌리기 설치(같거나 낮은 버전)면 거둔다.
+      // 임시 기록 · 못 바꾼 설치에는 앞 판정을 둔다(설치가 도는 동안 띠가 사라졌다 다시 뜨며 알림이 또 나지 않게).
+      if (!retry && rec && rec.ext.step === "updated") {
+        let nbRetry = false;
+        const nv = newerInstallView(rec, ownId, ownVersion, ownStartedAt, (v) => { const r = ownNeighborMeta(v); if (r === "retry") { nbRetry = true; return null; } return r; });
+        if (nbRetry) retry = true; else ownNewer = nv;
+      }
+    }
+    // 다 읽고 판단을 마쳤을 때만 이 기록을 '본 것'으로 넘긴다 — 못 읽었으면 지문을 그대로 두어 읽힐 때까지 다음 차례에 다시 읽는다(한도 없음 · 한 차례에 작은 파일 하나)
+    if (!retry) ownInstallGate = irSig; else recRetry = true;
+  }
+  // 판정 대기 중(설치가 끝나 이 창의 폴더를 견주는 중 · 못 읽은 파일을 다시 보는 중) — 띠를 내리고 '알렸음'은 그대로 둔다. 앞 판정의 띠는 이번 설치로 사실이 아닐 수 있다
+  // (구현 검증 4회차 ④ · 5회차 ③: 철회된 새 버전 · 이미 되돌려진 교체를 말했다). 판정이 나면 그 판정으로 다시 그린다. 상태 표시줄 표시도 띠와 같이 내리고,
+  // 그 표시를 눌러 다시 띄울 알림 글도 비운다(대기 중에 앞 판정의 알림이 다시 뜨지 않게 — 6회차 보완).
+  if (ownWatch.pending) { ownAlertNow = null; syncOwnStaleItem(null); return null; }
+  // 판정을 마친 관측 = 이번 차례에 package.json 을 읽었고(못 읽은 차례는 그 사이의 설치를 못 봤을 수 있다) 설치 결과 기록까지 다 읽음(구현 검증 6회차 ③)
+  const observed = step.gateOk && !recRetry;
+  const v = step.verdict;
+  const view: { kind: "replaced" | "newer"; key: string; atMs: number | null; next: string | null } | null = v.stale
+    ? { kind: "replaced", key: v.key, atMs: v.atMs, next: null }
+    : ownNewer ? { kind: "newer", key: "n:" + ownNewer.version, atMs: Date.parse(ownNewer.ts), next: ownNewer.version } : null;
+  if (!view) {
+    // 다시 무장은 이 창의 폴더에 아직 보지 못한 변화가 없을 때만 — package.json 지문이 마지막으로 본 문과 같을 때. 설치 결과 기록이 package.json 변화보다 먼저 읽힌 차례나
+    // 그 조회가 잠깐 안 된 차례에는 무장하지 않고 다음 차례의 판정을 기다린다(구현 검증 4회차 ③). 설치 기록만으로 판정을 열지는 않는다 — 열면 이미 끝난 판정이 다시 열려
+    // 다음 설치의 알림을 놓치거나 컴파일만 바뀐 코드에 알렸다(5회차 ① ②). 이 확인은 알렸던 창에서만 한다(평소 비용은 그대로).
+    // 이번 차례에 내용 판정을 마쳐 읽힌 내용과 모두 같다고 확인했으면 그 판정이 본 package.json 이 곧 문이다 — 다시 조회하지 않고 다시 무장한다
+    // (6회차 ①: 되돌림을 확인한 차례의 다시 조회가 잠깐 실패하면 무장하지 못한 채 다음 설치의 알림을 놓쳤다). 다시 조회는 판정 없이 새 버전 판정만 거둬진 차례에만 한다.
+    ownAlertNow = null;
+    let settled = true;
+    if (ownAlerted) {
+      let rearm = step.judged;
+      if (!rearm) { const pk = io.stat(ownSnap.pkg); rearm = pk.kind === "file" && probeSig(pk) === ownWatch.gate; }
+      if (rearm) { ownAlerted = false; ownAlertedAt = null; ownAlertedBoth = false; } else settled = false;
+    }
+    if (settled && observed) ownLastJudgedAt = now;
+    syncOwnStaleItem(null);
+    return null;
+  }
+  const tx = ownCodeTexts({ kind: view.kind, atMs: view.atMs, current: ownVersion, next: view.next }, ownName);
+  ownAlertNow = { solo: tx.alertSolo, both: tx.alertBoth };
+  if (!ownAlerted) { ownAlerted = true; ownAlertedAt = now; ownAlertedBoth = bridgeNow; const a = bridgeNow ? tx.alertBoth : tx.alertSolo; promptOwnCodeReload(a.ko, a.en); } // 띠는 매 차례 지금 판정의 글로 그린다
+  if (observed) ownLastJudgedAt = now;
+  const banner: OwnCodeBanner = { stale: true, key: view.key, soloKo: tx.bannerSolo.ko, soloEn: tx.bannerSolo.en, bothKo: tx.bannerBoth.ko, bothEn: tx.bannerBoth.en };
+  syncOwnStaleItem(banner);
+  return banner;
+}
+// 경고 알림 하나 · 단추 하나 — 단추를 골랐을 때만 이 창을 다시 불러온다(스스로 다시 불러오지 않는다 · 사용자 결정 2026-12-13)
+function promptOwnCodeReload(ko: string, en: string): void {
+  try {
+    const reload = tE("창 다시 불러오기", "Reload Window");
+    void Promise.resolve(vscode.window.showWarningMessage(tE(ko, en), reload)).then((pick: any) => { if (pick === reload) void vscode.commands.executeCommand("workbench.action.reloadWindow"); }, () => { /* 무해 */ });
+  } catch { /* 안내 실패 무해 */ }
 }
 function bridgeLib(): any | null {
   try {
@@ -3472,12 +3669,15 @@ function mapActualRepoFor(ws: string | null, contract: any): string | null {
 // 패널 유무와 무관하게 지금과 같은 빈도·같은 순서로 돈다(구현 세션 자동 고정 → 판 어긋남 1회 알림 → 두뇌·세션 끊김·훅 경보 동기화 →
 // 준비 상태 보기+자동 재점검+'실제로 열림' 표시 → 자동 보강 띄우기 → 지도 대기 자동 반영). 화면 계산은 대시보드가 보일 때만 하며 이 결과를 받아
 // 다시 하지 않는다(실측: 화면 계산 1회 약 11초가 패널을 닫아 둬도 15초마다·폴더 변경마다 돌아 확장 실행 공간을 붙잡았다).
-type StateUpkeep = { ws: string | null; intentBase: { repo: string; recovery: any; sweep: any } | null; rvSnap: any | null; cutRepo: string | null; envelope: ReturnType<typeof readEnvelopeView> };
+type StateUpkeep = { ws: string | null; intentBase: { repo: string; recovery: any; sweep: any } | null; rvSnap: any | null; cutRepo: string | null; envelope: ReturnType<typeof readEnvelopeView>; ownCode: OwnCodeBanner | null };
 function runStateUpkeep(): StateUpkeep {
   const ws = dashboardWorkspace();
   try { maybePruneRolloutCache(); } catch { /* 저장본 정리(켜진 뒤 한 번 · 그 뒤 10분마다) — 실패=다음 차례 */ }
   syncCodexImplementerAutoPin(ws);
-  try { bridgeStaleView(); } catch { /* 판 어긋남 관측·1회 알림 — 실패=다음 차례 */ }
+  let bridgeNow = false;
+  try { bridgeNow = bridgeStaleView().stale; } catch { /* 판 어긋남 관측·1회 알림 — 실패=다음 차례 */ }
+  let ownCode: OwnCodeBanner | null = null;
+  try { ownCode = ownCodeUpkeep(bridgeNow); } catch { ownCode = null; } // 자기 코드 판 어긋남(D-2026-12-14-own-code-stale) — 관측 · 1회 알림 · 띠 재료(실패=다음 차례)
   syncBrainDriftFor(ws);
   syncSessionMissing(ws);
   syncCodexHookHealth(ws);
@@ -3502,7 +3702,7 @@ function runStateUpkeep(): StateUpkeep {
   // 수칙서 보기(검증 2판 지적 f-8c60921d) — 그 안의 승인 지문 언어 칸 맞추기(setEnvelopeHashAllSlots)·수칙 후보 이월(reconcileMemoryCandidates)이
   // 자동 처리라 화면이 아니라 여기서 한 번 계산한다(분기 조건을 그대로 따르도록 보기 계산 전체를 옮김 · 순서=종전 화면 계산의 지도 장부 다음).
   // 화면 계산은 이 결과를 그대로 쓴다. 정찰 모드와 무관(2트랙 기본 프로젝트 포함 — 종전과 같음).
-  return { ws, intentBase, rvSnap, cutRepo, envelope: readEnvelopeView(ws) };
+  return { ws, intentBase, rvSnap, cutRepo, envelope: readEnvelopeView(ws), ownCode };
 }
 function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
   const up = upIn || runStateUpkeep(); // 정기 처리 결과(같은 차례) — 없으면 여기서 한 번(종전 동작과 같음)
@@ -3815,6 +4015,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     scoutTarget: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const r = scoutTargetFor(ws); const dr = detectScoutTargetDriftExt(r.repo, ws); return { repo: r.repo, differs: normWs(r.repo) !== normWs(ws), invalid: r.source === "ws-fallback-invalid", configured: r.source === "contract" || r.source === "contract-other-lang", inherited: r.source === "contract-other-lang", drift: dr.drift ? { repo: dr.repo as string, sample: dr.sample || 0, agree: dr.agree || 0 } : null }; } catch { return null; } })(),
     scoutGate: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; return effectiveScoutGate(ws); } catch { return null; } })(),
     bridgeStale: bridgeStaleView(), // 브릿지 판 어긋남(창 미로드) — 매 렌더 관측·최초 감지 시 1회 알림
+    ownCodeStale: up.ownCode || null, // 자기 코드 판 어긋남 — 같은 차례 정기 처리의 결과를 싣기만 한다(다시 계산하지 않음)
     scoutNames: scoutNamesExt(ws), // 담당 표시명(정찰 on/off 무관 — 고급설정 키 안내 등 상시 표면이 쓴다)
     scoutArm: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; return scoutArmViewExt(ws); } catch { return null; } })(), // slot은 뷰가 계산과 원자 결속해 반환(3차 blocker — 사후 재판독 금지)
     mapMode: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const CLx: any = bridgeLib(); return CLx && CLx.mapModeView ? CLx.mapModeView(ws) : null; } catch { return null; } })(), // P7 — 3트랙에서만
@@ -6030,7 +6231,7 @@ class Dashboard {
         if (m?.type === "openScoutHealthReport") openScoutHealthReport(dashboardWorkspace()); // 건강 리포트 — 포화 대응 새탭(열 때 베이크·스크립트 없음)
         if (m?.type === "setScoutTarget" && typeof m.repo === "string") setScoutTargetFromUi(dashboardWorkspace(), m.repo, m.lang === "ko" || m.lang === "en" ? m.lang : undefined).then(() => this.post());
         if (m?.type === "setScoutArm" && (m.arm === "self" || m.arm === "deepseek" || m.arm === "codex")) setScoutArmFromUi(dashboardWorkspace(), m.arm, m.lang === "ko" || m.lang === "en" ? m.lang : undefined).then(() => this.post());
-        if (m?.type === "reloadWindow") { void vscode.commands.executeCommand("workbench.action.reloadWindow"); return; } // 브릿지 판 어긋남 배너의 [창 다시 로드]
+        if (m?.type === "reloadWindow") { void vscode.commands.executeCommand("workbench.action.reloadWindow"); return; } // 브릿지 판 어긋남 배너의 [창 다시 로드] · 자기 코드 판 어긋남 띠의 [창 다시 불러오기]
         if (m?.type === "setMapExcerpt") setMapExcerptFromUi(displayedProjectWs(m.ws), m.reset === true ? null : { files: m.files, charsPerFile: m.charsPerFile }, m.lang === "ko" || m.lang === "en" ? m.lang : undefined).then(() => this.post()); // 묶음 3 — 발췌 범위 옵션(저장 대상=웹뷰가 표시한 프로젝트(m.ws) · 검증은 setMapExcerptFromUi 의 저장 관문 · reset=권장 기본값 명시 저장)
         if (m?.type === "ccUnpin") { const wsU = boundCardWs(m.ws); if (wsU && unpinCcProject(wsU)) clearCcPickNoticeFor(wsU); this.post(); return; }
         if (m?.type === "setMapMode" && typeof m.mode === "string") { const wsM = boundCardWs(m.ws); const lgM = wsM ? boundCardSlot(m.lang) : null; if (wsM && lgM) setMapModeFromUi(wsM, m.mode, lgM).then(() => this.post()); else this.post(); } // P7 — 검증은 setMapModeFromUi의 MAP_MODES 화이트리스트
@@ -7194,6 +7395,7 @@ class Dashboard {
     if (!this.panel.visible) return; // 숨은 패널=화면 계산 생략(보내도 버려짐 — 실측 1회 약 11초를 매 15초·폴더 변경마다 쓰던 지점)
     let state: BridgeState;
     try { state = computeState(this.turnsN(), up); } catch (e) { console.warn("codex-bridge: state compute failed — dashboard push skipped", e); return; }
+    ownCodeFollowBridge(state.bridgeStale, state.ownCodeStale); // 띠가 쓸 그 브릿지 관측으로 상태 표시줄 풍선 · 다시 띄울 알림 글을 맞춘다(구현 검증 7회차 ③)
     // 전달 실패 관측(fire-and-forget 보완): postMessage가 false(미배달 — 웹뷰 파괴/숨김)를 돌려주면 로그로 남긴다.
     (state as unknown as { postedAt: number }).postedAt = Date.now(); // 신선도 스탬프 — 웹뷰가 '마지막 갱신'을 상시 표시(침묵 실패 가시화, 양 감사 합의)
     const sent = this.panel.webview.postMessage({ type: "data", data: state });
@@ -11461,16 +11663,21 @@ class Dashboard {
 
     // 브릿지 판 어긋남 배너(D-2026-09-19-bridge-stale-banner): 이 창이 캐시한 브릿지 모듈이 디스크 판보다 오래됐으면
     // 원인과 조치(창 다시 로드)를 화면이 직접 말한다 — 재로드 전의 '기록을 읽지 못함'은 손상 단정이 아니라 판독 불확실.
+    // [D-2026-12-14-own-code-stale] 자기 코드 판 어긋남(이 창이 켜질 때 읽은 확장 자신의 코드가 설치로 바뀜)도 같은 띠에 싣는다 — 그것만이면 주황(경고) ·
+    // 브릿지도 바뀌었으면 빨강 하나로 합쳐 '뒤에서 일하는 쪽도' 문장을 넣은 글(호스트가 두 언어를 함께 만들어 보냄). 브릿지만 바뀐 갈래의 글 · 단추는 종전 그대로.
     safe(function(){
       const bb=$("bridgeStaleBanner"); if(!bb) return;
       const bs=d.bridgeStale||null;
-      if(!bs||!bs.stale){ bb.style.display="none"; bb.replaceChildren(); return; }
+      const oc=d.ownCodeStale||null, ocOn=!!(oc&&oc.stale), bOn=!!(bs&&bs.stale);
+      if(!bOn&&!ocOn){ bb.style.display="none"; bb.replaceChildren(); bb.className="integrity"; return; }
       bb.replaceChildren(); bb.style.display="";
+      bb.className=ocOn&&!bOn?"integrity warn":"integrity";
       const sp=document.createElement("span");
-      sp.textContent=T("브릿지가 갱신됐어요 — 이 창은 아직 이전 판으로 읽고 있어요. 지금 보이는 상태(특히 '기록을 읽지 못함')는 창을 다시 로드한 뒤에 확정돼요.","The bridge files were updated — this window is still reading with the previous version. What you see now (especially 'could not read records') is only certain after a reload.")+" ("+(bs.changed||[]).slice(0,3).join(", ")+")";
+      if(ocOn) sp.textContent=bOn?T(oc.bothKo,oc.bothEn):T(oc.soloKo,oc.soloEn);
+      else sp.textContent=T("브릿지가 갱신됐어요 — 이 창은 아직 이전 판으로 읽고 있어요. 지금 보이는 상태(특히 '기록을 읽지 못함')는 창을 다시 로드한 뒤에 확정돼요.","The bridge files were updated — this window is still reading with the previous version. What you see now (especially 'could not read records') is only certain after a reload.")+" ("+(bs.changed||[]).slice(0,3).join(", ")+")";
       bb.appendChild(sp);
       const rb=document.createElement("button"); rb.type="button"; rb.className="secondary"; rb.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px";
-      rb.textContent=T("창 다시 로드","Reload window");
+      rb.textContent=ocOn?T("창 다시 불러오기","Reload Window"):T("창 다시 로드","Reload window");
       rb.addEventListener("click", function(){ rb.disabled=true; vscode.postMessage({type:"reloadWindow"}); });
       bb.appendChild(rb);
     });
@@ -12875,6 +13082,9 @@ async function maybeOfferHookSetup(): Promise<void> {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  // [D-2026-12-14-own-code-stale] 맨 먼저 — 이 창이 읽어 둔 확장 자신의 코드의 내용 지문을 뜬다(아래 배치 · 다른 단계가 이 창의 폴더에 무엇을 쓰기 전). 실패=감지기 꺼짐
+  // 정식으로 설치돼 켜진 경우에만 — 개발 모드(작업 사본을 띄운 창) · 시험 모드의 확장 폴더는 설치된 자리가 아니라 작업 사본이라 '새로 설치됐다'는 글이 사실이 아니다(아래 syncVscodeHost 와 같은 규칙 · 독립 검토 host-2)
+  try { if (context.extensionMode === vscode.ExtensionMode.Production) captureOwnCodeAtLoad(context); } catch { /* 감지기 꺼짐 — 확장의 다른 일은 그대로 */ }
   let markCodexHomeReady: (()=>void)|null=null;
   codexHomeIsReady=false;
   codexHomeReady=new Promise<void>((resolve)=>{markCodexHomeReady=resolve;});
@@ -12936,6 +13146,16 @@ export function activate(context: vscode.ExtensionContext): void {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 950);
   status.command = "codexBridge.openDashboard"; // 클릭=대시보드. 확인/대시보드 선택은 호버 툴팁의 클릭 링크로(상태바 '바로 위')
   status.name = "Codex Bridge";
+  // [사용자 결정 2026-12-14] 옛 코드로 도는 창 — 다시 불러올 때까지 상태 표시줄에도 '⟳ 창 다시 불러오기 필요'(대시보드 띠와 같은 때 보이고 숨는다 · syncOwnStaleItem).
+  // 누르면 같은 경고 알림이 다시 뜬다 — 다시 불러오기는 그 알림의 단추로만(표시를 실수로 눌러 답하던 AI 대화가 끊기지 않게). 만들지 못하면 띠와 알림만 남는다.
+  try {
+    const it = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 954);
+    it.name = tE("옛 코드로 도는 창", "Window running old code");
+    it.command = "codexBridge.ownCodeReloadPrompt";
+    it.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
+    ownStaleItem = it; ownStaleShown = "";
+    context.subscriptions.push(it, vscode.commands.registerCommand("codexBridge.ownCodeReloadPrompt", () => promptOwnCodeReloadAgain()));
+  } catch { ownStaleItem = null; }
 
   // 검증 진행 '흐름' = [🧑Claude] ▶▶검증중 [🔍Codex] 를 인접한 3개 항목으로 표현. 상태바 항목 1개는 색이 1개뿐이라,
   // 박스별 색을 주려면 항목을 나눠야 한다(우선순위 953>952>951이라 왼→오 인접 배치). 진행 중에만 보이고 평소 숨김.
@@ -13356,3 +13576,6 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void { try { finalCcFollowOnClose(); } catch { /* 닫는 길을 막지 않는다 */ } try { flushRolloutTails(); } catch { /* 닫는 길을 막지 않는다 */ } }
+
+// [D-2026-12-14-own-code-stale] 맨 위 코드가 여기까지 다 돌았다 — 이 확장의 모듈 읽기는 끝났으니 읽힌 순간의 지문 기록을 끈다(켜질 때 기준을 뜨는 때에도 한 번 더 끈다).
+stopLoadHashing();

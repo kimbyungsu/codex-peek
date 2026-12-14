@@ -58,7 +58,9 @@ async function runGate(o) {
   return { res, log };
 }
 // 정찰 대상 확인 단계(저장 직후 내부 비동기 블록) — 새 대상을 고른 경우의 동의 처리
-const tgtBeg = OUT.lastIndexOf("await (async () => {", OUT.indexOf("const ws2 = dashboardWorkspace();"));
+// 기준 글자는 이 조각에만 있는 줄로 잡는다 — 'const ws2 = dashboardWorkspace();' 는 2026-12-14 고른 순간 안내(D-2026-12-14-cc-pick-notice)가 파일 앞쪽에 같은 줄을 하나 더 만들어
+// 첫 번째 자리가 다른 함수를 가리키게 됐다(그때 전체 시험을 다시 돌리지 않아 놓침 · 이 조각과 확인하는 내용은 그대로).
+const tgtBeg = OUT.lastIndexOf("await (async () => {", OUT.indexOf("const modalLang = slotLang || loadLangExt();"));
 const tgtEnd = OUT.indexOf("})().catch(() => { });", tgtBeg); // 컴파일 산출물은 catch 안 주석을 지운다
 assert.ok(tgtBeg > 0 && tgtEnd > tgtBeg, "대상 확인 조각");
 const tgtSrc = "return " + OUT.slice(tgtBeg + "await ".length, tgtEnd) + "})();";
