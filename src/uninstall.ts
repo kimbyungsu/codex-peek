@@ -6,11 +6,13 @@
 //  · 사용자 데이터(links.json·contracts/·stats/·proofs/ 등)는 항상 보존 — 완전 삭제는 PRIVACY 안내대로 폴더 삭제.
 //  · 확장이 코덱스 대화 기록을 읽어 둔 저장본(rollout-cache/ — 대화 글의 사본 · 확장만 쓰고 읽는다)은 표식과 무관하게 지운다:
 //    사용자가 만든 데이터가 아니라 확장의 작업 파일이고, 확장이 없어진 뒤에 대화 글의 사본이 남아 있을 까닭이 없다(D-2026-12-13-rollout-resume).
+//  · 확장이 치운 Claude 의 낡은 '대화 잡음' 기록의 사본(claude-session-ghosts/ — 대화 번호 · 작업 폴더가 들어 있다)도 같은 까닭으로 지운다(D-2026-12-13-claude-ghost-sweep).
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
 import { removeHooks, BRIDGE_SCRIPTS } from "./hook-setup";
 import { removeRolloutCache } from "./rollout-cache";
+import { removeGhostBackups, removeOwnSessionMarks } from "./claude-ghost";
 
 type UninstallTestHooks = { onCodexOwnerLock?: () => void };
 export function doUninstall(bridgeDir: string, claudeDir: string, _codexHome?: string, testHooks?: UninstallTestHooks): { hooksRemoved: boolean; codexHooksRemoved: boolean; bridgeRemoved: boolean } {
@@ -54,6 +56,15 @@ export function doUninstall(bridgeDir: string, claudeDir: string, _codexHome?: s
   } catch { codexHookCleanupOk = false; }
   // 확장이 읽어 둔 저장본(대화 글의 사본)은 위의 성패 · 표식과 무관하게 지운다 — 우리가 쓴 이름의 파일만, 폴더는 비었을 때만
   try { removeRolloutCache(path.join(bridgeDir, "rollout-cache")); } catch { /* 지우지 못한 것은 PRIVACY 안내대로 폴더 삭제로 */ }
+  try { removeGhostBackups(path.join(bridgeDir, "claude-session-ghosts")); } catch { /* 지우지 못한 것은 PRIVACY 안내대로 폴더 삭제로 */ }
+  // Claude 기록 폴더에 남은 우리 잠금 표지 가운데 주인이 끝난 것만 — 넘겨받은 Claude 폴더와, 확장이 실제로 쓰던 폴더(훅이 기억해 둔 claude-home.txt — 확장의 claudeHome 과 같은
+  // 순서)를 모두 본다(확인 검증 1회차: 환경 변수가 없으면 기억된 폴더를 보지 않아 표지가 남았다). 살아 있는 표지와 끊긴 옮기기의 흔적은 건드리지 않는다(claude-ghost.ts 설명).
+  try {
+    const dirs = new Set<string>([path.join(claudeDir, "sessions")]);
+    try { const pinned = fs.readFileSync(path.join(bridgeDir, "claude-home.txt"), "utf8").trim(); if (pinned && fs.existsSync(pinned)) dirs.add(path.join(pinned, "sessions")); } catch { /* 기억된 폴더 없음 */ }
+    const isRunning = (pid: number): boolean | "unknown" => { try { process.kill(pid, 0); return true; } catch (e: any) { return e && e.code === "ESRCH" ? false : "unknown"; } };
+    for (const d of dirs) removeOwnSessionMarks(d, isRunning);
+  } catch { /* 무해 — 남은 표지는 이름이 숫자로 시작하지 않아 Claude Code 가 읽지 않고, 남은 창이 주인을 견줘 거둔다 */ }
   return { hooksRemoved, codexHooksRemoved, bridgeRemoved };
 }
 

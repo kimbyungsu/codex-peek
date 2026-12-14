@@ -538,7 +538,9 @@ function sameVersionOverlayEntries(sourceRoot) {
   // 확장이 코덱스 대화 기록을 읽어 둔 저장본(rollout-cache/ — 대화 글의 사본)은 어느 폴더에 있든 넣지 않는다(.vscodeignore 의 같은 줄과 같은 규칙).
   // 폴더 이름의 대소문자는 가리지 않는다 — Windows 에서는 이름의 대소문자만 다른 기존 폴더(Rollout-Cache)에 확장이 그대로 저장한다(구현 검증 2회차).
   // 일하는 쪽 폴더를 이 저장소의 out 아래로 지정해 쓰는 배치에서 저장본이 설치된 확장 폴더로 복사되면, 원본과 저장본을 지운 뒤에도 그 사본이 남는다(D-2026-12-13-rollout-resume 구현 검증 1회차).
-  const outRels = walkFiles(path.join(sourceRoot, "out")).filter((p) => !p.endsWith(".map") && !p.split(path.sep).slice(0, -1).some((seg) => seg.toLowerCase() === "rollout-cache")); // 폴더 마디만 본다(같은 이름의 파일은 종전대로 넣는다 — 구현 검증 3회차)
+  // 확장이 치운 Claude 의 낡은 '대화 잡음' 기록의 사본(claude-session-ghosts/ — 대화 번호 · 작업 폴더가 들어 있다)도 같은 규칙으로 넣지 않는다(D-2026-12-13-claude-ghost-sweep).
+  const skipDirs = new Set(["rollout-cache", "claude-session-ghosts"]);
+  const outRels = walkFiles(path.join(sourceRoot, "out")).filter((p) => !p.endsWith(".map") && !p.split(path.sep).slice(0, -1).some((seg) => skipDirs.has(seg.toLowerCase()))); // 폴더 마디만 본다(같은 이름의 파일은 종전대로 넣는다 — 구현 검증 3회차)
   for (const rel of outRels.filter((p) => p !== "extension.js")) add(path.join("out", rel));
   for (const rel of BRIDGE_SCRIPTS) add(path.join("bridge", rel));
   add(path.join(".agents", "plugins", "marketplace.json"));

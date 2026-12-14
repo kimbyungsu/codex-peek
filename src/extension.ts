@@ -38,6 +38,8 @@ import { collectCurrentMapState, collectMapHistoryState, CurrentMapState, MapAut
 import { syncClaudeBinFrom } from "./claude-bundle";
 import { pickTokenFilesDetail, nextTokenMemo, tokenMemoStale, type TokenMemo, type TokenPick } from "./cc-tokens";
 import { createAutoTicker, unseenSinceRun } from "./tick-budget";
+import { execFile } from "child_process";
+import { sweepClaudeGhosts, ownPidDomain, procQueryScript, encodedPsCommand, parseProcQuery, GHOST_SWEEP_EVERY_MS, type ProcInfo } from "./claude-ghost";
 
 const HOME = os.homedir();
 // 자체 namespace 폴더. CODEX_BRIDGE_HOME으로 override(확장 호스트≠훅 home 환경 대비 — 브릿지·훅과 동일 규칙).
@@ -4974,6 +4976,31 @@ function setCcAutoNote(key: string, cell: "effort" | "model", why: string | null
   if (n.effort || n.model) ccAutoNote.set(key, n); else ccAutoNote.delete(key);
 }
 function isOwnWorkspaceFolder(ws: string): boolean { return (vscode.workspace.workspaceFolders || []).some((f) => normWs(f.uri.fsPath) === normWs(ws)); }
+// [D-2026-12-13-claude-ghost-sweep] Claude 의 낡은 '대화 잡음' 기록(<Claude 설정 폴더>/sessions/<번호>.json) 치우기 — 판단·옮기기는 src/claude-ghost.ts.
+// 여기서는 '그 번호의 프로그램이 도는가'와 '그 프로그램의 시작 시각'을 넘긴다(시작 시각은 PowerShell 을 뒤에서 한 번 불러 묻는다 — 창을 붙잡지 않음).
+let ghostSweepRunning = false;
+const GHOST_SELF = { pid: process.pid }; // 잠금 표지에 적는 이 확장 실행 쪽의 번호(시작 시각은 둘러볼 때 Windows 에 함께 물어 적는다 — 다른 창이 견주는 값과 출처가 같게)
+function pidRunning(pid: number): boolean | "unknown" {
+  try { process.kill(pid, 0); return true; } catch (e: any) { return e && e.code === "ESRCH" ? false : "unknown"; } // 확인이 거부됨(EPERM 등) = 모름 — 손대지 않는다
+}
+function queryProcStarts(pids: number[]): Promise<Map<number, ProcInfo> | null> {
+  return new Promise((resolve) => {
+    try {
+      const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      execFile(ps, ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedPsCommand(procQueryScript(pids))], { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+        resolve(err ? null : parseProcQuery(String(stdout || ""), pids));
+      });
+    } catch { resolve(null); }
+  });
+}
+async function sweepClaudeGhostsNow(): Promise<void> {
+  if (process.platform !== "win32" || ghostSweepRunning) return; // Claude Code 가 시작 시각을 보지 않는 곳은 Windows — 다른 곳은 Claude Code 스스로 가린다
+  ghostSweepRunning = true;
+  try {
+    await sweepClaudeGhosts({ sessionsDir: path.join(claudeHome(), "sessions"), backupDir: path.join(BRIDGE_DIR, "claude-session-ghosts"), ownDomain: ownPidDomain(process.platform, os.hostname()), self: GHOST_SELF, isRunning: pidRunning, queryStarts: queryProcStarts, now: () => Date.now() });
+  } catch { /* 다음 때 다시 — 창을 막지 않는다 */ }
+  finally { ghostSweepRunning = false; }
+}
 // 이 폴더에 Claude 대화 기록이 아직 없음 — 쓰지 않고 '대화하면 기억' 이유만(syncBrainDriftFor 의 대화 없는 경로)
 function noteCcNoConversation(ws: string): void {
   if (!ccPinEnabled() || !isOwnWorkspaceFolder(ws)) return;
@@ -13186,6 +13213,9 @@ export function activate(context: vscode.ExtensionContext): void {
     try { if (maybeAttributeSettingsChange()) scheduleRenderNow(); } catch { /* best-effort */ }
     try { if (maybePinClaudeChoice()) scheduleRenderNow(); } catch { /* best-effort */ }
   }, 750);
+  // [D-2026-12-13-claude-ghost-sweep] Claude 의 낡은 '대화 잡음' 기록 치우기 — 창이 켜지고 2초 뒤 한 번, 그 뒤 10분마다(Windows 에서만 · 뒤에서 · 한 번에 하나).
+  const ghostFirst = setTimeout(() => { void sweepClaudeGhostsNow(); }, 2000);
+  const ghostEvery = setInterval(() => { void sweepClaudeGhostsNow(); }, GHOST_SWEEP_EVERY_MS);
 
   context.subscriptions.push(
     status,
@@ -13208,6 +13238,7 @@ export function activate(context: vscode.ExtensionContext): void {
       dashboard.post();
     }),
     { dispose: () => { watchers.forEach((w) => w.close()); autoTicker.dispose(); ccTokOnReady = null; if (pulseTimer) clearInterval(pulseTimer); clearInterval(settingsPoll); } },
+    { dispose: () => { clearTimeout(ghostFirst); clearInterval(ghostEvery); } },
   );
 
   render();
