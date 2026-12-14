@@ -685,7 +685,7 @@ console.log("[8] 배선");
   ok(/for \(const d of ccEffort\) \{ bothD\(d\.sig, d\.ko, d\.en\);/.test(ext), "경고를 기존 경보 통로로 보냄");
   ok(/reopenEffortFor\(scan\.trail\.last\.model, \{ local: readSettingsLayer\(projectLocalFile\(ws\)\), project: readSettingsLayer\(projectSharedFile\(ws\)\), user: readSettingsLayer\(claudeSettingsFile\(\)\) \}, process\.env\.CLAUDE_CODE_EFFORT_LEVEL\)/.test(ext), "다시 열 때 값은 세 파일+환경 변수로 계산");
   ok(/startModel \? startModel\.model : readClaudeSettingsModel\(\)/.test(ext), "★프로젝트 모델 값이 있으면 모델 경고도 그 값 기준(고정 프로젝트 거짓 경고 방지)");
-  ok(/m\?\.type === "ccUnpin"\) \{ const wsU = boundCardWs\(m\.ws\); if \(wsU\) unpinCcProject\(wsU\);/.test(ext), "풀기 버튼은 보이던 프로젝트에만 적용");
+  ok(/m\?\.type === "ccUnpin"\) \{ const wsU = boundCardWs\(m\.ws\); if \(wsU && unpinCcProject\(wsU\)\)/.test(ext), "풀기 버튼은 보이던 프로젝트에만 적용"); // 2026-12-14: 풀기 함수가 성공 여부를 돌려주게 되어(고른 순간 안내를 거둠 · D-2026-12-14-cc-pick-notice) 기대 모양만 맞춤
   ok(/"pinClaudeChoicePerProject", true\)/.test(ext) && require(path.join(ROOT, "package.json")).contributes.configuration.properties["codexBridge.pinClaudeChoicePerProject"].default === true, "끄는 설정(기본 켜짐)");
   const a = ext.slice(ext.indexOf("function brainActualTexts("), ext.indexOf("function brainActualTexts(") + 1200);
   ok(/effA \? ` · \$\{effA\}` : ""/.test(a), "실제 답 줄에 강도 표시");

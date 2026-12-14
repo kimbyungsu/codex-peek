@@ -20,6 +20,7 @@
 - **작업 폴더의 git 상태** — 완료 시점에 실제 변경이 있었는지 보려고 `git status`(작업트리 변경 목록)를 읽습니다.
 - **현재 작업 맥락** — Claude Code 훅이 주는 작업 폴더·세션 ID(`CLAUDE_PROJECT_DIR`, `CLAUDE_CODE_SESSION_ID`).
 - **Claude 의 '대화 잡음' 기록(Windows)** — Claude 설정 폴더의 `sessions/<번호>.json`(Claude 프로그램이 대화를 맡는 동안 두는 기록: 프로그램 번호·대화 번호·작업 폴더·시작 시각 등). 주인이 끝났는데 남은 기록 때문에 Claude Code 가 "다른 곳에서 열려 있음"을 잘못 띄우는 일을 막으려고(아래 ② 참고), VS Code 창이 켜진 직후와 켜져 있는 동안 10분마다 읽습니다. 그 번호의 프로그램이 지금 도는지와, 돌면 그 프로그램의 시작 시각을 이 컴퓨터의 PowerShell(`Get-Process`)로 묻습니다(확장 자신의 시작 시각도 함께 — 창 사이 잠금 표지에 적습니다) — 묻는 것은 번호와 시작 시각뿐이고 어디로도 보내지 않습니다.
+- **이 창의 Claude Code 확장 기록(모델을 고른 순간)** — VS Code 가 창마다 두는 Claude Code 확장의 기록 파일(`…/logs/<시각>/window<n>/exthost/Anthropic.claude-code/Claude VSCode.log`)에서, 창을 연 뒤 새로 붙은 줄만 그 창이 앞에 있을 때 1초마다 읽어 '모델 고름' 요청 줄의 시각만 씁니다(고른 값은 그 기록에도 가려져 있고, 다른 줄의 내용은 쓰지 않으며 어디에도 적어 두지 않습니다). 모델을 고른 순간 '이 프로젝트의 고정 모델은 지금 …' 안내를 띄우는 데만 씁니다. 그 안내를 띄울지 정할 때 그 프로젝트의 `.claude/settings.local.json` 이 git 에 올라가 있는지를 `git`(읽기만 — `rev-parse` · `ls-files` · `check-ignore`)으로 묻습니다.
 
 ## 쓰는 데이터 — ① 일반 런타임 상태 (모두 브릿지 홈 안)
 
