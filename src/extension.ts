@@ -363,10 +363,10 @@ function normVerifyMode(o: any): VerifyMode {
 // 부재 시 normVerifyMode(o) '전체' 재사용(원시 o.verifyMode 폴백 금지 — verify:true→code 레거시 호환 보존).
 type VerifyProfile = "integrity" | "core";
 const VERIFY_PROFILES: VerifyProfile[] = ["integrity", "core"];
-// P-12: 검증 강도 프로필 — 부재=integrity(무회귀), C-C 부재 시 CL-C 상속(bridge/contract-lib.js와 동일 규칙).
+// P-12: 검증 강도 프로필 — 부재·무효=core(D-2026-12-15-core-finish-first), C-C 부재 시 CL-C 상속(bridge/contract-lib.js와 동일 규칙).
 function normVerifyProfile(o: any): VerifyProfile {
   if (o && VERIFY_PROFILES.includes(o.verifyProfile)) return o.verifyProfile;
-  return "integrity";
+  return "core";
 }
 function normCodexVerifyProfile(o: any): VerifyProfile {
   if (o && VERIFY_PROFILES.includes(o.codexVerifyProfile)) return o.codexVerifyProfile;
@@ -438,7 +438,7 @@ interface Contract {
   codexVerifierChecklist: boolean;
   verifyMode: VerifyMode; // CL-C 슬롯 검증 스위치(레거시 필드명 유지 — 무회귀)
   codexVerifyMode: VerifyMode; // C-C 슬롯 검증 스위치(모드별 분리 2026-07-15 — 부재 시 verifyMode 상속)
-  verifyProfile: VerifyProfile; // P-12: CL-C 슬롯 검증 강도(부재=integrity)
+  verifyProfile: VerifyProfile; // P-12: CL-C 슬롯 검증 강도(부재=core)
   codexVerifyProfile: VerifyProfile; // P-12: C-C 슬롯(부재 시 verifyProfile 상속)
   verifyBudget: number; // P-12 2b: CL-C 왕복 예산(0=무제한)
   codexVerifyBudget: number; // P-12 2b: C-C 슬롯(부재=CL-C 상속)
@@ -8058,14 +8058,14 @@ class Dashboard {
       <div class="vsl"><div class="vst">${t("얼마나 넓게 볼까요", "How widely to look")}</div><div class="vsn" id="vsVpNote"></div></div>
       <div class="vsc">
       <span class="seg" id="segProfile">
-        <button type="button" data-vp="integrity">${t("무결성<small>넓게 탐색 (기본)</small>", "Integrity<small>wide search (default)</small>")}</button><button type="button" data-vp="core">${t("핵심<small>직접 영향 중심</small>", "Core<small>direct impact</small>")}</button>
+        <button type="button" data-vp="core">${t("핵심 (권장)<small>요청한 기능 중심 · 기본값</small>", "Core (recommended)<small>the asked feature · default</small>")}</button><button type="button" data-vp="integrity">${t("무결성<small>넓게 탐색 · 배포 전</small>", "Integrity<small>wide search · before release</small>")}</button>
       </span>
       </div>
       <details class="vsmore"><summary>${t("자세히", "Details")}</summary>
       <div class="hint">${t("검증 강도 — <b>어떻게</b> 검증할지 (P-12)", "Verify intensity — <b>how</b> to verify (P-12)")}</div>
       <div class="hfgrid">
-      <div class="hfcol"><div class="hfhead">${t("무결성 — 기본", "Integrity — default")}</div>${t("관련 호출부·경합·회귀·문서까지 넓게 탐색", "Searches widely across call sites, races, regressions, and docs")}<div class="muted">${t("모든 결함 부재를 보증하지는 않음", "does not guarantee absence of all defects")}</div></div>
-      <div class="hfcol core"><div class="hfhead">${t("핵심 — 직접 영향 중심", "Core — direct impact")}</div>${t("선언된 요구·직접 영향 중심으로 좁게·빠르게", "Focuses narrowly and quickly on the declared requirements and their direct impact")}<div class="muted">${t("범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정", "residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)")}</div></div>
+      <div class="hfcol core"><div class="hfhead">${t("핵심 — 기본 · 권장", "Core — default · recommended")}</div>${t("구현 담당은 요청하신 기능이 실제로 되는 데까지 이어서 만들고, 검증 담당은 그 요구가 되는지만 판정해요", "The implementer carries on until the feature you asked for works, and the verifier judges only whether it does")}<div class="muted">${t("드물게만 생기고 승인한 수칙에 걸리지 않는 문제는 막지 않고 적어 둠(예: 하필 그 순간 파일 읽기가 한 번 실패할 때만 빠지는 알림) · 범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정", "problems that only rarely occur and break no approved rule are noted, not blocking (e.g. a notice missed only when one file read happens to fail) · residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)")}</div></div>
+      <div class="hfcol"><div class="hfhead">${t("무결성 — 배포 전 넓게", "Integrity — wide, before release")}</div>${t("관련 호출부·경합·회귀·문서까지 넓게 탐색", "Searches widely across call sites, races, regressions, and docs")}<div class="muted">${t("모든 결함 부재를 보증하지는 않음", "does not guarantee absence of all defects")}</div></div>
     </div>
       <div class="hint">${t("핵심의 비차단 지적 세 갈래(v2.4):", "Core's three non-blocking finding lanes (v2.4):")} <span class="ftag warn">${t("[주의]", "[caution]")}</span>${t("보안·데이터 인접 — 재판단(지금 고침/승격해 보관함)", "security/data-adjacent — re-judged (fix now / escalate & park)")} <span class="ftag note">${t("[보완]", "[notes]")}</span>${t("자명·국소 — 그 루프에서 일괄+확인 1회", "obvious & local — batched in that loop + one confirmation")} <span class="ftag bl">${t("[백로그]", "[backlog]")}</span>${t("범위 밖 제안 — 보관함·갚을 의무 없음", "out-of-scope — parked, no repayment duty")}</div>
       <details class="hintfold"><summary>${t("ⓘ 전환하면 언제부터 적용되나", "ⓘ When does switching take effect")}</summary><div class="hint">${t("프로필·언어 선택은 이후 시작되는 검증(ask)부터 즉시 적용됩니다 — 이미 진행 중인 턴의 주입 지침은 바뀌지 않아 한 턴 안에서 규약이 섞일 수 있으니, 턴 전체 일관성이 필요하면 다음 프롬프트를 보내기 전에 전환하세요. 핵심으로 작업했다면 push·배포 전에 무결성 승격 검증 1회를 권장합니다.", "Profile/language choices apply immediately to verifications (asks) started afterwards — directives already injected into the current turn do not change, so protocols can mix within one turn; switch before your next prompt if you need whole-turn consistency. If you worked in Core, one Integrity escalation verification before push/deploy is recommended.")}</div></details>
@@ -8489,7 +8489,7 @@ class Dashboard {
     <details class="card baseline" id="baseDetails" style="margin-top:0" open>
     <summary style="cursor:pointer;font-weight:600;font-size:13px">${t("단계별 기본 원칙", "Stage Baselines")} <span class="fixedbadge">${t("고정 기준 · 기본값 내장", "fixed baseline · defaults built-in")}</span> <span class="muted" style="font-weight:400">${t("· 검증 흐름 3단계의 기본값 (필요할 때만 편집)", "· defaults for the 3 verification stages (edit only if needed)")}</span> <span id="baseOv" class="muted" style="font-weight:400"></span></summary>
     <div id="baseGlobalWarn" style="margin:8px 0 0 0;font-size:12px;line-height:1.55;border:1px solid var(--vscode-inputValidation-warningBorder,#c90);background:var(--vscode-inputValidation-warningBackground,rgba(204,153,0,0.12));border-radius:6px;padding:9px 12px">${t("⚠ <b>전역 공통값입니다.</b> 위 <b>Claude·Codex 규칙</b>(프로젝트마다 따로 적용)과 달리, 이건 하네스의 기본 동작을 보장하는 <b>전역 기준</b>이라 <b>여기서 고쳐 저장하면 모든 프로젝트에 공통으로 적용</b>됩니다. 평소엔 손댈 필요 없고, 잘못 고쳐도 아래 <b>기본값 복원</b>으로 되돌아갑니다.", "⚠ <b>This is a global value.</b> Unlike the <b>Claude/Codex rules</b> above (per-project), this is the <b>global baseline</b> that guarantees the harness's core behavior — <b>editing and saving here applies to every project</b>. Normally you never need to touch it, and <b>Restore defaults</b> below always brings it back.")}</div>
-    <div class="chead" style="margin-top:12px">${t("① 전달 원칙", "① Transmission principles")} <span class="muted" id="baseTransmitTo" style="font-weight:400">${t("→ Claude에게 · Claude가 Codex에 넘길 때 · 검증 ON일 때만", "→ to Claude · when handing off to Codex · only while verify is ON")}</span></div>
+    <div class="chead" style="margin-top:12px">${t("① 구현·전달 원칙", "① Implementation & transmission principles")} <span class="muted" id="baseTransmitTo" style="font-weight:400">${t("→ Claude에게 · 만들 때와 Codex에 넘길 때 · 검증 ON일 때만", "→ to Claude · while building and when handing off to Codex · only while verify is ON")}</span></div>
     <textarea id="bTransmit" rows="4"></textarea>
     <div class="chead" style="margin-top:12px">${t("② 검증 기본원칙", "② Verification baseline")} <span class="muted" style="font-weight:400">${t("→ Codex에게 · Codex 검증 때마다", "→ to Codex · on every Codex verification")}</span></div>
     <textarea id="bVerify" rows="5"></textarea>
@@ -8840,7 +8840,7 @@ class Dashboard {
   function el(tag, cls, text){ const e=document.createElement(tag); if(cls)e.className=cls; if(text!=null)e.textContent=text; return e; }
   // 폼에서 고른 값(curVM/curIM, 저장 시 전송) vs 저장돼 실제 적용 중인 값(appVM/appIM, 지도·'지금 받는 것'에 표시).
   // 지도/패널은 "저장된 것"만 보여주고(거짓 미리보기 방지), 저장하는 순간 바뀐 곳을 깜빡인다.
-  let curVM = "off", curIM = "always", curSM = "off", curVP = "integrity", harnessMode = "claude-codex";
+  let curVM = "off", curIM = "always", curSM = "off", curVP = "core", harnessMode = "claude-codex";
   // P-8 2단 v10(2차 B1): 필드별 '사용자 편집' 플래그 — touched=사용자가 실제로 만졌고(AND) 값이 정본과 다름.
   // 값 비교만으로는 다른 창의 외부 변경(app 갱신)이 로컬 편집으로 오인돼 옛값 되돌림 lost-update가 남는다.
   var segTouched = { vm:false, im:false, sm:false, vp:false, vb:false };
@@ -10081,7 +10081,7 @@ class Dashboard {
         var preVM = ccR ? d.contract.codexVerifyMode : d.contract.verifyMode;
         var preIM = ccR ? d.contract.codexInjectMode : d.contract.claudeInjectMode;
         var preSM = d.contract.scoutMode || "off";
-        var preVP = (ccR ? d.contract.codexVerifyProfile : d.contract.verifyProfile) || "integrity"; // P-12
+        var preVP = (ccR ? d.contract.codexVerifyProfile : d.contract.verifyProfile) || "core"; // P-12
         // P-12 2b 표시 규칙(1차 B3): C-C=원시 슬롯 값 그대로(null=""·0="0"=명시 무제한), CL-C=유한값만(무제한="").
         var preVB = ccR ? (d.contract.codexVerifyBudgetRawVal===null ? "" : String(d.contract.codexVerifyBudgetRawVal))
                         : (d.contract.verifyBudget>=1 ? String(d.contract.verifyBudget) : "");
@@ -10132,7 +10132,7 @@ class Dashboard {
       var pch=$("planConfirmHelp");if(pch)pch.title=ccCard?T("Codex↔Codex에서는 구현 세션이 permission mode=plan인 상태로 응답을 끝내는 Stop 턴을 플랜 게이트로 봅니다. ExitPlanMode 순간을 뜻하지 않습니다.","In Codex↔Codex, the plan gate is the implementer Stop turn while permission mode is plan; it is not an ExitPlanMode event."):T("플랜 확정 = 플랜 모드(shift+Tab)에서 세운 계획을 확정·제출하는 그 턴(ExitPlanMode). 플랜 모드 내내가 아니라 확정 순간입니다.","Plan confirm is the Claude Code turn that submits the plan (ExitPlanMode), not the whole time spent in plan mode.");
       $("workTokenSub").textContent=cc?T("(연결된 구현 세션 누적 · 검증 세션과 분리)","(linked implementer session cumulative · separate from verifier)"):T("(이 폴더 · 최근 28일 · 검증과 별개인 작업 비용)","(this folder · last 28d · work cost, separate from verification)");
       $("baseGlobalWarn").innerHTML=ccCard?T("⚠ <b>전역 공통값입니다.</b> 검증 설정의 <b>Codex 구현·검증 규칙</b>은 프로젝트·언어·운용 모드별로 분리되지만, 단계별 기본 원칙은 두 운용 모드가 공유합니다.","⚠ <b>This is global.</b> The Codex implementer/verifier rules in Verify setup are separated by project, language, and harness mode; stage baselines are shared by both harness modes."):T("⚠ <b>전역 공통값입니다.</b> 검증 설정의 <b>Claude·Codex 규칙</b>은 프로젝트별이지만, 단계별 기본 원칙은 모든 프로젝트에 공통 적용됩니다.","⚠ <b>This is global.</b> The Claude/Codex rules in Verify setup are per-project, while stage baselines apply to every project.");
-      $("baseTransmitTo").textContent=ccCard?T("→ 구현 Codex에게 · 검증 Codex에 넘길 때 · 검증 ON일 때만","→ to implementer Codex · when handing off to verifier Codex · verify ON only"):T("→ Claude에게 · Claude가 Codex에 넘길 때 · 검증 ON일 때만","→ to Claude · when handing off to Codex · verify ON only");
+      $("baseTransmitTo").textContent=ccCard?T("→ 구현 Codex에게 · 만들 때와 검증 Codex에 넘길 때 · 검증 ON일 때만","→ to implementer Codex · while building and when handing off to verifier Codex · verify ON only"):T("→ Claude에게 · 만들 때와 Codex에 넘길 때 · 검증 ON일 때만","→ to Claude · while building and when handing off to Codex · verify ON only");
       $("baseRejudgeTo").textContent=ccCard?T("→ 구현 Codex에게 · 검증 답을 되짚을 때 · 검증 ON일 때만","→ to implementer Codex · when re-judging the verifier answer · verify ON only"):T("→ Claude에게 · Codex 답을 되짚을 때 · 검증 ON일 때만","→ to Claude · when re-judging Codex's answer · verify ON only");
       $("savedAt").textContent=ccCard?T("· 위 Codex 구현 규칙 · Codex 검증 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 즉시 저장)","· saves Codex implementer rules, verifier rules, and verify mode together (checklist saves instantly)"):T("· 위 Claude 규칙 · Codex 규칙 · 검증 모드를 함께 저장 (체크리스트 강제는 즉시 저장)","· saves Claude rules, Codex rules and verify mode together (checklist saves instantly)");
       $("brainTitle").textContent=cc?T("검증 코덱스 두뇌 설정","Verifier Codex Brain Settings"):T("코덱스 두뇌 설정","Codex Brain Settings");
@@ -10248,7 +10248,7 @@ class Dashboard {
       const forceSync = cardStLast.first === true && !first;
       const pVM=appVM, pIM=appIM, pSM=appSM, pVP=appVP, pVB=appVB; // pVP/pVB: P-12 — 초안이 상태 푸시에 안 되돌아가게
       appVM = (ccMode ? d.contract.codexVerifyMode : d.contract.verifyMode) || "off"; // 모드별 검증 스위치(분리 2026-07-15)
-      appVP = (ccMode ? d.contract.codexVerifyProfile : d.contract.verifyProfile) || "integrity"; // P-12 모드별 프로필(부재=integrity)
+      appVP = (ccMode ? d.contract.codexVerifyProfile : d.contract.verifyProfile) || "core"; // P-12 모드별 프로필(부재=core)
       appVB = ccMode ? (d.contract.codexVerifyBudgetRawVal===null ? "" : String(d.contract.codexVerifyBudgetRawVal))
                      : (d.contract.verifyBudget>=1 ? String(d.contract.verifyBudget) : ""); // P-12 2b(1차 B3: C-C 원시값 표시 — 0=명시 무제한)
       appIM = (ccMode ? d.contract.codexInjectMode : d.contract.claudeInjectMode) || "always";

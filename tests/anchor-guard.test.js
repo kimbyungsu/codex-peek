@@ -94,7 +94,7 @@ t("ⓑ ask-start는 folderChange가 있으면 시작하지 않는다(두 폴더 
 t("ⓒ 설정 없는 폴더=기본값 고지(프로필·상한 각각) · 명시 상한 0(무제한)은 설정 있음 · 둘 다 있으면 고지 없음 · 요청 머리+판정 꼬리 배선(소스 계약)", () => {
   const C = path.join(HOME, "projC"); fs.mkdirSync(C, { recursive: true });
   const n0 = CL.contractDefaultsNotice(C, "ko", CL.loadContract(C, "ko"));
-  assert.ok(n0.startsWith("[기본값 고지]") && n0.includes("검증 프로필·왕복 상한") && n0.includes("무결성(감사) 프로필·상한 없음") && n0.includes(path.basename(C)) && !n0.includes(HOME), n0);
+  assert.ok(n0.startsWith("[기본값 고지]") && n0.includes("검증 프로필·왕복 상한") && n0.includes("핵심 프로필·상한 없음") && n0.includes(path.basename(C)) && !n0.includes(HOME), n0);
   // [1회차 blocker] 절대 경로 전체를 싣지 않고(끝 2단), 상태 줄과 합쳐 HEAD_BUDGET.statusLine(400) 안 — 영문 최장 상태 줄(규약 변경·성분 전부)로 실측
   const longWs = "C:\\Users\\someone\\Documents\\Projects\\a-very-long-project-folder-name-for-budget-checks\\sample-project";
   const nEn = CL.contractDefaultsNotice(longWs, "en", CL.loadContract(longWs, "en"));

@@ -240,6 +240,30 @@ t("B — 두 번째 되받아침 뒤 다시 복귀하면 분쟁: 판단 관문 �
   delete process.env.CODEX_BRIDGE_ASK_JOB_ID;
 });
 
+// [D-2026-12-15-core-finish-first] 드문 가정에만 기댄 지적 — 핵심 방식에서 구현자가 같은 길로 닫고, 승인 수칙 위반은 이 길로 막히지 않는다
+t("핵심 — 드문 가정 되받아침(rebut --rare): 무결성이면 거부 · 핵심이면 닫힘 · 근거 없는 재소환은 강등 · 승인 수칙 번호를 달면 그대로 blocker", () => {
+  const title = "설정 파일 읽기가 하필 한 번 실패하면 알림이 빠짐";
+  freeze("ask-r5");
+  verdict("ask-r5", [{ tag: "blocker", title, origin: "new-evidence", supported: true }]);
+  const open = () => CL.openFindingsFor(wsE, CAMP, shaE).filter((o) => /알림이 빠짐/.test(o.titleNorm));
+  assert.strictEqual(open().length, 1); const Z = open()[0].id;
+  const judge = () => runCli(wsE, ["finding-judge", Z, "rebut", "--rare", "--note", "한 번의 읽기 실패를 따로 가정해야 함 · 승인 수칙에 걸리지 않음", "--campaign", CAMP]);
+  CL.updateContractPatch(wsE, "ko", { verifyProfile: "integrity" }, { tries: 3 });
+  const no = judge();
+  assert.ok(no.status !== 0 && /핵심일 때만/.test(no.stdout + no.stderr) && open().length === 1, no.stdout + no.stderr);
+  CL.updateContractPatch(wsE, "ko", { verifyProfile: "core" }, { tries: 3 });
+  const ok = judge();
+  assert.ok(ok.status === 0 && ok.stdout.includes("드문 가정(핵심 기준)") && open().length === 0, ok.stdout + ok.stderr);
+  const d = CB.v2DirectiveFor(wsE, "ko");
+  assert.ok(d.includes("> " + Z + " ← rare") && d.includes("평소 쓰는 순서로도 난다는 근거"), d);
+  freeze("ask-r6");
+  const again = verdict("ask-r6", [{ tag: "blocker", title, origin: "new-evidence", supported: true }]);
+  assert.ok(again.machine.admission.kept === 0 && again.notice.includes("되받아친 지적의 재소환"), again.notice);
+  const byRule = verdict("ask-r6", [{ tag: "blocker", title, origin: "new-evidence", supported: true, abId: "ab-1" }]);
+  assert.ok(byRule.machine.admission.kept === 1 && byRule.machine.effective === "fail", byRule.notice);
+  delete process.env.CODEX_BRIDGE_ASK_JOB_ID;
+});
+
 t("판정 도착 자리 예산 — 처리 안내·규약 절차문 축약으로 재료 200자를 상쇄(꼬리+재료 ≤ 개선 전 꼬리)", () => {
   const before = { ko: 1894, en: 3520 }; // 개선 1 직전(HEAD 0e7b419) 실측: formatForClaude 실패 꼬리(재판단 규약 포함)
   const tail = CL.formatForClaude("x" + NL + "검증: 실패", "ko", "core", null, CL.safeLoadRejudge("ko", "core"));

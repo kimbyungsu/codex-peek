@@ -4086,7 +4086,7 @@ function cmdFindingJudge(rest) {
   }
   // 위치 인자=플래그와 그 값을 제외한 나머지(--campaign이 첫 인자여도 목록 모드가 되도록)
   const pos = [];
-  for (let i = 0; i < rest.length; i++) { const a = String(rest[i] || ""); if (a === "--note" || a === "--campaign" || a === "--source" || a === "--decision" || a === "--oos") { i++; continue; } if (a === "--relabel") continue; pos.push(a.trim()); }
+  for (let i = 0; i < rest.length; i++) { const a = String(rest[i] || ""); if (a === "--note" || a === "--campaign" || a === "--source" || a === "--decision" || a === "--oos") { i++; continue; } if (a === "--relabel" || a === "--rare") continue; pos.push(a.trim()); }
   const id = pos[0] || "";
   if (!id) {
     if (!opens.length) { process.stdout.write(tB(`열린 지적 없음(캠페인 ${camp}) — 판단할 것이 없습니다. 관문 거부문의 캠페인이 다르면 --campaign "<그 id>"를 붙이세요.\n`, `No open findings (campaign ${camp}) — nothing to judge. If the gate refusal names a different campaign, pass --campaign "<that id>".\n`)); return; }
@@ -4103,15 +4103,15 @@ function cmdFindingJudge(rest) {
     }
     const remain = require("./contract-lib.js").undisposedOpenFindingsFromRows(rowsMine, camp, gen).length;
     process.stdout.write(remain
-      ? tB(`미판단 ${remain}건 — 기록: ${SELF_CMD} finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n]|park|escalate> --note "근거"${campFlag ? ` --campaign "${camp}"` : ""}\n`, `${remain} unjudged — record: ${SELF_CMD} finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n]|park|escalate> --note "evidence"${campFlag ? ` --campaign "${camp}"` : ""}\n`)
+      ? tB(`미판단 ${remain}건 — 기록: ${SELF_CMD} finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n | --rare]|park|escalate> --note "근거"${campFlag ? ` --campaign "${camp}"` : ""}\n`, `${remain} unjudged — record: ${SELF_CMD} finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n | --rare]|park|escalate> --note "evidence"${campFlag ? ` --campaign "${camp}"` : ""}\n`)
       : tB("전부 판단됨 — 다음 검증을 시작할 수 있습니다.\n", "All judged — the next verification can start.\n"));
     return;
   }
   const choice = pos[1] || "";
   const note = flagVal("--note");
   if (!FINDING_DISPOSITIONS.includes(choice)) {
-    die(tB(`사용법: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n]|park|escalate> --note "근거(12자+)" (제외 칸 전문: finding-judge --list-oos) [--campaign "<관문 거부문의 캠페인 id>"]\n  fix-fact=사실 오류 인정(고침·근거 필수 — 내 코드·설계 글·설명이 틀렸음) / fix-gap=보강 요구 수용(틀린 건 아님·이유 필수) / rebut=반박 종결(근거 필수) / park=보관함 이관(근거=영수증)\n  분류 고침: finding-judge <id> <fix-fact|fix-gap> --relabel --note "근거(12자+)" [--campaign "<id>"] — 이미 fix-fact/fix-gap 처분이 있는 지적(닫힌 지적 포함)의 이름만 바꿈(관문·회차 불변 · 근거 위치가 붙은 처분 제외)`,
-           `Usage: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n]|park|escalate> --note "evidence (12+ chars)" (out-of-scope list: finding-judge --list-oos) [--campaign "<campaign id from the gate refusal>"]\n  fix-fact=proven wrong (fix, note required — my code/design/explanation was wrong) / fix-gap=enrichment accepted (not wrong, note required) / rebut=rebutted (note required) / park=parked (receipt is the evidence)\n  Relabel: finding-judge <id> <fix-fact|fix-gap> --relabel --note "reason (12+ chars)" [--campaign "<id>"] — changes only the label of a finding that already has a fix-fact/fix-gap judgment (closed findings included; gate and rounds unchanged; judgments with source refs excluded)`), 2);
+    die(tB(`사용법: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n | --rare]|park|escalate> --note "근거(12자+)" (제외 칸 전문: finding-judge --list-oos) [--campaign "<관문 거부문의 캠페인 id>"]\n  fix-fact=사실 오류 인정(고침·근거 필수 — 내 코드·설계 글·설명이 틀렸음) / fix-gap=보강 요구 수용(틀린 건 아님·이유 필수) / rebut=반박 종결(근거 필수 · --rare=드문 가정에만 기댄 지적 — 핵심 방식에서만, 필요한 가정과 승인 수칙을 어기지 않는 까닭을 적음) / park=보관함 이관(근거=영수증)\n  분류 고침: finding-judge <id> <fix-fact|fix-gap> --relabel --note "근거(12자+)" [--campaign "<id>"] — 이미 fix-fact/fix-gap 처분이 있는 지적(닫힌 지적 포함)의 이름만 바꿈(관문·회차 불변 · 근거 위치가 붙은 처분 제외)`,
+           `Usage: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n | --rare]|park|escalate> --note "evidence (12+ chars)" (out-of-scope list: finding-judge --list-oos) [--campaign "<campaign id from the gate refusal>"]\n  fix-fact=proven wrong (fix, note required — my code/design/explanation was wrong) / fix-gap=enrichment accepted (not wrong, note required) / rebut=rebutted (note required · --rare=the finding rests only on a rare assumption — core profile only, state the assumption and why no approved rule breaks) / park=parked (receipt is the evidence)\n  Relabel: finding-judge <id> <fix-fact|fix-gap> --relabel --note "reason (12+ chars)" [--campaign "<id>"] — changes only the label of a finding that already has a fix-fact/fix-gap judgment (closed findings included; gate and rounds unchanged; judgments with source refs excluded)`), 2);
   }
   const relabel = rest.includes("--relabel");
   // [경위 v2 생산자 결속] --source "<file>#<anchor>" (선택·반복 가능): 판단이 가리키는 정본 구간을
@@ -4189,6 +4189,13 @@ function cmdFindingJudge(rest) {
   }
   // [개선 1-B · 되받아침 명령] rebut --oos oos-n: 이 판에 동결된 제외 칸 번호로 되받아친다 — 효력=범위 밖 강등과 동일(지적은 '구현자 되받아침'
   // 사유로 닫히고 기록에 남으며, 검증자는 반증 없이는 다시 올릴 수 없다). 번호 판단은 구현자 몫·하네스는 번호 유효성만.
+  // [D-2026-12-15-core-finish-first] rebut --rare: 드문 가정(정확한 순간의 겹침·한 번의 읽기 실패 등)에만 기댄 지적 — 핵심 방식에서만 같은 효력(닫힘 + 반증 없이는 다시 못 올림).
+  // 승인 수칙 위반은 이 길로 막히지 않는다: 검증자가 유효한 번호(abId · 판정 방법이면 jmId+supported:true)를 달아 다시 올리면 입장 심사(규칙 0 · 규칙 J)가 그대로 blocker 로 둔다.
+  const rebutRare = rest.includes("--rare");
+  if (rebutRare) {
+    if (choice !== "rebut" || rest.includes("--oos")) die(tB("--rare 는 rebut 에만, --oos 없이 씁니다.", "--rare goes only with rebut, without --oos."), 2);
+    if (effectiveVerifyProfile(loadContract(ws)) !== "core") die(tB("드문 가정 되받아침(--rare)은 검증 방식이 핵심일 때만 됩니다 — 무결성은 드문 경우까지 넓게 봅니다.", "--rare works only in the core profile — integrity looks at rare cases too."), 2);
+  }
   let rebutOos = "";
   if (choice === "rebut") {
     const oosArg = flagVal("--oos");
@@ -4229,12 +4236,12 @@ function cmdFindingJudge(rest) {
     const repo9b = (resolveScoutRepo(ws, loadContract(ws)) || {}).repo || ws;
     evRepoTop = { repoKey: MPV9b.repoKeyFor(repo9b), repoPath: String(repo9b) };
   }
-  const rowsJ = [{ type: "disposition", campaignId: camp, findingId: id, choice, note: note.slice(0, 400), backlogId: parkedId, ...(escDecisionId ? { decisionId: escDecisionId } : {}), ...(rebutOos ? (/^jm-/.test(rebutOos) ? { jmId: rebutOos } : { oosId: rebutOos }) : {}), asOfRound, envelopeHash: gen || null, ...(sourceRefs ? { sourceRefs, ...evRepoTop } : {}), ts: new Date().toISOString() }];
+  const rowsJ = [{ type: "disposition", campaignId: camp, findingId: id, choice, note: note.slice(0, 400), backlogId: parkedId, ...(escDecisionId ? { decisionId: escDecisionId } : {}), ...(rebutOos ? (/^jm-/.test(rebutOos) ? { jmId: rebutOos } : { oosId: rebutOos }) : {}), ...(rebutRare ? { rare: true } : {}), asOfRound, envelopeHash: gen || null, ...(sourceRefs ? { sourceRefs, ...evRepoTop } : {}), ts: new Date().toISOString() }];
   // 확인 blocker③(2차): 되받아침은 종결 행을 '먼저' 놓고 처분 행을 뒤에 둔 한 번의 쓰기 — 꼬리가 부분 기록돼도 살아남는 쪽이 종결 행이라
   // 지적은 implementer-oos 계보로 닫힌 채 남고(관문 fail-open 없음·다음 통과 판이 resolved로 덮지 않음), 잃는 것은 메모뿐. 쓰기 뒤 장부를
   // 다시 읽어 두 행이 실재하는지 확인(read-back)하고, 없으면 기록 실패로 보고한다.
   const tsJ = new Date().toISOString();
-  if (rebutOos) rowsJ.unshift({ type: "close", campaignId: camp, findingId: id, closeReason: "implementer-oos", ...(/^jm-/.test(rebutOos) ? { jmId: rebutOos } : { oosId: rebutOos }), round: asOfRound, envelopeHash: gen || null, ts: tsJ });
+  if (rebutOos || rebutRare) rowsJ.unshift({ type: "close", campaignId: camp, findingId: id, closeReason: "implementer-oos", ...(rebutRare ? { rare: true } : /^jm-/.test(rebutOos) ? { jmId: rebutOos } : { oosId: rebutOos }), round: asOfRound, envelopeHash: gen || null, ts: tsJ });
   rowsJ[rowsJ.length - 1].ts = tsJ; // 처분 행도 같은 쓰기 도장(read-back 대조 키)
   let wrote = appendFindingsLedger(ws, rowsJ, rkJ ? { repoKey: rkJ } : undefined);
   if (wrote) {
@@ -4246,6 +4253,7 @@ function cmdFindingJudge(rest) {
   if (rebutOos) { // 되받아침 효력=범위 밖 강등과 동일: 지적을 '구현자 되받아침' 사유로 닫는다(기록 보존·삭제 없음 — 종결 행은 위 한 번의 쓰기에 포함)
     process.stdout.write(tB(`되받아침: ${id} → 제외 ${rebutOos} 전제(범위 밖) — 검증자가 다시 올리려면 반증(contest)이 필요합니다.\n`, `Rebutted: ${id} → out-of-scope ${rebutOos} — the verifier needs contest evidence to re-raise.\n`));
   }
+  if (rebutRare) process.stdout.write(tB(`되받아침: ${id} → 드문 가정(핵심 기준) — 검증자가 다시 올리려면 평소 쓰는 순서로도 난다는 근거(contest)나 승인 수칙 번호가 필요합니다.\n`, `Rebutted: ${id} → rare assumption (core standard) — to re-raise it the verifier needs contest evidence from ordinary use or an approved rule number.\n`));
   const remain = require("./contract-lib.js").undisposedOpenFindingsFromRows(require("./contract-lib.js").ledgerRowsForRepo(readFindingsLedger(ws), rkCurJ), camp, gen).length;
   process.stdout.write(tB(`기록됨: ${id} → ${choice}${parkedId ? ` (보관함 영수증 ${parkedId})` : ""}${disp.has(id) ? " (재판단 — 이전 기록 대체)" : ""}\n남은 미판단 ${remain}건${remain ? "" : " — 다음 검증을 시작할 수 있습니다"}\n`,
                           `Recorded: ${id} → ${choice}${parkedId ? ` (backlog receipt ${parkedId})` : ""}${disp.has(id) ? " (re-judged — supersedes previous)" : ""}\n${remain} unjudged remaining${remain ? "" : " — the next verification can start"}\n`));
@@ -4407,12 +4415,12 @@ function findingDispositionGate(ws, durableEnv, langSnap, campSnap) {
   const rows = und.map((o) => `   - ${o.id} [${o.tag}] ${String(o.titleNorm || "").slice(0, 60)}`).join("\n");
   // 확인 검증 blocker② 반영: 관문이 본 캠페인 id를 명령에 그대로 결속 — 현재 캠페인 파일과 갈린 상태
   // (미집계 진행 등)에서 '관문은 막는데 해제 명령은 열린 지적 없음'인 교착 차단.
-  const cmd = `   ${SELF_CMD} finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n]|park|escalate> --note "..." --campaign "${camp}"   (제외 칸 전문: finding-judge --list-oos)`;
+  const cmd = `   ${SELF_CMD} finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n | --rare]|park|escalate> --note "..." --campaign "${camp}"   (제외 칸 전문: finding-judge --list-oos)`;
   return {
     proceed: false, exitCode: 3,
     msg: en
-      ? `⚠️ Verification NOT started (no round consumed) — ${und.length} open finding(s) have no valid judgment for their latest appearance.\nJudge each one first (accepting everything is not the default — even blockers are subject to measured rebuttal; a finding re-raised after your judgment must be judged again):\n${rows}\n${cmd}\n   fix-fact = my output was proven factually wrong → I fix it (evidence note required)\n   fix-gap  = not wrong, but I accept the enrichment request → I fix it (reason note required)\n   rebut    = the finding is wrong → no fix (evidence note required)\n   park     = right, but outside this batch → auto-parked to the backlog\n   Status: ${SELF_CMD} finding-judge --campaign "${camp}"`
-      : `⚠️ 검증을 시작하지 않았습니다(왕복 미소모) — 열린 지적 ${und.length}건에 '마지막 등장 기준' 유효한 판단이 없습니다.\n먼저 하나씩 판단해 기록하세요(전부 수용이 기본값이 아닙니다 — blocker도 실측 반박 대상이고, 판단 뒤 재등장한 지적은 다시 판단해야 합니다):\n${rows}\n${cmd}\n   fix-fact = 내 산출물이 사실과 다름이 증명됨 → 고친다(근거 필수)\n   fix-gap  = 틀린 건 아니나 보강 요구를 받아들임 → 고친다(이유 필수)\n   rebut    = 지적이 틀렸다 → 고치지 않는다(근거 필수)\n   park     = 맞지만 이 묶음 밖 → 보관함 자동 등록\n   현황: ${SELF_CMD} finding-judge --campaign "${camp}"`,
+      ? `⚠️ Verification NOT started (no round consumed) — ${und.length} open finding(s) have no valid judgment for their latest appearance.\nJudge each one first (accepting everything is not the default — even blockers are subject to measured rebuttal; a finding re-raised after your judgment must be judged again):\n${rows}\n${cmd}\n   fix-fact = my output was proven factually wrong → I fix it (evidence note required)\n   fix-gap  = not wrong, but I accept the enrichment request → I fix it (reason note required)\n   rebut    = the finding is wrong → no fix (evidence note required) · rebut --rare = it rests only on a rare assumption and breaks no approved rule → no fix (say why · core profile only)\n   park     = right, but outside this batch → auto-parked to the backlog\n   Status: ${SELF_CMD} finding-judge --campaign "${camp}"`
+      : `⚠️ 검증을 시작하지 않았습니다(왕복 미소모) — 열린 지적 ${und.length}건에 '마지막 등장 기준' 유효한 판단이 없습니다.\n먼저 하나씩 판단해 기록하세요(전부 수용이 기본값이 아닙니다 — blocker도 실측 반박 대상이고, 판단 뒤 재등장한 지적은 다시 판단해야 합니다):\n${rows}\n${cmd}\n   fix-fact = 내 산출물이 사실과 다름이 증명됨 → 고친다(근거 필수)\n   fix-gap  = 틀린 건 아니나 보강 요구를 받아들임 → 고친다(이유 필수)\n   rebut    = 지적이 틀렸다 → 고치지 않는다(근거 필수) · rebut --rare = 드문 가정에만 기대고 승인 수칙에 걸리지 않는다 → 고치지 않는다(까닭 필수 · 핵심 방식에서만)\n   park     = 맞지만 이 묶음 밖 → 보관함 자동 등록\n   현황: ${SELF_CMD} finding-judge --campaign "${camp}"`,
   };
 }
 function reserveVerifyBudgetGate(ws, durableEnv, contractSnap, harnessModeSnap, langSnap, profileSnap) {
@@ -4517,7 +4525,7 @@ function implementerRebuttalsFor(ws, camp, gen, repoKey) {
     let restores = 0, cur = r.findingId, guard = 0;
     while (cur && guard++ < 20) { const fr = finding.get(cur); if (!fr || fr.origin !== "boundary-contest" || fr.demoted) break; restores++; cur = fr.prevId || ""; }
     const fr0 = finding.get(r.findingId);
-    out.push({ findingId: r.findingId, oosId: String(r.oosId || r.jmId || ""), title: fr0 ? fr0.titleNorm : "", restores }); // [RULEBOOK-SEATS 3-4] oosId=되받아침 근거 번호(제외 칸 또는 판정 방법)
+    out.push({ findingId: r.findingId, oosId: r.rare === true ? "rare" : String(r.oosId || r.jmId || ""), title: fr0 ? fr0.titleNorm : "", restores }); // [RULEBOOK-SEATS 3-4] oosId=되받아침 근거 번호(제외 칸 또는 판정 방법)
   }
   return out;
 }
@@ -4625,6 +4633,7 @@ function v2DynamicData(ws, lang) {
     const rb = implementerRebuttalsFor(ws, currentCampaignIdFor(ws), readFrozenEnvelope(ws), rkV9);
     if (rb.length) {
       L.push(en ? '[Rebutted by the implementer as out-of-scope] Re-raise only with "origin":"boundary-contest" + "prevId" + "contest":"one line of evidence that the problem occurs INSIDE the approved boundary" (20-300 chars, single line) — otherwise it is demoted. Re-submitting the same title under a new id/origin is judged as the same finding.' : '[구현자 되받아침(범위 밖)] 다시 올리려면 "origin":"boundary-contest"+"prevId"+"contest":"승인 범위 안에서도 이 문제가 난다는 근거 한 줄"(20~300자·단일행) 필수 — 없으면 강등된다. 같은 제목을 새 id·다른 origin으로 올려도 같은 지적으로 심사한다.');
+      if (rb.some((r) => r.oosId === "rare")) L.push(en ? 'For a finding closed as "rare" (it rests only on a rare assumption) the contest must show it also happens in ordinary use; if it breaks an approved rule, cite that rule instead (abId, or for a judging method "jmId" with "supported":true).' : '"rare"(드문 가정에만 기댄 지적)로 닫힌 것의 contest 는 평소 쓰는 순서로도 난다는 근거여야 한다. 승인 수칙 위반이면 contest 대신 그 번호를 인용하라(abId · 판정 방법이면 "jmId"+"supported":true).');
       for (const r of rb) L.push("> " + r.findingId + " ← " + r.oosId + (r.title ? " [" + String(r.title).slice(0, 60) + "]" : "") + (r.restores ? (en ? " (restored ×" + r.restores + ")" : " (복귀 " + r.restores + "회)") : ""));
     }
   } catch { /* 장부 판독 실패=목록 생략(서식 요구는 유지) */ }

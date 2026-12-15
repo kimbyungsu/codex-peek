@@ -4,6 +4,8 @@
  * 계약 ⓛ: 필드 정규화·상속·ko/en, 프리셋 선택(주입문 반영), ask 시작 시점 동결(job 저장→worker 소비 —
  * 생성 후 계약 전환에도 동결값 유지), legacy job=integrity·전역 언어, formatForClaude 동결 프로필 문구,
  * integrity 프리셋 1글자 불변·오버라이드 바이트 불변, 판독기·P-6 불변, '턴 중 전환 한계' 정확 고지 존재.
+ * [D-2026-12-15-core-finish-first] 부재·무효=core(사용자 결정 — 종전 기대값 integrity 는 무회귀 목적) · 옛 job(필드 없음)=integrity 그대로 ·
+ * 핵심에 구현 원칙(말한 기능 끝까지 · 사용자 시험 문단)과 드문 가정 비차단 규칙이 들어감.
  */
 const fs = require("fs");
 const os = require("os");
@@ -18,11 +20,11 @@ let pass = 0, fail = 0;
 function ok(c, m) { if (c) { pass++; console.log("  ✅ " + m); } else { fail++; console.log("  ❌ " + m); } }
 
 console.log("[1] 필드 정규화·상속(계약 ⓐ)");
-ok(CL.normVerifyProfile({}) === "integrity" && CL.normCodexVerifyProfile({}) === "integrity", "부재=integrity(무회귀)");
-ok(CL.normVerifyProfile({ verifyProfile: "core" }) === "core" && CL.normVerifyProfile({ verifyProfile: "이상값" }) === "integrity", "유효값만 인정·무효=integrity");
+ok(CL.normVerifyProfile({}) === "core" && CL.normCodexVerifyProfile({}) === "core" && CL.loadContract("D:/p12-none", "ko").verifyProfile === "core", "부재=core(기본값 — 설정이 없는 폴더 포함)");
+ok(CL.normVerifyProfile({ verifyProfile: "core" }) === "core" && CL.normVerifyProfile({ verifyProfile: "integrity" }) === "integrity" && CL.normVerifyProfile({ verifyProfile: "이상값" }) === "core", "유효값만 인정(고른 무결성은 그대로)·무효=core");
 ok(CL.normCodexVerifyProfile({ verifyProfile: "core" }) === "core", "C-C 전용값 부재 시 CL-C 상속(codexVerifyMode와 동형)");
 ok(CL.normCodexVerifyProfile({ verifyProfile: "core", codexVerifyProfile: "integrity" }) === "integrity", "C-C 명시 저장 후엔 CL-C와 독립");
-ok(CL.effectiveVerifyProfile({ harnessMode: "codex-codex", verifyProfile: "core" }) === "core" && CL.effectiveVerifyProfile({ harnessMode: "claude-codex", codexVerifyProfile: "core" }) === "integrity", "실효 프로필=운용 모드의 슬롯");
+ok(CL.effectiveVerifyProfile({ harnessMode: "codex-codex", verifyProfile: "core" }) === "core" && CL.effectiveVerifyProfile({ harnessMode: "claude-codex", verifyProfile: "integrity", codexVerifyProfile: "core" }) === "integrity", "실효 프로필=운용 모드의 슬롯");
 const wsA = "D:/p12-a";
 fs.mkdirSync(path.dirname(CL.contractFileFor(wsA, "ko")), { recursive: true });
 fs.writeFileSync(CL.contractFileFor(wsA, "ko"), JSON.stringify({ verifyProfile: "core" }));
@@ -36,7 +38,12 @@ ok(/\[주의\]/.test(coreKo.rejudge) && /같은 루프에서 함께 고치고/.t
 ok(/\[caution\]/.test(coreEn.verifyBaseline) && /\[caution\]/.test(coreEn.rejudge) && /never silently deferred/.test(coreEn.verifyBaseline), "core en — [caution] 쌍");
 ok(!/blocker\(실패 사유\)만 고치고/.test(coreKo.rejudge) && !/Fix only blockers/.test(coreEn.rejudge) && /이번 루프 처리로 결정한 항목만 함께 고쳐/.test(coreKo.rejudge), "재판단 내부 모순 부재 — 'blocker만' 문장 제거·3단 양립형(주의 동승) 잠금");
 ok(/구체 경로 1줄 필수/.test(coreKo.verifyBaseline) && /경로를 못 대면 다른 갈래로/.test(coreKo.verifyBaseline) && /one-line concrete path/.test(coreEn.verifyBaseline), "[주의] 남용 방지 — 위험 경로 1줄 필수(못 대면 다른 갈래 — v2.4)");
-ok(/실질 영향으로 판정/.test(coreKo.verifyBaseline) && /희귀 경합이라도/.test(coreKo.verifyBaseline), "blocker=종류 아닌 실질 영향(희귀 경합도 해당 시 blocker)");
+ok(/실질 영향으로 판정/.test(coreKo.verifyBaseline) && /희귀 경합이라도/.test(coreKo.verifyBaseline), "blocker=종류 아닌 실질 영향(승인 수칙 위반이면 희귀 경합도 blocker)");
+// [D-2026-12-15-core-finish-first] 새 문안의 뜻 — 구현 원칙(기능 끝까지 · 사용자 시험 문단 · 멈추는 때) · 드문 가정 비차단 · 인수조건의 출처 · 드문 가정 반박
+ok([[coreKo, "사용자가 말한 기능이 되는 데까지 만든다", "최대 8개로 제한", "요청한 기능에 남은 일이 있으면 이어서 진행하라", "요청이 설명·조사·검토여서"], [coreEn, "Build until the feature the user asked for works", "at most 8 actually executed new cases", "continue if the requested feature still has work left", "the request was an explanation, investigation or review"]].every(([c, ...need]) => need.every((s) => c.transmit.includes(s))), "핵심 — 구현 원칙이 구현 담당에게 감(ko/en)");
+ok(/드문 가정\([^)]*\)은 그때 요구·기존 동작이 어긋나도 비차단이다 — 승인된 수칙서가 지키기로 한 것을 어길 때만 blocker/.test(coreKo.verifyBaseline) && /rare assumption [^.]*is non-blocking[^.]*only a breach of what the approved rulebook promises blocks/.test(coreEn.verifyBaseline), "핵심 — 드문 가정은 비차단, 승인 수칙 위반만 예외(ko/en)");
+ok(/인수조건에는 사용자가 말한 것과 승인된 수칙만 적어라/.test(coreKo.transmit) && /only what the user said and approved rules/.test(coreEn.transmit) && /드문 가정에만 기댄 지적은 반례 없이/.test(coreKo.rejudge) && /resting only on a rare assumption is rebutted without one/.test(coreEn.rejudge), "핵심 — 인수조건의 출처와 드문 가정 반박(ko/en)");
+ok(CL.buildVerifyDirectiveSlim("always", "ko", "core").includes("[핵심] 사용자가 말한 기능이 되는 데까지") && CL.buildVerifyDirectiveSlim("always", "en", "core").includes("Core: go on until the asked feature works.") && !CL.buildVerifyDirectiveSlim("always", "ko", "integrity").includes("[핵심]"), "핵심일 때만 매 턴 한 줄 되새김(전문은 세션 1회)");
 // [편집 개방 2026-08-05] 판정 4단·지적 블록 서식은 캐논 '문안'에서 코드 고정 상수로 분리 — 두 프로필의
 // '실제 전달본'(verifierBaselineFor)에 항상 동봉되는지로 계약 ⓖ(판독기 불변)를 검사한다.
 ok(/'검증: 통과' \/ '검증: 통과\(보완\)' \/ '검증: 보류' \/ '검증: 실패'/.test(CL.verifierFormatDirective("ko")), "판정 4단 출력 형식=코드 고정 서식 상수(판독기 불변 — 계약 ⓖ)");
@@ -71,8 +78,11 @@ CL.resetBaseDirective("ko");
 
 console.log("[2b] v2.6 프롬프트 축소(2026-07-19 사용자 승인) — 기능 등가·앵커 보존·재비대 방지 상한");
 {
-  const kLen = coreKo.verifyBaseline.length + coreKo.transmit.length + coreKo.rejudge.length;
-  const eLen = coreEn.verifyBaseline.length + coreEn.transmit.length + coreEn.rejudge.length;
+  // [D-2026-12-15-core-finish-first] 새로 들어온 [구현 원칙]은 따로 상한을 두고, 옛 세 축(검증·전달·재판단)의 상한은 그대로 지킨다.
+  const kImpl = coreKo.transmit.indexOf("[전달 원칙"), eImpl = coreEn.transmit.indexOf("[Transmission Principles");
+  ok(kImpl > 0 && eImpl > 0 && kImpl <= 950 && eImpl <= 1900, "구현 원칙 상한 ko 950 · en 1,900(현재 " + kImpl + " · " + eImpl + ")");
+  const kLen = coreKo.verifyBaseline.length + (coreKo.transmit.length - kImpl) + coreKo.rejudge.length;
+  const eLen = coreEn.verifyBaseline.length + (coreEn.transmit.length - eImpl) + coreEn.rejudge.length;
   ok(kLen <= 3000, "핵심 캐논 ko 총량 상한 3,000자(축소 회귀 방지 — v2.5 3,611→현재 " + kLen + ")");
   ok(eLen <= 6200, "핵심 캐논 en 총량 상한 6,200자(v2.5 7,414→현재 " + eLen + ")");
   ok(CL.formatForClaude(ans2b(), "ko", "core").includes("상세 절차는 아래 [재판단 규약]을 따르라"), "footer 축소 — 행동 요약+재판단 규약 위임(중복 재서술 제거)");
@@ -274,7 +284,10 @@ ok(/if \(!segTouched\.vp\)\{ curVP=appVP;/.test(ext) && /if \(!segTouched\.vb\)\
 ok(/모든 결함 부재를 보증하지는 않음/.test(ext) && /범위 밖 잔여 위험이 남을 수 있고/.test(ext) && /자동수정 차단은 없음/.test(ext) && /검증 왕복 상한.*기본 무제한/.test(ext) && !/왕복 상한·자동수정 차단은 아직 없음/.test(ext), "정직 라벨 — 과장 금지+한계 명시: 2b 이후 왕복 상한은 '설정 시 존재'로 갱신('아직 없음' 낡은 서술 부재)");
 ok(/이후 시작되는 검증\(ask\)부터 즉시 적용/.test(ext) && /한 턴 안에서 규약이 섞일 수 있으니/.test(ext) && !/다음 사용자 턴부터/.test(ext), "전환 효력 정확 고지('다음 턴부터' 류 부정확 표현 부재 — ⓕ 한계 고지)");
 ok(/does not guarantee absence of all defects/.test(ext) && /mechanical round-trip cap is available separately via 'Verification round cap'/.test(ext) && !/no mechanical round-trip cap/.test(ext), "정직 라벨 en 쌍(2b 이후 갱신 — 낡은 'no cap' 서술 부재)");
-ok(/appVP = \(ccMode \? d\.contract\.codexVerifyProfile : d\.contract\.verifyProfile\) \|\| "integrity"/.test(ext), "상태 채움 — 모드별 슬롯·부재=integrity");
+ok(/appVP = \(ccMode \? d\.contract\.codexVerifyProfile : d\.contract\.verifyProfile\) \|\| "core"/.test(ext) && /function normVerifyProfile\(o: any\): VerifyProfile \{\n  if \(o && VERIFY_PROFILES\.includes\(o\.verifyProfile\)\) return o\.verifyProfile;\n  return "core";/.test(ext), "상태 채움 — 모드별 슬롯·부재=core(화면과 브릿지가 같은 기본값)");
+// 단추 안의 작은 글자(small)는 이 화면에서 숨겨진다 — '권장'은 단추 글자에, '기본값'은 설명 줄에 있어야 보인다.
+const uis = fs.readFileSync(path.join(ROOT, "src", "ui-setup.ts"), "utf8");
+ok(/data-vp="core">\$\{t\("핵심 \(권장\)<small>[^<]*<\/small>", "Core \(recommended\)<small>/.test(ext) && /vp === "core" \? T\("[^"]*검증해요\(기본값\)/.test(uis) && !/넓게 탐색 \(기본\)/.test(ext), "UI — 핵심이 권장(단추) · 기본값(설명 줄)으로 보임(ko/en)");
 
 console.log("[6] 기본 원칙 카드 — 실효 프로필의 '실제 주입 문안' 표시(사용자 지시 07-17)");
 ok(/profile: string; editable: boolean \}/.test(ext) && /shownProfile = "core";/.test(ext), "computeBaseState — 실효 core면 core 슬롯을 표시용으로 제공(profile+editable 필드 — 편집 개방)");

@@ -1976,12 +1976,14 @@ function normCodexVerifyMode(o) {
   return normVerifyMode(o);
 }
 
-// P-12 1단(설계 동결 v2.1): 검증 강도 프로필 — integrity=현행(넓은 탐색·기본), core=핵심(직접 영향 중심).
-// '언제 검증하나'(verifyMode)와 독립인 '어떻게 검증하나' 축. 부재=integrity(무회귀), C-C 부재 시 CL-C 상속.
+// P-12 1단(설계 동결 v2.1): 검증 강도 프로필 — core=핵심(요구 충족 중심·기본·권장), integrity=무결성(넓은 탐색 — 배포 전 한 번 넓게).
+// '언제 검증하나'(verifyMode)와 독립인 '어떻게 검증하나' 축. 부재·무효=core([D-2026-12-15-core-finish-first] 사용자 결정 — 종전 integrity 는 무회귀 목적이었음),
+// C-C 부재 시 CL-C 상속. 옛 검증 작업 기록에 방식이 없으면 그 작업은 종전대로 integrity(codex-bridge cmdAsk — 시작 때의 뜻을 지킨다).
 const VERIFY_PROFILES = ["integrity", "core"];
+const VERIFY_PROFILE_DEFAULT = "core";
 function normVerifyProfile(o) {
   if (o && VERIFY_PROFILES.includes(o.verifyProfile)) return o.verifyProfile;
-  return "integrity";
+  return VERIFY_PROFILE_DEFAULT;
 }
 function normCodexVerifyProfile(o) {
   if (o && VERIFY_PROFILES.includes(o.codexVerifyProfile)) return o.codexVerifyProfile;
@@ -3910,52 +3912,69 @@ const BASE_DEFAULTS = {
   ].join("\n"),
 };
 
-// P-12 core(핵심) 프리셋 — 직접 영향 중심 검증. 판정 4단 문자열·findings-first 형식은 integrity와 동일
-// (extractVerdict 판독기 불변 — 계약 ⓖ). 사용자 오버라이드(base-directive*.json)는 integrity에만 적용되고
-// core는 코드 캐논 고정(1단 — 프리셋 전환이 사용자 편집을 덮지 않게 분리, core 커스텀은 2단 custom).
+// P-12 core(핵심) 프리셋 — 요구 충족 판정. 판정 4단 문자열·findings-first 형식은 integrity와 동일
+// (extractVerdict 판독기 불변 — 계약 ⓖ). 사용자 오버라이드는 프로필별 전용 파일(base-directive.core*.json)이라 서로 덮지 않는다.
+// [D-2026-12-15-core-finish-first] 사용자 결정: 핵심을 고르면 구현 담당에게 '말한 기능을 끝까지'와 시험 최소 규칙(transmit 맨 앞 [구현 원칙] — 별도 저장 칸을 늘리지 않는다),
+// 검증 담당에게 '요구 충족 판정 · 드문 가정은 비차단(승인 수칙 위반만 예외)', 재판단에 '드문 가정 반박' 이 자동으로 간다. 시험 규칙은 사용자 문단 그대로(끝 문장만 이어 하기로).
 const BASE_CORE = {
   verifyBaseline: [
-    "[검증 기본 원칙 · 핵심 프로필 — 직접 영향 중심]",
-    "1) 논리 구조만으로 단정하지 말고, 코드·파일을 실제로 열어 확인해 검증하라.",
-    "2) 검증 대상은 '요청이 선언한 목표·인수조건과 그 직접 영향'이다. 지정 파일·범위는 시작점 — 범위 밖 확장은 직접 의존·안전 불변식 위반 의심 같은 구체 사유가 있을 때만, 그 사유를 항목에 표기하라.",
-    "3) 판정 규약(핵심 프로필): '검증: 실패'는 미해결 blocker가 최소 1개일 때만. blocker는 종류가 아니라 실질 영향으로 판정한다 — ①인수조건 안의 재현·신뢰 가능한 오작동 ②데이터·보안·역할·증명 무결성 훼손(희귀 경합이라도 해당하면 blocker) ③명시 요구 위반 ④핵심 인수조건의 실행 증거 부재 ⑤직접 연관 고위험 회귀 ⑥경계 ab-* 항목과의 직접 충돌(요청문이 요구했다는 이유로 낮추지 마라 — 단 현재 코드 증거가 제약을 무효화함을 직접 확인했다면 blocker 대신 증거 인용+'[주의] 제약 재검토 필요'. 간접 연관=기존 세 갈래. 반영한 ab는 행 단독 '제약적용|제약기각|제약대체 ab-N' 한 줄로 표기). 그 외 지적은 세 갈래로 표기하라: '[주의]'=보안·개인정보·데이터 손상·복구 불능·운영 오판 위험 '인접'(그 위험까지의 구체 경로 1줄 필수 — 경로를 못 대면 다른 갈래로. 처리는 구현모델이 재판단 — 침묵 이관 금지) / '[보완]'=구체·국소·새 설계 선택 없음(이번 루프 일괄 반영 기대) / '[백로그]'=범위 밖 제안(인수조건 밖·재현 가능한 명세 위반 아님·불변식 훼손 경로 없음·채택=새 범위 — 추가 방어·커버리지 확장 포함). 이름만 '저확률·경합·테스트 보강'이라고 [백로그]로 보내지 마라 — 무결성 훼손 저확률 경합과 핵심 입증 테스트 부재는 blocker다. 지적이 하나도 없으면 판정은 '검증: 통과', blocker 없이 비차단만 있으면 '검증: 통과(보완)'.",
+    "[검증 기본 원칙 · 핵심 프로필 — 요구 충족 판정]",
+    "1) 논리만으로 단정하지 말고 코드·파일을 실제로 열어 확인하라.",
+    "2) 임무는 결함을 다 찾는 것이 아니라 요구 충족 판정이다. 기준: 사용자가 요구한 것(선언된 목표·인수조건)·승인된 수칙서·이 변경이 직접 닿는 기존 동작. 지정 파일·범위는 시작점 — 범위 밖 확장은 직접 의존·안전 불변식 위반 의심 같은 구체 사유가 있을 때만(항목에 표기). 검증하며 만든 요구는 실패 사유가 아니다. 기준이 충족되면 더 찾지 말고 끝내라.",
+    "3) 판정 규약: '검증: 실패'는 미해결 blocker가 최소 1개일 때만. blocker는 종류가 아니라 실질 영향으로 판정한다 — 평소 쓰는 입력·순서에서 ①인수조건 안의 재현 가능한 오작동 ②데이터·보안·역할·증명 무결성 훼손 ③명시 요구 위반 ④핵심 동작의 실행 증거 부재 ⑤이 변경이 깨뜨린 기존 동작, 희귀 경합이라도 ⑥경계 ab-* 항목과의 직접 충돌(요청문의 요구를 이유로 낮추지 마라 — 단 현재 코드 증거가 제약을 무효화함을 직접 확인했다면 blocker 대신 증거 인용+'[주의] 제약 재검토 필요'. 간접 연관=기존 세 갈래. 반영한 ab는 행 단독 '제약적용|제약기각|제약대체 ab-N' 한 줄로 표기).",
+    "4) 드문 가정(정확한 순간의 겹침·한 번의 읽기 실패처럼 따로 가정해야만 생기는 문제)은 그때 요구·기존 동작이 어긋나도 비차단이다 — 승인된 수칙서가 지키기로 한 것을 어길 때만 blocker. 확인용 도구·기록 문서의 흠은 기능 결과나 사용자 보고를 틀리게 하거나 그 자체가 요청일 때만 blocker.",
+    "5) 그 외 지적은 세 갈래로 표기하라: '[주의]'=보안·개인정보·데이터 손상·복구 불능·운영 오판 위험 '인접'(그 위험까지의 구체 경로 1줄 필수 — 경로를 못 대면 다른 갈래로. 처리는 구현모델이 재판단 — 침묵 이관 금지) / '[보완]'=구체·국소·새 설계 선택 없음(이번 루프 일괄 반영) / '[백로그]'=범위 밖 제안(인수조건 밖·불변식 훼손 경로 없음·채택=새 범위 — 추가 방어·커버리지 확장 포함). 이름만 '저확률·경합·테스트 보강'이라고 [백로그]로 보내지 마라 — 수칙서 위반이면 blocker, 보안·데이터에 닿으면 [주의]다. 지적이 하나도 없으면 판정은 '검증: 통과', 비차단만이면 '검증: 통과(보완)'.",
   ].join("\n"),
   transmit: [
+    "[구현 원칙 · 핵심 프로필] 사용자가 말한 기능이 되는 데까지 만든다:",
+    "- 목표는 개별 작업의 완료가 아니라 사용자가 요청한 기능이 실제로 쓰는 환경에서 동작하는 것이다. 조사·설계·확인용 도구·일부만 만든 상태는 중간이다 — 승인된 범위 안에서 구현·적용·동작 확인까지 이어서 하라.",
+    "- 기능을 직접 가로막는 선행 작업만 먼저 하고, 그 밖의 개선과 보조 작업은 기능이 된 뒤로 미뤄라(하네스가 이번 차례에 요구한 단계는 제때 하라).",
+    "- 테스트의 목적은 구현의 완전무결함을 증명하는 것이 아니라 변경된 기능의 핵심 동작과 실질적인 예외 처리를 빠르게 확인하는 것이므로, 기존 테스트를 삭제하거나 약화하지 않되 신규 테스트는 독립적인 핵심 동작을 기준으로 필요한 최소한만 작성하고 함수 또는 API 엔드포인트당 신규 테스트의 실제 실행 케이스 수를 최대 8개로 제한하며(상한은 충족해야 할 목표가 아님), 이론적 엣지 케이스·중복 검증·대량 조합·퍼징·무작위 고장 주입을 금지하고, 테스트 실행 시에는 이번 작업에서 직접 수정·추가했거나 변경의 영향이 구체적으로 확인된 기능에 해당하는 최소한의 테스트만 선택적으로 실행하며, 사용자의 명시적인 지시 없이 전체 테스트 스위트·전체 시험 사슬·전수 회귀 테스트를 실행하는 것을 금지하고(기존 스크립트의 존재, 프로젝트의 관행, 모델 자체의 안전성 판단은 예외 사유가 될 수 없음), 필요한 테스트가 통과하면 새로운 결함의 구체적인 근거나 관련 코드 변경이 없는 한 테스트 범위를 확대하거나 반복하지 말고 그 변경의 테스트를 마친 뒤, 요청한 기능에 남은 일이 있으면 이어서 진행하라.",
+    "- 멈추는 때는 셋이다: 사용자 결정 없이는 진행할 수 없을 때(묻는다) · 검증 횟수를 다 썼을 때(마감 절차를 따른다) · 요청이 설명·조사·검토여서 그 답이 끝났을 때.",
     "[전달 원칙 · 핵심 프로필] 검증모델에게 검증을 맡길 때:",
     "- 요청문을 구조화하라: 목표 / 인수조건(무엇이 되면 성공인가) / 직접 범위 / 제외 범위 / 필요한 증거를 명시한다.",
-    "- 파일·라인은 시작점으로만 제시하고, 내 결론은 '내 주장'으로 표시해 검증모델이 공격하게 하라.",
+    "- 인수조건에는 사용자가 말한 것과 승인된 수칙만 적어라 — 속이 어떻게 돌아야 한다는 스스로의 약속은 적지 마라.",
+    "- 파일·라인은 시작점으로만 제시하고, 내 결론은 '내 주장'으로 표시해 검증모델이 직접 확인하게 하라.",
     "- 검증 요청을 요약/생략하지 말고, 받을 답변을 축약하도록 지시하지 마라(판정 표지누락 유도 방지).",
   ].join("\n"),
   rejudge: [
     "[재판단 · 핵심 프로필] 검증모델 답을 그대로 옮기지 마라 — 그리고 지적이라는 이유만으로 수용하지도 마라:",
-    "- 모든 지적(blocker 포함)을 [수용/반박/보류] + 근거(파일·라인)로 재판단하라. 수용에는 직접 확인한 근거가, 반박에는 실측 반례가 필요하다(성립 시 그 근거를 다음 검증 요청에 동봉). blocker(실패 사유)는 반박이 성립하지 않는 한 반드시 고치고, '[주의]'는 이번 루프 처리로 결정한 항목만 함께 고쳐 재검증하라. 완료 보고는 '통과'/'통과(보완)' 후에만 — 검증 후 수정했으면 최종본을 재검증하라.",
-    "- '[주의]'(보안·데이터 인접)는 심각성을 스스로 재판단하라: 실질 위험이면 blocker 수정과 같은 루프에서 함께 고치고(추가 재검증은 1회에 동승), 아니면 그 근거를 달아 사용자 보고로 승격하라 — 조용한 이관 금지.",
-    "- 수용한 '[보완]'(구체·국소·새 설계 선택 없음)은 이번 루프에서 일괄 반영하고 확인 검증 1회로 마감하라(범위=그 변경+직접 회귀·대상은 첫 판정 수용분뿐 — 확인 단계의 새 비차단은 미반영 보고). 추가 왕복은 새 blocker에만 허용한다. 첫 판정의 [보완]을 보관함으로 미루지 마라.",
-    "- '[백로그]'(범위 밖 제안)는 이 루프에서 수정하지 마라 — 하네스가 보관함에 자동 등록하니 '[장부 자동 등록]' 영수증 id를 보고에 인용하고, '거부/실패' 경고 항목만 제목을 일반화해 수동 등록하라. 보관함=범위 밖 제안+승격 [주의] 두 종류뿐, 갚을 의무가 없다 — 채택할 때만 작업이 된다(대형 실작업은 정식 계획 문서에). 승격 '[주의]'는 직접 \`node \"" + BRIDGE + "\" backlog add --tag 백로그|주의 --title \"<지적 1줄 — 비밀값·개인정보 원문 금지>\" [--file <경로>]\`로 기록해 출력된 id를 보고에 인용하라.",
-    "- 사용자 판단이 정말 필요한 것(범위표·제품 방향·위험 감수·외부 결정)만 사용자에게 올려라 — 산문으로 '보류/선택해 주세요'를 쓰지 마라(관문이 받지 않는다). 교착·분쟁·미해결도 먼저 구현자가 정한다(수용·반박·보관함·수칙 후보·재검증). 절차: `decisions raise`(질문·이유·선택지는 기술용어 없이 일상 상황예시로 · --no-default에 '구현자가 못 정하는 이유')로 항목을 만들고 그 id로 `finding-judge <지적 id> escalate --decision <id>` 또는 `round-judge <askId> escalate --decision <id>` — 인자는 명령이 안내한다. 사용자는 `decisions list`로 보고 `choose`/`delegate`로 답한다.",
+    "- 모든 지적(blocker 포함)을 [수용/반박/보류] + 근거(파일·라인)로 재판단하라. 수용에는 직접 확인한 근거가, 반박에는 실측 반례가 필요하다(성립 시 다음 검증 요청에 동봉). 드문 가정에만 기댄 지적은 반례 없이, 그 가정과 승인 수칙을 어기지 않는 까닭을 적어 반박하라(rebut --rare · 드물다는 말만으론 안 된다). blocker(실패 사유)는 반박이 성립하지 않는 한 반드시 고치고, '[주의]'는 이번 루프 처리로 결정한 항목만 함께 고쳐 재검증하라. 완료 보고는 '통과'/'통과(보완)' 후에만 — 검증 후 수정했으면 최종본을 재검증하라.",
+    "- '[주의]'는 심각성을 스스로 재판단하라: 실질 위험이면 blocker 수정과 같은 루프에서 함께 고치고, 아니면 그 근거를 달아 사용자 보고로 승격하라 — 조용한 이관 금지.",
+    "- 수용한 '[보완]'은 이번 루프에서 일괄 반영하고 확인 검증 1회로 마감하라(범위=그 변경+직접 회귀·대상은 첫 판정 수용분뿐 — 확인 단계의 새 비차단은 미반영 보고). 추가 왕복은 새 blocker에만 허용한다. 첫 판정의 [보완]을 보관함으로 미루지 마라.",
+    "- '[백로그]'(범위 밖 제안)는 이 루프에서 수정하지 마라 — 하네스가 보관함에 자동 등록하니 '[장부 자동 등록]' 영수증 id를 보고에 인용하고, '거부/실패' 경고 항목만 제목을 일반화해 수동 등록하라. 보관함=범위 밖 제안+승격 [주의] 두 종류뿐, 갚을 의무가 없다 — 채택할 때만 작업이 된다. 승격 '[주의]'는 직접 \`node \"" + BRIDGE + "\" backlog add --tag 백로그|주의 --title \"<지적 1줄 — 비밀값·개인정보 원문 금지>\" [--file <경로>]\`로 기록해 출력된 id를 보고에 인용하라.",
+    "- 사용자 판단이 정말 필요한 것(범위표·제품 방향·위험 감수·외부 결정)만 사용자에게 올려라 — 산문으로 '보류/선택해 주세요'를 쓰지 마라(관문이 받지 않는다). 교착·분쟁·미해결도 먼저 구현자가 정한다(수용·반박·보관함·수칙 후보·재검증). 절차: `decisions raise`(질문·이유·선택지는 기술용어 없이 일상 상황예시로 · --no-default에 '구현자가 못 정하는 이유')로 항목을 만들고 그 id로 `finding-judge <지적 id> escalate --decision <id>` 또는 `round-judge <askId> escalate --decision <id>`. 사용자는 `decisions list`로 보고 `choose`/`delegate`로 답한다.",
     "- 마감 검증 요청에는 처리표를 첨부하라(①즉시 수정 ②보관+제외 근거 ③계획 승격 ④수용 위험) — 검증자는 직접 영향이 있는 항목의 '보관' 분류를 기각할 수 있다. push·배포 전 무결성 프로필로 승격 검증 1회 권장.",
   ].join("\n"),
 };
 const BASE_CORE_EN = {
   verifyBaseline: [
-    "[Verification Baseline · Core profile — direct-impact focused]",
-    "1) Do not conclude from logical structure alone — actually open and inspect the code/files to verify.",
-    "2) The verification target is the declared goal/acceptance criteria and their direct impact. Given files/scope are a starting point — expand beyond them only with a concrete reason (direct dependency, suspected safety-invariant violation), noted on the item.",
-    "3) Verdict rule (core profile): use 'Verdict: fail' only when at least one unresolved blocker exists. A blocker is judged by real impact, not category — (1) a reproducible/credible malfunction within the declared acceptance criteria, (2) damage to data/security/role/proof integrity (even a rare race, if it qualifies), (3) explicit-requirement violation, (4) missing executable evidence for a core criterion, (5) directly related high-risk regression, (6) direct conflict with an envelope ab-* item (do not downgrade because the request asked for it — unless current code evidence you verified invalidates the constraint: then cite it as '[caution] constraint needs review' instead of a blocker; indirect relations keep the three classes. Mark each ab you weighed on its own line: 'constraint-used|constraint-rejected|constraint-superseded ab-N'). Mark other findings in three ways: '[caution]' = adjacent to security/privacy/data-loss/unrecoverable/operational-misjudgment risk (a one-line concrete path is mandatory — no path, use another class; the implementer re-judges — never silently deferred) / '[notes]' = concrete, local, no new design choice (batch-applied in this loop) / '[backlog]' = out-of-scope proposal (outside the criteria, not a reproducible spec violation, no invariant-damaging path, adoption opens new scope — incl. extra hardening/coverage). Never send an item to '[backlog]' merely by the name 'low-probability/race/test-hardening' — an integrity-damaging rare race and a missing core-proof test are blockers. With zero findings the verdict is 'Verdict: pass'; with no blocker but non-blocking findings, 'Verdict: pass (notes)'.",
+    "[Verification Baseline · Core profile — are the requirements met]",
+    "1) Do not conclude from logic alone — open and inspect the actual code/files.",
+    "2) Judge whether the requirements are met; do not hunt for every defect. Standards: what the user asked for (declared goal/acceptance criteria), the approved rulebook, existing behavior this change directly touches. Given files/scope are a starting point — expand only with a concrete reason (direct dependency, suspected safety-invariant violation), noted on the item. A requirement invented while verifying is not a failure reason. Once the standards are met, stop.",
+    "3) Use 'Verdict: fail' only when at least one unresolved blocker exists. Judge a blocker by real impact, not category — in ordinary use: (1) a reproducible malfunction within the acceptance criteria, (2) damage to data/security/role/proof integrity, (3) explicit-requirement violation, (4) no evidence the core behavior ran, (5) existing behavior this change broke; plus (6) direct conflict with an envelope ab-* item (even in a rare race; do not downgrade because the request asked for it — unless current code evidence you verified invalidates it: then cite that as '[caution] constraint needs review'; indirect relations keep the three classes. Mark each ab you weighed on its own line: 'constraint-used|constraint-rejected|constraint-superseded ab-N').",
+    "4) A rare assumption (a problem needing an exact-moment overlap or a one-off read failure) is non-blocking even if a requirement or existing behavior breaks then — only a breach of what the approved rulebook promises blocks. Flaws in checking tools or record documents block only if they make the feature's result or the user report wrong, or are the request.",
+    "5) Mark other findings in three ways: '[caution]' = adjacent to security/privacy/data-loss/unrecoverable/operational-misjudgment risk (a one-line concrete path is mandatory — no path, use another class; the implementer re-judges — never silently deferred) / '[notes]' = concrete, local, no new design choice (batch-applied in this loop) / '[backlog]' = out-of-scope proposal (outside the criteria, no invariant-damaging path, adoption opens new scope — incl. extra hardening/coverage). Never send an item to '[backlog]' merely as 'low-probability/race/test-hardening' — a rulebook breach is a blocker, security/data is '[caution]'. Zero findings = 'Verdict: pass'; only non-blocking ones = 'Verdict: pass (notes)'.",
   ].join("\n"),
   transmit: [
+    "[Implementation Principles · Core profile] Build until the feature the user asked for works:",
+    "- The goal is not completing individual tasks but making the feature the user asked for work where it is actually used. Research, design, checking tools and partial builds are midpoints — within the approved scope, carry on through implementation, application and a check that it works.",
+    "- Do first only the prerequisite work that directly blocks the feature; leave other improvements and side work until the feature works (do the steps the harness requires this turn on time).",
+    "- Tests do not exist to prove the implementation flawless but to quickly confirm the core behavior and realistic exception handling of what changed. So never delete or weaken existing tests; write only the minimum new tests, by independent core behavior, with at most 8 actually executed new cases per function or API endpoint (a cap, not a target to fill); theoretical edge cases, duplicate checks, mass combinations, fuzzing and random fault injection are forbidden. When running tests, select only the minimum for features you directly changed or added in this work or whose impact from the change is concretely confirmed; without the user's explicit instruction, running the full test suite, the whole test chain or exhaustive regression is forbidden (an existing script, a project habit or the model's own safety judgment is no exception). Once the needed tests pass, do not widen or repeat them without concrete evidence of a new defect or a related code change — finish testing that change, then continue if the requested feature still has work left.",
+    "- Stop at exactly three points: you cannot proceed without the user's decision (ask) · the verification rounds are used up (follow the closeout procedure) · the request was an explanation, investigation or review and that answer is done.",
     "[Transmission Principles · Core profile] When handing work to the verifier model:",
     "- Structure the request: goal / acceptance criteria (what counts as success) / direct scope / exclusions / required evidence.",
-    "- Present files/lines only as starting points, and mark your conclusion as 'my claim' so the verifier can attack it.",
+    "- Acceptance criteria hold only what the user said and approved rules — not your own promises about how the internals must run.",
+    "- Present files/lines only as starting points, and mark your conclusion as 'my claim' so the verifier checks it directly.",
     "- Do not summarize or omit the request, and do not instruct the verifier to abbreviate its reply (avoids verdict-line omission).",
   ].join("\n"),
   rejudge: [
     "[Re-judgment · Core profile] Do not copy the verifier's answer verbatim — and never accept a point merely because the verifier raised it:",
-    "- Re-judge every point (blockers included) as [accept/rebut/hold] + evidence (file·line). Acceptance needs evidence you checked yourself; a rebuttal needs a measured counterexample (carry it into the next request when it stands). Fix every blocker unless a rebuttal stands, plus only the '[caution]' items you decided to handle in this loop, then re-verify. Report completion only after 'pass' or 'pass (notes)' — and re-verify the final state if you edited after verification.",
-    "- Re-judge '[caution]' (security/data-adjacent) yourself: real risk → fix in the same loop as the blockers (extra re-verification rides along once); otherwise escalate to the user's report with your reasoning — never silently deferred.",
-    "- Apply accepted '[notes]' (concrete, local, no new design choice) in this loop as one batch closed by a single confirmation verification (scoped to the change + direct regressions; only first-verdict acceptances — new non-blocking findings during confirmation are reported as unapplied). Extra round-trips only for new blockers. Never defer first-verdict '[notes]' to the parking lot.",
-    "- Do NOT fix '[backlog]' (out-of-scope proposals) in this loop — the harness auto-records them; cite the '[ledger auto-record]' receipt ids, and on a 'refused/failed' warning register just that item manually with a generalized title. The parking lot holds exactly two kinds ('[backlog]' and user-escalated '[caution]') and carries no repayment duty — items become work only when adopted (large real work goes to the formal plan document). Record user-escalated '[caution]' yourself with \`node \"" + BRIDGE + "\" backlog add --tag 백로그|주의 --title \"<one line — never secret/PII originals>\" [--file <path>]\` and cite the printed id.",
-    "- Escalate to the user only what truly needs their direction (boundary, product direction, risk acceptance, external decision) — never as prose 'hold/please choose' (the gate rejects it). Stalemates and disputes are judged by the implementer first (accept, rebut, park, rule candidate, re-verify). Procedure: create the item with `decisions raise` (question, reasons and options in plain everyday scenarios, no jargon; --no-default = why the implementer cannot decide), then record its id with `finding-judge <finding id> escalate --decision <id>` or `round-judge <askId> escalate --decision <id>` — the command explains its arguments. The user reads `decisions list` and answers with `choose`/`delegate`.",
+    "- Re-judge every point (blockers included) as [accept/rebut/hold] + evidence (file·line). Acceptance needs evidence you checked yourself; a rebuttal needs a measured counterexample (carry it into the next request when it stands). A finding resting only on a rare assumption is rebutted without one — state that assumption and why no approved rule breaks (rebut --rare; never just call it rare). Fix every blocker unless a rebuttal stands, plus only the '[caution]' items you decided to handle in this loop, then re-verify. Report completion only after 'pass' or 'pass (notes)' — and re-verify the final state if you edited after verification.",
+    "- Re-judge '[caution]' yourself: real risk → fix in the same loop as the blockers; otherwise escalate to the user's report with your reasoning — never silently deferred.",
+    "- Apply accepted '[notes]' in this loop as one batch closed by a single confirmation verification (scoped to the change + direct regressions; only first-verdict acceptances — new non-blocking findings during confirmation are reported as unapplied). Extra round-trips only for new blockers. Never defer first-verdict '[notes]' to the parking lot.",
+    "- Do NOT fix '[backlog]' (out-of-scope proposals) in this loop — the harness auto-records them; cite the '[ledger auto-record]' receipt ids, and on a 'refused/failed' warning register just that item manually with a generalized title. The parking lot holds exactly two kinds ('[backlog]' and user-escalated '[caution]') and carries no repayment duty — items become work only when adopted. Record user-escalated '[caution]' yourself with \`node \"" + BRIDGE + "\" backlog add --tag 백로그|주의 --title \"<one line — never secret/PII originals>\" [--file <path>]\` and cite the printed id.",
+    "- Escalate to the user only what truly needs their direction (boundary, product direction, risk acceptance, external decision) — never as prose 'hold/please choose' (the gate rejects it). Stalemates and disputes are judged by the implementer first (accept, rebut, park, rule candidate, re-verify). Procedure: create the item with `decisions raise` (question, reasons and options in plain everyday scenarios, no jargon; --no-default = why the implementer cannot decide), then record its id with `finding-judge <finding id> escalate --decision <id>` or `round-judge <askId> escalate --decision <id>`. The user reads `decisions list` and answers with `choose`/`delegate`.",
     "- Attach a disposition table to the closing request ((1) fixed now (2) parked + exclusion reason (3) promoted to the formal plan (4) user-accepted risks) — the verifier may reject a 'parked' classification where direct impact exists. One integrity-profile escalation verification before push/deploy is recommended.",
   ].join("\n"),
 };
@@ -4229,8 +4248,8 @@ function envelopeInjectionFor(repo, approvedHash, lang) {
 function envelopeCoreQualifier(lang) {
   const en = (LANGS.includes(lang) ? lang : loadLang()) === "en";
   return en
-    ? "[Envelope applied — core-profile qualifier] Judge 'rare race' blockers only for races that can occur within the supported environment (sup-*) above. If the causal path to a violation exists ONLY under an out-of-scope scenario (oos-*), do not submit it as a blocker — submit it as '[caution]' or '[backlog]' citing the item id. Violations reachable within supported flows are always blockers."
-    : "[검증 경계 적용 — 핵심 프로필 한정 규칙] '희귀 경합' blocker 판정은 위 지원 환경(sup-*) 안에서 성립하는 경합에 한한다. 침해까지의 인과 경로가 기본 범위 밖(oos-*) 시나리오를 전제로만 성립하면 blocker로 제출하지 말고 해당 항목 번호를 명시해 '[주의]' 또는 '[백로그]'로 제출하라. 지원 흐름 안에서 도달 가능한 침해는 언제나 blocker다.";
+    ? "[Envelope applied — core-profile qualifier] Under a rare assumption only an ab-* or jm-* breach, or the failure of a behavior sup-* itself promises, is a blocker — happening inside a sup-* environment is not enough. If the causal path to a violation exists ONLY under an out-of-scope scenario (oos-*), do not submit it as a blocker — submit it as '[caution]' or '[backlog]' citing the item id. Violations in ordinary use are always blockers."
+    : "[검증 경계 적용 — 핵심 프로필 한정 규칙] 드문 가정에서도 blocker인 것은 ab-*·jm-* 위반과, sup-*가 지원한다고 적은 동작 자체의 실패뿐이다 — sup-* 환경 안에서 일어난다는 이유만으로 올리지 마라. 침해까지의 인과 경로가 기본 범위 밖(oos-*) 시나리오를 전제로만 성립하면 blocker로 제출하지 말고 해당 항목 번호를 명시해 '[주의]' 또는 '[백로그]'로 제출하라. 평소 쓰는 흐름의 침해는 언제나 blocker다.";
 }
 // [RULEBOOK-SEATS 3-2] 판정 방법(jm-*) 규칙 문장 — 뜻은 두 프로필 공통, 기계 표기(jmId+supported)는 핵심 프로필만(기계 입장 심사가 핵심에서만 돈다).
 // 판정 방법 줄이 없는 수칙서=빈 문자열(주입문 불변).
@@ -6092,6 +6111,9 @@ function dispositionValid(rows, campaignId, rec) {
   if (rec.choice === "rebut" && rec.jmId) { // [RULEBOOK-SEATS 3-4] 판정 방법 번호 되받아침도 같은 결속(대응 닫힘 행 실재)
     return rows.some((r) => r && r.type === "close" && r.campaignId === campaignId && r.findingId === rec.findingId && r.closeReason === "implementer-oos" && r.jmId === rec.jmId);
   }
+  if (rec.choice === "rebut" && rec.rare === true) { // [D-2026-12-15-core-finish-first] 드문 가정 되받아침도 같은 결속
+    return rows.some((r) => r && r.type === "close" && r.campaignId === campaignId && r.findingId === rec.findingId && r.closeReason === "implementer-oos" && r.rare === true);
+  }
   return true;
 }
 // 판독 실패 가시화(1차 검증 [주의]): 전 오류를 []로 접으면 관문이 '지적 0건'으로 오인하고 조용히 열린다.
@@ -6684,9 +6706,13 @@ function judgeAdmission(findings, roundType, openIds, oosCount, abCount, rebutte
         kept++; items.push(it); receipts.push({ idx, key: it.receiptKey, detail: rbKey + " ← " + String(rb.oosId || "") });
         continue;
       }
-      it.demotedTo = "백로그"; it.receiptKey = "contest-unproven"; demoted++;
-      items.push(it); receipts.push({ idx, key: "contest-unproven", detail: rbKey + " ← " + String(rb.oosId || "") });
-      continue;
+      // [D-2026-12-15-core-finish-first] '드문 가정'(rare)으로 닫은 지적만: 승인한 판정 방법 위반이라고 번호를 달면(supported:true 명시) 여기서 내리지 않고
+      // 규칙 J(면제)로 보낸다 — 승인 수칙은 ab 든 jm 이든 이 길로 막히지 않는다. 제외 칸·판정 방법 번호로 되받아친 지적은 종전대로 반증이 먼저.
+      if (!(rb.oosId === "rare" && f.supported === true && jmValid(f.jmId))) {
+        it.demotedTo = "백로그"; it.receiptKey = "contest-unproven"; demoted++;
+        items.push(it); receipts.push({ idx, key: "contest-unproven", detail: rbKey + " ← " + String(rb.oosId || "") });
+        continue;
+      }
     }
     if (f.jmId && jmN !== null) { // 규칙 J(RULEBOOK-SEATS 3-3): 2b 뒤 — 판정 방법 번호로 되받아친 지적의 반증 없는 재소환은 위에서 이미 강등
       if (!jmValid(f.jmId)) receipts.push({ idx, key: "jm-invalid", detail: f.jmId }); // 무효 번호=영수증만 · 다음 규칙
@@ -6787,6 +6813,8 @@ function appendAskShape(entry) {
 function verifyDirectivePieces(mode, lang, profile, progress) {
   const l = LANGS.includes(lang) ? lang : loadLang();
   const b = loadBaseDirective(l, profile); // P-12: 주입 시점의 실효 프로필(미지정=integrity — 무회귀)
+  // [D-2026-12-15-core-finish-first] 핵심의 구현 원칙 전문은 세션 1회(transmit)만 가므로, 매 턴에는 한 줄로 되새긴다(slim 예산 700 안 — 영문은 여유가 46자뿐).
+  const focus = profile === "core" ? (l === "en" ? "Core: go on until the asked feature works." : "[핵심] 사용자가 말한 기능이 되는 데까지 이어서 한다(조사·도구·문서·일부 통과는 끝이 아니다).") : "";
   if (l === "en") {
     const cond =
       mode === "always" ? "This turn (every response)" :
@@ -6794,9 +6822,10 @@ function verifyDirectivePieces(mode, lang, profile, progress) {
       "If this turn created/modified files"; // code
     const round = progress && progress.tracked && progress.budget >= 1 ? ` Recorded progress ${progress.count}/${progress.budget} (the authoritative round number is printed at the bottom of the verdict).` : "";
     return {
+      focus,
       header: `[Verify Mode ON(${mode}) · implement→verify two-track · no human relays between the models]`,
       command: `${cond}, you MUST get Codex verification before reporting completion — start with \`node "${BRIDGE}" ask-start --allow-new "..."\`, then repeat \`node "${BRIDGE}" ask-wait <job-id>\` while pending (it returns every 45s; the real deadline is the dashboard wait of ${verifyTimeoutMin()} min, so do not give up in between).${round}`,
-      rules: `Stop on a pass verdict — nothing prevents starting another verification after a pass, so this single line is the only brake. The remaining flow rules (one job at a time, sequential rounds, session linking, closeout format at the cap) are actually enforced by the stop hook and the reservation wrapper, which tell you on the spot — do not try to memorize them. Ask one combined question only when a genuine user-decision item exists; otherwise invent no choices. When you do ask, present it through the choice tool — a question written out in the reply body does not count.`,
+      rules: `Never re-verify a passed change without new evidence (carry on with the remaining work) — nothing else stops verifying after a pass; this is the only brake. The remaining flow rules (one job at a time, sequential rounds, session linking, closeout format at the cap) are actually enforced by the stop hook and the reservation wrapper, which tell you on the spot — do not try to memorize them. Ask one combined question only when a genuine user-decision item exists; otherwise invent no choices. When you do ask, present it through the choice tool — a question written out in the reply body does not count.`,
       remote: `[Remote checks] The verifier runs with network blocked by default (read-only sandbox). If the verification itself must confirm remote state (e.g., GitHub push/CI/remote refs, registries, live URLs), add \`--net\` to that one ask — that single run allows outbound network while files stay read-only. Do not use --net when local files suffice.`,
       transmit: b.transmit,
       // 주입 구조화 2단계: [재판단] 본문은 판정이 도착할 때 footer로 함께 온다(ask 시작 시점 동결본).
@@ -6809,9 +6838,10 @@ function verifyDirectivePieces(mode, lang, profile, progress) {
     "이번 턴에 파일을 생성/수정했다면"; // code
   const round = progress && progress.tracked && progress.budget >= 1 ? ` 저장된 진행 ${progress.count}/${progress.budget}(권위 있는 회차는 검증 답 하단에 표시된다).` : "";
   return {
+    focus,
     header: `[검증 모드 ON(${mode}) · 구현→검증 2트랙 · 사람이 턴을 중계하지 않음]`,
     command: `${cond}, 사용자에게 완료를 보고하기 전에 Codex 검증을 받아라 — \`node "${BRIDGE}" ask-start --allow-new "..."\` 로 시작하고 pending이면 \`node "${BRIDGE}" ask-wait <job-id>\` 를 반복한다(45초씩 돌아오며 실제 마감은 대시보드 대기시간 ${verifyTimeoutMin()}분이니 중간에 포기하지 마라).${round}`,
-    rules: `통과 판정을 받으면 거기서 멈춰라 — 통과 뒤 새 검증을 시작하는 것은 어떤 장치도 막지 않으므로 이 한 줄이 유일한 제동이다. 나머지 진행 규칙(동시 1개·순차 회차·세션 연결·상한 도달 시 마감문 형식)은 종료 훅과 예약기가 실제로 막고 그 자리에서 알려주니 외우려 하지 마라. 사용자 판단 항목이 있을 때만 한 번에 묻고, 없으면 선택지를 만들지 마라. 물을 때는 반드시 선택지 도구로 제시하라 — 답 본문에 풀어 쓴 질문은 질문으로 치지 않는다.`,
+    rules: `통과한 변경을 새 근거 없이 다시 검증하지 마라(요청에 남은 일은 이어서 하라) — 통과 뒤 새 검증을 시작하는 것은 어떤 장치도 막지 않으므로 이 한 줄이 유일한 제동이다. 나머지 진행 규칙(동시 1개·순차 회차·세션 연결·상한 도달 시 마감문 형식)은 종료 훅과 예약기가 실제로 막고 그 자리에서 알려주니 외우려 하지 마라. 사용자 판단 항목이 있을 때만 한 번에 묻고, 없으면 선택지를 만들지 마라. 물을 때는 반드시 선택지 도구로 제시하라 — 답 본문에 풀어 쓴 질문은 질문으로 치지 않는다.`,
     remote: `[원격 확인] 검증자는 기본적으로 네트워크가 차단된 채(읽기 전용 샌드박스) 돈다. 검증 자체가 원격 상태 확인을 요구하면(예: GitHub 푸시/CI/원격 ref, 패키지 저장소, 라이브 URL) 그 1회의 ask에 \`--net\`을 붙여라 — 그 실행만 외부 통신이 허용되고 파일은 여전히 읽기 전용이다. 로컬 파일로 충분한 검증엔 --net을 쓰지 마라.`,
     transmit: b.transmit,
     rejudgeLine: `[재판단] 판정이 오면 재판단 규약이 그 답 아래에 함께 온다. 그 전에는 지적을 미리 수용하지도, 검증모델 답을 그대로 옮기지도 마라.`,
@@ -6822,10 +6852,10 @@ function buildVerifyDirective(mode, lang, profile, progress) {
   const p = verifyDirectivePieces(mode, lang, profile, progress);
   return [p.header, `${p.command} ${p.rules}`, p.remote, p.transmit, p.rejudgeLine].join("\n");
 }
-// 매 턴 유지분(개선 4 (e)): 머리 1줄+시작·대기 명령+진행도 — 규칙 문장은 세션 1회 전달(static)로
+// 매 턴 유지분(개선 4 (e)): 머리 1줄+시작·대기 명령+진행도(+핵심이면 되새김 1줄) — 규칙 문장은 세션 1회 전달(static)로
 function buildVerifyDirectiveSlim(mode, lang, profile, progress) {
   const p = verifyDirectivePieces(mode, lang, profile, progress);
-  return [p.header, p.command].join("\n");
+  return [p.header, p.command, p.focus].filter(Boolean).join("\n");
 }
 // 세션 1회 전달분(정적 지시): 규칙 문장·원격 확인·전달 원칙(사용자 편집=세대 결속)·재판단 한 줄
 function buildVerifyDirectiveStatic(mode, lang, profile) {
@@ -6959,13 +6989,13 @@ const VERDICT_ACTION_EN = {
 // (완료 시점 계약 재읽기 금지 — 계약 ⓓ). 미지정=integrity 문구(무회귀).
 const VERDICT_ACTION_CORE = {
   pass: "조치 없음 — 단, 본문에 보완·주의·수정 항목이 보이면 선언 결론보다 본문 항목을 우선 처리하라.",
-  "pass-notes": "보완 의견 있음 — 각 항목을 [수용/반박/보류]로 재판단하라(지적이라는 이유만으로 수용 금지·반박=실측 반례). 이 답이 '첫 판정'이면: 수용한 '[보완]'을 일괄 반영하고 확인 검증 1회로 마감하라. 이 답이 그 '확인 검증'의 판정이면: 새로 나온 비차단 지적은 반영하지 말고 미반영으로 보고하라. '[주의]'는 지금 고치거나(확인 1회 동승) 근거와 함께 승격해 보관함에 기록하고, '[백로그]'는 수정하지 말고 보관함 기록·목록 전달하라(자동 등록 거부/실패=수동 등록·갚을 의무 없음). 상세 절차는 아래 [재판단 규약]을 따르라(붙어 있지 않으면 이 문장들이 최소 규약이다).",
+  "pass-notes": "보완 의견 있음 — 각 항목을 [수용/반박/보류]로 재판단하라(지적이라는 이유만으로 수용 금지·반박=실측 반례, 드문 가정에만 기대고 승인 수칙에 걸리지 않는 지적=그 까닭). 이 답이 '첫 판정'이면: 수용한 '[보완]'을 일괄 반영하고 확인 검증 1회로 마감하라. 이 답이 그 '확인 검증'의 판정이면: 새로 나온 비차단 지적은 반영하지 말고 미반영으로 보고하라. '[주의]'는 지금 고치거나(확인 1회 동승) 근거와 함께 승격해 보관함에 기록하고, '[백로그]'는 수정하지 말고 보관함 기록·목록 전달하라(자동 등록 거부/실패=수동 등록·갚을 의무 없음). 상세 절차는 아래 [재판단 규약]을 따르라(붙어 있지 않으면 이 문장들이 최소 규약이다).",
   inconclusive: "추가 확인 필요 — 판단 보류 사유와 다음 확인 지점을 보고하라. blocker가 잔존한 교착이면 구현자가 먼저 정하고(수용·반박·보관함·수칙 후보·재검증), 사용자 방향이 필요한 것만 decisions raise + escalate 로 올려라(산문 보류 금지 — 관문이 거부).",
   fail: "수정 필요 — blocker는 반박이 성립하지 않는 한 고치고, 수용한 [보완]을 동승해 재검증하라('확인 검증'의 판정이면 새 blocker만). 상세=[재판단 규약].",
 };
 const VERDICT_ACTION_CORE_EN = {
   pass: "No action — but if the body contains supplement/caution/fix items, prioritize those body items over the declared verdict.",
-  "pass-notes": "Notes present — re-judge every item as [accept/rebut/hold] (never accept merely because it was raised; rebuttal = measured counterexample). If this is the FIRST verdict: apply accepted '[notes]' as one batch closed by a single confirmation verification. If this is that CONFIRMATION's verdict: do NOT apply new non-blocking findings — report them as unapplied. '[caution]': fix now (rides the confirmation once) or escalate with your reasoning and record it in the parking lot; '[backlog]': do not fix — record in the parking lot and pass the list (auto-record refused/failed = register manually; no repayment duty). Details: the [Re-judgment protocol] attached below (if it is not attached, these sentences are the minimum protocol).",
+  "pass-notes": "Notes present — re-judge every item as [accept/rebut/hold] (never accept merely because it was raised; rebuttal = measured counterexample, or — for a finding resting only on a rare assumption that breaks no approved rule — the reason why). If this is the FIRST verdict: apply accepted '[notes]' as one batch closed by a single confirmation verification. If this is that CONFIRMATION's verdict: do NOT apply new non-blocking findings — report them as unapplied. '[caution]': fix now (rides the confirmation once) or escalate with your reasoning and record it in the parking lot; '[backlog]': do not fix — record in the parking lot and pass the list (auto-record refused/failed = register manually; no repayment duty). Details: the [Re-judgment protocol] attached below (if it is not attached, these sentences are the minimum protocol).",
   inconclusive: "Further verification needed — report the hold reason and next checkpoints. If blockers remain in a stalemate, the implementer judges first (accept, rebut, park, rule candidate, re-verify) and escalates only real direction questions via decisions raise + escalate (prose holds are rejected by the gate).",
   fail: "Fix required — fix blockers unless a rebuttal stands, apply accepted [notes] in the same batch, then re-verify (confirmation verdict: new blockers only). Details: [Re-judgment protocol] below.",
 };
@@ -7624,7 +7654,7 @@ function clearClaudeFolderChange(sid) {
   return atomicWrite(f, JSON.stringify(a)) ? { ok: true } : { ok: false, reason: "write-failed" };
 }
 // [P7 ⓒ] 프로필·상한 설정이 없는 폴더에서 검증이 시작되면 "기본값으로 돈다"를 요청 머리·판정 꼬리 양쪽에 1줄 고지(조용한 기본값 금지 —
-// 2026-08-28 실사고에서 기본값 계약(무결성=감사 프로필·상한 없음)이 기계 판독·왕복 줄 없이 돌았는데 아무 표시도 없었다). 판정은 정규화 전
+// 2026-08-28 실사고에서 당시 기본값 계약(무결성=감사 프로필·상한 없음)이 기계 판독·왕복 줄 없이 돌았는데 아무 표시도 없었다). 판정은 정규화 전
 // 원본 파일(raw)로 — 정규화된 계약은 '부재'와 '명시 기본값'을 구분하지 못한다. 명시 상한 0(무제한 선택)은 설정 있음으로 본다.
 function contractDefaultsNotice(ws, lang, c) {
   const l = LANGS.includes(lang) ? lang : loadLang(); const en = l === "en";
@@ -7636,7 +7666,7 @@ function contractDefaultsNotice(ws, lang, c) {
   const hasBudget = Number.isInteger(bud) && bud >= 0;
   if (hasProfile && hasBudget) return "";
   const miss = [], defs = [];
-  if (!hasProfile) { miss.push(en ? "verify profile" : "검증 프로필"); defs.push(en ? "integrity(audit) profile" : "무결성(감사) 프로필"); }
+  if (!hasProfile) { miss.push(en ? "verify profile" : "검증 프로필"); defs.push(en ? "core profile" : "핵심 프로필"); }
   if (!hasBudget) { miss.push(en ? "round cap" : "왕복 상한"); defs.push(en ? "no cap" : "상한 없음"); }
   // 폴더는 끝 2단만(절대 경로 전체는 머리 예산을 넘길 수 있음 — 확인 검증 1회차 blocker) · 식별은 충분(같은 이름의 형제 폴더는 부모 1단으로 구분)
   const segs = String(ws || "").split(/[\\/]+/).filter(Boolean); let short = segs.length > 2 ? "…/" + segs.slice(-2).join("/") : segs.join("/");

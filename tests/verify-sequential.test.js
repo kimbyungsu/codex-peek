@@ -24,7 +24,8 @@ ok(!d.includes("동시에 최대 1개") && !d.includes("통과하면 멈춰라")
 ok(d.includes("종료 훅과 예약기가 실제로 막고"), "대신 한 줄 표지가 어디서 알려주는지 가리킴");
 // 1차 검증 blocker① 반영: '통과하면 멈춰라'는 어떤 장치도 강제하지 않는다(훅은 통과 증명이 있으면 그냥
 // 종료를 허용하고, 예약기는 판정이 아니라 횟수만 본다). 따라서 이 한 줄은 뺄 수 없다.
-ok(d.includes("통과 판정을 받으면 거기서 멈춰라"), "통과 후 중지는 기계가 안 막으므로 주입문에 남김");
+// [D-2026-12-15-core-finish-first] 문장만 바뀜: 멈추는 것은 '통과한 변경의 재검증'이지 요청에 남은 구현이 아니다(제동의 뜻은 그대로).
+ok(d.includes("통과한 변경을 새 근거 없이 다시 검증하지 마라(요청에 남은 일은 이어서 하라)") && d.includes("유일한 제동"), "통과 후 재검증 금지는 기계가 안 막으므로 주입문에 남김");
 ok(d.includes("ask-start --allow-new") && d.includes("ask-wait <job-id>"),
   "먼저 스스로 시작할 수 있도록 실행 명령은 남김(훅은 턴 끝에만 작동)");
 ok(d.includes("2/5") && !d.includes("권위 있는 N/M은"), "현재 진행은 남기되 '권위 있는 회차' 설명은 판정 답 하단에 위임");
@@ -32,7 +33,7 @@ ok(d.includes("선택지 도구로 제시하라"), "기계가 못 잡는 질문 
 const dEn = CL.buildVerifyDirective("always", "en", "integrity", { tracked: true, count: 2, budget: 5 });
 ok(!dEn.includes("At most one durable") && !dEn.includes("start the next round sequentially only after") && !dEn.includes("path is quoted"),
   "영문 주입문도 같은 중복이 빠짐");
-ok(dEn.includes("enforced by the stop hook") && dEn.includes("ask-start --allow-new") && dEn.includes("choice tool") && dEn.includes("Stop on a pass verdict"),
+ok(dEn.includes("enforced by the stop hook") && dEn.includes("ask-start --allow-new") && dEn.includes("choice tool") && dEn.includes("Never re-verify a passed change without new evidence (carry on with the remaining work)"),
   "영문도 표지·실행 명령·질문 형식·통과 후 중지는 유지");
 const notice = CB.budgetNoticeLines({ tracked: true, n: 2, budget: 5 }, "ko", "integrity");
 ok(notice.includes("검증 왕복 2/5") && notice.includes("호출 직전에 예약"), "중간 회차 ask-wait 출력에도 권위 있는 N/5 표시");

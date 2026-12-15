@@ -583,6 +583,7 @@
 #### 설계 계약 v2.2 (동결 2026-07-17 · ★비차단 분류·회수 footer 계약은 v2.4(ⓝ)가 정본 — 이 절의 해당 서술은 이력★ — 1단 '축소' 범위 · v1→v1.6 6왕복 후 비례성 축소, v2.0→v2.1 문구 정밀화, v2.2=사용자 검토 지시로 [주의] 중간 딱지 신설)
 - ⓐ **저장**: 계약 필드 `verifyProfile`(CL-C 슬롯)·`codexVerifyProfile`(C-C 슬롯), 값 `"integrity"|"core"`.
   부재=integrity(무회귀), C-C 부재 시 verifyProfile 상속(codexVerifyMode와 동형 규칙). 로드 시 정규화.
+  **[2026-12-15 사용자 결정으로 대체] 부재·무효=core** — 핵심이 기본값이자 권장(D-2026-12-15-core-finish-first). 옛 job(필드 없음)=integrity 는 그대로.
   큰 저장(rolePatch)이 실효 fallback 값을 원시 필드로 굳히지 않는다(ae9932b 교훈 동일 적용 — 명시 변경만 기록).
 - ⓑ **템플릿 2공간**: 선택값=프로젝트×언어 계약, 템플릿=기본 지침 층(PC 전역·언어별) — §5.3·ROADMAP 분리
   유지. core 프리셋은 코드 캐논(ko/en 쌍) 신설, integrity=현행 BASE_DEFAULTS 문구 그대로(1글자도 불변).

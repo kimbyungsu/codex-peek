@@ -136,6 +136,9 @@ t("[7] 입장 심사 — 면제는 supported:true 명시만 · 부재=효과 없
   assert.strictEqual(f.items[0].receiptKey, "contest-unproven", "반증 없는 재소환은 jm 면제보다 먼저 강등");
   const g = J([{ tag: "blocker", title: "되받아친 지적", jmId: "jm-1", supported: true, origin: "boundary-contest", prevId: "f-aaaaaaaa", contest: "범위 안에서도 상태 변화 순서가 실제로 어긋나는 경로가 있다" }], "discovery", rb);
   assert.strictEqual(g.items[0].receiptKey, "contest-restored");
+  const rare = new Map([["f-aaaaaaaa", { oosId: "rare", restores: 0, titleNorm: CL.normBacklogTitle("되받아친 지적") }]]); // [D-2026-12-15-core-finish-first] 드문 가정으로 닫은 것만 예외
+  const k = J([{ tag: "blocker", title: "되받아친 지적", jmId: "jm-1", supported: true, origin: "baseline", prevId: "f-aaaaaaaa" }], "discovery", rare);
+  assert.strictEqual(k.items[0].receiptKey, "jm-exempt", "드문 가정으로 닫은 지적도 승인한 판정 방법 위반이면 blocker 로 남는다");
   const h = J([{ tag: "blocker", title: "ab 와 jm", abId: "ab-1", jmId: "jm-2", supported: false, origin: "baseline" }], "discovery");
   assert.strictEqual(h.items[0].receiptKey, "ab-exempt", "ab 면제(규칙 0)가 먼저 — 종전 순서");
 });

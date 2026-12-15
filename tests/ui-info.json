@@ -87,12 +87,12 @@
      "How widely to look"
     ],
     [
-     "무결성<small>넓게 탐색 (기본)</small>",
-     "Integrity<small>wide search (default)</small>"
+     "무결성<small>넓게 탐색 · 배포 전</small>",
+     "Integrity<small>wide search · before release</small>"
     ],
     [
-     "핵심<small>직접 영향 중심</small>",
-     "Core<small>direct impact</small>"
+     "핵심 (권장)<small>요청한 기능 중심 · 기본값</small>",
+     "Core (recommended)<small>the asked feature · default</small>"
     ],
     [
      "자세히",
@@ -103,8 +103,8 @@
      "Verify intensity — <b>how</b> to verify (P-12)"
     ],
     [
-     "무결성 — 기본",
-     "Integrity — default"
+     "무결성 — 배포 전 넓게",
+     "Integrity — wide, before release"
     ],
     [
      "관련 호출부·경합·회귀·문서까지 넓게 탐색",
@@ -115,16 +115,16 @@
      "does not guarantee absence of all defects"
     ],
     [
-     "핵심 — 직접 영향 중심",
-     "Core — direct impact"
+     "핵심 — 기본 · 권장",
+     "Core — default · recommended"
     ],
     [
-     "선언된 요구·직접 영향 중심으로 좁게·빠르게",
-     "Focuses narrowly and quickly on the declared requirements and their direct impact"
+     "구현 담당은 요청하신 기능이 실제로 되는 데까지 이어서 만들고, 검증 담당은 그 요구가 되는지만 판정해요",
+     "The implementer carries on until the feature you asked for works, and the verifier judges only whether it does"
     ],
     [
-     "범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정",
-     "residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)"
+     "드물게만 생기고 승인한 수칙에 걸리지 않는 문제는 막지 않고 적어 둠(예: 하필 그 순간 파일 읽기가 한 번 실패할 때만 빠지는 알림) · 범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정",
+     "problems that only rarely occur and break no approved rule are noted, not blocking (e.g. a notice missed only when one file read happens to fail) · residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)"
     ],
     [
      "핵심의 비차단 지적 세 갈래(v2.4):",
@@ -1295,12 +1295,12 @@
      "⚠ <b>This is a global value.</b> Unlike the <b>Claude/Codex rules</b> above (per-project), this is the <b>global baseline</b> that guarantees the harness's core behavior — <b>editing and saving here applies to every project</b>. Normally you never need to touch it, and <b>Restore defaults</b> below always brings it back."
     ],
     [
-     "① 전달 원칙",
-     "① Transmission principles"
+     "① 구현·전달 원칙",
+     "① Implementation & transmission principles"
     ],
     [
-     "→ Claude에게 · Claude가 Codex에 넘길 때 · 검증 ON일 때만",
-     "→ to Claude · when handing off to Codex · only while verify is ON"
+     "→ Claude에게 · 만들 때와 Codex에 넘길 때 · 검증 ON일 때만",
+     "→ to Claude · while building and when handing off to Codex · only while verify is ON"
     ],
     [
      "② 검증 기본원칙",
@@ -3448,12 +3448,12 @@
     "⚠ <b>This is global.</b> The Claude/Codex rules in Verify setup are per-project, while stage baselines apply to every project."
    ],
    [
-    "→ 구현 Codex에게 · 검증 Codex에 넘길 때 · 검증 ON일 때만",
-    "→ to implementer Codex · when handing off to verifier Codex · verify ON only"
+    "→ 구현 Codex에게 · 만들 때와 검증 Codex에 넘길 때 · 검증 ON일 때만",
+    "→ to implementer Codex · while building and when handing off to verifier Codex · verify ON only"
    ],
    [
-    "→ Claude에게 · Claude가 Codex에 넘길 때 · 검증 ON일 때만",
-    "→ to Claude · when handing off to Codex · verify ON only"
+    "→ Claude에게 · 만들 때와 Codex에 넘길 때 · 검증 ON일 때만",
+    "→ to Claude · while building and when handing off to Codex · verify ON only"
    ],
    [
     "→ 구현 Codex에게 · 검증 답을 되짚을 때 · 검증 ON일 때만",
@@ -7076,12 +7076,12 @@
     "Every reply is verified before reporting."
    ],
    [
-    "관련 호출부·겹침·되돌림·문서까지 넓게 찾아요. 빠뜨린 게 전혀 없다는 보증은 아니에요.",
-    "Searches widely — call sites, overlaps, regressions, docs. Not a guarantee that nothing was missed."
+    "관련 호출부·겹침·되돌림·문서까지 넓게 찾아요. 배포 전에 한 번 넓게 볼 때 좋아요. 빠뜨린 게 전혀 없다는 보증은 아니에요.",
+    "Searches widely — call sites, overlaps, regressions, docs. Good for one wide look before release. Not a guarantee that nothing was missed."
    ],
    [
-    "선언한 요구와 직접 영향 중심으로 좁고 빠르게 봐요. 범위 밖 위험은 남을 수 있어요.",
-    "Looks narrowly and quickly at the stated requirements and direct impact. Out-of-scope risk may remain."
+    "요청하신 기능이 되는 데까지 만들고, 그 요구가 되는지만 좁고 빠르게 검증해요(기본값). 드물게만 생기고 승인한 수칙에 걸리지 않는 문제는 막지 않고 적어 둬요.",
+    "Builds until the feature you asked for works and verifies narrowly and quickly whether it does (default). Rare-only problems that break no approved rule are noted, not blocking."
    ],
    [
     "구현·검증에 정찰을 더해 이번 변경이 영향을 줄 곳을 찾아요. 운용 방식과 상관없이 같은 값이에요.",
