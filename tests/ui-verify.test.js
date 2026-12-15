@@ -168,7 +168,7 @@ function stage(lang) {
   ["vDot", "vHeadline", "lsStage"].forEach((id) => mk(id, "span", tab));
   const ol = mk("liveStrip", "ol", tab);
   ["lsClaude", "vStepSel", "lsCodex", "lsArrow"].forEach((id) => { const li = mk(id, "li", ol); const a = mkEl("div"); a.className = "vsl"; li.appendChild(a); const b = mkEl("div"); b.className = "vss"; li.appendChild(b); });
-  ["status", "vLinkId", "vCampMeta", "vCapLink", "vRounds", "vRoundSum", "vRoundItems", "vTech", "vConvBtn", "vTechBtn", "vGoSessions", "vRoundsSec", "conv"].forEach((id) => mk(id, "div", tab));
+  ["status", "vLinkId", "vBasis", "vCampMeta", "vCapLink", "vRounds", "vRoundSum", "vRoundItems", "vTech", "vConvBtn", "vTechBtn", "vGoSessions", "vRoundsSec", "conv"].forEach((id) => mk(id, "div", tab));
   mk("vConvBox", "details", tab);
   byId.vTech.style.display = "none";
   const rec = mk("vRecSec", "section", tab);
@@ -229,6 +229,23 @@ console.log("[4] 맨 위 상태·단계 표시 — 지금 일이 도는 단계�
   s = stage("ko");
   UV.renderVerifyV2(base({ liveRounds: LR({ cap: 0 }) }));
   ok(txt(s.byId.lsStage).startsWith("회차 3 · 상한 없음"), "상한 없음(0)이면 분모 없이");
+}
+
+console.log("[4-2] 횟수 기준 한 줄 — 어느 말의 횟수인지(D-2026-12-15-live-count-basis · 사용자 실보고 '카운트가 안 올라간다')");
+{
+  const said = Date.parse("2026-11-07T11:00:00Z"), later = said + 25 * 60000; let s = stage("ko");
+  UV.renderVerifyV2(base({ liveRounds: LR({ basis: { saidAt: said, used: 3, cap: 5 } }) }));
+  ok(/^횟수는 마지막에 보내신 말\(.+\)부터 세고 있어요 · 지금 3\/5$/.test(txt(s.byId.vBasis)), "보이는 칸이 마지막 말의 것 " + txt(s.byId.vBasis));
+  UV.renderVerifyV2(base({ liveRounds: LR({ basis: { saidAt: later, used: 0, cap: 5 } }) }));
+  ok(/^지금 도는 검증은 앞서 보내신 말\(.+\)의 3회차예요\. .+에 새로 보내신 말은 지금 0\/5이고, 다음 검증부터 여기에 더해져요\.$/.test(txt(s.byId.vBasis)), "★검증 도중 새 말을 보냄 = 도는 검증은 앞 말의 것 · 새 말은 0/5 " + txt(s.byId.vBasis));
+  UV.renderVerifyV2(base({ live: { key: "claude", round: 0 }, liveRounds: LR({ running: null, basis: { saidAt: later, used: 0, cap: 5 } }) }));
+  ok(/에 새로 보내신 말부터 횟수를 새로 세고 있어요 · 지금 0\/5\. 아래 칸은 앞서 보내신 말\(.+\)의 결과예요\.$/.test(txt(s.byId.vBasis)), "★검증이 끝난 뒤 새 말 = 다시 세기 시작 · 아래 칸은 앞 말의 결과 " + txt(s.byId.vBasis));
+  UV.renderVerifyV2(base({ live: { key: "claude", round: 0 }, liveRounds: LR({ running: null, basis: { saidAt: later, used: 0, cap: 3 } }) }));
+  ok(/지금 0\/3\. 아래 칸은/.test(txt(s.byId.vBasis)) && s.byId.vRounds.children.length === 5, "★상한을 5에서 3으로 바꾼 뒤 새 말 = 새 말의 상한 3 · 아래 칸은 앞 말의 상한 5 그대로(검증 1회차) " + txt(s.byId.vBasis));
+  UV.renderVerifyV2(base({ live: { key: "codex-req", round: 2 }, liveRounds: LR({ running: null, basis: { saidAt: later, used: 0, cap: 5 } }) })); const direct = txt(s.byId.vBasis);
+  UV.renderVerifyV2(base({ live: { key: "selecting", round: 0 }, liveRounds: LR({ running: null, basis: { saidAt: later, used: 0, cap: 5 } }) }));
+  ok(/^지금 도는 검증은 앞서 보내신 말\(.+\)의 2회차예요/.test(direct) && /^지금 준비하는 검증은 앞서 보내신 말\(.+\)의 것이에요/.test(txt(s.byId.vBasis)), "★작업 번호 없이 직접 돌린 검증도 '도는 검증'으로 · 준비 단계는 '준비하는 검증'으로(검증 1회차) " + direct);
+  UV.renderVerifyV2(base()); ok(txt(s.byId.vBasis) === "" && s.byId.vBasis.style.display === "none", "기준을 모르면 줄을 비움");
 }
 
 console.log("[5] 회차별 결과 — 칸·고른 회차·지적·안내 줄");
@@ -383,6 +400,10 @@ console.log("[9] 실제 파일 → 상태 자료(가짜 VS Code 위에서 확장
   ok(lr.campaignId === camp && lr.cap === 3 && lr.rounds.length === 3 && lr.running && lr.running.round === 2 && lr.running.selected === 1, "실제 파일(회차 기록·검증 장부·작업 기록)로 지금 지시 · 상한 3칸 · 2회차 진행 중 " + JSON.stringify([lr.campaignId === camp, lr.cap, lr.rounds.length, lr.running]));
   const r1 = lr.rounds[0] || {};
   ok(r1.status === "done" && r1.verdict === "fail" && r1.itemsFrom === "answer" && r1.items[0] && r1.items[0].file === "src/x.ts" && r1.items[0].line === 7 && r1.items[0].state === "fix-fact" && /^실제 답의 첫 문단입니다/.test(r1.summary) && r1.tech.includes("[인용 대조] 본문 링크 0"), "1회차=답 원문의 요약·지적(파일:줄·처리)·안내 줄 " + JSON.stringify(r1).slice(0, 300));
+  // 검증이 강제로 꺼져 작업 기록에 '도는 중'만 남음(작업자 죽음) → 도는 검증으로 보지 않음(D-2026-12-15-live-count-basis · 검증 1회차)
+  { const f2 = path.join(J, "ask-t2.json"), j2 = JSON.parse(fs.readFileSync(f2, "utf8")); fs.writeFileSync(f2, JSON.stringify(Object.assign(j2, { workerPid: 2147480000 }))); onMessage({ type: "ready", boot: true });
+    const l2 = ((posted.filter((m) => m && m.type === "data").pop() || {}).data || {}).liveRounds || { rounds: [] };
+    ok(l2.running === null && l2.rounds[1] && l2.rounds[1].status === "no-record" && l2.rounds[0].status === "done", "★작업자가 죽은 검증은 '진행 중'이 아니라 '기록 없음' " + JSON.stringify([l2.running, l2.rounds.map((r) => r.status)])); }
   ok(html.includes("function renderVerifyV2(d)") && html.includes('id="vRoundsSec"') && html.includes(".vrnd.sel"), "실제 화면 HTML 에 실시간 검증 함수·칸·CSS");
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
 }

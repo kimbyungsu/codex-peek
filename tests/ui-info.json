@@ -4280,10 +4280,6 @@
     "open "
    ],
    [
-    "건 — 검토 기한 ",
-    " — review due "
-   ],
-   [
     " · 여유 ",
     " · later "
    ],
@@ -4318,14 +4314,6 @@
    [
     "주의",
     null
-   ],
-   [
-    "건(표시 상한 — 전체 ",
-    null
-   ],
-   [
-    "건)",
-    " shown (of "
    ],
    [
     "건",
@@ -8790,6 +8778,162 @@
    [
     "건",
     "install mismatch "
+   ],
+   [
+    "건 — ",
+    " — "
+   ],
+   [
+    "내가 보류·요청한 것 ",
+    "yours "
+   ],
+   [
+    "검토 기한 ",
+    "review due "
+   ],
+   [
+    "모델·강도",
+    "Model & effort"
+   ],
+   [
+    "검증",
+    "Verification"
+   ],
+   [
+    "지도·자동 보강",
+    "Map & enrichment"
+   ],
+   [
+    "정찰",
+    "Scouting"
+   ],
+   [
+    "수칙서·하신 말·기억",
+    "Rulebook, your words & memory"
+   ],
+   [
+    "설치·배포",
+    "Install & release"
+   ],
+   [
+    "화면·알림",
+    "Screens & notices"
+   ],
+   [
+    "시험·문서",
+    "Tests & docs"
+   ],
+   [
+    "전체",
+    "All"
+   ],
+   [
+    "내가 보류·요청한 것",
+    "Yours"
+   ],
+   [
+    "아직 분류 안 함",
+    "Not sorted yet"
+   ],
+   [
+    "내가 보류·요청한 것 — 지켜보기로 하셨거나 아직 하지 않은 요청(합산 밖)",
+    "Yours — things you chose to watch, or asked for and not done yet (not counted)"
+   ],
+   [
+    "(이 분류만 · 묶음 전체 ",
+    null
+   ],
+   [
+    "건)",
+    " in this area ("
+   ],
+   [
+    " — 오래된 것부터 ",
+    null
+   ],
+   [
+    "건 먼저",
+    " — oldest "
+   ],
+   [
+    "내 보류·요청",
+    "yours"
+   ],
+   [
+    "원문: ",
+    "original: "
+   ],
+   [
+    "나머지 ",
+    null
+   ],
+   [
+    "건도 보기",
+    "Show the other "
+   ],
+   [
+    "회차 ",
+    "rd "
+   ],
+   [
+    "번 씀",
+    " used"
+   ],
+   [
+    "횟수는 마지막에 보내신 말(",
+    null
+   ],
+   [
+    ")부터 세고 있어요 · 지금 ",
+    null
+   ],
+   [
+    "지금 준비하는 검증은 앞서 보내신 말(",
+    null
+   ],
+   [
+    ")의 것이에요. ",
+    null
+   ],
+   [
+    "에 새로 보내신 말은 지금 ",
+    null
+   ],
+   [
+    "에 새로 보내신 말은 지금 ",
+    null
+   ],
+   [
+    "이고, 다음 검증부터 여기에 더해져요.",
+    "The verification being prepared is for your earlier message ("
+   ],
+   [
+    "지금 도는 검증은 앞서 보내신 말(",
+    null
+   ],
+   [
+    ")의 ",
+    null
+   ],
+   [
+    "회차예요. ",
+    null
+   ],
+   [
+    "이고, 다음 검증부터 여기에 더해져요.",
+    "The running verification is round "
+   ],
+   [
+    "에 새로 보내신 말부터 횟수를 새로 세고 있어요 · 지금 ",
+    null
+   ],
+   [
+    ". 아래 칸은 앞서 보내신 말(",
+    null
+   ],
+   [
+    ")의 결과예요.",
+    "Counting restarted from your message at "
    ]
   ]
  }

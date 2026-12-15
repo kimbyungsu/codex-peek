@@ -187,6 +187,12 @@ console.log("[2] 맨 위 한 줄 — 지금 상태(지난 기록과 분리)");
   s = stage("ko");
   US.renderOverviewV2(base({ live: { key: "selecting", round: 0 } }));
   ok(/수칙 고르는 중$/.test(txt(s.byId.ovSubline)) && txt(s.byId.vNavBadge) === "선별", "회차 예약 전 단계는 회차를 쓰지 않음");
+  s = stage("ko");
+  US.renderOverviewV2(base({ live: { key: "claude", round: 0 }, liveRounds: { basis: { saidAt: 1, used: 0, cap: 5 } } }));
+  ok(txt(s.byId.vNavBadge) === "회차 0/5", "★새 말로 다시 세기 시작했으면 메뉴 배지도 0/5(종전 '준비'만으로는 알 수 없었음 · D-2026-12-15-live-count-basis)");
+  s = stage("ko");
+  US.renderOverviewV2(base({ live: { key: "codex-gen", round: 2 }, liveRounds: { cap: 3, basis: { saidAt: 1, used: 2, cap: 3 } } }));
+  ok(txt(s.byId.vNavBadge) === "회차 2/3" && /회차 2\/3$/.test(txt(s.byId.ovSubline)), "★검증 도중 설정의 상한을 3에서 5로 바꿔도 도는 회차의 분모는 그 지시의 3(검증 화면과 같음 · 검증 2회차) " + txt(s.byId.ovSubline));
 }
 
 console.log("[3] 정할 것 카드 — 합계와 같은 목록 · 경보 띠는 카드 칸 맨 위로");
@@ -202,6 +208,10 @@ console.log("[3] 정할 것 카드 — 합계와 같은 목록 · 경보 띠는 
   ok(cards.every((c) => /^ovcard act$/.test(c.className)), "사용자가 정할 일=주황 카드");
   const relax = s.byId.ovActionList.children.find((c) => c.className === "ovrelax");
   ok(relax && /보관함 판단 대기 25건/.test(txt(relax)), "기한 없는 보관함=합계 밖 '여유' 줄");
+  // 보관함에서 분류를 골라 두어 '여유' 묶음이 가려져 있음 → 그 단추를 누를 때만 전체 보기로 되돌리고 그 자리로 감(검증 1 · 2회차)
+  let shown = 0; s.byId.backlogSec = Object.assign(mkEl("details"), { id: "backlogSec", __blAll: () => { shown++; const g = mkEl("div"); g.id = "blGroupLater"; s.byId.blGroupLater = g; } });
+  cards[0].children[2].children[0].click(); const other = shown; s.moves.length = 0; relax.click();
+  ok(other === 0 && shown === 1 && JSON.stringify(s.moves[0]) === JSON.stringify(["goto", "blGroupLater"]), "★가려진 묶음으로 가는 단추만 분류를 되돌림 · 다른 카드는 고른 분류 그대로 " + JSON.stringify([other, shown, s.moves]));
   s.byId.integrityBanner.style.display = "";
   US.placeAlertBanners();
   ok(s.byId.ovCardsSec.children.map((c) => c.id).join() === "ovActionEmpty,integrityBanner,bridgeStaleBanner,ovActionList", "개요에서는 경보 띠 두 개가 제목 아래 카드 칸 맨 위(카드 목록 앞) " + s.byId.ovCardsSec.children.map((c) => c.id).join());

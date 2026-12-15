@@ -197,6 +197,22 @@ t("알림 차례의 진행 기록: 끝난 상태면 작업중(회차 유지) · 
   p = ph(); assert.ok(p.phase === "claude-working" && p.round === 0 && p.session === SID, "다른 프로젝트 회차 안 씀 " + JSON.stringify(p));
 });
 
+// [D-2026-12-15-live-count-basis · 사용자 실보고] 검증이 도는 중 말을 보내면 화면에서 그 검증이 사라졌다 — 규칙=contract-lib humanTurnPhase
+t("사람의 말: 검증이 실제로 도는 중이면 화면 표시(검증 중 · 회차)를 지우지 않음 · 횟수를 세는 기준은 종전대로 새 말 · 검증이 끝났으면 작업중 0회차", () => {
+  const wsFile = CL.phaseFileFor(A), old = new Date(Date.now() - 60 * 1000).toISOString();
+  const seed = (o) => { const s = JSON.stringify(Object.assign({ workspace: A, ts: old }, o)); fs.writeFileSync(wsFile, s); fs.writeFileSync(path.join(HOME, "phase.json"), s); };
+  const before = readAnchor();
+  seed({ phase: "codex-verifying", round: 1, session: SID });
+  const act = CL.claimAskActive(A, "na-human", "resume"); assert.ok(act.claimed);
+  let r = runInject("검증 도는 중에 보낸 말"); CL.clearAskActive(A, act.rec.token); assert.strictEqual(r.status, 0, r.stderr);
+  let p = JSON.parse(fs.readFileSync(wsFile, "utf8")); const a = readAnchor();
+  assert.ok(p.phase === "codex-verifying" && p.round === 1 && p.ts === old, "★도는 검증의 표시 그대로 " + JSON.stringify(p));
+  assert.ok(a.ts !== before.ts && CL.verifyCampaignProgress(A, CL.claudeCampaignAnchor(SID).campaignId, 5).count === 0, "★횟수는 새 말 기준으로 0 부터(사용자 보류 결정 그대로)");
+  seed({ phase: "codex-verifying", round: 1, session: SID });
+  r = runInject("검증이 끝난 뒤에 보낸 말"); assert.strictEqual(r.status, 0, r.stderr);
+  p = JSON.parse(fs.readFileSync(wsFile, "utf8")); assert.ok(p.phase === "claude-working" && p.round === 0, "끝난 검증의 남은 표시는 작업중 · 0회차로 " + JSON.stringify(p));
+});
+
 // [2026-12-14 사용자 지적 '입력란에 쓰지도, 다음 작업을 지시하지도 않았는데 검증 횟수가 처음으로 돌아갔다'] Claude Code 가 사람 대신 넣은 말 2종 — 규칙=contract-lib claudeRedeliveredPromptKind
 const Q1 = "목업을 보신 뒤, 멈춘 측정을 어떻게 할까요?", Q2 = "검증은 언제 할까요?";
 const askRec = (id, qs) => JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id, name: "AskUserQuestion", input: { questions: qs.map((q) => ({ question: q, header: "h", options: [{ label: "가" }, { label: "나" }], multiSelect: false })) } }] } });

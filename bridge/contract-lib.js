@@ -676,6 +676,10 @@ function normBacklogFile(f, ws) {
   if (rel && rel !== ".." && !rel.startsWith("../") && !path.isAbsolute(rel)) return rel; // 세그먼트 단위 경계(3차 blocker: ..notes/ 같은 내부 정상 디렉터리 오판·항목 병합 방지)
   return path.basename(abs) + " (외부)";
 }
+// [D-2026-12-15-backlog-all-visible] 보관함 항목의 갈래(화면이 갈래별로 모아 보임)와 '사용자가 보류 · 요청한 것' 표시(by:"user"). 올릴 때 적거나 나중에 backlog mark 로 적는다 — 내용을 읽은 쪽이 정하는 값이고,
+// 파일 이름으로 짐작하지 않는다(여러 갈래의 코드가 한 파일에 있고 파일 칸이 빈 항목이 세 건 중 한 건이었다). 안 적은 항목은 화면이 '아직 분류 안 함'으로 보인다.
+// say = 사용자가 읽을 쉬운 말 한 줄(제목은 검증이 쓴 기술 용어 그대로라 무슨 일인지 알 수 없었다) — 화면은 이것을 앞세우고 제목은 원문으로 아래에 둔다.
+const BACKLOG_AREAS = ["model", "verify", "map", "scout", "rules", "install", "screen", "dev"];
 function backlogId(title, file) {
   return crypto.createHash("sha256").update(normBacklogTitle(title).toLowerCase() + "|" + String(file || "").toLowerCase(), "utf8").digest("hex").slice(0, 16);
 }
@@ -699,9 +703,11 @@ function foldBacklogRaw(raw) {
     );
     if (!okShape) { corrupt++; lines.push({ line, id: okBase ? o.id : null, bad: true }); continue; }
     const cur = map.get(o.id);
+    const sort = (it) => { if (BACKLOG_AREAS.includes(o.area)) it.area = o.area; if (typeof o.by === "string") it.by = o.by === "user" ? "user" : ""; if (typeof o.say === "string" && normBacklogTitle(o.say)) it.say = normBacklogTitle(o.say); };
+    if (o.ev === "seen" && o.mark === true && cur) { sort(cur); lines.push({ line, id: o.id, bad: false }); continue; } // 갈래 · 보류 표시만 적는 줄 — 재발견이 아니므로 횟수 · 마지막 본 때 · 열림 상태를 바꾸지 않는다(옛 판은 재발견 1회로 읽음 — 무해)
     if (o.ev === "add" && !cur) {
       map.set(o.id, { id: o.id, tag: o.tag === "주의" ? "주의" : "백로그", title: normBacklogTitle(o.title), file: String(o.file || ""), lang: String(o.lang || ""), mode: String(o.mode || ""), profile: String(o.profile || ""), source: String(o.source || ""), firstSeen: String(o.ts || ""), lastSeen: String(o.ts || ""), seenCount: 1, status: "open" });
-      lines.push({ line, id: o.id, bad: false }); continue;
+      sort(map.get(o.id)); lines.push({ line, id: o.id, bad: false }); continue;
     }
     if ((o.ev === "add" || o.ev === "seen") && cur) {
       cur.lastSeen = String(o.ts || cur.lastSeen); cur.seenCount++;
@@ -709,6 +715,8 @@ function foldBacklogRaw(raw) {
       if (o.lang) cur.lang = String(o.lang); if (o.mode) cur.mode = String(o.mode);
       if (o.profile) cur.profile = String(o.profile); if (o.source) cur.source = String(o.source);
       cur.status = "open"; // 재발견=reopen
+      if (!cur.file && typeof o.file === "string" && o.file) cur.file = o.file; // 파일 모르고 올린 항목에 처음 알게 된 파일(번호는 그대로)
+      sort(cur);
       lines.push({ line, id: o.id, bad: false }); continue;
     }
     if (o.ev === "status" && cur && (o.status === "done" || o.status === "dismissed")) {
@@ -733,19 +741,37 @@ function backlogAdd(ws, opts) {
   if (!title) return { ok: false, error: "empty-title" };
   const tag = opts && opts.tag === "주의" ? "주의" : "백로그";
   const file = normBacklogFile(opts && opts.file, ws);
-  const id = backlogId(title, file);
+  let id = backlogId(title, file);
   const target = backlogFileFor(ws);
   try { fs.mkdirSync(BACKLOG_DIR, { recursive: true }); } catch { /* append에서 드러남 */ }
   const r = withFileLockStrict(target + ".lock", () => {
     let raw = ""; try { raw = fs.readFileSync(target, "utf8"); } catch { /* 신규 */ }
-    const existed = foldBacklogRaw(raw).items.some((x) => x.id === id);
-    const base = { schema: "vbl-1", id, tag, lang: String(opts && opts.lang || ""), mode: String(opts && opts.mode || ""), profile: String(opts && opts.profile || ""), source: String(opts && opts.source || ""), ts: new Date().toISOString() };
-    const ev = existed ? { ...base, ev: "seen" } : { ...base, ev: "add", title, file };
+    // [D-2026-12-15-backlog-all-visible] 제목이 같고 파일도 같거나 한쪽의 파일 칸이 비었으면 같은 항목이다(빈 칸에는 처음 알게 된 파일을 이어 적어, 그 뒤 다른 파일의 같은 제목은 따로 남는다) — 같은 지적이 자동 등록(파일 있음)과 지적 처리 '보관함으로'(파일 모름) 두 길로 올라와 두 건이 되던 것(실측: 열린 208건 가운데 똑같은 제목 6쌍)
+    const items = foldBacklogRaw(raw).items, same = items.find((x) => x.id === id) || items.find((x) => x.status === "open" && x.title.toLowerCase() === title.toLowerCase() && (!x.file || !file || x.file.toLowerCase() === file.toLowerCase()));
+    const existed = !!same; if (same) id = same.id;
+    const base = { schema: "vbl-1", id, tag, lang: String(opts && opts.lang || ""), mode: String(opts && opts.mode || ""), profile: String(opts && opts.profile || ""), source: String(opts && opts.source || ""), ...(opts && BACKLOG_AREAS.includes(opts.area) ? { area: opts.area } : {}), ...(opts && opts.by === "user" ? { by: "user" } : {}), ...(opts && normBacklogTitle(opts.say) ? { say: normBacklogTitle(opts.say) } : {}), ts: new Date().toISOString() };
+    const ev = existed ? { ...base, ev: "seen", ...(file && same && !same.file ? { file } : {}) } : { ...base, ev: "add", title, file };
     fs.appendFileSync(target, JSON.stringify(ev) + "\n", "utf8");
     return existed;
   });
   if (!r.ok) return { ok: false, error: r.error || "lock" };
   return { ok: true, id, existed: r.result === true };
+}
+// 갈래 · '사용자가 보류 · 요청한 것' 표시를 적는다(열린 항목만). opts = {area?: BACKLOG_AREAS 의 하나, by?: "user" | "", say?: 쉬운 말 한 줄}
+function backlogMark(ws, id, opts) {
+  const area = opts && opts.area !== undefined ? String(opts.area) : undefined, by = opts && opts.by !== undefined ? (opts.by === "user" ? "user" : "") : undefined, say = opts && opts.say !== undefined ? normBacklogTitle(opts.say) : undefined;
+  if (area === undefined && by === undefined && !say) return { ok: false, error: "nothing" };
+  if (area !== undefined && !BACKLOG_AREAS.includes(area)) return { ok: false, error: "bad-area" };
+  const target = backlogFileFor(ws);
+  const r = withFileLockStrict(target + ".lock", () => {
+    let raw = ""; try { raw = fs.readFileSync(target, "utf8"); } catch { return "missing"; }
+    const it = foldBacklogRaw(raw).items.find((x) => x.id === id && x.status === "open");
+    if (!it) return "missing";
+    fs.appendFileSync(target, JSON.stringify({ schema: "vbl-1", id, ev: "seen", mark: true, tag: it.tag, ...(area !== undefined ? { area } : {}), ...(by !== undefined ? { by } : {}), ...(say ? { say } : {}), ts: new Date().toISOString() }) + "\n", "utf8");
+    return "ok";
+  });
+  if (!r.ok) return { ok: false, error: r.error || "lock" };
+  return r.result === "ok" ? { ok: true } : { ok: false, error: "not-found" };
 }
 function backlogSetStatus(ws, id, status) {
   if (status !== "done" && status !== "dismissed") return { ok: false, error: "bad-status" };
@@ -1203,6 +1229,15 @@ function noticeTurnPhase(ws, workPhase, session) {
   if (String(again.ts || "") !== String(cur.ts || "") || String(again.phase || "") !== ph) return { wrote: false, phase: String(again.phase || "") };
   const ok = writePhase(phase, { round: same ? (Number(cur.round) || 0) : 0, session: session || "", workspace: ws, jobId: null });
   return { wrote: !!ok, phase };
+}
+// [D-2026-12-15-live-count-basis] 사람의 말이 들어온 차례의 진행 기록 — 그때 검증이 실제로 돌고 있으면(선별 · 검증 요청) 그 검증의 표시(단계 · 회차)를 그대로 두고, 아니면 작업 단계 · 0회차로 새로 적는다.
+// 전에는 늘 '작업중 · 0회차'로 덮어써, 검증이 도는 도중에 말을 보내면 화면에서 그 검증이 사라지고 답이 올 때까지 돌아오지 않았다(사용자 실보고 2026-12-15 · 2026-11-21 코덱드라이버 01:57).
+// 화면 표시일 뿐이다 — 횟수를 세는 기준(앵커 · 회차 장부)은 이 기록을 읽지 않으므로 새 말의 횟수는 종전대로 0 부터 센다(사용자 보류 결정 D-2026-11-21-midwork-prompt-hold 그대로).
+function humanTurnPhase(ws, workPhase, session) {
+  let cur = {}; try { cur = JSON.parse(fs.readFileSync(phaseFileFor(ws), "utf8")) || {}; } catch { cur = {}; }
+  const ph = String(cur.phase || "");
+  if ((ph === "selecting" || ph === "codex-verifying") && verifyRunningFor(ws, cur)) return { wrote: false, phase: ph };
+  return { wrote: !!writePhase(workPhase, { round: 0, session: session || "", workspace: ws }), phase: workPhase };
 }
 // 이 프로젝트의 검증이 지금 실제로 돌고 있는가 — 진행 기록(cur)에 적힌 그 검증만 본다.
 //   ① 작업 번호(jobId — 선별 단계는 작업자가, 검증 요청 단계는 내구 작업이면 검증 실행이 적음)가 있으면 그 작업 기록 하나: 이 프로젝트 것이고 대기·선별·실행 상태이며
@@ -7626,6 +7661,8 @@ module.exports.decisionRowValid = decisionRowValid;
 module.exports.isSystemNotificationHook = isSystemNotificationHook;
 module.exports.isCodexNonUtterancePrompt = isCodexNonUtterancePrompt; // [⑤ 2단계-나] Codex 입력 비-발화 판별
 module.exports.lastTextUserRecordOf = lastTextUserRecordOf;
+module.exports.BACKLOG_AREAS = BACKLOG_AREAS; module.exports.backlogMark = backlogMark; // [D-2026-12-15-backlog-all-visible]
+module.exports.humanTurnPhase = humanTurnPhase; // [D-2026-12-15-live-count-basis]
 module.exports.claudeRedeliveredPromptKind = claudeRedeliveredPromptKind; // [2026-12-14] 선택 창 답 재전송·자동 이어 가기 = 사람이 보내지 않은 말
 module.exports.pendingAskOf = pendingAskOf;
 module.exports.folderChangeOf = folderChangeOf;

@@ -65,6 +65,9 @@
 // - 2026-12-05 설치 어긋남 안내(사용자 지적: '실행부 맞추기' 안내가 무슨 말인지 판단이 안 된다 · D-2026-12-05-install-truth): 경고 띠의 덮는 단추 글 한 짝
 //   '실행부 맞추기(백업 후 갱신)'을 '화면 쪽 것으로 맞추기(지금 파일은 보관)'으로 바꿈(사라진 것은 이 한 짝뿐 — 내부 용어 '실행부'를 걷어냄). 같이 경고 띠 이름표
 //   '설치 어긋남 N건'의 새 글자 2짝을 붙임(종전에는 이 경보가 '근거 의심'으로 세어졌다 · 1,844→1,846 · 마크업 345 그대로).
+// - 2026-12-15 보관함 전체 보기 · 실시간 검증 횟수 기준(사용자 지적: '열림 208건인데 오래된 25건만 보인다 · 분류별로 볼 공간이 없다' · '카운트가 안 올라간다' — D-2026-12-15-backlog-all-visible ·
+//   D-2026-12-15-live-count-basis): 보관함 묶음 제목의 '건(표시 상한 — 전체 N건)' 두 조각과 요약 머리 '건 — 검토 기한 ' 한 짝을 바꿈(숨기지 않고 모두 보이게 되어 '표시 상한' 말이 사라짐 ·
+//   맨 앞에 '내가 보류·요청한 것'이 들어와 머리를 나눔 — 사라진 것은 이 세 짝뿐). 같이 분류 단추 · '나머지 N건도 보기' · '원문: ' · 횟수 기준 한 줄의 새 글자 39짝을 붙임(1,846→1,882 · 마크업 345 그대로).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -125,7 +128,7 @@ console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
   ok(markupAll.length === 345, `마크업 목록은 345개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1846, `화면 코드 목록은 1846개(지금 ${fixed.code.texts.length})`);
+  ok(fixed.code.texts.length === 1882, `화면 코드 목록은 1882개(지금 ${fixed.code.texts.length})`);
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "여섯 화면 모두 목록에 있음(정찰 탭 포함)");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;

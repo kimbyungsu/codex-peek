@@ -129,8 +129,8 @@ ok(!/verify-backlog/.test(cl.split("function cleanupOldState")[1].split("functio
     const body = bodyEnd > 0 ? renderBlk.slice(0, bodyEnd) : "";
     ok(body.length > 0, "렌더 블록 본문 추출 가능(safe 닫힘 절단)");
     const runRender = (backlog, lang) => {
-      const mkNode = () => ({ style: {}, children: [], textContent: "", className: "", appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; } });
-      const nodes = { backlogSec: mkNode(), blSummary: mkNode(), blList: mkNode() };
+      const mkNode = () => ({ style: {}, children: [], textContent: "", className: "", appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, setAttribute() {} });
+      const nodes = { backlogSec: mkNode(), blSummary: mkNode(), blAreas: mkNode(), blList: mkNode() };
       const fn = new Function("$", "T", "el", "d", body);
       fn((id) => nodes[id], (ko, en) => (lang === "en" ? en : ko), (tag, cls, text) => { const n = mkNode(); n.className = cls || ""; if (text != null) n.textContent = text; return n; }, { backlog });
       return nodes;
@@ -166,6 +166,33 @@ ok(!/verify-backlog/.test(cl.split("function cleanupOldState")[1].split("functio
     n = runRender({ caution: 1, backlog: 0, corrupt: 0, items: [{ id: "z".repeat(16), tag: "주의", title: "t", file: "f", seenCount: 1, ageDays: 1, due: false }] }, "en");
     ok(n.blList.children[0].id === "blGroupLater" && /Later/.test(n.blList.children[0].textContent), "RB-11 영문 묶음 제목");
   }
+  // [D-2026-12-15-backlog-all-visible] 갈래 · 사용자가 보류 · 요청한 것 · 숨는 항목 없음 — 실제 장부 기록부터 화면까지(사용자 실보고 2026-12-15)
+  {
+    const wsA = WS, cpA = require("child_process"); const mine = CL.backlogAdd(wsA, { tag: "백로그", title: "도중에 보낸 말로 횟수가 다시 세어짐", area: "verify", by: "user" }).id, other = CL.backlogAdd(wsA, { tag: "주의", title: "지도 잠금" }).id;
+    const at = () => CL.readBacklog(wsA).items.find((x) => x.id === other); const b0 = at();
+    const m1 = CL.backlogMark(wsA, other, { area: "map", say: "지도 파일을 두 창이 같이 고치면 멈출 수 있음" }), bad = CL.backlogMark(wsA, other, { area: "없는갈래" }), none = CL.backlogMark(wsA, "f".repeat(16), { area: "map" }); const b1 = at();
+    ok(CL.readBacklog(wsA).items.find((x) => x.id === mine).by === "user" && m1.ok && b1.area === "map" && b1.say === "지도 파일을 두 창이 같이 고치면 멈출 수 있음" && b1.seenCount === b0.seenCount && b1.lastSeen === b0.lastSeen && !bad.ok && !none.ok, "★BA-1 갈래 · 보류 표시 · 쉬운 말은 장부에 적히고 재발견으로 세지 않음 · 없는 갈래와 없는 항목은 거부");
+    const cli = cpA.spawnSync(process.execPath, [path.join(ROOT, "bridge", "codex-bridge.js"), "backlog", "mark", other, "--user"], { encoding: "utf8", env: Object.assign({}, process.env, { CODEX_BRIDGE_HOME: dir, CLAUDE_PROJECT_DIR: wsA }), timeout: 20000, windowsHide: true });
+    ok(cli.status === 0 && at().by === "user" && at().area === "map", "★BA-2 명령 backlog mark --user 가 같은 장부에 적음(갈래는 그대로) " + (cli.stdout + cli.stderr).trim().slice(0, 80));
+    const n0 = CL.readBacklog(wsA).items.length, f1 = CL.backlogAdd(wsA, { tag: "백로그", title: "같은 지적", file: "a.js" }), f2 = CL.backlogAdd(wsA, { tag: "백로그", title: "같은 지적" }), f3 = CL.backlogAdd(wsA, { tag: "백로그", title: "같은 지적", file: "b.js" });
+    const g = ["", "a.js", "b.js", "a.js"].map((file) => CL.backlogAdd(wsA, { tag: "백로그", title: "파일 모르고 먼저 올린 지적", file })), gi = CL.readBacklog(wsA).items.filter((x) => x.title === "파일 모르고 먼저 올린 지적");
+    ok(f2.existed === true && f2.id === f1.id && f3.existed === false && f3.id !== f1.id && CL.readBacklog(wsA).items.length === n0 + 4 && g[1].id === g[0].id && g[2].id !== g[0].id && g[3].id === g[0].id && gi.map((x) => x.file).join(",") === "a.js,b.js", "★BA-6 같은 제목을 파일 이름 없이 다시 올리면 그 항목의 재발견 · 파일이 다르면 다른 항목 — 파일 모르고 먼저 올린 것도 첫 파일과 짝지은 뒤 다른 파일은 따로(검증 1회차)");
+  }
+  {
+    const rBeg2 = extSrc.indexOf('const sec=$("backlogSec")'), rEnd2 = extSrc.indexOf("// 재확인(증분 4b): 근거 재확인 카드", rBeg2); const body2 = extSrc.slice(rBeg2, extSrc.lastIndexOf("});", rEnd2));
+    const mkNode = () => ({ style: {}, children: [], textContent: "", className: "", appendChild(c) { this.children.push(c); }, replaceChildren() { this.children = []; }, setAttribute() {} });
+    const nodes = { backlogSec: mkNode(), blSummary: mkNode(), blAreas: mkNode(), blList: mkNode() };
+    const it = (id, o) => Object.assign({ id, tag: "백로그", title: id, file: "", seenCount: 1, ageDays: 1, due: false, area: "", group: "backlog" }, o);
+    const items = [it("held", { group: "mine", area: "verify", say: "쉬운 말" }), it("due", { tag: "주의", group: "due", area: "map" }), ...Array.from({ length: 33 }, (_, i) => it("b" + i, { area: i < 2 ? "map" : "" }))];
+    new Function("$", "T", "el", "d", body2)((id) => nodes[id], (ko) => ko, (tag, cls, text) => { const x = mkNode(); x.className = cls || ""; if (text != null) x.textContent = text; return x; }, { backlog: { mine: 1, caution: 1, cautionDue: 1, later: 0, backlog: 33, corrupt: 0, items } });
+    const rows = () => nodes.blList.children.filter((c) => c.className !== "blgroup" && c.className !== "secondary").length, heads = () => nodes.blList.children.filter((c) => c.className === "blgroup").map((c) => c.id).join(","), chip = (t) => nodes.blAreas.children.find((c) => c.textContent.startsWith(t));
+    const held9 = nodes.blList.children[1].children.map((c) => c.textContent);
+    ok(held9.includes(" 쉬운 말") && held9.includes("원문: held") && /열림 35건 — 내가 보류·요청한 것 1 · 검토 기한 1/.test(nodes.blSummary.textContent) && heads() === "blGroupMine,blGroupDue,blGroupBacklog" && nodes.blAreas.children.map((c) => c.textContent).join(" | ") === "전체 35 | 내가 보류·요청한 것 1 | 검증 1 | 지도·자동 보강 3 | 아직 분류 안 함 31", "★BA-3 맨 위=내가 보류·요청한 것(쉬운 말을 앞에 · 제목은 원문으로) · 분류 단추마다 건수 " + nodes.blAreas.children.map((c) => c.textContent).join(" | "));
+    const more = nodes.blList.children.find((c) => c.className === "secondary"); const r0 = rows(); more.onclick();
+    ok(r0 === 32 && /나머지 3건도 보기/.test(more.textContent) && rows() === 35, "★BA-4 처음엔 묶음마다 30건 · '나머지 3건도 보기'를 누르면 35건 모두 보임(볼 길이 없는 항목 없음)");
+    chip("지도·자동 보강").onclick(); const map9 = rows(); chip("내가 보류·요청한 것").onclick(); const mine9 = rows() === 1 && heads() === "blGroupMine"; chip("전체").onclick(); const all9 = rows(); chip("내가 보류·요청한 것").onclick(); const hidden = !/blGroupDue/.test(heads()); nodes.backlogSec.__blAll();
+    ok(map9 === 3 && mine9 && all9 === 32 && hidden && /blGroupDue/.test(heads()) && rows() === 32, "★BA-5 분류를 누르면 그 분류만 · 전체로 돌아옴 · 개요의 단추가 부르는 되돌리기로 가려진 묶음이 다시 보임(검증 1회차)");
+  }
   // readBacklog 판독 실패 구분 — ENOENT=빈 상태·그 외=readError(위장 차단의 데이터 원천)
   {
     const wsE = "D:/bl-readerr";
@@ -195,7 +222,7 @@ ok(!/verify-backlog/.test(cl.split("function cleanupOldState")[1].split("functio
     ok(v.items[0].id === "e2" && v.items[1].id === "e3" && v.items[2].id === "e1", "CB-V4 정렬=검토기한 우선→오래된 순");
     const many = []; for (let i = 0; i < 35; i++) many.push(mk({ id: "m" + i, title: "t" + i }));
     v = view(many, now);
-    ok(v.items.length === 30 && v.backlog === 35, "CB-V5 표시 30건 절단·집계는 전체(35)");
+    ok(v.items.length === 35 && v.backlog === 35, "CB-V5 열린 35건이 모두 목록에 실림(D-2026-12-15-backlog-all-visible — 종전 30건 절단은 나머지를 볼 길이 없었다 · 사용자 실보고 208건 중 143건 숨음)");
     v = view([mk({ id: "x", tag: "주의" }), mk({ id: "y" })], now);
     ok(v.caution === 1 && v.backlog === 1, "CB-V6 태그별 집계");
     v = view([mk({ id: "g1", tag: "주의", seenCount: 3 }), mk({ id: "g2", tag: "주의" }), mk({ id: "g3", tag: "주의" }), mk({ id: "g4", seenCount: 5 })], now);
@@ -206,7 +233,9 @@ ok(!/verify-backlog/.test(cl.split("function cleanupOldState")[1].split("functio
     ok(v.cautionDue === 1 && v.items.some((x) => x.id === "due1") && v.items.filter((x) => x.group === "backlog").length === 30, "CB-V8 오래된 백로그 30+검토 기한 1 → 검토 기한 항목이 표시 목록에 남음(묶음별 상한)");
     const dues = []; for (let i = 0; i < 31; i++) dues.push(mk({ id: "q" + i, tag: "주의", seenCount: 3 }));
     v = view([...dues, mk({ id: "later1", tag: "주의" })], now);
-    ok(v.later === 1 && v.items.some((x) => x.id === "later1") && v.items.filter((x) => x.group === "due").length === 30 && v.cautionDue === 31, "CB-V9 검토 기한 31+여유 1 → 여유 항목 표시·검토 기한은 30건 절단·집계는 31");
+    ok(v.later === 1 && v.items.some((x) => x.id === "later1") && v.items.filter((x) => x.group === "due").length === 31 && v.cautionDue === 31, "CB-V9 검토 기한 31+여유 1 → 31건과 1건 모두 목록에 실림");
+    v = view([mk({ id: "u1", by: "user", area: "verify", tag: "주의", seenCount: 5 }), mk({ id: "u2", area: "map" }), mk({ id: "u3", tag: "주의" })], now);
+    ok(v.mine === 1 && v.items[0].id === "u1" && v.items[0].group === "mine" && v.items[0].area === "verify" && v.cautionDue === 0 && v.caution === 1 && v.backlog === 1, "★CB-V10 사용자가 보류한 것=맨 위 묶음 · 검토 기한 · 여유 · 백로그 수에 세지 않음(묶음끼리 겹치지 않음)");
   }
 }
 

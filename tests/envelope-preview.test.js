@@ -97,7 +97,10 @@ const runGate = (payload, env) => cp.spawnSync(process.execPath, [GATE], { encod
 }
 // [3] selector-preview CLI: 선별 목록 출력+영수증(purpose:preview·이 턴 스냅샷 결속)
 {
+  // [D-2026-12-15-holds-at-gate] 사용자가 보류·요청한 것은 이 자리에서 늘 보임(검증이 낸 제안 · 닫은 것은 아님)
+  const heldId = CL.backlogAdd(WS, { tag: "백로그", title: "내부 용어 제목", by: "user", say: "지켜보기로 하신 동작" }).id, shutId = CL.backlogAdd(WS, { tag: "백로그", title: "닫은 보류", by: "user" }).id; CL.backlogAdd(WS, { tag: "주의", title: "검증이 낸 제안" }); CL.backlogSetStatus(WS, shutId, "done");
   const r = cp.spawnSync(process.execPath, [CLI, "selector-preview"], { cwd: WS, encoding: "utf8", env: ENV, timeout: 30000 });
+  assert.ok(r.stdout.includes("[사용자가 보류·요청한 것 1건") && r.stdout.includes("- 지켜보기로 하신 동작 (" + heldId + ")") && !r.stdout.includes("검증이 낸 제안") && !r.stdout.includes("닫은 보류"), "★변경 전 관문에 사용자가 보류·요청한 것이 보임: " + r.stdout.slice(-260));
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(r.stdout.includes("[이번 작업 선별 수칙(참고") && r.stdout.includes("> arc-1: " + arcObj.alwaysBlocker[0]), "선별 목록 출력(구현자 인지 채널): " + r.stdout.slice(0, 200));
   const recs = CL.readSelectorUsage().filter((x) => x.purpose === "preview");

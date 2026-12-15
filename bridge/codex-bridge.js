@@ -3235,7 +3235,16 @@ async function cmdSelectorPreview() {
   un.selected.forEach((s) => L.push("> " + s.id + ": " + s.text));
   if (!un.selected.length) L.push(en ? "(no archived rule selected for this task)" : "(이번 작업 관련 선별 0건)");
   L.push(en ? `receipt: ${fname} · verification runs its own fresh selection` : `영수증: ${fname} · 검증 판은 별도 fresh 선별로 돕니다`);
+  L.push(...userHeldLines(CLx.readBacklog(ws), en));
   process.stdout.write(L.join("\n") + "\n");
+}
+// [D-2026-12-15-holds-at-gate] 사용자가 보류 · 요청한 것(보관함 by:"user" · 열린 것) — 변경 도구를 쓰기 전에 반드시 거치는 이 자리에서 늘 보인다.
+// 2026-12-15 에 구현 담당이 사용자가 11-21 에 보류한 동작을 찾아보지 않고 고쳤다(결정은 기억 기록에 24일 동안 있었고 한 번도 조회되지 않았다) — 찾아보라는 지시 대신, 안 찾아봐도 보이게 한다
+function userHeldLines(r, en) {
+  if (!r || r.readError) return [en ? "(could not read the parking lot — items held or asked by the user are not shown)" : "(보관함을 읽지 못해 사용자가 보류·요청한 것을 보이지 못했습니다)"];
+  const held = (r.items || []).filter((x) => x && x.status === "open" && x.by === "user");
+  if (!held.length) return [];
+  return [en ? `[Held or asked by the user: ${held.length} — ask the user before changing any of these]` : `[사용자가 보류·요청한 것 ${held.length}건 — 여기 있는 동작을 바꾸려면 먼저 사용자에게 여쭐 것]`, ...held.map((x) => "- " + (x.say || x.title) + " (" + x.id + ")")];
 }
 function cmdAskStart(rest) {
   const req = askRequest(rest);
@@ -4249,8 +4258,9 @@ function cmdBacklog(rest) {
   if (sub === "add") {
     const tag = val("--tag"), title = val("--title");
     if (tag !== "주의" && tag !== "백로그") die(tB('사용법: backlog add --tag 주의|백로그 --title "..." [--file <경로>] [--source <jobId>]', 'Usage: backlog add --tag 주의|백로그 --title "..." [--file <path>] [--source <jobId>]'), 2);
+    const area = val("--area"); if (area && !lib.BACKLOG_AREAS.includes(area)) die(tB("갈래 이름이 아닙니다: ", "Unknown area: ") + area + " — " + lib.BACKLOG_AREAS.join(" | "), 2);
     const c = loadContract(ws);
-    const r = lib.backlogAdd(ws, { tag, title, file: val("--file"), source: val("--source"), lang: loadLang(), mode: c.harnessMode, profile: (c.harnessMode === "codex-codex" ? c.codexVerifyProfile : c.verifyProfile) || "integrity" });
+    const r = lib.backlogAdd(ws, { tag, title, area, by: rest.includes("--user") ? "user" : undefined, say: val("--say"), file: val("--file"), source: val("--source"), lang: loadLang(), mode: c.harnessMode, profile: (c.harnessMode === "codex-codex" ? c.codexVerifyProfile : c.verifyProfile) || "integrity" });
     if (!r.ok) die(tB("장부 기록 실패(잠금/입력): ", "Backlog write failed (lock/input): ") + String(r.error || ""), 3);
     process.stdout.write((r.existed ? tB("재발견 기록됨(기존 항목 갱신) — id: ", "Re-occurrence recorded (existing item updated) — id: ") : tB("등록됨 — id: ", "Registered — id: ")) + r.id + "\n"); return;
   }
@@ -4269,6 +4279,11 @@ function cmdBacklog(rest) {
     if (corrupt) process.stdout.write(tB(`⚠ 손상 ${corrupt}줄 — 해당 줄의 할 일은 표시되지 않을 수 있습니다(원문은 장부 파일에 보존됨).\n`, `⚠ ${corrupt} corrupt line(s) — items on those lines may be hidden (originals preserved in the ledger file).\n`));
     return;
   }
+  if (sub === "mark" && rest[1]) { // [D-2026-12-15-backlog-all-visible] 갈래 · '사용자가 보류 · 요청한 것' 표시
+    const r = lib.backlogMark(ws, rest[1], { ...(rest.includes("--area") ? { area: val("--area") } : {}), ...(rest.includes("--user") ? { by: "user" } : rest.includes("--not-user") ? { by: "" } : {}), ...(val("--say") ? { say: val("--say") } : {}) });
+    if (!r.ok) die((r.error === "bad-area" || r.error === "nothing" ? tB("사용법: backlog mark <id> [--area ", "Usage: backlog mark <id> [--area ") + lib.BACKLOG_AREAS.join("|") + tB('] [--user|--not-user] [--say "쉬운 말 한 줄"]', '] [--user|--not-user] [--say "plain one-liner"]') : tB("표시 실패: ", "Mark failed: ") + String(r.error || "")), r.error === "lock" ? 3 : 2);
+    process.stdout.write(tB("표시함 ✓\n", "Marked ✓\n")); return;
+  }
   if ((sub === "done" || sub === "dismiss") && rest[1]) {
     const r = lib.backlogSetStatus(ws, rest[1], sub === "done" ? "done" : "dismissed");
     if (!r.ok) die(tB("상태 변경 실패: ", "Status change failed: ") + String(r.error || ""), r.error === "not-found" ? 2 : 3);
@@ -4279,7 +4294,7 @@ function cmdBacklog(rest) {
     if (!r.ok) die(tB("정리 실패: ", "Clear failed: ") + String(r.error || ""), 3);
     process.stdout.write(tB(`닫힌 항목 ${r.removed}건 정리됨${r.corrupt ? ` · 손상 ${r.corrupt}줄은 원문 보존` : ""}\n`, `Cleared ${r.removed} closed item(s)${r.corrupt ? ` · ${r.corrupt} corrupt line(s) preserved verbatim` : ""}\n`)); return;
   }
-  die(tB('사용법: backlog add --tag 주의|백로그 --title "..." [--file <경로>] [--source <jobId>] | backlog list [--all] | backlog done <id> | backlog dismiss <id> | backlog clear --done --confirm', 'Usage: backlog add --tag 주의|백로그 --title "..." [--file <path>] [--source <jobId>] | backlog list [--all] | backlog done <id> | backlog dismiss <id> | backlog clear --done --confirm'), 2);
+  die(tB('사용법: backlog add --tag 주의|백로그 --title "..." [--file <경로>] [--area <갈래>] [--user(사용자가 보류·요청한 것)] [--say "쉬운 말 한 줄"] [--source <jobId>] | backlog mark <id> [--area <갈래>] [--user|--not-user] [--say "쉬운 말 한 줄"] | backlog list [--all] | backlog done <id> | backlog dismiss <id> | backlog clear --done --confirm', 'Usage: backlog add --tag 주의|백로그 --title "..." [--file <path>] [--area <area>] [--user(held or asked by the user)] [--say "plain one-liner"] [--source <jobId>] | backlog mark <id> [--area <area>] [--user|--not-user] [--say "plain one-liner"] | backlog list [--all] | backlog done <id> | backlog dismiss <id> | backlog clear --done --confirm'), 2);
 }
 function cmdAskJob(rest) {
   const sub = rest[0] || "status";

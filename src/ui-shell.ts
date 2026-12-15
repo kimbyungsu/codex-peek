@@ -86,15 +86,19 @@ export function renderOverviewV2(d: any): void {
   let obLeft = 0; try { if (typeof obModel === "function") { const om = obModel(d); obLeft = om && !om.allDone ? om.remaining : 0; } } catch (e) { obLeft = 0; }
   const cc = !!(d.contract && d.contract.harnessMode === "codex-codex");
   const vm = d.contract ? ((cc ? d.contract.codexVerifyMode : d.contract.verifyMode) || "off") : null;
-  const cap = d.contract ? Number(cc ? d.contract.codexVerifyBudget : d.contract.verifyBudget) : NaN;
+  const capSet = d.contract ? Number(cc ? d.contract.codexVerifyBudget : d.contract.verifyBudget) : NaN;
   const live = d.live && d.live.key !== "done" ? d.live : null; // 끝난 검증은 진행 상태가 아니다(마지막 검증 줄로)
+  // 회차 번호의 분모 = 그 회차가 속한 지시의 상한(첫 검증 때 확정 · 검증 화면과 같은 값) — 검증 도중 설정에서 상한을 바꾸면 메뉴 2/5 · 검증 화면 2/3 으로 갈렸다(D-2026-12-15-live-count-basis)
+  const lrCap = d.liveRounds && d.liveRounds.cap !== null && d.liveRounds.cap !== undefined ? Number(d.liveRounds.cap) : NaN;
+  const cap = live && live.round > 0 && Number.isFinite(lrCap) ? lrCap : capSet;
   const run = liveRunning(live);
   // 읽기 전용 요약(화면 읽기 도구용 · 옛 칸 이름 유지)
   const sv = $("ovVerify"); if (sv) sv.textContent = run ? (live.round > 0 ? T("진행 중 · 회차 ", "running · round ") + live.round : T("진행 중", "running")) : (live ? String(live.label || live.key) : (vm === null ? "–" : (vm === "off" ? T("꺼짐", "off") : T("대기 · ", "idle · ") + lblVM(vm))));
   const sd = $("ovDecide"); if (sd) sd.textContent = String(tot);
   const nb = $("ovNavBadge"); if (nb) { nb.textContent = String(tot + obLeft); nb.style.display = tot + obLeft ? "" : "none"; } // 메뉴 숫자=정할 것+남은 처음 설정(다른 화면에서도 보임)
   // 검증 배지: '회차 N/상한' — 상한은 계약의 실효 숫자(0=무제한이면 분모 생략) · 끝난 검증에는 붙이지 않는다
-  const vb = $("vNavBadge"); if (vb) { if (live) { vb.textContent = live.round > 0 ? T("회차 ", "rd ") + String(live.round) + (Number.isFinite(cap) && cap >= 1 ? "/" + cap : "") : (live.key === "selecting" ? T("선별", "sel") : T("준비", "prep")); vb.style.display = ""; } else vb.style.display = "none"; }
+  const vb = $("vNavBadge"); if (vb) { if (live) { const b0 = d.liveRounds && d.liveRounds.basis ? d.liveRounds.basis : null; // 일하는 중이고 아직 회차 표시가 없으면 마지막 말로 쓴 횟수(0/5)를 보인다 — '준비'만으로는 다시 세기 시작했는지 알 수 없었다(D-2026-12-15-live-count-basis)
+    vb.textContent = live.round > 0 ? T("회차 ", "rd ") + String(live.round) + (Number.isFinite(cap) && cap >= 1 ? "/" + cap : "") : (live.key === "selecting" ? T("선별", "sel") : live.key === "claude" && b0 !== null ? T("회차 ", "rd ") + (Number(b0.used) || 0) + (b0.cap >= 1 ? "/" + b0.cap : "") : T("준비", "prep")); vb.style.display = ""; } else vb.style.display = "none"; }
   // [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 정찰 결과 2번 연속 없음 — 정찰 탭 경고 상자와 같은 사실(3트랙일 때만 · 사유를 남긴 건너뛰기는 실행기가 세지 않음)
   const sb = $("scNavBadge"); if (sb) { const sm = d && d.contract && d.contract.scoutMode === "on" && d.scoutAuto ? Number(d.scoutAuto.consecutiveMiss) || 0 : 0; sb.textContent = String(sm); sb.style.display = sm >= 2 ? "" : "none"; }
   ovHeadline(d, vm, cap, live, tot, obLeft);
@@ -146,6 +150,12 @@ export function ovHeadline(d: any, vm: string | null, cap: number, live: any, to
   h.textContent = head; s.textContent = sub; s.className = "ovsub" + (tone ? " " + tone : "");
 }
 
+// 보관함의 묶음으로 갈 때 — 골라 둔 분류가 그 묶음을 가리고 있을 때만 전체 보기로 되돌린다(다른 단추는 고른 분류를 건드리지 않음 · D-2026-12-15-backlog-all-visible ⑥)
+export function blReveal(sel: string): void {
+  const s = $("backlogSec");
+  if (s && s.__blAll && String(sel || "").indexOf("#blGroup") === 0 && !document.querySelector(sel)) s.__blAll();
+}
+
 // 정할 것 카드 — 판단 대상은 decideActs 와 같은 목록(합계와 카드가 늘 같다)
 export function ovCards(d: any, acts: any[]): void {
   const box = $("ovActionList"), empty = $("ovActionEmpty"), sec = $("ovCardsSec"); if (!box) return;
@@ -177,6 +187,7 @@ export function ovCards(d: any, acts: any[]): void {
       if (isAlert) { const ib = $("integrityBanner"); if (ib) { gotoEl(ib); flashNode(ib); } return; }
       if (a9.attn) attnUntil = Date.now() + ATTN_MS; // 이 시각까지 다시 그려진 첫 단계 버튼에도 반짝임이 이어 붙는다
       if (a9.el) {
+        blReveal(a9.el);
         const t0 = document.querySelector(a9.el) || (a9.elAlt ? document.querySelector(a9.elAlt) : null);
         if (t0) { if (t0.tagName === "DETAILS") t0.open = true; const dp0 = t0.closest ? t0.closest("details") : null; if (dp0) dp0.open = true; gotoEl(t0); if (a9.attn && t0.getAttribute && t0.getAttribute("data-attn")) markAttn(t0); else flashNode(t0); return; }
       }
@@ -199,6 +210,7 @@ export function ovCards(d: any, acts: any[]): void {
   if (rest) {
     const r = el("button", "ovrelax"); r.type = "button";
     r.textContent = T("여유 · 보관함 판단 대기 " + rest + "건 — 기한 없는 항목은 정할 것에 세지 않아요 ›", "Later · " + rest + " parked item(s) — no deadline, not counted above ›");
+    r.addEventListener("click", () => blReveal("#blGroupLater"));
     r.addEventListener("click", () => { const t0 = document.querySelector("#blGroupLater") || document.querySelector("#backlogSec"); if (t0) { if (t0.tagName === "DETAILS") t0.open = true; const dp = t0.closest ? t0.closest("details") : null; if (dp) dp.open = true; gotoEl(t0); flashNode(t0); return; } uiGoTab("verify"); });
     box.appendChild(r);
   }
@@ -348,7 +360,7 @@ export function bindShellOnce(): void {
   placeAlertBanners();
 }
 
-const WEBVIEW_FNS = [uiAgo, uiGoTab, renderShellTop, uiVerdictChip, renderOverviewV2, liveRunning, ovHeadline, ovCards, syncCardsSec, placeAlertBanners, ovRecentRows, ovProjectRows, ovMovedRules, ovMemoryBody, bindShellOnce];
+const WEBVIEW_FNS = [uiAgo, uiGoTab, renderShellTop, uiVerdictChip, renderOverviewV2, liveRunning, ovHeadline, blReveal, ovCards, syncCardsSec, placeAlertBanners, ovRecentRows, ovProjectRows, ovMovedRules, ovMemoryBody, bindShellOnce];
 export function overviewScript(): string { return WEBVIEW_FNS.map((f) => f.toString()).join("\n"); }
 
 // ── 골격·개요 CSS(테마 규칙 뒤에 붙어 앞 규칙을 덮는다) ──

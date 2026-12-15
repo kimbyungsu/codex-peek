@@ -31,7 +31,11 @@ export type LiveRounds = {
   rounds: LiveRound[];
   typicalMs: number | null;   // 이 폴더 최근 검증 소요 시간 중앙값(3건 이상일 때)
   verifier: { model: string; effort: string } | null; // 마지막 검증 기록의 모델·강도
+  basis?: LiveBasis;          // 횟수를 세는 기준(D-2026-12-15-live-count-basis) — 확장이 붙인다
 };
+// 검증 횟수를 세는 기준 = 이 대화에서 사람이 마지막으로 보낸 말과, 그 말로 쓴 회차. 살아 있는 횟수는 언제나 이것 하나다(앞 말의 남은 횟수는 더해지지 않음).
+// null = 모름(Codex 가 구현 담당이면 말이 아니라 차례 번호로 세므로 없음)
+export type LiveBasis = { saidAt: number; used: number; cap: number } | null; // cap = 그 말의 상한(0=없음 · 아래 칸은 앞 말의 상한일 수 있다)
 export type JobHead = { id: string; state: string; workspace: string; campaignId: string; verifyRound: number | null; verifyBudget: number | null; startedAt: number | null; finishedAt: number | null; deadlineAt: number | null; selected: number | null };
 export type Answer = { out: string; block: { ok: boolean; findings: any[] } | null };
 

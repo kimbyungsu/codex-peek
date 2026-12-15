@@ -143,6 +143,23 @@ export function vStateLabel(st: string): string {
   const x = m[st]; return x ? T(x[0], x[1]) : "";
 }
 
+// 횟수 기준 한 줄(D-2026-12-15-live-count-basis) — 지금 횟수가 어느 말의 것인지, 새 말로 다시 세기 시작했는지를 화면이 스스로 말한다
+// 검증이 도는지는 화면 맨 위와 같은 단계(live)로 판단한다 — 작업 번호 없이 직접 돌린 검증은 작업 기록(lr.running)에 없다
+export function vBasisText(lr: any, live: any): string {
+  const b = lr && lr.basis; if (!b || !b.saidAt) return "";
+  const at = (ms: number) => { const x = new Date(ms), same = x.toDateString() === new Date().toDateString(); return x.toLocaleString(T("ko-KR", "en-US"), same ? { hour: "2-digit", minute: "2-digit" } : { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); };
+  const now = b.cap >= 1 ? b.used + "/" + b.cap : b.used + T("번 씀", " used");
+  const no = lr.running ? lr.running.round : live && (live.key === "codex-req" || live.key === "codex-gen") ? live.round : 0;
+  const older = !!(lr.campaignId && lr.startedAt && lr.startedAt < b.saidAt); // 아래 칸이 앞 말의 것
+  if (!older) return T("횟수는 마지막에 보내신 말(" + at(b.saidAt) + ")부터 세고 있어요 · 지금 " + now, "Rounds count from your last message (" + at(b.saidAt) + ") · now " + now);
+  if (live && live.key === "selecting") return T("지금 준비하는 검증은 앞서 보내신 말(" + at(lr.startedAt) + ")의 것이에요. " + at(b.saidAt) + "에 새로 보내신 말은 지금 " + now + "이고, 다음 검증부터 여기에 더해져요.",
+    "The verification being prepared is for your earlier message (" + at(lr.startedAt) + "). Your newer message (" + at(b.saidAt) + ") is at " + now + "; the next verification counts toward it.");
+  if (no > 0) return T("지금 도는 검증은 앞서 보내신 말(" + at(lr.startedAt) + ")의 " + no + "회차예요. " + at(b.saidAt) + "에 새로 보내신 말은 지금 " + now + "이고, 다음 검증부터 여기에 더해져요.",
+    "The running verification is round " + no + " for your earlier message (" + at(lr.startedAt) + "). Your newer message (" + at(b.saidAt) + ") is at " + now + "; the next verification counts toward it.");
+  return T(at(b.saidAt) + "에 새로 보내신 말부터 횟수를 새로 세고 있어요 · 지금 " + now + ". 아래 칸은 앞서 보내신 말(" + at(lr.startedAt) + ")의 결과예요.",
+    "Counting restarted from your message at " + at(b.saidAt) + " · now " + now + ". The rounds below belong to your earlier message (" + at(lr.startedAt) + ").");
+}
+
 // 회차별 결과 — 칸 수는 그 지시의 상한(상한 없음이면 쓴 만큼). 회차를 누르면 그 회차의 Codex 답 요약·지적·판정 아래 안내 줄
 export function vRounds(d: any, lr: any): void {
   const box = $("vRounds"), meta = $("vCampMeta"), capL = $("vCapLink"); if (!box) return;
@@ -154,6 +171,7 @@ export function vRounds(d: any, lr: any): void {
     const when = st ? st.toLocaleString(T("ko-KR", "en-US"), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
     meta.textContent = !lr || !lr.campaignId ? "" : (lr.running ? T("지금 지시", "Current instruction") : T("가장 최근 지시", "Latest instruction")) + (when ? T(" · " + when + " 시작", " · started " + when) : "");
   }
+  const bs = $("vBasis"); if (bs) { const t9 = vBasisText(lr, d.live && d.live.key !== "done" ? d.live : null); bs.textContent = t9; bs.style.display = t9 ? "" : "none"; }
   box.replaceChildren();
   const pickable = (r: any) => r.status !== "empty";
   const camp = lr && lr.campaignId ? lr.campaignId : "";
@@ -263,7 +281,7 @@ export function bindVerifyOnce(): void {
   vSyncRec();
 }
 
-const WEBVIEW_FNS = [vDur, vCapOf, vHeadline, vTick, vSteps, vStatusLine, vRoundLabel, vTagLabel, vStateLabel, vRounds, vRoundDetail, vGoRound, vSyncRec, renderVerifyV2, bindVerifyOnce];
+const WEBVIEW_FNS = [vDur, vCapOf, vHeadline, vTick, vSteps, vStatusLine, vRoundLabel, vTagLabel, vStateLabel, vBasisText, vRounds, vRoundDetail, vGoRound, vSyncRec, renderVerifyV2, bindVerifyOnce];
 export function verifyScript(): string { return WEBVIEW_FNS.map((f) => f.toString()).join("\n"); }
 
 // ── 실시간 검증 CSS(테마 규칙 뒤에 붙어 앞 규칙을 덮는다) ──
@@ -310,6 +328,11 @@ export function uiVerifyCss(): string {
   .vhrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:10px}
   .vhrow h2{margin:0;font-size:14px;font-weight:600;color:var(--u-fg)}
   .vhrow .vmeta{flex:1 1 auto;font-size:12px;color:var(--u-fg3)}
+  #tab-verify #vBasis{margin:-4px 0 10px;font-size:12px;line-height:18px;overflow-wrap:anywhere}
+  .blareas{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+  .blarea{padding:3px 10px;border:1px solid var(--u-line);border-radius:999px;background:transparent;color:var(--u-fg2);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+  .blarea:hover{background:var(--u-hover)}
+  .blarea.on{border-color:var(--u-line2);background:var(--u-raised);color:var(--u-fg);font-weight:600}
   .vrgrid{display:grid;gap:6px}
   .vrnd{min-width:0;height:62px;padding:6px 10px;box-sizing:border-box;border:1px solid var(--u-line);border-radius:8px;background:transparent;color:var(--u-fg);font:inherit;text-align:left;cursor:pointer}
   .vrnd:hover:not(:disabled){background:var(--u-hover)}

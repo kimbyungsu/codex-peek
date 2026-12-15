@@ -198,13 +198,9 @@ process.stdin.on("end", () => {
     switchNotice = harnessModeSwitchNotice(lang); // 코드 소유 문장 단일 출처(길이 상한 300 — 매 턴 예산의 고정 조각)
   }
 
-  // 라이브 진행: 턴 시작 = 'Claude 작업중' + 라운드 0 리셋(이 턴의 ask 횟수는 codex-bridge가 증가시킴).
+  // 라이브 진행: 턴 시작 = 'Claude 작업중' + 라운드 0 리셋(이 턴의 ask 횟수는 codex-bridge가 증가시킴). 단 그때 검증이 실제로 돌고 있으면 그 표시를 지우지 않는다(규칙=contract-lib humanTurnPhase)
   if (!sysNotice) try { // 알림·보고 턴은 라이브 라운드를 0 으로 되돌리지 않는다(화면 '준비' 고착·회차 미표시의 원인 · 직전 앵커 복원 성패와 무관)
-    writePhase("claude-working", {
-      round: 0,
-      session: hook.session_id || process.env.CLAUDE_CODE_SESSION_ID || "",
-      workspace: ws,
-    });
+    require("./contract-lib.js").humanTurnPhase(ws, "claude-working", hook.session_id || process.env.CLAUDE_CODE_SESSION_ID || "");
   } catch { /* 진행표시는 best-effort — 실패해도 훅 동작 막지 않음 */ }
   else try { // [2026-11-22] 알림 차례도 진행 기록을 이 차례 것으로 — 검증 단계는 그대로 · 작업 단계는 시각·대화만 새로 · 끝난 상태면 작업중(회차 유지). 규칙=contract-lib noticeTurnPhase
     require("./contract-lib.js").noticeTurnPhase(ws, "claude-working", hook.session_id || process.env.CLAUDE_CODE_SESSION_ID || "");

@@ -25,7 +25,7 @@ import { advScript, uiAdvCss } from "./ui-adv";
 import { uiPagesCss, themedGuideHtml } from "./ui-pages";
 import { onboardScript, uiOnboardCss } from "./ui-onboard";
 import { recentVerifs, RecentVerifs } from "./ui-recent";
-import { liveRounds, LiveRounds, JobHead, readJobHeads, readAnswer } from "./ui-live";
+import { liveRounds, LiveRounds, LiveBasis, JobHead, readJobHeads, readAnswer } from "./ui-live";
 import { maskKey, isPlausibleKey, mergeDeepseekConfig } from "./deepseek-config";
 import { observeBridgeStale, bridgeWriteStale, FileIdent } from "./bridge-stale";
 import { appendApproved, parseApprovedFromMap, normSig } from "./map-ledger";
@@ -210,7 +210,7 @@ interface BridgeState {
   baseReadOk: boolean; // 기본 원칙(+3트랙 정찰) 오버라이드 파일 판독 신뢰(부재=정상) — false면 웹뷰가 canonical fill·잠금 해제 보류(7차 지적 2)
   scoutPrompt: { baseline: string; overridden: boolean; directive: string; notes: string[]; version: string } | null; // §6-11 — 3트랙에서만(null=2트랙/판독 불가)
   // P-12 v2.4: 보관함(범위 밖 제안+판단 대기 [주의]) 읽기 전용 가시화 — 처분은 CLI(backlog done|dismiss). null=무폴더/구 런타임.
-  backlog: { caution: number; cautionDue: number; later?: number; backlog: number; corrupt: number; readError: boolean; wsKey?: string; items: Array<{ id: string; tag: string; title: string; file: string; seenCount: number; ageDays: number; due: boolean }> } | null; // readError: 판독 실패(ENOENT 외) — '비어 있음' 위장 금지(2026-07-18 확인 판정 [보완] 소화)
+  backlog: { caution: number; cautionDue: number; later?: number; backlog: number; corrupt: number; readError: boolean; wsKey?: string; items: Array<{ id: string; tag: string; title: string; file: string; seenCount: number; ageDays: number; due: boolean; area?: string; group?: string }> } | null; // readError: 판독 실패(ENOENT 외) — '비어 있음' 위장 금지(2026-07-18 확인 판정 [보완] 소화)
   challenges: { open: number; cleared: number; kept: number; counts: Record<string, number>; items: Array<{ id: string; state: string; files: number; resolvedFiles: number; ageMin: number; cleared: boolean; matchedAll: boolean; warnOpen: boolean; eventId: string }>; ndEventIds: string[] } | null; // 재확인(증분 4b) — cleared=실제 ack 조건(전 파일 일치)·null=구 설치본/부재
   movedRules: { count: number; items: Array<{ id: string; ko: string; en: string; hooks: string[] }> }; // [§4-B ③] 훅으로 옮긴 하네스 문장 장부(DIRECTIVE_MOVED)
   usedMemory: { ts: string; items: Array<{ path: string; note: string }>; couplings: number; omitted: boolean; selOver: { count: number; bytesTotal: number; itemsMax: number; bytesMax: number } | null } | null; // selOver=[§7 4-2b] 직전 검증의 서고 선별 정상 범위 초과(전량 동봉) — 서고 카드 표기 재료
@@ -2711,8 +2711,8 @@ function computeBaseState(ws: string | null, contract: Contract, lang: Lang): { 
 // P-12 v2.4: 보관함 카드 뷰 계산(순수 함수 — 테스트가 컴파일 산출물에서 추출 실행·의존성 없음).
 // ★나이 기준=firstSeen★(구현검증 1차 blocker: lastSeen 기준이면 재발견이 나이를 되감아 40일 묵은 항목이
 // D+1로 표시되며 30일 검토 기한을 회피) — firstSeen 부재·무효 시에만 lastSeen fallback.
-function computeBacklogView(rawItems: any[], now: number): { caution: number; cautionDue: number; later: number; backlog: number; items: Array<{ id: string; tag: string; title: string; file: string; seenCount: number; ageDays: number; due: boolean; group: "due" | "later" | "backlog" }> } {
-  const items = (rawItems || []).filter((i: any) => i && i.status === "open").map((i: any) => {
+function computeBacklogView(rawItems: any[], now: number): { mine: number; caution: number; cautionDue: number; later: number; backlog: number; items: Array<{ id: string; tag: string; title: string; file: string; seenCount: number; ageDays: number; due: boolean; area: string; say: string; group: "mine" | "due" | "later" | "backlog" }> } {
+  const all = (rawItems || []).filter((i: any) => i && i.status === "open").map((i: any) => {
     const first = Date.parse(String(i.firstSeen || ""));
     const seen = Number.isFinite(first) ? first : Date.parse(String(i.lastSeen || ""));
     const ageDays = Number.isFinite(seen) ? Math.max(0, Math.floor((now - seen) / 86400000)) : 0;
@@ -2721,14 +2721,15 @@ function computeBacklogView(rawItems: any[], now: number): { caution: number; ca
     const due = ageDays >= 30 || seenCount >= 3;
     // group=개요 어휘와 같은 세 묶음(2026-09-14 실보고: 개요의 '검토 기한 n'·'여유 m'을 눌러 와도 목록에서 어느 항목인지 구별 불가) —
     // 검토 기한(주의+기한)·여유(주의·기한 없음)·백로그(범위 밖 제안 — 개요 합산 밖). 카드는 이 묶음별로 제목을 달아 나열한다.
-    const group: "due" | "later" | "backlog" = tag === "주의" ? (due ? "due" : "later") : "backlog";
-    return { id: String(i.id), tag, title: String(i.title || ""), file: String(i.file || ""), seenCount, ageDays, due, group };
+    // mine = 사용자가 보류하기로 했거나 요청했는데 아직 하지 않은 것(장부 by:"user") — 검증이 낸 기술 제안과 섞이지 않게 맨 위 묶음으로 따로(D-2026-12-15-backlog-all-visible)
+    const group: "mine" | "due" | "later" | "backlog" = i.by === "user" ? "mine" : tag === "주의" ? (due ? "due" : "later") : "backlog";
+    return { id: String(i.id), tag, title: String(i.title || ""), file: String(i.file || ""), seenCount, ageDays, due, area: String(i.area || ""), say: String(i.say || ""), group };
   }).sort((a, b) => (a.due === b.due ? b.ageDays - a.ageDays : (a.due ? -1 : 1)));
-  // cautionDue: 표시 상한(30) 적용 전 전체 기준 — 개요의 '지금 정할 것' 합산은 잘린 목록이 아니라 전량으로 센다.
-  // 표시 상한은 묶음마다(각 30) — 한 묶음(예: 오래된 백로그 30건)이 상한을 다 쓰면 다른 묶음(검토 기한 1건)이 목록에서 사라져 개요 버튼의 이동 목표가
-  // 없어지던 반례(구현 검증 blocker 2026-09-14). 집계(cautionDue·later·backlog)는 전량 기준 그대로.
-  const perGroup = (g: "due" | "later" | "backlog") => items.filter((x) => x.group === g).slice(0, 30);
-  return { caution: items.filter((x) => x.tag === "주의").length, cautionDue: items.filter((x) => x.tag === "주의" && x.due).length, later: items.filter((x) => x.group === "later").length, backlog: items.filter((x) => x.tag === "백로그").length, items: [...perGroup("due"), ...perGroup("later"), ...perGroup("backlog")] };
+  // [D-2026-12-15-backlog-all-visible] 목록에는 열린 항목을 모두 싣는다 — 전에는 묶음마다 오래된 30건까지만 실어 208건 가운데 143건(최근 것 · 사용자가 보류한 것 포함)이 화면 어디에도 없었다(사용자 실보고 2026-12-15).
+  // 한꺼번에 다 그리지 않는 것은 화면 쪽이 한다(묶음마다 30건을 먼저 보이고 '모두 보기' 단추). 집계는 묶음끼리 겹치지 않는다 — 사용자가 보류 · 요청한 것(mine)은 검토 기한 · 여유 · 백로그에 세지 않는다.
+  const mine = all.filter((x) => x.group === "mine"), items = all.filter((x) => x.group !== "mine");
+  const of = (g: "due" | "later" | "backlog") => items.filter((x) => x.group === g);
+  return { mine: mine.length, caution: items.filter((x) => x.tag === "주의").length, cautionDue: items.filter((x) => x.tag === "주의" && x.due).length, later: items.filter((x) => x.group === "later").length, backlog: items.filter((x) => x.tag === "백로그").length, items: [...mine, ...of("due"), ...of("later"), ...of("backlog")] };
 }
 
 // 재확인(증분 4b): 근거 재확인 장부 카드 뷰(순수 함수 — 테스트가 컴파일 산출물에서 추출 실행·의존성 없음).
@@ -2894,7 +2895,9 @@ function readLiveRounds(ws: string | null, contract: any): LiveRounds {
     const L = readVerifyLedgers(ws);
     let campFile = "";
     try { if (CL && typeof CL.campaignFileFor === "function") campFile = String(CL.campaignFileFor(ws)); } catch { campFile = ""; }
-    const jobs = readJobHeads(jobsDir).filter((j) => normWs(j.workspace) === normWs(ws));
+    // 작업 기록에 '도는 중'으로 남았어도 작업자가 죽었거나 마감이 지났으면 도는 검증이 아니다 — 화면 맨 위(computeLiveStage)와 같은 판단(contract-lib verifyJobState)을 쓴다(D-2026-12-15-live-count-basis)
+    const ended = (id: string): boolean => { try { return !!CL && typeof CL.verifyJobState === "function" && CL.verifyJobState(ws, { jobId: id }) === "ended"; } catch { return false; } };
+    const jobs = readJobHeads(jobsDir).filter((j) => normWs(j.workspace) === normWs(ws)).map((j) => ((j.state === "queued" || j.state === "selecting" || j.state === "running") && ended(j.id) ? Object.assign({}, j, { state: "lost" }) : j));
     const jobSig = jobs.map((j) => j.id + ":" + j.state).sort().join(",");
     return cachedRead("lr|" + L.key + "|" + (campFile ? fileCacheKey(campFile) : "-") + "|" + jobSig + "|" + fallbackCap, 60000, () => {
       let camp: { campaignId: string; count: number; budget: number } | null = null;
@@ -2904,6 +2907,21 @@ function readLiveRounds(ws: string | null, contract: any): LiveRounds {
       return liveRounds(Object.assign({}, base, { verdictsRaw: L.raw, findings: L.fl, camp, jobs, answerOf: (id: string) => readAnswer(jobsDir, id, parse), normTitle }));
     });
   } catch { return liveRounds(base); }
+}
+// [D-2026-12-15-live-count-basis] 검증 횟수를 세는 기준 — 진행 기록에 적힌 이 프로젝트 대화의 '사람이 마지막으로 보낸 말'(입력 훅이 적는 앵커)과 그 말로 쓴 회차(회차 장부 — 검증을 시작할 때 세는 것과 같은 함수).
+// 사용자 실보고 2026-12-15: 일하는 도중 말을 보내면 횟수가 그 말 기준으로 다시 세어지는데, 화면은 앞 말의 회차나 빈 숫자만 보여 '카운트가 안 올라간다'로 보였다
+function readCountBasis(ws: string | null, contract: any): LiveBasis {
+  if (!ws || (contract && contract.harnessMode === "codex-codex")) return null;
+  try {
+    const p = readPhaseRaw(), sid = typeof p.session === "string" ? p.session.replace(/[^a-zA-Z0-9_-]/g, "") : "";
+    if (!sid || normWs(String(p.workspace || "")) !== normWs(ws)) return null;
+    const a = JSON.parse(fs.readFileSync(path.join(BRIDGE_DIR, "active", sid + ".json"), "utf8"));
+    const saidAt = Date.parse(String((a && a.ts) || ""));
+    if (!a || a.claudeSession !== p.session || normWs(String(a.workspace || "")) !== normWs(ws) || !Number.isFinite(saidAt)) return null;
+    const CL = bridgeLib(); if (!CL || typeof CL.verifyCampaignProgress !== "function") return null;
+    const r = CL.verifyCampaignProgress(ws, "cl:" + a.claudeSession + ":" + a.ts, Number(contract && contract.verifyBudget) || 0);
+    return r && r.tracked ? { saidAt, used: Number(r.count) || 0, cap: Number(r.budget) || 0 } : null;
+  } catch { return null; }
 }
 // 정찰(3트랙) 비용 판독 — scout-usage.jsonl(러너·ping이 append) → 28일 정찰 방식별 합계. 프로젝트별 원칙 동일.
 function readScoutCosts(ws: string | null, now = Date.now()): ScoutCosts {
@@ -4007,7 +4025,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     live: computeLiveStage(linkedId),
     verifyTimeoutMin: clampVerifyTimeout(links.settings?.verifyTimeoutMin),
     recentVerifs: readRecentVerifs(ws),
-    liveRounds: readLiveRounds(ws, contract),
+    liveRounds: { ...readLiveRounds(ws, contract), basis: readCountBasis(ws, contract) },
     verifyStats: readVerifyStats(ws), // 탭2 검증 통계(기간별 분포·전환·히트맵) — 이 폴더(ws) 기준
     codexTokens,                      // 연결 코덱스 세션 누적 토큰(검증 비용 카드)
     implementerTokens,
@@ -7947,6 +7965,7 @@ class Dashboard {
   </section>
   <section class="vrounds" id="vRoundsSec" aria-label="${t("회차별 결과", "Results by round")}">
     <div class="vhrow"><h2>${t("회차별 결과", "Results by round")}</h2><span class="vmeta" id="vCampMeta"></span><button type="button" class="linklike" id="vCapLink"></button></div>
+    <p class="vsub" id="vBasis"></p>
     <div class="vrgrid" id="vRounds"></div>
     <div class="vrdetail" id="vRoundDetail"><div class="vrsum" id="vRoundSum"></div><div id="vRoundItems"></div></div>
   </section>
@@ -8002,6 +8021,7 @@ class Dashboard {
     <div class="card">
       <div class="hint"><b>${t("검증 확장 제안·판단 대기 — 핵심 프로필 전용", "Verification-expansion proposals & pending judgments — core profile only")}</b></div>
       <div class="hint">${t("<b>핵심 프로필 전용</b> — 무결성 프로필 검증에서는 지적이 여기로 유입되지 않아요(자동 등록·기록 규약 모두 핵심 전용 — 직접 명령으로 수동 등록만 가능). 검증이 낸 지적 중 <b>이번 작업 범위를 넘는 제안</b>(새 시나리오 방어·구조 재설계·커버리지 확장 등)이 여기 보관돼요 — 이론적 구멍을 계속 메우는 무한 검증 루프를 끊기 위한 주차장입니다(핵심 프로필 v2.4). <b>보관 항목엔 갚을 의무가 없고</b>, 채택할 때만 작업이 됩니다. 사용자 판단을 기다리도록 승격된 [주의] 항목도 여기에 함께 기록돼요. 즉시 고칠 자명한 보완([보완])은 애초에 여기 들어오지 않아요(그 루프에서 바로 반영). '검토 기한' 표시는 오래됐거나(30일+) 자주 재발견(3회+)된 항목 — 기한이 아니라 '채택 후보로 한번 살펴보라'는 환기예요.", "<b>Core profile only</b> — integrity-profile verifications never feed this parking lot (both auto-record and the recording protocol are core-only; manual CLI registration is the only other way in). Findings that go <b>beyond this work's scope</b> (new scenario hardening, redesign proposals, coverage expansion) are parked here — a parking lot that cuts the endless loop of patching theoretical holes (core profile v2.4). <b>Parked items carry no repayment duty</b>; they become work only when adopted. '[caution]' items escalated to await your judgment are also recorded here. Obvious mechanical notes ([notes]) never land here (they are applied in-loop). 'review due' marks old (30d+) or often-rediscovered (3×+) items — not a deadline, just a nudge to consider adoption.")}</div>
+      <div id="blAreas" class="blareas"></div>
       <div id="blList" style="margin-top:6px"></div>
       <div class="hint">${t("처분은 CLI: <code>" + bridgeCmd("codex-bridge.js") + " backlog done|dismiss &lt;id&gt;</code> · 목록: <code>backlog list</code> · 이 카드는 읽기 전용(이 PC 로컬 장부)", "Dispose via CLI: <code>" + bridgeCmd("codex-bridge.js") + " backlog done|dismiss &lt;id&gt;</code> · list: <code>backlog list</code> · this card is read-only (local ledger of this PC)")}</div>
     </div>
@@ -10517,26 +10537,40 @@ class Dashboard {
         if(list) list.replaceChildren();
         return;
       }
-      if(sum) sum.textContent = (bl.caution+bl.backlog)===0 && !bl.corrupt
+      var mine9=bl.mine||0;
+      if(sum) sum.textContent = (mine9+bl.caution+bl.backlog)===0 && !bl.corrupt
         ? T("비어 있음 — 검증에서 범위 밖 제안·판단 대기 항목이 나오면 여기 쌓입니다","empty — out-of-scope proposals and pending judgments will accumulate here")
-        : T("열림 ","open ")+(bl.caution+bl.backlog)+T("건 — 검토 기한 "," — review due ")+(bl.cautionDue||0)+T(" · 여유 "," · later ")+(bl.later!==undefined?bl.later:Math.max(0,bl.caution-(bl.cautionDue||0)))+T(" · 백로그 "," · backlog ")+bl.backlog+(bl.corrupt?T(" · 손상 "," · corrupt ")+bl.corrupt+T("줄"," line(s)"):"")+T(" — 개요의 '지금 정할 것'엔 검토 기한만 합산"," — only 'review due' counts in the overview");
-      if(!list) return; list.replaceChildren();
+        : T("열림 ","open ")+(mine9+bl.caution+bl.backlog)+T("건 — "," — ")+(mine9?T("내가 보류·요청한 것 ","yours ")+mine9+" · ":"")+T("검토 기한 ","review due ")+(bl.cautionDue||0)+T(" · 여유 "," · later ")+(bl.later!==undefined?bl.later:Math.max(0,bl.caution-(bl.cautionDue||0)))+T(" · 백로그 "," · backlog ")+bl.backlog+(bl.corrupt?T(" · 손상 "," · corrupt ")+bl.corrupt+T("줄"," line(s)"):"")+T(" — 개요의 '지금 정할 것'엔 검토 기한만 합산"," — only 'review due' counts in the overview");
+      if(!list) return;
+      var draw9=function(){ list.replaceChildren();
       // 세 묶음(개요와 같은 어휘): 검토 기한(오래됨·자주 재발견 — 개요 합산) · 여유(기한 없음 — 합산 밖) · 백로그(범위 밖 제안 — 합산 밖). 개요 버튼은 묶음 제목으로 바로 온다.
+      // [D-2026-12-15-backlog-all-visible] 맨 위 = 사용자가 보류 · 요청한 것 · 위쪽 단추 = 분류(눌러서 골라 보기) · 묶음마다 30건을 먼저 보이고 나머지는 '모두 보기'로 편다(숨는 항목 없음)
+      var areaN={model:T("모델·강도","Model & effort"),verify:T("검증","Verification"),map:T("지도·자동 보강","Map & enrichment"),scout:T("정찰","Scouting"),rules:T("수칙서·하신 말·기억","Rulebook, your words & memory"),install:T("설치·배포","Install & release"),screen:T("화면·알림","Screens & notices"),dev:T("시험·문서","Tests & docs")};
+      var st9=sec.__bl||(sec.__bl={pick:"all",open:{}}); // 고른 분류 · 편 묶음 — 새 자료로 다시 그려도 유지
+      var hit9=function(it){ return st9.pick==="all" || (st9.pick==="mine"?it.group==="mine":st9.pick==="none"?!areaN[it.area]:it.area===st9.pick); };
+      var ar9=$("blAreas");
+      if(ar9){ ar9.replaceChildren();
+        var chips=[["all",T("전체","All"),bl.items.length],["mine",T("내가 보류·요청한 것","Yours"),mine9]].concat(Object.keys(areaN).map(function(k){ return [k,areaN[k],bl.items.filter(function(it){ return it.area===k; }).length]; })).concat([["none",T("아직 분류 안 함","Not sorted yet"),bl.items.filter(function(it){ return !areaN[it.area]; }).length]]);
+        chips.forEach(function(c){ if(!c[2] && c[0]!=="all") return; var b=el("button","blarea"+(st9.pick===c[0]?" on":""),c[1]+" "+c[2]); b.type="button"; b.setAttribute("aria-pressed",st9.pick===c[0]?"true":"false"); b.onclick=function(){ st9.pick=c[0]; st9.open={}; draw9(); }; ar9.appendChild(b); });
+      }
       var groups=[
+        {key:"mine", id:"blGroupMine", title:T("내가 보류·요청한 것 — 지켜보기로 하셨거나 아직 하지 않은 요청(합산 밖)","Yours — things you chose to watch, or asked for and not done yet (not counted)"), total:mine9},
         {key:"due", id:"blGroupDue", title:T("검토 기한 — 오래됐거나 자주 재발견된 '주의' 항목(개요 '지금 정할 것'에 합산)","Review due — old or often rediscovered 'caution' items (counted in the overview)"), total:(bl.cautionDue||0)},
         {key:"later", id:"blGroupLater", title:T("여유 — 기한 없는 '주의' 항목(합산 밖 · 채택할 때만 작업)","Later — 'caution' items without a deadline (not counted · work only when adopted)"), total:(bl.later!==undefined?bl.later:Math.max(0,bl.caution-(bl.cautionDue||0)))},
         {key:"backlog", id:"blGroupBacklog", title:T("백로그 — 범위 밖 제안(합산 밖 · 갚을 의무 없음)","Backlog — out-of-scope proposals (not counted · no obligation)"), total:bl.backlog}
       ];
       groups.forEach(function(gp){
-        var its=bl.items.filter(function(it){ return (it.group||(it.tag==="주의"?(it.due?"due":"later"):"backlog"))===gp.key; });
-        if(!its.length && !gp.total) return; // 묶음 제목은 전량 집계가 0일 때만 생략(표시 목록이 비어도 집계가 있으면 제목·건수는 남겨 개요 버튼의 목표가 되게)
-        var hd=el("div","blgroup",""); hd.id=gp.id; hd.style.cssText="margin:8px 0 2px;font-weight:600;font-size:12px"; hd.textContent=gp.title+" · "+its.length+(gp.total>its.length?T("건(표시 상한 — 전체 "+gp.total+"건)"," shown (of "+gp.total+")"):T("건"," item(s)")); list.appendChild(hd);
+        var all9=bl.items.filter(function(it){ return (it.group||(it.tag==="주의"?(it.due?"due":"later"):"backlog"))===gp.key && hit9(it); });
+        if(!all9.length && (!gp.total || st9.pick!=="all")) return; // 묶음 제목은 전량 집계가 0일 때만 생략(표시 목록이 비어도 집계가 있으면 제목·건수는 남겨 개요 버튼의 목표가 되게) · 분류를 골랐으면 그 분류가 있는 묶음만
+        var its=st9.open[gp.key]?all9:all9.slice(0,30);
+        var hd=el("div","blgroup",""); hd.id=gp.id; hd.style.cssText="margin:8px 0 2px;font-weight:600;font-size:12px"; hd.textContent=gp.title+" · "+all9.length+T("건"," item(s)")+(st9.pick!=="all"&&gp.total>all9.length?T("(이 분류만 · 묶음 전체 "+gp.total+"건)"," in this area ("+gp.total+" in the group)"):"")+(all9.length>its.length?T(" — 오래된 것부터 "+its.length+"건 먼저"," — oldest "+its.length+" first"):""); list.appendChild(hd);
         its.forEach(function(it){
         var row=el("div",""); row.style.margin="5px 0"; row.style.fontSize = "12px"; row.style.lineHeight="1.5";
-        row.appendChild(el("span","badge "+(gp.key==="due"?"b-always":gp.key==="later"?"b-plancode":"b-off"), gp.key==="due"?T("검토 기한","review due"):gp.key==="later"?T("여유","later"):T("백로그","backlog")));
+        row.appendChild(el("span","badge "+(gp.key==="due"?"b-always":gp.key==="later"||gp.key==="mine"?"b-plancode":"b-off"), gp.key==="mine"?T("내 보류·요청","yours"):gp.key==="due"?T("검토 기한","review due"):gp.key==="later"?T("여유","later"):T("백로그","backlog")));
         if(gp.key==="backlog"&&it.due){ var dueB=el("span","badge b-plancode", T("오래됨","old")); dueB.style.marginLeft="4px"; row.appendChild(dueB); }
-        var t1=el("span","", " "+it.title); row.appendChild(t1);
-        var meta=el("div","muted", (it.file? it.file+" · ":"")+T("재발견 ","seen ")+it.seenCount+T("회","×")+" · D+"+it.ageDays+" · "+it.id);
+        var t1=el("span","", " "+(it.say||it.title)); row.appendChild(t1);
+        if(it.say){ var o1=el("div","muted",T("원문: ","original: ")+it.title); o1.style.fontSize="12px"; row.appendChild(o1); } // 쉬운 말이 있으면 앞세우고 검증이 쓴 제목은 원문으로
+        var meta=el("div","muted", (areaN[it.area]? areaN[it.area]+" · ":"")+(it.file? it.file+" · ":"")+T("재발견 ","seen ")+it.seenCount+T("회","×")+" · D+"+it.ageDays+" · "+it.id);
         meta.style.fontSize = "12px"; row.appendChild(meta);
         // [처리 장치 2026-08-21 사용자 실보고] 해결·기각을 화면에서 바로 기록(장부 상태 변경만 — 작업 발동 없음).
         var bm9=function(lab,tip,st){ var b9=el("button","secondary",lab); b9.title=tip; b9.style.cssText="margin:3px 6px 0 0;font-size:12px"; b9.onclick=function(){ vscode.postMessage({type:"backlogMark", id: it.id, status: st, wsKey: bl.wsKey||""}); }; row.appendChild(b9); }; // el 헬퍼 사용(p12 렌더 샌드박스 실행 호환 — document 직접 참조 금지)
@@ -10544,7 +10578,12 @@ class Dashboard {
         bm9(T("안 하기로 종결","Won't do (dismiss)"),T("수용 위험·범위 밖 등 '하지 않기로' 정한 항목을 종결해요 — 기록은 보존됩니다.","Dismisses an item you decided not to act on (accepted risk / out of scope) — history preserved."),"dismissed");
         list.appendChild(row);
         });
+        if(all9.length>its.length){ var more9=el("button","secondary",T("나머지 "+(all9.length-its.length)+"건도 보기","Show the other "+(all9.length-its.length))); more9.style.cssText="margin:4px 0 8px;font-size:12px"; more9.onclick=function(){ st9.open[gp.key]=true; draw9(); }; list.appendChild(more9); }
       });
+      };
+      draw9();
+      // 개요의 '검토 기한' · '여유' 단추로 올 때 골라 둔 분류가 그 묶음을 가리고 있으면 그 단추가 이것을 불러 전체로 되돌린다(src/ui-shell.ts blReveal)
+      sec.__blAll=function(){ if(sec.__bl){ sec.__bl.pick="all"; sec.__bl.open={}; } draw9(); };
     });
     // 재확인(증분 4b): 근거 재확인 카드 — 읽기 전용 가시화. XSS 안전: 전부 createElement/textContent.
     safe(function(){
