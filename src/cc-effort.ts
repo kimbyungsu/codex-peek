@@ -108,29 +108,35 @@ export function readSettingsLayer(file: string): SettingsLayer {
 
 // 이 모델의 대화를 다시 열면 고를 강도. 순서는 Claude Code 2.1.295 판독·실험과 같다: 프로젝트 로컬 → 프로젝트 공유 → 사용자 모델별 칸(각 층은 모델별 칸 먼저, 프로젝트 층만 맨 위 칸도 인정).
 // 알 수 없으면 null(=비교하지 않음): 환경 변수 지정·강도 상한 설정·못 읽은 파일·별칭 칸·사용자 칸 없음.
+// none = 모든 층을 읽었는데 이 모델의 저장된 강도가 어디에도 없음(Claude Code 의 기본 강도로 열린다) · unknown = 알 수 없음(위)
+export type ReopenEffort = { state: "known"; level: string; source: "local" | "project" | "user" } | { state: "none" } | { state: "unknown" };
 export function reopenEffortFor(model: string, layers: { local: SettingsLayer; project: SettingsLayer; user: SettingsLayer }, envValue?: string): { level: string; source: "local" | "project" | "user" } | null {
-  if (envValue) return null;
+  const r = reopenEffortState(model, layers, envValue);
+  return r.state === "known" ? { level: r.level, source: r.source } : null;
+}
+export function reopenEffortState(model: string, layers: { local: SettingsLayer; project: SettingsLayer; user: SettingsLayer }, envValue?: string): ReopenEffort {
+  if (envValue) return { state: "unknown" };
   const order: Array<["local" | "project" | "user", SettingsLayer]> = [["local", layers.local], ["project", layers.project], ["user", layers.user]];
   const want = normModelKey(model);
   for (const [, l] of order) {
-    if (l.state === "unreadable") return null;
+    if (l.state === "unreadable") return { state: "unknown" };
     if (l.state !== "read") continue;
-    if (l.json.env && l.json.env.CLAUDE_CODE_EFFORT_LEVEL) return null;
-    if (l.json.maxEffortLevel !== undefined) return null;
-    for (const v of Object.values((l.json.modelSettings || {}) as Record<string, any>)) if (v && v.maxEffortLevel !== undefined) return null;
+    if (l.json.env && l.json.env.CLAUDE_CODE_EFFORT_LEVEL) return { state: "unknown" };
+    if (l.json.maxEffortLevel !== undefined) return { state: "unknown" };
+    for (const v of Object.values((l.json.modelSettings || {}) as Record<string, any>)) if (v && v.maxEffortLevel !== undefined) return { state: "unknown" };
   }
   for (const [name, l] of order) {
     if (l.state !== "read") continue;
     const ms = (l.json.modelSettings || {}) as Record<string, any>;
-    for (const k of Object.keys(ms)) if (!/^claude-/i.test(k)) return null; // 'opus' 같은 별칭 칸은 어느 모델을 뜻하는지 여기서 단정하지 않는다
+    for (const k of Object.keys(ms)) if (!/^claude-/i.test(k)) return { state: "unknown" }; // 'opus' 같은 별칭 칸은 어느 모델을 뜻하는지 여기서 단정하지 않는다
     for (const k of Object.keys(ms)) {
       if (normModelKey(k) !== want) continue;
       const v = ms[k] && ms[k].effortLevel;
-      if (typeof v === "string" && PERSISTED.has(v)) return { level: v, source: name };
+      if (typeof v === "string" && PERSISTED.has(v)) return { state: "known", level: v, source: name };
     }
-    if (name !== "user" && typeof l.json.effortLevel === "string" && PERSISTED.has(l.json.effortLevel)) return { level: l.json.effortLevel, source: name };
+    if (name !== "user" && typeof l.json.effortLevel === "string" && PERSISTED.has(l.json.effortLevel)) return { state: "known", level: l.json.effortLevel, source: name };
   }
-  return null;
+  return { state: "none" };
 }
 
 export type EffortPick = { model: string; effort: string; ts: number; win?: string }; // win = 고른 창의 표식 — '직접 바꿈' 안내는 그 창에만 보인다(같은 폴더를 연 다른 창의 선택이 아님 · D-2026-12-02-cc-pick-note). 경고 생략 판정은 종전대로 프로젝트 단위(win 을 보지 않음)
@@ -146,6 +152,25 @@ export function openedDifferentText(lastEffort: string, saved: string): { ko: st
     en: `Claude: this project's last answer used effort '${lastEffort}', but the saved value is '${saved}'. This window may have opened with '${saved}' — check the effort on the model button before you send.`,
   };
 }
+// 지난 답이 max 였던 프로젝트를 다시 열었을 때의 글(D-2026-12-15-cc-warn-flow) — max 는 어느 설정 파일에도 저장되지 않아 이 창은 저장된 값으로 열린다. 다시 고르기 전에는 max 로 이어지지 않는다
+// saved 가 비면 저장된 강도가 어디에도 없는 프로젝트 — 어느 강도로 열릴지는 말하지 않고 'max 가 아닌 강도'라고만 한다
+const maxBackTo = (saved: string, projectValue: boolean): { ko: string; en: string } => !saved ? { ko: "max 가 아닌 강도", en: "an effort other than 'max'" }
+  : { ko: `${projectValue ? "이 프로젝트에 고정된 값" : "저장된 값"}인 '${saved}'`, en: `${projectValue ? "the value pinned to this project" : "the saved value"}, '${saved}'` };
+export function openedMaxText(saved: string, projectValue: boolean): { ko: string; en: string } {
+  const b = maxBackTo(saved, projectValue);
+  return {
+    ko: `Claude: 이 프로젝트의 지난 답은 강도 'max'였어요. max 는 저장되지 않는 값이라 이 창은 ${b.ko}로 열렸을 수 있어요. max 로 이어 가려면 보내기 전에 모델 버튼에서 다시 고르세요.`,
+    en: `Claude: this project's last answer used effort 'max'. 'max' can't be saved, so this window may have opened with ${b.en}. To continue with 'max', pick it again on the model button before you send.`,
+  };
+}
+// 지금 대화가 max 일 때(이 창에서 답이 나온 뒤) — 저장된 값이 있으면 종전 글 그대로
+export function reopenMaxText(saved: string, projectValue: boolean): { ko: string; en: string } {
+  const b = maxBackTo(saved, projectValue);
+  return {
+    ko: `Claude: 지금 대화의 강도 'max'는 저장되지 않는 값이라, 창을 다시 열면 ${b.ko}로 돌아갈 수 있어요.`,
+    en: `Claude: this conversation's 'max' effort can't be saved, so reopening the window may return it to ${b.en}.`,
+  };
+}
 // 다시 연 직후 저장된 값을 지난 답에 맞춰 고쳤을 때의 글 — 창에 한 번 띄우는 알림과 경고 줄이 같은 글을 쓴다(D-2026-12-03-cc-follow · 사용자 실보고 2026-12-04).
 // 무엇을 무엇으로 고쳤는지(parts — pinNoticeParts 의 조각 글) · 이 창은 고치기 전 값으로 열렸을 수 있다는 것 · 다시 불러오면 고친 값으로 열린다는 것을 말한다
 export function openFixedText(parts: { ko: string[]; en: string[] }): { ko: string; en: string } {
@@ -155,7 +180,8 @@ export function openFixedText(parts: { ko: string[]; en: string[] }): { ko: stri
   };
 }
 // 경고 판정(순수). (나) 최근 답 강도 ≠ 다시 열 때 값 → 미리 알림. (다) 직전 답과 강도가 달라짐 → 바뀐 뒤 알림(이 창에서 고른 값·저장 불가라 직접 고를 때만 나오는 max 는 제외).
-export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: string; source: string } | null; pick: EffortPick | null; nowMs: number; freshMs: number; openedAtMs?: number }): EffortDrift[] {
+// noSavedEffort = 저장된 강도가 어디에도 없음을 확인함(모르는 것과 다름) — max 로 쓰는 프로젝트는 이때도 다시 열면 max 가 이어지지 않으므로 알린다(확인 검증 1회차 · D-2026-12-15-cc-warn-flow)
+export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: string; source: string } | null; pick: EffortPick | null; nowMs: number; freshMs: number; openedAtMs?: number; noSavedEffort?: boolean }): EffortDrift[] {
   const out: EffortDrift[] = [];
   const { trail, reopen, pick, nowMs, freshMs } = inp;
   const last = trail.last;
@@ -165,18 +191,21 @@ export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: strin
   const justPicked = pickedSinceLast(last, reopen, pick);
   // [D-2026-12-03-cc-follow] 이 창이 켜진 뒤 아직 답이 없을 때(= 다시 연 직후)의 어긋남은 '앞으로 바뀔 수 있다'가 아니라 '이 창이 저장된 값으로 열렸을 수 있다'가 사실이다 —
   //  첫 말을 보내기 전에 확인하라고 말한다(사용자 실보고 2026-12-03: 다시 여니 medium 으로 시작했는데, 다른 값으로 답이 나간 뒤에야 알았다)
-  if (reopen && reopen.level !== last.effort && !justPicked && typeof inp.openedAtMs === "number" && Number.isFinite(inp.openedAtMs) && last.ts < inp.openedAtMs && last.effort !== "max") {
+  // max 도 여기서 말한다(D-2026-12-15-cc-warn-flow · 사용자 실보고 2026-12-15): 전에는 max 를 빼고 아래 '다시 열면 돌아갈 수 있어요'만 냈는데, 그 경고는 한 번 확인하면 max 를 쓰는
+  //  동안 다시 뜨지 않아 창을 다시 열 때마다 저장된 값으로 열리는데도 아무 안내가 없었다. 이 경고는 첫 답이 나오면 사라지므로 다음에 열 때 새로 뜨고, 사라진 자리에 아래 경고도 다시 뜬다
+  const atOpen = typeof inp.openedAtMs === "number" && Number.isFinite(inp.openedAtMs) && last.ts < inp.openedAtMs;
+  if (last.effort === "max" && !justPicked && (reopen || inp.noSavedEffort)) {
+    const lv = reopen ? reopen.level : "", here = !!reopen && reopen.source !== "user";
+    const t = atOpen ? openedMaxText(lv, here) : reopenMaxText(lv, here);
+    out.push({ sig: `cc-effort-${atOpen ? "opened" : "reopen"}:${normModelKey(last.model)}:max!${lv || "-"}`, ko: t.ko, en: t.en });
+  } else if (reopen && reopen.level !== last.effort && !justPicked && atOpen) {
     const t = openedDifferentText(last.effort, reopen.level);
     out.push({ sig: `cc-effort-opened:${normModelKey(last.model)}:${last.effort}!${reopen.level}`, ko: t.ko, en: t.en });
   } else if (reopen && reopen.level !== last.effort && !justPicked) {
     const lv = reopen.level, cur = last.effort, here = reopen.source !== "user";
     const whereKo = here ? "이 프로젝트에 고정된 값" : "저장된 값", whereEn = here ? "the value pinned to this project" : "the saved value";
-    const ko = cur === "max"
-      ? `Claude: 지금 대화의 강도 'max'는 저장되지 않는 값이라, 창을 다시 열면 ${whereKo}인 '${lv}'로 돌아갈 수 있어요.`
-      : `Claude: 이 대화의 최근 답은 강도 '${cur}'인데 ${whereKo}은 '${lv}'예요. 지금 대화는 그대로지만 창을 다시 열면 '${lv}'로 바뀔 수 있어요. 유지하려면 이 창에서 강도를 다시 고르세요(같은 값은 저장되지 않으니 다른 값을 골랐다가 되돌리세요).`;
-    const en = cur === "max"
-      ? `Claude: this conversation's 'max' effort can't be saved, so reopening the window may return it to ${whereEn}, '${lv}'.`
-      : `Claude: the latest answer used effort '${cur}', but ${whereEn} is '${lv}'. This conversation stays as it is, but reopening the window may change it to '${lv}'. To keep it, pick the effort again in this window (the same value isn't saved, so pick another value and switch back).`;
+    const ko = `Claude: 이 대화의 최근 답은 강도 '${cur}'인데 ${whereKo}은 '${lv}'예요. 지금 대화는 그대로지만 창을 다시 열면 '${lv}'로 바뀔 수 있어요. 유지하려면 이 창에서 강도를 다시 고르세요(같은 값은 저장되지 않으니 다른 값을 골랐다가 되돌리세요).`;
+    const en = `Claude: the latest answer used effort '${cur}', but ${whereEn} is '${lv}'. This conversation stays as it is, but reopening the window may change it to '${lv}'. To keep it, pick the effort again in this window (the same value isn't saved, so pick another value and switch back).`;
     out.push({ sig: `cc-effort-reopen:${normModelKey(last.model)}:${cur}!${lv}`, ko, en });
   }
   const c = trail.change;

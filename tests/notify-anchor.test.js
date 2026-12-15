@@ -197,4 +197,51 @@ t("알림 차례의 진행 기록: 끝난 상태면 작업중(회차 유지) · 
   p = ph(); assert.ok(p.phase === "claude-working" && p.round === 0 && p.session === SID, "다른 프로젝트 회차 안 씀 " + JSON.stringify(p));
 });
 
+// [2026-12-14 사용자 지적 '입력란에 쓰지도, 다음 작업을 지시하지도 않았는데 검증 횟수가 처음으로 돌아갔다'] Claude Code 가 사람 대신 넣은 말 2종 — 규칙=contract-lib claudeRedeliveredPromptKind
+const Q1 = "목업을 보신 뒤, 멈춘 측정을 어떻게 할까요?", Q2 = "검증은 언제 할까요?";
+const askRec = (id, qs) => JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id, name: "AskUserQuestion", input: { questions: qs.map((q) => ({ question: q, header: "h", options: [{ label: "가" }, { label: "나" }], multiSelect: false })) } }] } });
+const resultRec = (id, isErr, text) => JSON.stringify({ type: "user", message: { role: "user", content: [Object.assign({ type: "tool_result", tool_use_id: id, content: text }, isErr ? { is_error: true } : {})] } });
+const humanRec = (text) => JSON.stringify({ type: "user", origin: { kind: "human" }, turnOrigin: "human", message: { role: "user", content: [{ type: "text", text }] } });
+const RESEND1 = 'Answering your earlier question "' + Q1 + '": 목업 본 뒤 이어서 (권장)';
+const writeTx = (name, recs) => { const f = path.join(HOME, name); fs.writeFileSync(f, recs.join("\n") + "\n"); return f; };
+
+t("판별(순수) 자동 이어 가기: Claude Code 의 고정 문장 그대로일 때만 — 사람 글 안에 같은 문장이 섞이면 사람의 말", () => {
+  assert.strictEqual(CL.claudeRedeliveredPromptKind({ prompt: "Continue from where you left off." }), "auto-resume");
+  assert.strictEqual(CL.claudeRedeliveredPromptKind({ prompt: "Continue from where you left off. 그리고 시험도 돌려 줘" }), "");
+});
+
+t("판별(순수) 선택 창 답 재전송: 확장이 다시 보낸 꼴이고 답을 못 받은 마지막 선택 질문의 원문을 담을 때만 — 정상 답 · 그 뒤 사람 글 · 인용이 섞인 사람 지시면 사람의 말", () => {
+  const pending = writeTx("tx-ask-pending.jsonl", [humanRec("측정 이어서 해"), askRec("t1", [Q1])]);
+  assert.strictEqual(CL.claudeRedeliveredPromptKind({ prompt: RESEND1, transcript_path: pending }), "answer-resend", "답 줄 없음 + 한 질문 꼴");
+  const multi = writeTx("tx-ask-multi.jsonl", [humanRec("측정 이어서 해"), askRec("t2", [Q1, Q2])]);
+  assert.strictEqual(CL.claudeRedeliveredPromptKind({ prompt: 'Answering your earlier questions:\n- "' + Q1 + '": 가\n- "' + Q2 + '": 나', transcript_path: multi }), "answer-resend", "여러 질문 꼴");
+  const cut = writeTx("tx-ask-cut.jsonl", [humanRec("측정 이어서 해"), askRec("t1", [Q1]), resultRec("t1", true, "[Tool call interrupted: the session ended before this call's result was recorded]")]);
+  assert.strictEqual(CL.claudeRedeliveredPromptKind({ prompt: RESEND1, transcript_path: cut }), "answer-resend", "오류로 끝난 답 줄(창이 다시 켜짐)");
+  const answered = writeTx("tx-ask-answered.jsonl", [humanRec("측정 이어서 해"), askRec("t1", [Q1]), resultRec("t1", false, "User has answered your questions")]);
+  assert.strictEqual(CL.claudeRedeliveredPromptKind({ prompt: RESEND1, transcript_path: answered }), "", "정상 답을 이미 받은 질문");
+  const humanAfter = writeTx("tx-ask-human.jsonl", [humanRec("측정 이어서 해"), askRec("t1", [Q1]), humanRec("그거 말고 다른 것부터")]);
+  assert.strictEqual(CL.claudeRedeliveredPromptKind({ prompt: RESEND1, transcript_path: humanAfter }), "", "질문 뒤 사람이 보낸 글이 있음");
+  assert.strictEqual(CL.claudeRedeliveredPromptKind({ prompt: '앞 작업은 그만두고 README 예시에 "' + Q1 + '": 라는 질문 글을 넣어 줘', transcript_path: pending }), "", "★사람이 그 질문을 인용하며 다른 일을 지시한 말은 새 지시(확인 검증 1회차)");
+  assert.strictEqual(CL.claudeRedeliveredPromptKind({ prompt: 'Answering your earlier question can wait. Instead, add "' + Q1 + '": "' + Q1 + '" to en.json.', transcript_path: pending }), "", "★앞머리와 비슷하게 시작해도 확장이 만드는 꼴이 아니면 새 지시(확인 검증 2회차)");
+});
+
+t("선택 창 답 재전송 · 자동 이어 가기 → 직전 앵커를 잇고(검증 캠페인 그대로) 진행 회차를 0 으로 되돌리지 않음 · 그 뒤 사람의 말은 새 앵커", () => {
+  let r = runInject("세 번째 요청"); assert.strictEqual(r.status, 0, r.stderr);
+  const aH = readAnchor();
+  const wsFile = CL.phaseFileFor(A);
+  const seed = (o) => { const s = JSON.stringify(Object.assign({ workspace: A, ts: new Date().toISOString() }, o)); fs.writeFileSync(wsFile, s); fs.writeFileSync(path.join(HOME, "phase.json"), s); };
+  seed({ phase: "rejudging", round: 2, session: SID });
+  const tx = writeTx("tx-ask-inject.jsonl", [humanRec("세 번째 요청"), askRec("t9", [Q1])]);
+  r = runInject(RESEND1, { transcript_path: tx }); assert.strictEqual(r.status, 0, r.stderr);
+  let a = readAnchor();
+  assert.ok(a.ts === aH.ts && a.constraintAnchor === aH.constraintAnchor, "선택 창 답 재전송=직전 앵커 " + JSON.stringify({ a: a.ts, h: aH.ts }));
+  assert.strictEqual(CL.claudeCampaignAnchor(SID).campaignId, "cl:" + SID + ":" + aH.ts, "검증 캠페인 그대로");
+  let p = JSON.parse(fs.readFileSync(wsFile, "utf8")); assert.ok(p.phase === "rejudging" && p.round === 2, "회차 그대로 " + JSON.stringify(p));
+  r = runInject("Continue from where you left off."); assert.strictEqual(r.status, 0, r.stderr);
+  a = readAnchor(); assert.ok(a.ts === aH.ts && a.constraintAnchor === aH.constraintAnchor, "자동 이어 가기=직전 앵커");
+  r = runInject("네 번째 요청"); assert.strictEqual(r.status, 0, r.stderr);
+  a = readAnchor(); assert.ok(a.constraintAnchor && a.constraintAnchor !== aH.constraintAnchor, "사람의 말=새 앵커");
+  p = JSON.parse(fs.readFileSync(wsFile, "utf8")); assert.strictEqual(p.round, 0, "사람의 말=회차 0");
+});
+
 console.log(`notify-anchor: ${n} passed`);

@@ -13,8 +13,8 @@ import * as hookSetup from "./hook-setup";
 import { localizeIntegrityDetail } from "./integrity-i18n";
 import { parseInstallResult, bridgeGenerationFp, installHalfState, composeDriftEvents, type DriftEvent, type DriftAsk, type HalfState } from "./install-half";
 import { VSCODE_HOST_FILE, buildHostRecord, sameHostRecord, hostRecordText } from "./vscode-host";
-import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
-import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, ccEffortDrifts, ccEffortPickNote, pickNoteText, pickFromValues, pinNoticeParts, openFixedText, pickedEffortOf, samePick, type EffortPickNote, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord, type PickFrom, type ChoiceChange, projectPinGitGuard } from "./cc-effort";
+import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, readSinceTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
+import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, reopenEffortState, readRaw, ccEffortDrifts, ccEffortPickNote, pickNoteText, pickFromValues, pinNoticeParts, openFixedText, pickedEffortOf, samePick, type EffortPickNote, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord, type PickFrom, type ChoiceChange, projectPinGitGuard } from "./cc-effort";
 import { autoEffortPlan, autoModelPlan, applyAutoRemember, autoPlanSig, isStalePick, stampPick, followEffortPlan, followModelPlan, followChange, followPlanSig, followRetryDue, lastWriteFor, stampAuto, openFixWith, openFixNow, holdStaleSession, supersedeOpenFix, settleFailedPost, type FollowFail } from "./cc-remember";
 import { parseGitLog, suggest as scopeSuggest, ScopeSuggestion } from "./scope-ledger";
 import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UI_PREF_FIELDS, UiPrefs, composeUiPrefs, isValidUiPref, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
@@ -1574,7 +1574,7 @@ function readEnvelopeView(ws: string | null): { label: string; btn: string | nul
         try { envSignals9 = (cc9.signals || []).map((s: any) => ({ kind: String(s.kind || ""), n: Number(s.n) || 1, title: String((s.titles && s.titles[0]) || "") })); } catch { envSignals9 = []; }
         const lat9 = typeof CL9.readEnvelopeCandidates === "function" ? CL9.readEnvelopeCandidates(ws).latest : new Map();
         // [기억 권위 A-5] 절단 없이 전량 전달(화면 절단은 표시 제한일 뿐)
-        const out9 = (cc9.live || []).map((c: any) => ({ id: c.candidateId, kind: c.kind, n: c.n, title: (c.titles && c.titles[0]) || "", status: (lat9.get(c.candidateId + "@" + String(genC9 || "")) || {}).status || "", gen: cc9.gen || "", wsKey: typeof CL9.wsKeyFor === "function" ? String(CL9.wsKeyFor(ws)) : "", ts: String(c.ts || ""), why: String(c.why || ""), axis: String(c.axis || ""), ...(c.reseat && typeof c.reseat === "object" ? { reseat: { from: String(c.reseat.from || ""), to: String(c.reseat.to || ""), why: String(c.reseat.why || "") } } : {}), ...(c.kind === "reseat" ? { fromAxis: String(c.fromAxis || ""), toAxis: String(c.toAxis || ""), index: Number.isInteger(c.index) ? c.index : -1 } : {}), ...(c.fromResult ? { fromResult: true } : {}), ...(c.emph && c.emph.n ? { emph: { n: Number(c.emph.n) || 0, last: String(c.emph.last || "") } } : {}), ...(c.ruleFmt ? { ruleFmt: true, fmt: String(c.fmt || ""), quote: String(c.quote || ""), bounds: String(c.bounds || ""), ...(c.redraftOf ? { redraftOf: String(c.redraftOf) } : {}), ...(c.ruleBroken ? { ruleBroken: true } : {}) } : {}), ...(c.needsRewrite ? { needsRewrite: true } : {}), origin: String(c.origin || ""), quoteSource: String(c.quoteSource || ""), op: String(c.operation || ""), explain: c.explain && typeof c.explain === "object" ? { happened: String(c.explain.happened || ""), ifAdopted: String(c.explain.ifAdopted || ""), ifNot: String(c.explain.ifNot || ""), recommend: String(c.explain.recommend || "") } : null })); // wsKey=원본 프로젝트 내구 키(재재검증 ab-1)·why=user-constraint 상신 근거(§1 보조 줄)·op/explain=정리 제안(curator) 작업 종류·상황 설명 4칸
+        const out9 = (cc9.live || []).map((c: any) => ({ id: c.candidateId, kind: c.kind, n: c.n, title: (c.titles && c.titles[0]) || "", status: (lat9.get(c.candidateId + "@" + String(genC9 || "")) || {}).status || "", gen: cc9.gen || "", wsKey: typeof CL9.wsKeyFor === "function" ? String(CL9.wsKeyFor(ws)) : "", ts: String(c.ts || ""), saidAt: String(c.saidAt || ""), bornAt: String(c.bornAt || ""), why: String(c.why || ""), axis: String(c.axis || ""), ...(c.reseat && typeof c.reseat === "object" ? { reseat: { from: String(c.reseat.from || ""), to: String(c.reseat.to || ""), why: String(c.reseat.why || "") } } : {}), ...(c.kind === "reseat" ? { fromAxis: String(c.fromAxis || ""), toAxis: String(c.toAxis || ""), index: Number.isInteger(c.index) ? c.index : -1 } : {}), ...(c.fromResult ? { fromResult: true } : {}), ...(c.emph && c.emph.n ? { emph: { n: Number(c.emph.n) || 0, last: String(c.emph.last || "") } } : {}), ...(c.ruleFmt ? { ruleFmt: true, fmt: String(c.fmt || ""), quote: String(c.quote || ""), bounds: String(c.bounds || ""), ...(c.redraftOf ? { redraftOf: String(c.redraftOf) } : {}), ...(c.ruleBroken ? { ruleBroken: true } : {}) } : {}), ...(c.needsRewrite ? { needsRewrite: true } : {}), origin: String(c.origin || ""), quoteSource: String(c.quoteSource || ""), op: String(c.operation || ""), explain: c.explain && typeof c.explain === "object" ? { happened: String(c.explain.happened || ""), ifAdopted: String(c.explain.ifAdopted || ""), ifNot: String(c.explain.ifNot || ""), recommend: String(c.explain.recommend || "") } : null })); // wsKey=원본 프로젝트 내구 키(재재검증 ab-1)·why=user-constraint 상신 근거(§1 보조 줄)·op/explain=정리 제안(curator) 작업 종류·상황 설명 4칸
         return out9.length ? out9 : undefined;
       } catch { return undefined; }
     };
@@ -2983,14 +2983,20 @@ function syncBrainDriftFor(ws: string | null): void {
     if (ccT) {
       const scan = scanCcTranscriptForProject(ccT, ws);      // 논리 프로젝트+명시된 실제 작업 폴더의 /model·실제 답
       claudeCur = scan.actual && Date.now() - scan.actual.ts < DRIFT_FRESH_MS ? scan.actual.model : ""; // 신선한 답만(옛 답 거짓 drift 차단)
-      const attr = readCcIntentFor(ws);                      // 이 프로젝트에 '포커스 귀속'된 선택(UI 피커 포함) — cmd와 최신 ts 승리
-      let settingsMtime: number | null = null, sessionStart: number | null = null;
-      if (!scan.cmd && !attr) {                              // 폴백 재료: '대화 시작 전 설정'인지 판정(후보가 전무할 때만 필요)
-        try { settingsMtime = fs.statSync(claudeSettingsFile()).mtimeMs; } catch { settingsMtime = null; }
-        try { sessionStart = parseSessionStartTs(readHead(ccT, 65536)); } catch { sessionStart = null; }
-      }
+      const attr0 = readCcIntentFor(ws);                     // 이 프로젝트에 '포커스 귀속'된 선택(UI 피커 포함) — cmd와 최신 ts 승리
+      // [D-2026-12-15-cc-warn-flow] 선택 기록은 '이 대화가 시작된 뒤에 고른 것'이면서 '이 훑기가 빠짐없이 읽은 구간 안의 것'일 때만 이 대화의 의도다.
+      //  · 대화가 시작되기 전의 선택은 새 대화가 시작할 때 이미 프로젝트 설정에 들어가 있다(고르면 하네스가 프로젝트에 적고, 답이 다르면 따라간다) — 그것은 아래 '대화 시작 전 설정'이 본다
+      //  · 읽지 못한 앞 구간에는 그 뒤의 더 새 선택이 있을 수 있다(공용 값과 같은 모델을 고르면 공용 파일이 안 바뀌어 귀속이 놓치고, 대화 안의 모델 선택 줄만 남는다)
+      //  사용자 실보고(코덱드라이버): 오푸스를 고른 줄이 끝에서 22MB 앞이라 못 읽고, 열흘 전 페이블 기록으로 '설정한 모델은 fable' 이라고 거짓 경고 — 과소 경고 허용 · 거짓 경고 불허.
+      //  기록을 지우거나 더 적지 않고 '쓸 수 있는 때'만 가른다(확인 검증 1회차: 치우기 · 덧적기를 넣었더니 판독 실패와 창 겹침에서 다른 기록까지 잃는 길이 생겼다)
+      let sessionStart: number | null = null;
+      try { sessionStart = parseSessionStartTs(readHead(ccT, 65536)); } catch { sessionStart = null; }
+      const attr = attr0 && sessionStart !== null && attr0.ts >= sessionStart && attr0.ts >= scan.since ? attr0 : null;
+      let settingsMtime: number | null = null;
+      const useStartSettings = !scan.cmd && !attr && scan.since === 0; // 폴백('대화 시작 전 설정')도 대화를 처음부터 읽었을 때만 — 못 읽은 앞부분에 모델 선택이 있었을 수 있다
+      if (useStartSettings) { try { settingsMtime = fs.statSync(claudeSettingsFile()).mtimeMs; } catch { settingsMtime = null; } }
       // 대화 시작 전 설정: 프로젝트 전용 모델 값이 있으면 새 대화는 그 값으로 시작하므로(실측) 공용 값 대신 그 값과 그 파일 시각으로 판정 — 고정한 프로젝트의 거짓 경고 방지
-      const startModel = !scan.cmd && !attr ? projectModelSetting(ws) : null;
+      const startModel = useStartSettings ? projectModelSetting(ws) : null;
       if (startModel) { try { settingsMtime = fs.statSync(startModel.file).mtimeMs; } catch { settingsMtime = null; } }
       const intent = resolveCcIntent(
         scan.cmd ? scan.cmd.model : null, scan.cmd ? scan.cmd.ts : null,
@@ -3013,7 +3019,9 @@ function syncBrainDriftFor(ws: string | null): void {
       // 대화 안의 /model · 이 창에서 고른 모델에서 나온 의도는 그대로 견준다(고른 모델이 아직 안 먹은 것은 사실이므로). 다음 계산부터는 고친 파일을 읽는다
       if (followed && followed.model && intent && intent.source === "settings") cbModel = "";
       try { ccOpenFixed = ccOpenFixedNoteFor(ws, scan); } catch { /* 무해 */ }
-      if (scan.trail.last && trailMatchesActual(scan.trail, scan.actual)) ccEffort = ccEffortDrifts({ trail: scan.trail, reopen: reopenEffortFor(scan.trail.last.model, { local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) }, process.env.CLAUDE_CODE_EFFORT_LEVEL), pick: readCcEffortPickFor(ws), nowMs: Date.now(), freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT });
+      // 다시 열 때 쓰일 강도: 아는 값(known) · 저장된 값이 어디에도 없음(none — max 안내만) · 읽지 못함(unknown — 말하지 않음)
+      const ro = reopenEffortState(scan.trail.last ? scan.trail.last.model : "", { local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) }, process.env.CLAUDE_CODE_EFFORT_LEVEL);
+      if (scan.trail.last && trailMatchesActual(scan.trail, scan.actual)) ccEffort = ccEffortDrifts({ trail: scan.trail, reopen: ro.state === "known" ? ro : null, noSavedEffort: ro.state === "none", pick: readCcEffortPickFor(ws), nowMs: Date.now(), freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT });
     }
     const links = loadLinks();
     const mode = loadContract(ws).harnessMode;
@@ -4974,7 +4982,8 @@ function currentTranscriptForWs(ws: string): string | null {
 // 거짓경고 없이 과소경고로 수렴. 파일 교체/축소(resume 새 파일 등)는 size 감소로 감지해 전체 재백필.
 const CC_SCAN_BACKFILL = 16 * 1024 * 1024; // 첫 스캔 백필 꼬리(1회성)
 // cmdSelf = 모델 선택 줄 가운데 Claude Code 가 스스로 적은 것만(사람이 붙여 넣은 글 제외) — 설정을 고치는 판단(다시 연 직후에 고친 모델 칸의 기억)의 근거로는 이것만 쓴다
-type CcScan = { cmd: { model: string; ts: number } | null; actual: { model: string; ts: number } | null; trail: EffortTrail; cmdSelf?: { model: string; ts: number } | null };
+// since = 이 훑기가 빠짐없이 읽은 구간의 시작 시각(0 = 파일 처음부터 · Infinity = 읽지 못함) — 그보다 앞선 모델 선택 기록은 더 새 선택이 못 읽은 구간에 있을 수 있어 쓰지 않는다(D-2026-12-15-cc-warn-flow)
+type CcScan = { cmd: { model: string; ts: number } | null; actual: { model: string; ts: number } | null; trail: EffortTrail; cmdSelf?: { model: string; ts: number } | null; since: number };
 type CcScanCache = CcScan & { file: string; workspace: string; size: number };
 const ccScanCache = new Map<string, CcScanCache>();
 function readRange(file: string, from: number, to: number): string {
@@ -5010,7 +5019,8 @@ function readCcIntentFor(ws: string): { model: string; ts: number } | null {
 function writeCcIntentFor(ws: string, model: string): void {
   let map: Record<string, { model: string; ts: number }> = {};
   let efforts: Record<string, EffortPick> = {};
-  try { const j = JSON.parse(fs.readFileSync(CC_INTENT_FILE, "utf8")); if (j && j.byWorkspace) map = j.byWorkspace; if (j && j.effortByWorkspace) efforts = j.effortByWorkspace; } catch { /* 첫 기록 */ }
+  const r0 = readRaw(CC_INTENT_FILE); if (!r0) return; // 읽지 못함 — 빈 기록으로 여겨 다른 프로젝트의 선택까지 지우지 않는다(D-2026-12-15-cc-warn-flow · 없는 파일은 첫 기록)
+  try { const j = JSON.parse(r0.raw || ""); if (j && j.byWorkspace) map = j.byWorkspace; if (j && j.effortByWorkspace) efforts = j.effortByWorkspace; } catch { /* 첫 기록 */ }
   map[normWs(ws)] = { model, ts: Date.now() };
   atomicWrite(CC_INTENT_FILE, JSON.stringify({ byWorkspace: pruneIntentMap(map, Date.now()), effortByWorkspace: pruneIntentMap(efforts, Date.now()) })); // 30일 지난 프로젝트 귀속 정리
 }
@@ -5080,7 +5090,8 @@ function readCcEffortPickFor(ws: string): EffortPick | null {
 function writeCcEffortPickFor(ws: string, pick: EffortPick): void {
   let map: Record<string, { model: string; ts: number }> = {};
   let efforts: Record<string, EffortPick> = {};
-  try { const j = JSON.parse(fs.readFileSync(CC_INTENT_FILE, "utf8")); if (j && j.byWorkspace) map = j.byWorkspace; if (j && j.effortByWorkspace) efforts = j.effortByWorkspace; } catch { /* 첫 기록 */ }
+  const r0 = readRaw(CC_INTENT_FILE); if (!r0) return; // 읽지 못함 — 위와 같음
+  try { const j = JSON.parse(r0.raw || ""); if (j && j.byWorkspace) map = j.byWorkspace; if (j && j.effortByWorkspace) efforts = j.effortByWorkspace; } catch { /* 첫 기록 */ }
   efforts[normWs(ws)] = pick;
   atomicWrite(CC_INTENT_FILE, JSON.stringify({ byWorkspace: map, effortByWorkspace: pruneIntentMap(efforts, Date.now()) }));
 }
@@ -5528,6 +5539,12 @@ function noteCcOpenedDifferent(ws: string, d: { sig: string; ko: string; en: str
   const k = normWs(ws) + "|" + d.sig;
   if (ccOpenNoticed.has(k)) return;
   ccOpenNoticed.add(k);
+  // 창을 다시 연 것은 새 사건이다 — 앞서 연 창에서 '확인함'을 눌러 둔 같은 안내는 걷어 목록에도 새로 올린다(안내를 확인만 하고 답 없이 닫았다 열면 알림만 뜨고 목록에는 없던 것 — 확인 검증 2회차 · D-2026-12-15-cc-warn-flow)
+  withIntegrityLockExt(() => {
+    const events = readIntegrity() as any[];
+    const kept = events.filter((e) => !(e && e.kind === "brain-drift" && e.ack && e.sig === d.sig && normWs(e.workspace || "") === normWs(ws)));
+    if (kept.length !== events.length) atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: kept }));
+  });
   try { void vscode.window.showWarningMessage(tE(d.ko, d.en)); } catch { /* 안내 실패 무해 */ }
 }
 // [D-2026-12-02-cc-pick-note] 이전 값을 알면 '이전 → 새 값'으로 말한다(사용자 지적 2026-12-02: 새 값만 말해 무엇에서 바뀌었는지 알 수 없었다) — 조각 글은 src/cc-effort.ts pinNoticeParts
@@ -5612,7 +5629,7 @@ function scanCcTranscript(f: string, ws: string): CcScan {
     const cacheKey = f + "|" + normWs(ws);
     const cached = ccScanCache.get(cacheKey) || null;
     let base = cached && cached.file === f && st.size >= cached.size ? cached : null;
-    if (base && st.size === base.size) return { cmd: base.cmd, actual: base.actual, trail: base.trail, cmdSelf: base.cmdSelf || null }; // 무변화 — 재스캔 없음
+    if (base && st.size === base.size) return { cmd: base.cmd, actual: base.actual, trail: base.trail, cmdSelf: base.cmdSelf || null, since: base.since }; // 무변화 — 재스캔 없음
     // ★갭 상한(Codex 보완 수용): 오래 잠든 창이 깨어나 델타가 백필 창보다 크면, 건너뛴 구간에 더 새로운 /model·답이
     // 있을 수 있어 '이전 지식'을 최신으로 오인하면 거짓경고가 된다 → 지식을 버리고 꼬리 백필로 재시작(+큰 Buffer 방지 겸용).
     if (base && st.size - base.size > CC_SCAN_BACKFILL) base = null;
@@ -5622,10 +5639,11 @@ function scanCcTranscript(f: string, ws: string): CcScan {
     const cmdSelf = parseLastModelCommand(chunk, ws, normWs, true) || (base ? base.cmdSelf || null : null);
     const actual = parseLastAssistantModel(chunk, ws, normWs) || (base ? base.actual : null);
     const trail = parseEffortTrail(chunk, ws, normWs, base ? base.trail : null);
-    ccScanCache.set(cacheKey, { file: f, workspace: normWs(ws), size: st.size, cmd, actual, trail, cmdSelf });
+    const since = base ? base.since : readSinceTs(chunk, from === 0, Date.now()); // 이어 읽으면 처음 읽기 시작한 시각 그대로(그 사이 빠짐없이 읽었다)
+    ccScanCache.set(cacheKey, { file: f, workspace: normWs(ws), size: st.size, cmd, actual, trail, cmdSelf, since });
     if (ccScanCache.size > 32) ccScanCache.delete(ccScanCache.keys().next().value as string);
-    return { cmd, actual, trail, cmdSelf };
-  } catch { return { cmd: null, actual: null, trail: { last: null, change: null } }; }
+    return { cmd, actual, trail, cmdSelf, since };
+  } catch { return { cmd: null, actual: null, trail: { last: null, change: null }, since: Infinity }; }
 }
 
 function scanCcTranscriptForProject(f: string, ws: string): CcScan {
@@ -5637,7 +5655,7 @@ function scanCcTranscriptForProject(f: string, ws: string): CcScan {
   };
   let trail: EffortTrail = { last: null, change: null };
   for (const s of scans) if (s.trail.last && (!trail.last || s.trail.last.ts >= trail.last.ts)) trail = s.trail;
-  return { cmd: latest(scans.map((s) => s.cmd)), actual: latest(scans.map((s) => s.actual)), trail, cmdSelf: latest(scans.map((s) => s.cmdSelf || null)) };
+  return { cmd: latest(scans.map((s) => s.cmd)), actual: latest(scans.map((s) => s.actual)), trail, cmdSelf: latest(scans.map((s) => s.cmdSelf || null)), since: scans.reduce((m, s) => Math.max(m, s.since), scans.length ? 0 : Infinity) };
 }
 
 // ── 범위 장부(L0) 상태 — scoutMode=on(3트랙)일 때만, 이 프로젝트 git 이력에서 '함께 변경' 후보를 채굴(SCOPE-LEDGER.md S1 advisory) ──
@@ -10256,7 +10274,8 @@ class Dashboard {
           var candBatchRefresh9=function(){}; // [묶음 2-가] 고르기 상태 갱신(묶음 막대가 있을 때 아래에서 교체)
           e9.cands.forEach(function(cd, ix9){
             var row9=document.createElement("div"); row9.style.cssText="font-size:12px;margin-top:7px;padding:6px 8px;border-radius:5px;background:var(--vscode-editorWidget-background)";
-            var when9=""; if(cd.ts){ var dt9=new Date(cd.ts); if(!isNaN(dt9.getTime())) when9=(dt9.getMonth()+1)+"/"+dt9.getDate(); }
+            // [D-2026-12-15-rule-said-date] 하신 말 근거 = 그 말을 하신 날(모르면 날짜 없이) · 검증에서 잡힌 실수 = 후보가 처음 생긴 날. 후보 줄의 시각(cd.ts)은 수칙서를 승인할 때마다 바뀌어 쓰지 않는다
+            var when9="", wt9=cd.kind==="user-constraint"?cd.saidAt:(cd.bornAt||cd.ts); if(wt9){ var dt9=new Date(wt9); if(!isNaN(dt9.getTime())) when9=(dt9.getMonth()+1)+"/"+dt9.getDate(); }
             var axN9=cd.axis?seatName(cd.axis):""; // [RULEBOOK-SEATS 3-6] 공용 이름표
             var coreOnly9=(cd.kind==="user-constraint" && (cd.axis==="outOfScope"||cd.axis==="supportedEnv"||cd.axis==="judgingMethod")) || cd.kind==="reseat"; // [RULEBOOK-SEATS] 판정 방법 칸·칸 옮김도 본문 전용 // [묶음 2-나-2] 본문에만 있는 칸 — 승인 버튼 하나(본문)
             var kl9=cd.kind==="user-constraint"?(cd.origin==="classifier"

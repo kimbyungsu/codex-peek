@@ -263,6 +263,23 @@ function findQuoteInRecentWords(ws, repoKey, quote, now, opts) {
   for (const w of ws9) { const t = wordText(ws, w, now, opts); if (t && t.includes(quote)) return { source: w.source, turnAnchor: String(w.turnAnchor || "") }; } // 보존 기간 밖=wordText 가 null
   return null;
 }
+// [D-2026-12-15-rule-said-date] 수칙 후보의 근거가 된 말을 하신 때 — 말 장부에 적힌 그 말의 시각(입력란 = 보낸 때 · 질문 창 답 = 답한 때). 후보 장부의 시각은 '올린 때'이고
+// 수칙서를 승인할 때마다 대기 후보를 새 수칙서로 옮겨 적으며 새로 찍힌다(사용자 실보고 2026-12-15: 10월 말에 하신 말이 '12/14 대화에서 하신 말'로 보였다). 그 말을 장부에서
+// 하루로 정할 수 없으면(장부에 없음 · 같은 차례의 질문 창 답이 여러 날에 걸침) "" — 모르는 날짜를 지어내지 않는다(화면은 날짜 없이 말한다).
+// rec = 후보 행의 {wordId, quoteSource, quoteFromAnchor, turnAnchor} · st = readUserWordsState 결과 · wsKey = 그 작업공간 키(입력란 말의 장부 이름을 만드는 재료)
+function saidAtOf(st, wsKey, rec) {
+  if (!st || st.readError || !rec) return "";
+  const at = (w) => (w ? String(w.answeredAt || w.ts || "") : "");
+  if (rec.wordId) return at(st.words.get(String(rec.wordId)));
+  const anchor = String(rec.quoteFromAnchor || rec.turnAnchor || "");
+  if (!anchor) return "";
+  if (/choice$/.test(String(rec.quoteSource || ""))) {
+    const ts = [...st.words.values()].filter((w) => w.source === "choice" && String(w.turnAnchor || "") === anchor).map(at).filter((t) => Number.isFinite(Date.parse(t))).sort();
+    const day = (t) => new Date(t).toDateString();
+    return ts.length && day(ts[0]) === day(ts[ts.length - 1]) ? ts[0] : "";
+  }
+  return at(st.words.get("p-" + sha1(String(wsKey) + "|prompt|" + anchor).slice(0, 16)));
+}
 // 미분류 대기열 — 이 저장소(repoKey 정확 일치)의 queued 항목(오래된 것부터). 표식 없는 행은 어떤 저장소에도 안 보임(검증 1회차 blocker②).
 // 판독 오류=null(알 수 없음 — 호출자가 빈 대기열로 위장하지 않게)
 function queuedWords(ws, repoKey) {
@@ -298,4 +315,4 @@ function heldWords(ws, repoKey, opts) {
   return out;
 }
 
-module.exports = { USER_WORDS_DIR, TEXT_DIR, CURSOR_DIR, TURNS_DIR, READ_CAP, userWordsFileFor, userWordsFileForKey, textFileFor, cursorFileFor, turnsFileFor, freeTextOf, isLabelCombination, choiceAnswersOfLine, promptHashOf, recordTurn, readTurns, turnForPrompt, findQuoteInRecentWords, readUserWordsState, recordWord, enqueuePrompt, captureChoiceAnswers, captureForActiveTurn, wordExpired, wordText, choiceTextsForTurn, queuedWords, setWordStatus, heldWords };
+module.exports = { USER_WORDS_DIR, TEXT_DIR, CURSOR_DIR, TURNS_DIR, READ_CAP, userWordsFileFor, userWordsFileForKey, textFileFor, cursorFileFor, turnsFileFor, freeTextOf, isLabelCombination, choiceAnswersOfLine, promptHashOf, recordTurn, readTurns, turnForPrompt, findQuoteInRecentWords, saidAtOf, readUserWordsState, recordWord, enqueuePrompt, captureChoiceAnswers, captureForActiveTurn, wordExpired, wordText, choiceTextsForTurn, queuedWords, setWordStatus, heldWords };

@@ -6,7 +6,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { isRealHookInput, isSystemNotificationHook, folderChangeOf, folderChangeNotice, effectiveRuleCheck, ruleCheckRecord, ruleCheckFp8, latestRuleCheckRow, loadContract, loadLang, buildInjection, buildVerifyDirective, buildVerifyDirectiveSlim, claudeStaticParts, claudeDeliveryPlan, claudeStaticBlock, claudeDeliveryStatusLine, implementerEnvelopeInjectParts, readClaudeDirectiveReset, clearClaudeDirectiveResetMarker, applyClaudeTurnBudget, harnessModeSwitchNotice, buildScoutDirective, verifyCampaignProgress, atomicWrite, BRIDGE_DIR, ACTIVE_DIR, writePhase, patchContractFields, contractReadState, activeAskJobFor, phaseBusy, contractLockIssue, turnAnchorOf, writeConstraintTurnSnapshot, constraintRepoKeyFor } = require("./contract-lib.js");
+const { isRealHookInput, isSystemNotificationHook, claudeRedeliveredPromptKind, folderChangeOf, folderChangeNotice, effectiveRuleCheck, ruleCheckRecord, ruleCheckFp8, latestRuleCheckRow, loadContract, loadLang, buildInjection, buildVerifyDirective, buildVerifyDirectiveSlim, claudeStaticParts, claudeDeliveryPlan, claudeStaticBlock, claudeDeliveryStatusLine, implementerEnvelopeInjectParts, readClaudeDirectiveReset, clearClaudeDirectiveResetMarker, applyClaudeTurnBudget, harnessModeSwitchNotice, buildScoutDirective, verifyCampaignProgress, atomicWrite, BRIDGE_DIR, ACTIVE_DIR, writePhase, patchContractFields, contractReadState, activeAskJobFor, phaseBusy, contractLockIssue, turnAnchorOf, writeConstraintTurnSnapshot, constraintRepoKeyFor } = require("./contract-lib.js");
 
 // [P7 ⓐ 2026-09-01] 불러오기(require)만 됐을 때는 아무것도 하지 않는다 — stdin도 읽지 않고 앵커도 쓰지 않는다(2026-08-28 로드 시험이 앵커를 덮은 실사고).
 if (require.main !== module) return;
@@ -35,7 +35,10 @@ process.stdin.on("end", () => {
   // [§B2 3차] 배경 작업 완료 알림은 사람의 발화가 아니다 — 같은 세션의 직전 앵커(ts·스냅샷 지문)를 그대로 이어 쓴다.
   // 이유: 앵커 ts 가 캠페인 키(검증 왕복 상한)·선별 관문·라이브 라운드의 원천이라, 알림마다 새로 찍히면 긴 시험을 배경에서 돌리는 턴에서
   // 상한이 매번 0 으로 되돌아가고(2026-09-12 실측: 같은 세션에 캠페인 6개·전부 1회차) 관문도 알림마다 다시 닫혔다.
-  const sysNotice = isSystemNotificationHook(hook);
+  // [2026-12-14] Claude Code 가 사람 대신 넣은 말(선택 창 답 재전송 · 끊긴 차례의 자동 이어 가기)도 사람의 새 지시가 아니다 — 알림과 똑같이 직전 앵커를 잇는다
+  // (사용자 지적: 입력란에 쓰지도 · 다음 작업을 지시하지도 않았는데 검증 횟수가 처음으로 돌아갔다 · 판정 규칙=contract-lib claudeRedeliveredPromptKind).
+  // 아래에서 sysNotice 는 '사람의 말이 아님' 전체를 뜻한다(알림 · 하위 담당 보고 · 이 두 가지).
+  const sysNotice = isSystemNotificationHook(hook) || !!claudeRedeliveredPromptKind(hook);
   let carried = null, anchorReadErr = false;
   if (sysNotice && sid) {
     try {

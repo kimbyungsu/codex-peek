@@ -7481,6 +7481,72 @@ function lastTextUserRecordOf(transcriptPath, tailBytes) {
     return null;
   } catch { return null; } finally { if (fd !== null) { try { fs.closeSync(fd); } catch { /* 무해 */ } } }
 }
+// [2026-12-14 · 사람이 보내지 않은 말 2종 — 사용자 지적 '입력란에 쓰지도, 다음 작업을 지시하지도 않았는데 검증 횟수가 처음으로 돌아갔다']
+// Claude Code 는 사람 대신 사용자 자리에 말을 넣을 때가 있다(대화 기록에는 turnOrigin sdk·system 으로 남는다 — 코덱드라이버 대화 실측: 선택 창 답 재전송 8번 ·
+// 자동 이어 가기 1번이 새 검증 캠페인을 열었고 자동 이어 가기 뒤 검증 3회가 새 상한으로 쓰였다). 입력 제출 훅 입력에는 누가 보냈는지 표시가 없고
+// (Claude Code 2.1.346 격리 실행 실측: session_id·transcript_path·cwd·prompt_id·permission_mode·hook_event_name·prompt 뿐 — 보낸 메시지의 origin 을 넣어도
+// 훅 입력에는 없음), 이번 말의 대화 기록 줄은 훅이 끝난 뒤에 적힌다(검증 4회차 f-9ee8024b). 그래서 훅 시점에 이미 적혀 있는 대화 기록의 구조로만 가린다.
+//  ① 선택 창 답의 재전송("answer-resend") — 질문 창이 떠 있는 사이 뒤에서 도는 Claude Code 가 다시 켜지면, 그 뒤에 고른 답을 확장이 '"질문 원문": 고른 답'
+//     조각을 담은 새 말로 보낸다(확장 webview maybeReplayUnansweredQuestion — 한 질문 꼴과 여러 질문 꼴 모두 이 조각을 담는다). 판정 = 대화 기록 꼬리의
+//     마지막 선택 질문(AskUserQuestion)이 정상 답을 받지 못했고(답 줄 없음 · 또는 오류로 끝난 답 줄) 그 뒤에 사람이 보낸 글이 없으며, 이번 말이 확장이 만드는 두 꼴
+//     (한 질문 '앞머리 + 질문 원문 + ": ' · 여러 질문 '앞머리 줄' 다음 줄의 '- "질문 원문": ')로 시작할 때. 질문 원문은 대화 기록에서 가져오고, 앞머리는 확장이 정한 고정 글이다(②와 같은 성격).
+//     말의 첫머리 전체를 맞춰 보는 까닭: 사람이 그 질문을 인용하며 다른 일을 지시한 말까지 잇지 않게(확인 검증 1회차 = 인용만 봄 · 2회차 = 앞머리와 인용을 따로 봄). 확장이 꼴을 바꾸면 이 판정이
+//     빠질 뿐이다(종전처럼 새 지시로 셈).
+//  ② 끊긴 차례의 자동 이어 가기("auto-resume") — 창이 다시 켜진 뒤 Claude Code 가 끊긴 차례를 이으려고 스스로 보내는 고정 문장(모든 대화 기록 실측 3건이 모두
+//     이 글 · turnOrigin system · isMeta). Claude Code 가 정한 자동 문장이라 사람 말의 낱말 판정이 아니다(배경 작업 알림 봉투와 같은 성격). Claude Code 가
+//     문장을 바꾸면 이 판정이 빠질 뿐(종전처럼 새 지시로 셈)이고, 사람의 새 지시를 직전 지시에 잇는 쪽으로는 틀리지 않는다.
+// 둘 다 아니면 "" — 사람의 말(종전 그대로 새 지시).
+const CLAUDE_AUTO_RESUME_PROMPT = "Continue from where you left off.";
+const CLAUDE_ANSWER_RESEND_HEADS = ['Answering your earlier question "', 'Answering your earlier questions:\n- "']; // 확장 webview 가 만드는 두 꼴의 첫머리(한 질문 · 여러 질문) — 바로 뒤에 질문 원문과 '": ' 가 온다(실측 2.1.346)
+function claudeRedeliveredPromptKind(hook, tailBytes) {
+  if (!hook || typeof hook !== "object") return "";
+  const p = typeof hook.prompt === "string" ? hook.prompt : "";
+  if (!p.trim()) return "";
+  if (p.trim() === CLAUDE_AUTO_RESUME_PROMPT) return "auto-resume";
+  const heads = CLAUDE_ANSWER_RESEND_HEADS.filter((h) => p.startsWith(h));
+  if (!heads.length) return ""; // 확장이 다시 보낸 답의 꼴이 아니면 대화 기록을 읽지 않는다
+  const tp = typeof hook.transcript_path === "string" ? hook.transcript_path : "";
+  const ask = tp ? pendingAskOf(tp, tailBytes) : null;
+  if (!ask) return "";
+  return heads.some((h) => ask.questions.some((q) => p.startsWith(h + q + '": '))) ? "answer-resend" : "";
+}
+// 대화 기록 꼬리(기본 2MB)에서 '아직 정상 답을 받지 못한 마지막 선택 질문' — {id, questions} | null. 마지막 선택 질문 뒤에 그 질문의 정상 답 줄(오류 아님)이
+// 있거나 사람이 보낸 글(대화 줄의 origin.kind·turnOrigin 이 human · 사람의 대기열 말)이 있으면 null. 전체 파일 판독 금지(훅 시간 예산).
+function pendingAskOf(transcriptPath, tailBytes) {
+  let fd = null;
+  try {
+    fd = fs.openSync(transcriptPath, "r");
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, tailBytes || 2 * 1024 * 1024);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    let ask = null;
+    for (const l of buf.toString("utf8").split(/\r?\n/)) {
+      if (!l || l[0] !== "{") continue; // 잘린 첫 줄·빈 줄
+      if (l.indexOf("AskUserQuestion") < 0 && l.indexOf('"type":"user"') < 0 && l.indexOf("queued_command") < 0) continue; // 싼 선별 — 판정에 쓰는 줄만 파싱
+      let o; try { o = JSON.parse(l); } catch { continue; }
+      if (!o || typeof o !== "object") continue;
+      if (o.type === "assistant" && o.message && Array.isArray(o.message.content)) {
+        for (const c of o.message.content) {
+          if (!c || c.type !== "tool_use" || c.name !== "AskUserQuestion") continue;
+          const qs = (c.input && Array.isArray(c.input.questions) ? c.input.questions : []).map((q) => (q && typeof q.question === "string" ? q.question : "")).filter((q) => q.trim());
+          ask = qs.length ? { id: String(c.id || ""), questions: qs, open: true } : null; // 더 뒤의 선택 질문이 앞 질문을 대신한다
+        }
+        continue;
+      }
+      if (!ask || !ask.open) continue;
+      if (o.type === "user" && o.message) {
+        const c = o.message.content;
+        if (Array.isArray(c) && c.some((x) => x && x.type === "tool_result" && x.tool_use_id === ask.id && x.is_error !== true)) { ask.open = false; continue; } // 정상 답을 받음
+        const hasText = typeof c === "string" ? !!c.trim() : Array.isArray(c) && c.some((x) => x && x.type === "text" && typeof x.text === "string" && x.text.trim());
+        if (hasText && (o.turnOrigin === "human" || (o.origin && o.origin.kind === "human"))) ask.open = false; // 그 뒤 사람이 보낸 글
+      } else if (o.type === "attachment" && o.attachment && o.attachment.type === "queued_command" && o.attachment.origin && o.attachment.origin.kind === "human") {
+        ask.open = false; // 일하는 도중 사람이 입력란에 쓴 말(대기열로 들어감)
+      }
+    }
+    return ask && ask.open ? { id: ask.id, questions: ask.questions } : null;
+  } catch { return null; } finally { if (fd !== null) { try { fs.closeSync(fd); } catch { /* 무해 */ } } }
+}
 // [P7 ⓑ] 세션 도중 앵커의 폴더가 바뀐 기록 — 이전 앵커의 workspace와 이번 턴 폴더가 다르면 {from,to,ts}를 앵커에 남기고(해제 전까지 승계),
 // ask-start는 이 기록이 있으면 시작하지 않는다(--folder-changed-ok 로만 진행·그때 해제). 같은 세션에서 폴더가 바뀌는 정상 경로는 없으므로
 // 이 기록은 언제나 '확인이 필요한 이상 신호'다.
@@ -7560,6 +7626,8 @@ module.exports.decisionRowValid = decisionRowValid;
 module.exports.isSystemNotificationHook = isSystemNotificationHook;
 module.exports.isCodexNonUtterancePrompt = isCodexNonUtterancePrompt; // [⑤ 2단계-나] Codex 입력 비-발화 판별
 module.exports.lastTextUserRecordOf = lastTextUserRecordOf;
+module.exports.claudeRedeliveredPromptKind = claudeRedeliveredPromptKind; // [2026-12-14] 선택 창 답 재전송·자동 이어 가기 = 사람이 보내지 않은 말
+module.exports.pendingAskOf = pendingAskOf;
 module.exports.folderChangeOf = folderChangeOf;
 module.exports.folderChangeNotice = folderChangeNotice;
 module.exports.folderChangeRefusal = folderChangeRefusal;

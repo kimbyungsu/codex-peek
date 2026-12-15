@@ -188,6 +188,39 @@ console.log("[4] 대시보드 — 컴파일 산출물의 수칙서 보기·카�
     ok(carryEl && /3건/.test(carryEl.textContent) && /사라진 게 아니고/.test(carryEl.textContent) && !walk(ecB).some((x) => x.attrs["data-cands-box"]), "조정이 막힌 차례 카드: '옮기는 중 3건 — 사라진 게 아님' 줄(후보 상자 없이도 보임)");
     ok(!walk(ec).some((x) => x.attrs["data-cands-carry"]), "옮길 것이 없으면 그 줄 없음");
     ok(carryEl && /옮기기가 끝나면/.test(carryEl.textContent) && !/다음 화면 갱신/.test(carryEl.textContent), "[검증 1판 보완] 표시 시점을 약속하지 않고 '옮기기가 끝나면'으로 안내");
+    // (다-2) [D-2026-12-15-rule-said-date] 하신 말을 단 후보의 날짜 = 그 말을 하신 날 — 수칙서를 승인해 대기 후보가 새 수칙서로 옮겨져도 그대로
+    //  (사용자 실보고 2026-12-15: 10월 말 · 11월에 하신 말이 모두 '12/14 대화에서 하신 말을 분류 담당이 판정 경계로 고르고…'로 보였다 — 12/14 는 수칙서 초안을 승인한 날)
+    {
+      const P2 = project("said"), UWt = require(path.join(T_HOME, "user-words.js")), key = CL.wsKeyFor(P2.ws), crypto = require("crypto");
+      const dAgo = (n) => new Date(Date.now() - n * 864e5), md = (d) => (d.getMonth() + 1) + "/" + d.getDate();
+      const D1 = dAgo(20), D2 = dAgo(10), D3 = dAgo(9), D4 = dAgo(30);
+      const word = (o) => JSON.stringify(Object.assign({ type: "word", repoKey: P2.rk }, o));
+      fs.mkdirSync(path.dirname(UWt.userWordsFileFor(P2.ws)), { recursive: true });
+      fs.writeFileSync(UWt.userWordsFileFor(P2.ws), [
+        word({ id: "p-" + crypto.createHash("sha1").update(key + "|prompt|a1").digest("hex").slice(0, 16), source: "prompt", turnAnchor: "a1", ts: D1.toISOString() }),
+        word({ id: "c-2", source: "choice", turnAnchor: "a2", ts: D3.toISOString(), answeredAt: D2.toISOString() }),
+        word({ id: "c-3", source: "choice", turnAnchor: "a3", ts: D2.toISOString(), answeredAt: D2.toISOString() }),
+        word({ id: "c-4", source: "choice", turnAnchor: "a3", ts: D3.toISOString(), answeredAt: D3.toISOString() }),
+        word({ id: "p-w4", source: "prompt", turnAnchor: "a4", ts: D4.toISOString() }),
+      ].join("\n") + "\n");
+      const cand = (k, rule, o) => Object.assign({ candidateId: CL.envelopeCandidateId("user-constraint", "said|" + k), envelopeHash: P2.H1, status: "proposed", kind: "user-constraint", repoKey: P2.rk, title: "하신 말 " + k, why: "", axis: "alwaysBlocker", submitted: true, fmt: CL.RULE_FMT, rule, bounds: "b", ts: dAgo(5).toISOString() }, o);
+      CL.appendEnvelopeCandidates(P2.ws, [
+        cand("입력란", "구현 담당은 입력란 규칙을 지킨다", { quoteSource: "earlier-prompt", quoteFromAnchor: "a1", fromResult: "r1" }),
+        cand("질문창", "구현 담당은 질문 창 규칙을 지킨다", { quoteSource: "earlier-choice", quoteFromAnchor: "a2" }),
+        cand("여러날", "구현 담당은 여러 날 규칙을 지킨다", { quoteSource: "earlier-choice", quoteFromAnchor: "a3" }),
+        cand("분류", "구현 담당은 분류 규칙을 지킨다", { origin: "classifier", wordId: "p-w4" }),
+        cand("없음", "구현 담당은 장부에 없는 규칙을 지킨다", { quoteSource: "earlier-prompt", quoteFromAnchor: "a9" }),
+      ]);
+      const H2b = writeEnv(P2.ws, ["사용자가 승인한 새 수칙 — 예: 하나 올림"]); CL.setEnvelopeHashAllSlots(P2.ws, H2b); CL.reconcileMemoryCandidates(P2.ws, P2.ws, H2b); // 승인 → 대기 후보를 새 수칙서로 옮김
+      const ecs = render(X.__ev(P2.ws)), today = md(new Date());
+      const headOf = (rule) => { const row = ecs.children.find((r) => walk(r).some((x) => String(x.textContent || "").includes(rule))); const h = row && walk(row).find((x) => /하신 말을/.test(String(x.textContent || ""))); return h ? String(h.textContent) : "(줄 없음)"; };
+      const hs = { 입력란: headOf("입력란 규칙"), 질문창: headOf("질문 창 규칙"), 여러날: headOf("여러 날 규칙"), 분류: headOf("분류 규칙"), 없음: headOf("장부에 없는 규칙") };
+      ok(hs.입력란.startsWith(md(D1) + " 대화에서 하신 말을 분류 담당이 판정 경계로 고르고"), "★입력란에서 하신 말 = 보낸 날로 표시(승인해도 그대로) " + hs.입력란);
+      ok(hs.질문창.startsWith(md(D2) + " 대화에서"), "★질문 창에서 답하신 말 = 답한 날로 표시 " + hs.질문창);
+      ok(hs.분류.startsWith(md(D4) + " 대화에서"), "분류 담당이 고른 말 = 그 말을 보낸 날 " + hs.분류);
+      ok(hs.여러날.startsWith("대화에서") && hs.없음.startsWith("대화에서"), "★하신 날을 하루로 정할 수 없거나 장부에 없으면 날짜를 지어내지 않고 빼고 말함 " + JSON.stringify([hs.여러날, hs.없음]));
+      ok(!Object.values(hs).some((h) => h.startsWith(today + " ")), "승인한 날(오늘)을 하신 날로 쓰지 않음");
+    }
     // (라) 이 창이 이전 판으로 돌아 조정 쓰기가 막힌 경우 — 옮기기가 저절로 풀리지 않으니 까닭(다시 로드)을 알림 · 마지막에 둔다(설치본 파일을 바꿔 이후 판 어긋남이 남음)
     const PS = project("stale");
     const H2s = writeEnv(PS.ws, ["사용자가 승인한 새 수칙 — 예: 하나 올림"]);

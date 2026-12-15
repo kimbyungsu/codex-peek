@@ -57,7 +57,8 @@ export function parseLastModelCommand(tailText: string, ws: string, normWs: (p: 
       const tt = String(t).trim();
       if (!tt.startsWith(STDOUT_PREFIX)) continue; // 시작 앵커 — 인용(본문 중간 포함)은 배제
       const end = tt.indexOf("</local-command-stdout>", STDOUT_PREFIX.length);
-      const model = (end > 0 ? tt.slice(STDOUT_PREFIX.length, end) : tt.slice(STDOUT_PREFIX.length)).trim();
+      // 요즘 판은 모델 이름을 역따옴표로 감싼다(실측 2.1.346: 'Set model to `claude-opus-5-5`') — 이 이름은 프로젝트 설정에 적는 값으로도 쓰이므로 감싼 표시를 뗀다
+      const model = (end > 0 ? tt.slice(STDOUT_PREFIX.length, end) : tt.slice(STDOUT_PREFIX.length)).trim().replace(/^`+|`+$/g, "").trim();
       if (!model) continue;
       const ts = Date.parse(o.timestamp || "");
       return { model, ts: Number.isFinite(ts) ? ts : 0 };
@@ -76,6 +77,15 @@ export function parseSessionStartTs(headText: string): number | null {
     if (Number.isFinite(ts)) return ts;
   }
   return null;
+}
+
+// [D-2026-12-15-cc-warn-flow] 이 훑기가 빠짐없이 읽은 구간의 시작 시각 — 파일 처음부터 읽었으면 0, 끝부분만 읽었으면(첫 훑기 16MB) 그 조각의 첫 시각, 시각을 하나도 못 읽었으면 지금.
+// 이 시각보다 앞선 모델 선택 기록은 '그 뒤에 더 새 선택이 못 읽은 구간에 있을 수 있는' 기록이다 — 지금 고른 모델로 삼지 않는다(사용자 실보고 2026-12-15: 코덱드라이버에서
+//  오푸스를 고른 줄이 끝에서 22MB 앞에 있어 못 읽고, 열흘 전 페이블을 고른 기록으로 '설정한 모델은 fable' 이라고 거짓 경고했다 · 과소 경고는 허용, 거짓 경고는 불허).
+export function readSinceTs(chunk: string, fromFileStart: boolean, nowMs: number): number {
+  if (fromFileStart) return 0;
+  const t = parseSessionStartTs(chunk);
+  return t === null ? nowMs : t;
 }
 
 // transcript 텍스트에서 '마지막 실제 답 모델'(assistant message.model)을 찾는다 — cwd strict, "<synthetic>" 제외.
