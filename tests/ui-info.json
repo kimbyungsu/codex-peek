@@ -123,8 +123,8 @@
      "The implementer carries on until the feature you asked for works, and the verifier judges only whether it does"
     ],
     [
-     "드물게만 생기고 승인한 수칙에 걸리지 않는 문제는 막지 않고 적어 둠(예: 하필 그 순간 파일 읽기가 한 번 실패할 때만 빠지는 알림) · 범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정",
-     "problems that only rarely occur and break no approved rule are noted, not blocking (e.g. a notice missed only when one file read happens to fail) · residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)"
+     "검증하려고 임의로 가정한 상황이나 새로 정한 기대 동작은 실패로 보지 않고 적어 둠(예: 하필 그 순간 파일 읽기가 한 번 실패할 때만 빠지는 알림) · 범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정",
+     "situations assumed only for the verification, or newly defined expectations, are noted, not failures (e.g. a notice missed only when one file read happens to fail) · residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)"
     ],
     [
      "핵심의 비차단 지적 세 갈래(v2.4):",
@@ -7080,8 +7080,8 @@
     "Searches widely — call sites, overlaps, regressions, docs. Good for one wide look before release. Not a guarantee that nothing was missed."
    ],
    [
-    "요청하신 기능이 되는 데까지 만들고, 그 요구가 되는지만 좁고 빠르게 검증해요(기본값). 드물게만 생기고 승인한 수칙에 걸리지 않는 문제는 막지 않고 적어 둬요.",
-    "Builds until the feature you asked for works and verifies narrowly and quickly whether it does (default). Rare-only problems that break no approved rule are noted, not blocking."
+    "요청하신 기능이 되는 데까지 만들고, 그 요구가 되는지만 좁고 빠르게 검증해요(기본값). 검증하려고 임의로 가정한 상황은 막지 않고 적어 둬요. 지침은 체크리스트로 등록돼 매번 확인해요.",
+    "Builds until the feature you asked for works and verifies narrowly and quickly whether it does (default). Situations assumed only for the verification are noted, not blocking. The guidelines are registered as a checklist and checked every time."
    ],
    [
     "구현·검증에 정찰을 더해 이번 변경이 영향을 줄 곳을 찾아요. 운용 방식과 상관없이 같은 값이에요.",

@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(repoE, "verify-envelope.json"), JSON.stringify({ sche
 const shaE = CL.readVerifyEnvelope(repoE).sha1;
 const wsE = fs.mkdtempSync(path.join(os.tmpdir(), "dlv-ws-"));
 const USER_RULES = ["기술용어를 제외하고 상황예시로 정리하라", "  파일·라인을 근거로 대라  "]; // 둘째 줄=앞뒤 공백(정규화 후 내용 보존)
-CL.updateContractPatch(wsE, "ko", { envelopeHash: shaE, scoutRepo: repoE, codex: USER_RULES }, { tries: 3 });
+CL.updateContractPatch(wsE, "ko", { envelopeHash: shaE, scoutRepo: repoE, codex: USER_RULES, verifyMode: "always" }, { tries: 3 });
 const contract = CL.loadContract(wsE, "ko");
 const rolloutDir = fs.mkdtempSync(path.join(os.tmpdir(), "dlv-rollout-"));
 const rolloutFile = path.join(rolloutDir, "rollout-2026-08-31T00-00-00-sess-aaaa.jsonl");
@@ -34,7 +34,7 @@ const T0 = "2026-08-31T00:00:10.000Z";
 fs.writeFileSync(rolloutFile, line({ timestamp: "2026-08-31T00:00:00.000Z", type: "session_meta", payload: { id: "sess-aaaa", cwd: wsE } })
   + line({ timestamp: "2026-08-31T00:00:05.000Z", type: "compacted", payload: { message: "" } })); // 전달 '이전' 압축=무관
 const SESS = "sess-aaaa";
-const inj = CL.buildInjection(USER_RULES, "Codex", contract.codexChecklist, "ko"); // 계약 기본=체크리스트 켬([고정 계약] 형태) — withContract와 같은 인자
+const inj = CL.verifierRuleText(USER_RULES, "Codex", contract.codexChecklist, "ko", CL.CORE_RULES.ko.verifier); // 계약 기본=체크리스트 켬([고정 계약] 형태) · 핵심이라 검증 지침이 같은 묶음 끝에 — withContract와 같은 인자
 const ask = (carrier, askId) => CB.withContract("요청 본문 — 잠금 경합 확인", wsE, "ko", carrier, "core", contract, askId || "ask-1");
 
 t("세대 지문 — 같은 성분=같은 G · 성분 하나 바뀌면 G 변경+그 성분만 다름", () => {
@@ -83,7 +83,14 @@ t("전달 레코드 — 호출 직전 pending 기록 → pending이면 다음 �
   assert.strictEqual(c3.deliveryOut.mode, "slim"); assert.strictEqual(c3.deliveryOut.reason, "delivered");
   assert.strictEqual(slim.split(NL)[0], c3.deliveryOut.statusLine);
   assert.ok(slim.startsWith("[규약 전달] 세대 " + fullOut.gen.slice(0, 8) + " · 재전송 없음 — 규약 전문은 이 세션 " + T0 + " 메시지에 있고"), slim.split(NL)[0]);
-  assert.ok(!slim.includes("[검증 기본 원칙") && !slim.includes("[지적 서식 v2") && !slim.includes("[고정 계약") && !slim.includes("[고정 규약") && !slim.includes("[검증 경계 적용"), "slim drops the static directives");
+  assert.ok(!slim.includes("[검증 기본 원칙") && !slim.includes("[지적 서식 v2") && !slim.includes("[고정 규약") && !slim.includes("[검증 경계 적용"), "slim drops the static directives");
+  assert.ok(slim.includes(inj) && slim.includes(CL.CORE_RULES.ko.verifier[0]) && slim.includes("- 3) <준수"), "core: the user's verification guideline and its checklist go with every request (D-2026-12-17-core-rules-forced)");
+  const off = CB.withContract("요청", wsE, "ko", {}, "core", { ...contract, verifyMode: "off" }, "ask-o1");
+  assert.ok(off.includes(CL.CORE_RULES.ko.verifier[0]) && off.includes("- 2) <준수") && !off.includes("- 3) <준수"), "Off but asked by hand: the guideline goes as the standard only — no checklist line for it");
+  const cI = { delivery: { session: "sess-integ", rolloutFile, first: true } }; const hI = CB.withContract("요청", wsE, "ko", cI, "integrity", contract, "ask-i1");
+  CB.recordDeliveryBeforeCall("sess-integ", cI, T0, rolloutFile, "ask-i1", wsE); CB.postflightDelivery("sess-integ", cI, T0, rolloutFile);
+  const cI2 = { delivery: { session: "sess-integ", rolloutFile } }; const sI = CB.withContract("요청", wsE, "ko", cI2, "integrity", contract, "ask-i2");
+  assert.ok(cI2.deliveryOut.mode === "slim" && !sI.includes("[고정 계약") && ![hI, sI].some((x) => x.includes(CL.CORE_RULES.ko.verifier[0])), "integrity: no core guideline, slim unchanged");
   assert.ok(slim.includes("[검증 경계 —") && slim.includes("> ab-1:") && slim.includes("[작업 요청]"), "slim keeps the boundary DATA and the request");
   assert.ok(fullHead.length - slim.length >= 2000, `slim must save ≥2,000 chars (saved ${fullHead.length - slim.length})`);
   // [§4-B ④] 데이터(열린 지적)는 slim에도 실린다 — 캠페인 장부에 열린 지적을 만들어 확인

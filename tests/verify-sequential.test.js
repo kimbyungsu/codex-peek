@@ -42,7 +42,7 @@ console.log("[2] 캠페인 진행이 생기면 Stop 반복 안전밸브가 새 �
 const ws = path.join(home, "ws"), sid = "seq-session", turnTs = "2026-07-25T01:02:03.000Z";
 fs.mkdirSync(ws, { recursive: true });
 fs.mkdirSync(path.join(home, "contracts"), { recursive: true });
-fs.writeFileSync(CL.contractFileFor(ws, "ko"), JSON.stringify({ verifyMode: "always", verifyBudget: 5 }));
+fs.writeFileSync(CL.contractFileFor(ws, "ko"), JSON.stringify({ verifyMode: "always", verifyBudget: 5, verifyProfile: "integrity" })); // 상한 마감만 본다 — 핵심이면 답 끝에 지침 점검표가 함께 요구됨(tests/rule-check)
 fs.mkdirSync(CL.ACTIVE_DIR, { recursive: true });
 fs.writeFileSync(path.join(CL.ACTIVE_DIR, sid + ".json"), JSON.stringify({ workspace: ws, claudeSession: sid, ts: turnTs }));
 const tx = path.join(home, "turn.jsonl");
@@ -375,7 +375,7 @@ ok(!hookSrc.includes("${n}/${MAX_VERIFY_ATTEMPTS}"), "C-C 사용자 안내에 �
 console.log("[5] Codex↔Codex도 실제 대화의 인계문을 확인한 뒤 판단 대기로 종료");
 const wsC = path.join(home, "ws-codex"), sidC = "cccccccc-1111-2222-3333-444444444444", turnC = "turn-cap";
 fs.mkdirSync(wsC, { recursive: true });
-fs.writeFileSync(CL.contractFileFor(wsC, "ko"), JSON.stringify({ workspace: wsC, harnessMode: "codex-codex", codexVerifyMode: "always", codexVerifyBudget: 5 }));
+fs.writeFileSync(CL.contractFileFor(wsC, "ko"), JSON.stringify({ workspace: wsC, harnessMode: "codex-codex", verifyProfile: "integrity", codexVerifyMode: "always", codexVerifyBudget: 5 }));
 fs.writeFileSync(path.join(home, "links.json"), JSON.stringify({ roleRevision: 1, byWorkspace: { [CL.normWs(wsC)]: { workspace: wsC, implementerSession: sidC, implementerRevision: 1, implementerEventAt: Date.now() - 1000 } } }));
 const turnDir = path.join(home, "codex-turns"); fs.mkdirSync(turnDir, { recursive: true });
 fs.writeFileSync(path.join(turnDir, sidC + ".json"), JSON.stringify({ schema: "codex-turn-v1", turnId: turnC, workspace: wsC, startedAt: Date.now() - 500, lastActionAt: 0, modified: false, permissionMode: "default" }));
@@ -421,7 +421,7 @@ ok(!CL.readIntegrityEvents().some((e) => e.workspace && CL.normWs(e.workspace) =
   const hookSrc2 = fs.readFileSync(path.join(__dirname, "..", "bridge", "codex-hook.js"), "utf8");
   ok(hookSrc2.includes("if(gate.ok&&residualOk&&judgeOk&&checkOk)") && hookSrc2.includes("residualPending(ws,Number(s.startedAt||0))") && hookSrc2.includes('[잔여 재검증 미이행 · 실제 회차'), "C-C 다음 턴 종료도 잔여 결속 통과 전엔 차단(소스 계약 — 정본 헬퍼 공유)");
   // [2회차 blocker②] 다음 턴이 '검증 불필요'(codexVerifyMode=code·수정 없음)여도 잔여 미소비면 종료 차단 → 결속 통과로 소비
-  fs.writeFileSync(CL.contractFileFor(wsC, "ko"), JSON.stringify({ workspace: wsC, harnessMode: "codex-codex", codexVerifyMode: "code", codexVerifyBudget: 5 }));
+  fs.writeFileSync(CL.contractFileFor(wsC, "ko"), JSON.stringify({ workspace: wsC, harnessMode: "codex-codex", verifyProfile: "integrity", codexVerifyMode: "code", codexVerifyBudget: 5 }));
   const turnN = "turn-next"; const startN = Date.now();
   fs.writeFileSync(path.join(turnDir, sidC + ".json"), JSON.stringify({ schema: "codex-turn-v1", turnId: turnN, workspace: wsC, startedAt: startN, lastActionAt: 0, modified: false, permissionMode: "default" }));
   fs.writeFileSync(CL.campaignFileFor(wsC), JSON.stringify({ schema: "vcamp-1", campaignId: "cc:" + sidC + ":" + turnN, count: 0, budget: 5, startedAt: new Date(startN).toISOString(), updatedAt: new Date().toISOString() }));

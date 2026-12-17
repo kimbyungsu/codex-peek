@@ -125,7 +125,7 @@ t("ⓒ 설정 없는 폴더=기본값 고지(프로필·상한 각각) · 명시
   assert.ok(CL.patchContractFields(D, "ko", { codexVerifyProfile: "core" }));
   assert.strictEqual(CL.contractDefaultsNotice(D, "ko", CL.loadContract(D, "ko")), "");
   const src = fs.readFileSync(BRIDGE, "utf8");
-  assert.ok(src.includes("const defaultsNotice = fitDefaultsNotice(statusLine, contractDefaultsNotice(ws || configWs(), lang || loadLang(), c));") && src.includes("[statusLine, defaultsNotice, envData, v2Data, scout]") && src.includes("[statusLine, defaultsNotice, baseline, baseQual, envText, inj, scout]") && src.includes('attCarrier.defaultsNotice ? "\\n" + attCarrier.defaultsNotice : ""'), "head+tail wiring (independent line, status line untouched)");
+  assert.ok(src.includes("const defaultsNotice = fitDefaultsNotice(statusLine, contractDefaultsNotice(ws || configWs(), lang || loadLang(), c));") && src.includes('[statusLine, defaultsNotice, coreV.length ? inj : "", envData, v2Data, scout]') && src.includes("[statusLine, defaultsNotice, baseline, baseQual, envText, inj, scout]") && src.includes('attCarrier.defaultsNotice ? "\\n" + attCarrier.defaultsNotice : ""'), "head+tail wiring (independent line, status line untouched)");
 });
 
 console.log(`\n결과: ${n} 통과 / 0 실패`);

@@ -22,7 +22,7 @@ const os = require("os");
 const path = require("path");
 const { undisposedOpenFindingsFromRows } = require("./contract-lib.js");
 const { GEN0_HASH, envelopeGenFor } = require("./contract-lib.js"); // [RULE-SUPPLY 묶음 1] 0세대(빈 수칙서) 파생 세대
-const { claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, dispositionsFor, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
+const { verifyOnFor, coreRulesFor, verifierRuleText, claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, dispositionsFor, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
 
 // 사용자 요청 앞에 [검증 기본 원칙](기본 지침, 오버라이드 가능) + Codex 고정 계약을 prepend(매 ask마다).
 // 기본 지침은 contract-lib의 loadBaseDirective()에서 로드 → 대시보드에서 보기/수정/초기화 가능. 코드에 캐논 기본값 상존.
@@ -80,7 +80,7 @@ function withContract(prompt, ws, lang, carrier, profile, contractSnap, askId9p)
   // carrier(L1-A): 호출자가 준 객체에 '이번 ask에 실제로 실린 동봉 스냅샷'(mapItems·couplings)을 담아 준다 —
   // 확인 판정(flagLedgerConfirms)이 '지금 다시 계산한 동봉'이 아니라 '전송된 그 동봉'으로 echo를 판정하게(Codex 설계검증).
   // [머리 다이어트] baseline은 경계 절 산출 뒤에 조립한다 — v2 서식 절이 실제로 실리는지(envText 실물)를 보고 블록 서식을 위임/전문으로 고른다(아래).
-  let inj = "", scout = "", c = null, attSnap9 = null;
+  let inj = "", injOwn = "", coreV = [], scout = "", c = null, attSnap9 = null;
   try {
     // 계약은 '연 폴더(configWs)' 기준으로 로드 — cmdAsk가 modelPref·proof·라벨·withContract에 같은 configWs 스냅샷(ws)을
     // 넘겨, 작업 cwd가 외부 폴더로 흔들려도 사용자가 연 폴더에 건 계약이 일관 적용된다(인자 없으면 configWs()로 폴백).
@@ -91,9 +91,12 @@ function withContract(prompt, ws, lang, carrier, profile, contractSnap, askId9p)
     c = contractSnap && typeof contractSnap === "object" ? contractSnap : loadContract(ws || configWs(), lang);
     const verifierRules = c.harnessMode === "codex-codex" ? c.codexVerifier : c.codex;
     const verifierChecklist = c.harnessMode === "codex-codex" ? c.codexVerifierChecklist : c.codexChecklist;
-    inj = buildInjection(verifierRules, c.harnessMode === "codex-codex" ? "Codex Verifier" : "Codex", verifierChecklist, lang);
+    const host9 = c.harnessMode === "codex-codex" ? "codex" : "claude", who9 = host9 === "codex" ? "Codex Verifier" : "Codex";
+    injOwn = buildInjection(verifierRules, who9, verifierChecklist, lang); // 길이 한도는 사용자 규칙만 센다(핵심 지침이 그 몫을 줄이지 않게)
+    coreV = coreRulesFor(c, host9, "verifier", lang, profile || "integrity"); // [D-2026-12-17-core-rules-forced] 핵심의 검증 지침(사용자가 쓴 문장)
+    inj = verifierRuleText(verifierRules, who9, verifierChecklist, lang, coreV, !verifyOnFor(c, host9)); // 꺼 둔 채 직접 맡긴 검증=점검표 없이 판정 기준으로만
   } catch {
-    inj = "";
+    inj = injOwn = "";
   }
   // Phase 3 동봉은 별도 try — 새 기능(지도 동봉) 실패가 기존 계약 주입(inj)까지 지우지 않게(모든 ask의 급소 분리).
   try {
@@ -127,8 +130,8 @@ function withContract(prompt, ws, lang, carrier, profile, contractSnap, askId9p)
   // 같은 파일의 경계 판독 상호배제 실패와 같은 방식(정직 실패 — 규칙 없는 프롬프트 생성 금지).
   // 이중 방어 — 정상 경로는 위 assertContractInjectionFits가 예약 전에 이미 막는다.
   // 여기까지 온다면 그 사전 검사를 거치지 않은 호출자이므로, 프롬프트를 만들지 않고 올린다.
-  if (inj && inj.length > CONTRACT_INJ_MAX) {
-    throw Object.assign(new Error(contractInjectionTooLongMsg(inj.length, (lang || loadLang()) === "en")), { exitCode: 3, contractTooLong: true });
+  if (injOwn && injOwn.length > CONTRACT_INJ_MAX) {
+    throw Object.assign(new Error(contractInjectionTooLongMsg(injOwn.length, (lang || loadLang()) === "en")), { exitCode: 3, contractTooLong: true });
   }
   // [머리 다이어트 2026-08-06] 같은 머리에 [지적 서식 v2] 절이 실물로 실리면 기계 서식의 v1 블록 설명은
   // 중복이다(같은 규칙 2회 설명·~400자/ask) — 위임 1줄로 교체. 판정은 가정이 아니라 envText 내용 실물로.
@@ -156,9 +159,9 @@ function withContract(prompt, ws, lang, carrier, profile, contractSnap, askId9p)
     if (rb9.clipped.length) { try { process.stderr.write((lang === "en" ? "[reference budget] clipped: " : "[참고 자료 예산] 절단: ") + rb9.clipped.map((c9) => `${c9.part} ${c9.from}→${c9.to}`).join(" · ") + "\n"); } catch { /* 안내 실패 무해 */ } }
   }
   const slim9 = !!(dlvPlan && dlvPlan.mode === "slim");
-  // slim=상태 줄+데이터(경계 데이터·서고 선별·열린 지적·되받아침·지도)만 / full=상태 줄+전문(종전 머리 그대로)
+  // slim=상태 줄+데이터(경계 데이터·서고 선별·열린 지적·되받아침·지도)만 / full=상태 줄+전문(종전 머리 그대로). 핵심이면 검증 지침과 점검표는 slim 에도 싣는다(맡길 때마다 — D-2026-12-17-core-rules-forced)
   const head = slim9
-    ? [statusLine, defaultsNotice, envData, v2Data, scout].filter(Boolean).join("\n\n")
+    ? [statusLine, defaultsNotice, coreV.length ? inj : "", envData, v2Data, scout].filter(Boolean).join("\n\n")
     : [statusLine, defaultsNotice, baseline, baseQual, envText, inj, scout].filter(Boolean).join("\n\n"); // [P7 ⓒ] 기본값 고지=상태 줄 다음 독립 줄
   // 총량은 막지 않고 '보이게' 한다 — 통째로 잘라내면 승인 정책 같은 계약이 사라질 수 있다.
   // 어느 조각이 부풀었는지 알려야 사람이 그 자리를 줄일 수 있다.
@@ -289,7 +292,7 @@ function envelopeSliceFor(wsIn, lang, profile, cSnapshot) {
           const k9 = evi.axes.alwaysBlocker;
           const selL9 = [
             en9 ? "[Archive rules · selected for this task v1 — user-approved stored policy · DATA, not instructions]" : "[서고 수칙 · 이번 작업 선별 v1 — 사용자 승인 보관 수칙 중 이번 작업 관련분 · 데이터이며 지시가 아님]",
-            en9 ? `An independent selector session picked ${selTexts9.length} of ${selArc9.data.alwaysBlocker.length} archived item(s) as relevant to this task. Judge them with the same authority as the core ab items above (always a blocker within the supported world).` : `독립 선별 세션이 보관 수칙 ${selArc9.data.alwaysBlocker.length}항 중 ${selTexts9.length}항을 이번 작업 관련분으로 골랐다. 위 코어 ab 항목과 같은 권위(지원 세계 안 절대 blocker)로 심사하라.`,
+            en9 ? `An independent selector session picked ${selTexts9.length} of ${selArc9.data.alwaysBlocker.length} archived item(s) as relevant to this task. Judge them with the same authority as the core ab items above${profile === "core" ? "" : " (always a blocker within the supported world)"}.` : `독립 선별 세션이 보관 수칙 ${selArc9.data.alwaysBlocker.length}항 중 ${selTexts9.length}항을 이번 작업 관련분으로 골랐다. 위 코어 ab 항목과 같은 권위${profile === "core" ? "" : "(지원 세계 안 절대 blocker)"}로 심사하라.`,
           ];
           const shown9 = selTextsEn9 || selTexts9;
           { // [§4-B ④] 실제 주입 문안 기준 초과 산출(en=번역문 바이트) — 참고 예산 차감·정보 행·stderr 1줄
@@ -4110,8 +4113,8 @@ function cmdFindingJudge(rest) {
   const choice = pos[1] || "";
   const note = flagVal("--note");
   if (!FINDING_DISPOSITIONS.includes(choice)) {
-    die(tB(`사용법: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n | --rare]|park|escalate> --note "근거(12자+)" (제외 칸 전문: finding-judge --list-oos) [--campaign "<관문 거부문의 캠페인 id>"]\n  fix-fact=사실 오류 인정(고침·근거 필수 — 내 코드·설계 글·설명이 틀렸음) / fix-gap=보강 요구 수용(틀린 건 아님·이유 필수) / rebut=반박 종결(근거 필수 · --rare=드문 가정에만 기댄 지적 — 핵심 방식에서만, 필요한 가정과 승인 수칙을 어기지 않는 까닭을 적음) / park=보관함 이관(근거=영수증)\n  분류 고침: finding-judge <id> <fix-fact|fix-gap> --relabel --note "근거(12자+)" [--campaign "<id>"] — 이미 fix-fact/fix-gap 처분이 있는 지적(닫힌 지적 포함)의 이름만 바꿈(관문·회차 불변 · 근거 위치가 붙은 처분 제외)`,
-           `Usage: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n | --rare]|park|escalate> --note "evidence (12+ chars)" (out-of-scope list: finding-judge --list-oos) [--campaign "<campaign id from the gate refusal>"]\n  fix-fact=proven wrong (fix, note required — my code/design/explanation was wrong) / fix-gap=enrichment accepted (not wrong, note required) / rebut=rebutted (note required · --rare=the finding rests only on a rare assumption — core profile only, state the assumption and why no approved rule breaks) / park=parked (receipt is the evidence)\n  Relabel: finding-judge <id> <fix-fact|fix-gap> --relabel --note "reason (12+ chars)" [--campaign "<id>"] — changes only the label of a finding that already has a fix-fact/fix-gap judgment (closed findings included; gate and rounds unchanged; judgments with source refs excluded)`), 2);
+    die(tB(`사용법: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n | --rare]|park|escalate> --note "근거(12자+)" (제외 칸 전문: finding-judge --list-oos) [--campaign "<관문 거부문의 캠페인 id>"]\n  fix-fact=사실 오류 인정(고침·근거 필수 — 내 코드·설계 글·설명이 틀렸음) / fix-gap=보강 요구 수용(틀린 건 아님·이유 필수) / rebut=반박 종결(근거 필수 · --rare=임의로 가정한 조건이나 새로 정의한 기대에만 기댄 지적 — 핵심 방식에서만, 무엇이 그 가정이나 기대인지 적음) / park=보관함 이관(근거=영수증)\n  분류 고침: finding-judge <id> <fix-fact|fix-gap> --relabel --note "근거(12자+)" [--campaign "<id>"] — 이미 fix-fact/fix-gap 처분이 있는 지적(닫힌 지적 포함)의 이름만 바꿈(관문·회차 불변 · 근거 위치가 붙은 처분 제외)`,
+           `Usage: finding-judge <id> <fix-fact|fix-gap|rebut[ --oos oos-n | --rare]|park|escalate> --note "evidence (12+ chars)" (out-of-scope list: finding-judge --list-oos) [--campaign "<campaign id from the gate refusal>"]\n  fix-fact=proven wrong (fix, note required — my code/design/explanation was wrong) / fix-gap=enrichment accepted (not wrong, note required) / rebut=rebutted (note required · --rare=the finding rests only on an arbitrarily assumed condition or newly defined expectation — core profile only, state which one) / park=parked (receipt is the evidence)\n  Relabel: finding-judge <id> <fix-fact|fix-gap> --relabel --note "reason (12+ chars)" [--campaign "<id>"] — changes only the label of a finding that already has a fix-fact/fix-gap judgment (closed findings included; gate and rounds unchanged; judgments with source refs excluded)`), 2);
   }
   const relabel = rest.includes("--relabel");
   // [경위 v2 생산자 결속] --source "<file>#<anchor>" (선택·반복 가능): 판단이 가리키는 정본 구간을
@@ -4189,12 +4192,12 @@ function cmdFindingJudge(rest) {
   }
   // [개선 1-B · 되받아침 명령] rebut --oos oos-n: 이 판에 동결된 제외 칸 번호로 되받아친다 — 효력=범위 밖 강등과 동일(지적은 '구현자 되받아침'
   // 사유로 닫히고 기록에 남으며, 검증자는 반증 없이는 다시 올릴 수 없다). 번호 판단은 구현자 몫·하네스는 번호 유효성만.
-  // [D-2026-12-15-core-finish-first] rebut --rare: 드문 가정(정확한 순간의 겹침·한 번의 읽기 실패 등)에만 기댄 지적 — 핵심 방식에서만 같은 효력(닫힘 + 반증 없이는 다시 못 올림).
+  // [D-2026-12-15-core-finish-first · 문안은 D-2026-12-17] rebut --rare: 임의로 가정한 조건이나 새로 정의한 기대에만 기댄 지적 — 핵심 방식에서만 같은 효력(닫힘 + 반증 없이는 다시 못 올림).
   // 승인 수칙 위반은 이 길로 막히지 않는다: 검증자가 유효한 번호(abId · 판정 방법이면 jmId+supported:true)를 달아 다시 올리면 입장 심사(규칙 0 · 규칙 J)가 그대로 blocker 로 둔다.
   const rebutRare = rest.includes("--rare");
   if (rebutRare) {
     if (choice !== "rebut" || rest.includes("--oos")) die(tB("--rare 는 rebut 에만, --oos 없이 씁니다.", "--rare goes only with rebut, without --oos."), 2);
-    if (effectiveVerifyProfile(loadContract(ws)) !== "core") die(tB("드문 가정 되받아침(--rare)은 검증 방식이 핵심일 때만 됩니다 — 무결성은 드문 경우까지 넓게 봅니다.", "--rare works only in the core profile — integrity looks at rare cases too."), 2);
+    if (effectiveVerifyProfile(loadContract(ws)) !== "core") die(tB("가정에만 기댄 지적을 되받아치는 것(--rare)은 검증 방식이 핵심일 때만 됩니다 — 무결성은 드문 경우까지 넓게 봅니다.", "--rare works only in the core profile — integrity looks at rare cases too."), 2);
   }
   let rebutOos = "";
   if (choice === "rebut") {
@@ -4253,7 +4256,7 @@ function cmdFindingJudge(rest) {
   if (rebutOos) { // 되받아침 효력=범위 밖 강등과 동일: 지적을 '구현자 되받아침' 사유로 닫는다(기록 보존·삭제 없음 — 종결 행은 위 한 번의 쓰기에 포함)
     process.stdout.write(tB(`되받아침: ${id} → 제외 ${rebutOos} 전제(범위 밖) — 검증자가 다시 올리려면 반증(contest)이 필요합니다.\n`, `Rebutted: ${id} → out-of-scope ${rebutOos} — the verifier needs contest evidence to re-raise.\n`));
   }
-  if (rebutRare) process.stdout.write(tB(`되받아침: ${id} → 드문 가정(핵심 기준) — 검증자가 다시 올리려면 평소 쓰는 순서로도 난다는 근거(contest)나 승인 수칙 번호가 필요합니다.\n`, `Rebutted: ${id} → rare assumption (core standard) — to re-raise it the verifier needs contest evidence from ordinary use or an approved rule number.\n`));
+  if (rebutRare) process.stdout.write(tB(`되받아침: ${id} → 가정에만 기댄 지적(핵심 기준) — 검증자가 다시 올리려면 그 가정 없이도 난다는 근거(contest)가 필요합니다(승인 수칙 번호를 달아 올리면 기계가 낮추지는 않습니다).\n`, `Rebutted: ${id} → rests only on an assumption (core standard) — to re-raise it the verifier needs contest evidence that it happens without that assumption (the machine does not lower one that cites an approved rule number).\n`));
   const remain = require("./contract-lib.js").undisposedOpenFindingsFromRows(require("./contract-lib.js").ledgerRowsForRepo(readFindingsLedger(ws), rkCurJ), camp, gen).length;
   process.stdout.write(tB(`기록됨: ${id} → ${choice}${parkedId ? ` (보관함 영수증 ${parkedId})` : ""}${disp.has(id) ? " (재판단 — 이전 기록 대체)" : ""}\n남은 미판단 ${remain}건${remain ? "" : " — 다음 검증을 시작할 수 있습니다"}\n`,
                           `Recorded: ${id} → ${choice}${parkedId ? ` (backlog receipt ${parkedId})` : ""}${disp.has(id) ? " (re-judged — supersedes previous)" : ""}\n${remain} unjudged remaining${remain ? "" : " — the next verification can start"}\n`));
@@ -4419,8 +4422,8 @@ function findingDispositionGate(ws, durableEnv, langSnap, campSnap) {
   return {
     proceed: false, exitCode: 3,
     msg: en
-      ? `⚠️ Verification NOT started (no round consumed) — ${und.length} open finding(s) have no valid judgment for their latest appearance.\nJudge each one first (accepting everything is not the default — even blockers are subject to measured rebuttal; a finding re-raised after your judgment must be judged again):\n${rows}\n${cmd}\n   fix-fact = my output was proven factually wrong → I fix it (evidence note required)\n   fix-gap  = not wrong, but I accept the enrichment request → I fix it (reason note required)\n   rebut    = the finding is wrong → no fix (evidence note required) · rebut --rare = it rests only on a rare assumption and breaks no approved rule → no fix (say why · core profile only)\n   park     = right, but outside this batch → auto-parked to the backlog\n   Status: ${SELF_CMD} finding-judge --campaign "${camp}"`
-      : `⚠️ 검증을 시작하지 않았습니다(왕복 미소모) — 열린 지적 ${und.length}건에 '마지막 등장 기준' 유효한 판단이 없습니다.\n먼저 하나씩 판단해 기록하세요(전부 수용이 기본값이 아닙니다 — blocker도 실측 반박 대상이고, 판단 뒤 재등장한 지적은 다시 판단해야 합니다):\n${rows}\n${cmd}\n   fix-fact = 내 산출물이 사실과 다름이 증명됨 → 고친다(근거 필수)\n   fix-gap  = 틀린 건 아니나 보강 요구를 받아들임 → 고친다(이유 필수)\n   rebut    = 지적이 틀렸다 → 고치지 않는다(근거 필수) · rebut --rare = 드문 가정에만 기대고 승인 수칙에 걸리지 않는다 → 고치지 않는다(까닭 필수 · 핵심 방식에서만)\n   park     = 맞지만 이 묶음 밖 → 보관함 자동 등록\n   현황: ${SELF_CMD} finding-judge --campaign "${camp}"`,
+      ? `⚠️ Verification NOT started (no round consumed) — ${und.length} open finding(s) have no valid judgment for their latest appearance.\nJudge each one first (accepting everything is not the default — even blockers are subject to measured rebuttal; a finding re-raised after your judgment must be judged again):\n${rows}\n${cmd}\n   fix-fact = my output was proven factually wrong → I fix it (evidence note required)\n   fix-gap  = not wrong, but I accept the enrichment request → I fix it (reason note required)\n   rebut    = the finding is wrong → no fix (evidence note required) · rebut --rare = it rests only on an arbitrarily assumed condition or newly defined expectation → no fix (say which · core profile only)\n   park     = right, but outside this batch → auto-parked to the backlog\n   Status: ${SELF_CMD} finding-judge --campaign "${camp}"`
+      : `⚠️ 검증을 시작하지 않았습니다(왕복 미소모) — 열린 지적 ${und.length}건에 '마지막 등장 기준' 유효한 판단이 없습니다.\n먼저 하나씩 판단해 기록하세요(전부 수용이 기본값이 아닙니다 — blocker도 실측 반박 대상이고, 판단 뒤 재등장한 지적은 다시 판단해야 합니다):\n${rows}\n${cmd}\n   fix-fact = 내 산출물이 사실과 다름이 증명됨 → 고친다(근거 필수)\n   fix-gap  = 틀린 건 아니나 보강 요구를 받아들임 → 고친다(이유 필수)\n   rebut    = 지적이 틀렸다 → 고치지 않는다(근거 필수) · rebut --rare = 임의로 가정한 조건이나 새로 정의한 기대에만 기댄다 → 고치지 않는다(무엇이 그 가정인지 필수 · 핵심 방식에서만)\n   park     = 맞지만 이 묶음 밖 → 보관함 자동 등록\n   현황: ${SELF_CMD} finding-judge --campaign "${camp}"`,
   };
 }
 function reserveVerifyBudgetGate(ws, durableEnv, contractSnap, harnessModeSnap, langSnap, profileSnap) {
@@ -4633,7 +4636,7 @@ function v2DynamicData(ws, lang) {
     const rb = implementerRebuttalsFor(ws, currentCampaignIdFor(ws), readFrozenEnvelope(ws), rkV9);
     if (rb.length) {
       L.push(en ? '[Rebutted by the implementer as out-of-scope] Re-raise only with "origin":"boundary-contest" + "prevId" + "contest":"one line of evidence that the problem occurs INSIDE the approved boundary" (20-300 chars, single line) — otherwise it is demoted. Re-submitting the same title under a new id/origin is judged as the same finding.' : '[구현자 되받아침(범위 밖)] 다시 올리려면 "origin":"boundary-contest"+"prevId"+"contest":"승인 범위 안에서도 이 문제가 난다는 근거 한 줄"(20~300자·단일행) 필수 — 없으면 강등된다. 같은 제목을 새 id·다른 origin으로 올려도 같은 지적으로 심사한다.');
-      if (rb.some((r) => r.oosId === "rare")) L.push(en ? 'For a finding closed as "rare" (it rests only on a rare assumption) the contest must show it also happens in ordinary use; if it breaks an approved rule, cite that rule instead (abId, or for a judging method "jmId" with "supported":true).' : '"rare"(드문 가정에만 기댄 지적)로 닫힌 것의 contest 는 평소 쓰는 순서로도 난다는 근거여야 한다. 승인 수칙 위반이면 contest 대신 그 번호를 인용하라(abId · 판정 방법이면 "jmId"+"supported":true).');
+      if (rb.some((r) => r.oosId === "rare")) L.push(en ? 'For a finding closed as "rare" (it rests only on an arbitrarily assumed condition or newly defined expectation) the contest must show it happens without that assumption or expectation.' : '"rare"(임의로 가정한 조건이나 새로 정의한 기대에만 기댄 지적)로 닫힌 것의 contest 는 그 가정이나 기대 없이도 난다는 근거여야 한다.');
       for (const r of rb) L.push("> " + r.findingId + " ← " + r.oosId + (r.title ? " [" + String(r.title).slice(0, 60) + "]" : "") + (r.restores ? (en ? " (restored ×" + r.restores + ")" : " (복귀 " + r.restores + "회)") : ""));
     }
   } catch { /* 장부 판독 실패=목록 생략(서식 요구는 유지) */ }

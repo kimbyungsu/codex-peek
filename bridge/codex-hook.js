@@ -10,7 +10,7 @@ const crypto = require("crypto");
 // I/O) runs. It closes ordering gaps even if an older process is delayed during module startup.
 const HOOK_STARTED_AT = require("perf_hooks").performance.timeOrigin;
 const {
-  BRIDGE_DIR, loadContract, loadLang, buildInjection, buildVerifyDirective, buildScoutDirective, appendIntegrityEvent, readIntegrityEvents, supersedeIntegrity,
+  BRIDGE_DIR, loadContract, loadLang, implementerRuleBlocks, buildVerifyDirective, buildScoutDirective, appendIntegrityEvent, readIntegrityEvents, supersedeIntegrity,
   registerCodexImplementer, codexImplementerSnapshot, codexRoleRevision, writeCodexActive, readCodexActive, atomicWrite, writePhase, resolveScoutRepo, scoutMapStatus,
   scoutHealthLine, maybeCleanupState, configWs, readImplementerRecordLocked, durableProofGate, readCodexTurnStrict, contractReadState,
   patchContractFields, activeAskJobFor, phaseBusy, contractLockIssue, withRoleLock, implementerRecordOf, validLinksShape, scoutArmView,
@@ -208,9 +208,8 @@ function heartbeat(j, ws, sid, eventName, extraFields) {
 function implementerContext(j, ws, c, sid, opts) {
   opts = opts || {};
   const parts=[]; const plan=j.permission_mode==="plan";
-  const inject=c.codexInjectMode==="always" || (c.codexInjectMode==="plan" && plan);
-  const rcEff=effectiveRuleCheck(c,"codex",plan?"plan":"normal"); // [RULE-COMPLIANCE §3 A] 유효 설정(주입 훅=종료 훅 같은 함수)
-  if(inject){ const x=buildInjection(c.codexImplementer,"Codex Implementer",c.codexImplementerChecklist,undefined,rcEff.mode==="required"?ruleCheckFp8(rcEff):""); if(x)parts.push(x); } // 사용자 글 — 예산 밖
+  const kind=plan?"plan":"normal", rcEff=effectiveRuleCheck(c,"codex",kind); // [RULE-COMPLIANCE §3 A] 유효 설정(주입 훅=종료 훅 같은 함수)
+  for(const x of implementerRuleBlocks(c,"codex","Codex Implementer",kind,rcEff.mode==="required"?ruleCheckFp8(rcEff):"")) parts.push(x); // 사용자 글+핵심 지침 — 예산 밖
   const lang=loadLang();
   let provenance=""; try { provenance=String(require("./map-provenance.js").buildProvenanceNotice(ws,c)||""); } catch { provenance=""; } // 설계 경위 안내 — Claude 훅과 동형 결속
   const fixed=[], advisories=[]; let record=null;
@@ -696,13 +695,13 @@ function onStop(j, ws, sid, c) {
   // [RULE-COMPLIANCE §3 B·F] Claude 경로(verify-guard)와 동형 — 유효 설정 재계산→앵커(codex-active, Stop 진입 heartbeat가 같은 턴 것을 보존) 대조·교체→블록 구조 검사.
   const anchorRC=readCodexActive(sid); const prevRC=anchorRC&&anchorRC.ruleCheck&&typeof anchorRC.ruleCheck==="object"?anchorRC.ruleCheck:null;
   const turnKindRC=s&&typeof s.permissionMode==="string"&&s.permissionMode?(s.permissionMode==="plan"?"plan":"normal"):"unknown";
-  const eff=effectiveRuleCheck(c,"codex",turnKindRC);
+  const eff=effectiveRuleCheck(c,"codex",turnKindRC,needed); // 핵심 지침 줄은 이 차례가 검증 대상일 때만 요구
   const turnIdRC=String(j.turn_id||s.turnId||"");
   let check={ok:true,why:"",verdict:null};
-  if(anchorRC&&!ruleCheckSame(prevRC,eff)){ writeCodexRuleCheck(sid,ws,ruleCheckRecord(eff,turnIdRC)); if(eff.mode==="required"&&lastReply) check={ok:false,why:"rules-changed",verdict:null}; }
+  if(anchorRC&&!ruleCheckSame(prevRC,eff)){ writeCodexRuleCheck(sid,ws,ruleCheckRecord(eff,turnIdRC)); if(eff.mode==="required"&&lastReply) check=eff.must?{ok:false,why:"rules-changed",verdict:null}:{ok:true,why:"",verdict:{skipped:"not-needed"}}; }
   else if(eff.mode==="required"&&lastReply){ const v=ruleCheckVerdict(lastReply,eff); check=v.ok?{ok:true,why:"",verdict:v}:{ok:false,why:v.reason,verdict:v}; }
   const checkOk=check.ok;
-  const recordRuleCheck=(closedBy)=>{ if(eff.mode!=="required"||!lastReply) return; try{appendRuleCheckRow(ws,{ts:new Date().toISOString(),host:"codex",session:sid,turnAnchor:turnIdRC,rulesFp:eff.rulesFp,rulesN:eff.rulesN,marks:closedBy==="check"&&check.verdict?check.verdict.marks:[],closedBy});}catch{/* 가시성 채널 */} };
+  const recordRuleCheck=(closedBy)=>{ if(eff.mode!=="required"||!lastReply||(check.verdict&&check.verdict.skipped)) return; try{appendRuleCheckRow(ws,{ts:new Date().toISOString(),host:"codex",session:sid,turnAnchor:turnIdRC,rulesFp:eff.rulesFp,rulesN:eff.rulesN,marks:closedBy==="check"&&check.verdict?check.verdict.marks:[],closedBy});}catch{/* 가시성 채널 */} };
   if(!needed&&residualOk&&judgeOk&&checkOk){ const cg9=clsGate9(); if(cg9){block(cg9.block);return;} recordRuleCheck("check");try{writePhase("done",{session:sid,workspace:ws});}catch{} return;} // 잔여 미소비·자가점검 누락이면 검증 불필요 턴이라도 아래 차단 흐름으로
   // 신선도에서 lastActionAt 제거(P-6 자기무효화 해소) — 검증 결과를 '회수하는' 도구 호출이 proof를 낡게
   // 만들지 않는다. 실제 파일 변경(dirty mtime)과 턴 시작만 본다. 커밋 은닉·회수 정당성은 durableProofGate의

@@ -6,7 +6,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { isRealHookInput, isSystemNotificationHook, claudeRedeliveredPromptKind, folderChangeOf, folderChangeNotice, effectiveRuleCheck, ruleCheckRecord, ruleCheckFp8, latestRuleCheckRow, loadContract, loadLang, buildInjection, buildVerifyDirective, buildVerifyDirectiveSlim, claudeStaticParts, claudeDeliveryPlan, claudeStaticBlock, claudeDeliveryStatusLine, implementerEnvelopeInjectParts, readClaudeDirectiveReset, clearClaudeDirectiveResetMarker, applyClaudeTurnBudget, harnessModeSwitchNotice, buildScoutDirective, verifyCampaignProgress, atomicWrite, BRIDGE_DIR, ACTIVE_DIR, writePhase, patchContractFields, contractReadState, activeAskJobFor, phaseBusy, contractLockIssue, turnAnchorOf, writeConstraintTurnSnapshot, constraintRepoKeyFor } = require("./contract-lib.js");
+const { isRealHookInput, isSystemNotificationHook, claudeRedeliveredPromptKind, folderChangeOf, folderChangeNotice, effectiveRuleCheck, ruleCheckRecord, ruleCheckFp8, latestRuleCheckRow, loadContract, loadLang, implementerRuleBlocks, buildVerifyDirective, buildVerifyDirectiveSlim, claudeStaticParts, claudeDeliveryPlan, claudeStaticBlock, claudeDeliveryStatusLine, implementerEnvelopeInjectParts, readClaudeDirectiveReset, clearClaudeDirectiveResetMarker, applyClaudeTurnBudget, harnessModeSwitchNotice, buildScoutDirective, verifyCampaignProgress, atomicWrite, BRIDGE_DIR, ACTIVE_DIR, writePhase, patchContractFields, contractReadState, activeAskJobFor, phaseBusy, contractLockIssue, turnAnchorOf, writeConstraintTurnSnapshot, constraintRepoKeyFor } = require("./contract-lib.js");
 
 // [P7 ⓐ 2026-09-01] 불러오기(require)만 됐을 때는 아무것도 하지 않는다 — stdin도 읽지 않고 앵커도 쓰지 않는다(2026-08-28 로드 시험이 앵커를 덮은 실사고).
 if (require.main !== module) return;
@@ -220,13 +220,8 @@ process.stdin.on("end", () => {
   try {
     const c = contract || loadContract(ws, lang);
     // 사용자 계약 주입 게이트: off=안 함 / plan=플랜 모드(permission_mode==="plan")일 때만 / always=매 턴.
-    // (검증모드 directive는 이 게이트와 무관한 별도 축.)
-    const planActive = hook.permission_mode === "plan";
-    const injectClaude = c.claudeInjectMode === "always" || (c.claudeInjectMode === "plan" && planActive);
-    if (injectClaude) {
-      const rules = buildInjection(c.claude, "Claude Code", c.claudeChecklist, undefined, ruleCheck.mode === "required" ? ruleCheckFp8(ruleCheck) : "");
-      if (rules) parts.push(rules);
-    }
+    // [D-2026-12-17-core-rules-forced] 핵심의 구현 · 시험 지침은 이 게이트가 아니라 '언제 검증할까요'(꺼짐이면 없음)를 따른다 — 판단은 implementerRuleSets 한 곳.
+    for (const x of implementerRuleBlocks(c, "claude", "Claude Code", hook.permission_mode === "plan" ? "plan" : "normal", ruleCheck.mode === "required" ? ruleCheckFp8(ruleCheck) : "")) parts.push(x);
     dlvPlan = null; // [§4-B ① Claude 쪽] 정적 지시=세션 1회(첫 턴·리셋·세대 변경에만 전문), 매 턴=명령 줄+진행도+상태 줄
     let provenanceInStatic = false, envelopeDynOnly = false;
     if (c.verifyMode && c.verifyMode !== "off") {

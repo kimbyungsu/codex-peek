@@ -3993,8 +3993,9 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
         if (!ws || !lib || typeof lib.rulesFpOf !== "function" || typeof lib.ruleCheckSummary !== "function" || typeof lib.normRules !== "function") return null;
         const c9 = lib.loadContract(ws);
         const host: "claude" | "codex" = c9 && c9.harnessMode === "codex-codex" ? "codex" : "claude";
-        const rules: string[] = lib.normRules(host === "codex" ? c9.codexImplementer : c9.claude);
-        const checklist = host === "codex" ? c9.codexImplementerChecklist !== false : c9.claudeChecklist !== false;
+        const sets9 = typeof lib.implementerRuleSets === "function" ? lib.implementerRuleSets(c9, host, "unknown") : null; // [D-2026-12-17-core-rules-forced] 핵심의 구현 · 시험 지침도 같은 점검표(같은 지문)로 적힌다
+        const rules: string[] = sets9 && sets9.checked.length ? sets9.checked : lib.normRules(host === "codex" ? c9.codexImplementer : c9.claude);
+        const checklist = !!(sets9 && sets9.checked.length) || (host === "codex" ? c9.codexImplementerChecklist !== false : c9.claudeChecklist !== false);
         const rulesFp = String(lib.rulesFpOf(rules));
         return { host, checklist, rules, rulesFp, summary: lib.ruleCheckSummary(ws, host, rulesFp, rules.length, 30) };
       } catch { return null; }
@@ -7447,6 +7448,16 @@ class Dashboard {
     this.htmlLang = uiLang;
     const EN = uiLang === "en";
     const t = (ko: string, en: string): string => (EN ? en : ko);
+    // [D-2026-12-17-core-rules-forced] '얼마나 넓게 볼까요 → 자세히 → 핵심' 안의 안내: 지침이 체크리스트로 등록된다는 것 + 전문(브릿지가 실제로 보내는 글 그대로 · 옛 판이면 전문 칸만 빠짐)
+    const coreChecklistNote = (): string => {
+      let full = "";
+      try {
+        const CR: any = ((bridgeLib() as any) || {}).CORE_RULES; const g = CR && CR[uiLang]; const esc = (x: unknown): string => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const row = (name: string, text: unknown): string => `<div class="muted"><b>${name}</b> — ${esc(text)}</div>`;
+        if (g) full = `<details class="hintfold"><summary>${t("ⓘ 등록되는 지침 전문", "ⓘ Full text of the guidelines")}</summary>${row(t("구현 지침", "Implementation"), g.implementer[0])}${row(t("시험 지침", "Tests"), g.implementer[1])}${row(t("검증 지침", "Verification"), g.verifier[0])}</details>`;
+      } catch { full = ""; }
+      return `<div class="corecl"><b>${t("지침은 빠뜨리지 않게 체크리스트로 등록돼요", "The guidelines are registered as a checklist so none is dropped")}</b><ul><li>${t("구현 담당(구현 지침 · 시험 지침) — 매 차례 전문을 받고, 답 끝에 [준수/위반+근거]를 적어요. 빠뜨리면 하네스가 답을 되돌려요", "Implementer (implementation · tests) — gets the full text every turn and writes [complies/violated + reason] at the end of the reply; if that is missing, the harness sends the reply back")}</li><li>${t("검증 담당(검증 지침) — 검증을 맡길 때마다 전문을 받고, 검증 답에 똑같이 적어요", "Verifier (verification) — gets the full text with every verification and writes the same in its answer")}</li><li>${t("'언제 검증할까요'를 따라요 — 꺼짐이면 넣지 않아요(직접 맡기신 검증에는 검증 지침이 체크리스트 없이 판정 기준으로만 가요). 코드 변경 시 · 플랜 확정/코드 변경이면 그런 차례에만 적어요. 규칙 칸의 '체크리스트 강제'와는 따로예요", "Follows 'When to verify' — Off adds nothing (a verification you ask for yourself still gets the verification guideline as its standard, without the checklist); On code change · Plan confirm/code require it only on those turns. Separate from 'Enforce checklist' in the rule boxes")}</li></ul>${full}</div>`;
+    };
     const nonce = getNonce();
     const csp = [
       "default-src 'none'",
@@ -7665,6 +7676,7 @@ class Dashboard {
   .hfcol{border:1px solid var(--vscode-panel-border);border-left:4px solid var(--hfa,var(--vscode-charts-green));border-radius:8px;padding:8px 10px;background:color-mix(in srgb,var(--hfa,var(--vscode-charts-green)) 6%,transparent);font-size:12px;line-height:1.5}
   .hfcol.core{--hfa:var(--vscode-charts-orange)}
   .hfcol .hfhead{font-weight:700;color:var(--hfa);margin-bottom:2px}
+  .corecl{margin-top:8px;padding-top:6px;border-top:1px solid var(--vscode-panel-border)} .corecl ul{margin:3px 0 4px;padding-left:16px} .corecl .muted{margin:4px 0}
   .ftag{display:inline-block;padding:0 6px;border-radius:4px;font-size:12px;font-weight:700;border:1px solid currentColor;margin:0 3px 0 6px}
   .ftag.warn{color:var(--vscode-charts-orange)} .ftag.note{color:var(--vscode-charts-yellow,#d7ba7d)} .ftag.bl{color:var(--vscode-descriptionForeground)}
   details.hintfold{margin:3px 0 6px} details.hintfold summary{cursor:pointer;font-size:12px;color:var(--vscode-textLink-foreground);list-style:none;user-select:none}
@@ -8064,7 +8076,7 @@ class Dashboard {
       <details class="vsmore"><summary>${t("자세히", "Details")}</summary>
       <div class="hint">${t("검증 강도 — <b>어떻게</b> 검증할지 (P-12)", "Verify intensity — <b>how</b> to verify (P-12)")}</div>
       <div class="hfgrid">
-      <div class="hfcol core"><div class="hfhead">${t("핵심 — 기본 · 권장", "Core — default · recommended")}</div>${t("구현 담당은 요청하신 기능이 실제로 되는 데까지 이어서 만들고, 검증 담당은 그 요구가 되는지만 판정해요", "The implementer carries on until the feature you asked for works, and the verifier judges only whether it does")}<div class="muted">${t("드물게만 생기고 승인한 수칙에 걸리지 않는 문제는 막지 않고 적어 둠(예: 하필 그 순간 파일 읽기가 한 번 실패할 때만 빠지는 알림) · 범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정", "problems that only rarely occur and break no approved rule are noted, not blocking (e.g. a notice missed only when one file read happens to fail) · residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)")}</div></div>
+      <div class="hfcol core"><div class="hfhead">${t("핵심 — 기본 · 권장", "Core — default · recommended")}</div>${t("구현 담당은 요청하신 기능이 실제로 되는 데까지 이어서 만들고, 검증 담당은 그 요구가 되는지만 판정해요", "The implementer carries on until the feature you asked for works, and the verifier judges only whether it does")}<div class="muted">${t("검증하려고 임의로 가정한 상황이나 새로 정한 기대 동작은 실패로 보지 않고 적어 둠(예: 하필 그 순간 파일 읽기가 한 번 실패할 때만 빠지는 알림) · 범위 밖 잔여 위험이 남을 수 있고, 자동수정 차단은 없음 — 기계적 왕복 상한은 아래 '검증 왕복 상한'(기본 무제한)에서 별도 설정", "situations assumed only for the verification, or newly defined expectations, are noted, not failures (e.g. a notice missed only when one file read happens to fail) · residual out-of-scope risk may remain, with no auto-fix blocking — a mechanical round-trip cap is available separately via 'Verification round cap' below (unlimited by default)")}</div>${coreChecklistNote()}</div>
       <div class="hfcol"><div class="hfhead">${t("무결성 — 배포 전 넓게", "Integrity — wide, before release")}</div>${t("관련 호출부·경합·회귀·문서까지 넓게 탐색", "Searches widely across call sites, races, regressions, and docs")}<div class="muted">${t("모든 결함 부재를 보증하지는 않음", "does not guarantee absence of all defects")}</div></div>
     </div>
       <div class="hint">${t("핵심의 비차단 지적 세 갈래(v2.4):", "Core's three non-blocking finding lanes (v2.4):")} <span class="ftag warn">${t("[주의]", "[caution]")}</span>${t("보안·데이터 인접 — 재판단(지금 고침/승격해 보관함)", "security/data-adjacent — re-judged (fix now / escalate & park)")} <span class="ftag note">${t("[보완]", "[notes]")}</span>${t("자명·국소 — 그 루프에서 일괄+확인 1회", "obvious & local — batched in that loop + one confirmation")} <span class="ftag bl">${t("[백로그]", "[backlog]")}</span>${t("범위 밖 제안 — 보관함·갚을 의무 없음", "out-of-scope — parked, no repayment duty")}</div>

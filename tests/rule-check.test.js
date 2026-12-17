@@ -229,8 +229,8 @@ t("구현 Codex — 주입 heartbeat에 ruleCheck 기록·도구 이벤트 뒤 �
 // 실사고(2026-11-30): 검증 5/5 가 통과했고 그 뒤 고친 것이 없는데, 점검 블록 형식이 틀리자 종료 관문이 상한 마감 안내를 내고
 // 있지도 않은 경보 이름을 "현재 대시보드 경고 키"라고 적었다 → 구현 담당이 그대로 사용자에게 전함(사용자 화면에는 그런 경보가 없었음).
 const phaseOf = (sb) => { try { return JSON.parse(fs.readFileSync(path.join(sb.bridgeDir, "phase.json"), "utf8")).phase || ""; } catch { return ""; } };
-const capFixture = (name, opts) => {
-  const sb = setup(name, { verifyMode: "always", verifyBudget: 5 });
+const capFixture = (name, opts) => { // 방식은 따로 말하지 않으면 무결성 — 이 시험들은 사용자 규칙 세 줄의 자가점검과 상한 마감만 본다(핵심 지침 줄은 맨 아래 시험)
+  const sb = setup(name, { verifyMode: "always", verifyBudget: 5, verifyProfile: (opts && opts.profile) || "integrity" });
   runInject(sb, "시작");
   const an = anchorOf(sb);
   assert.ok(an && typeof an.ts === "string", "anchor written by inject: " + JSON.stringify(an));
@@ -347,7 +347,7 @@ const cxCapFixture = (tag, sidTail) => {
   const RC = ["코덱스 규칙 하나", "코덱스 규칙 둘"];
   const contractDir = path.join(dir, "contracts"); fs.mkdirSync(contractDir, { recursive: true });
   const key = crypto.createHash("sha1").update(normWs(ws)).digest("hex").slice(0, 16);
-  fs.writeFileSync(path.join(contractDir, key + ".json"), JSON.stringify({ harnessMode: "codex-codex", codexVerifyMode: "code", codexVerifyBudget: 5, verifyMode: "off", codexImplementer: RC, codexImplementerChecklist: true, codexInjectMode: "always" }));
+  fs.writeFileSync(path.join(contractDir, key + ".json"), JSON.stringify({ harnessMode: "codex-codex", codexVerifyMode: "code", codexVerifyProfile: "integrity", codexVerifyBudget: 5, verifyMode: "off", codexImplementer: RC, codexImplementerChecklist: true, codexInjectMode: "always" }));
   const meta = { type: "session_meta", timestamp: new Date(Date.now() - 60000).toISOString(), payload: { id: SID, source: "vscode", thread_source: "user" } };
   const msg = (role, text) => JSON.stringify({ type: "response_item", timestamp: new Date().toISOString(), payload: { type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] } });
   fs.writeFileSync(rollout, JSON.stringify(meta) + NL + msg("user", "설명만 해 줘") + NL);
@@ -423,6 +423,56 @@ t("구현 Codex — 같은 상태 + 구현 담당 판단 대기: 되풀이 안�
   assert.ok(inc.length === 1 && /마감 기록이 필요 없는 턴/.test(String(inc[0].detailKo)) && !/마감 기록은 제출됐지만|통과 이후의 수정이 검증되지 않은/.test(String(inc[0].detailKo)), "one honest 'incomplete' alert: " + JSON.stringify(inc.map((e) => e.detailKo)));
 });
 
+// ── [D-2026-12-17-core-rules-forced] 핵심의 구현 · 시험 지침 — 규칙 칸과 같은 길(매 차례 전문 + 답 끝 점검표) · '언제 검증할까요'를 따름 ──
+const CORE = CL.CORE_RULES.ko.implementer;
+t("핵심 지침 — 꺼짐 · 무결성이면 없음 · 켜져 있으면 사용자 규칙 뒤에 두 줄 · '체크리스트 강제'를 꺼도 지침은 점검 · 규칙 칸에 같은 문장이 있으면 한 번만", () => {
+  const base = { claude: RULES, claudeChecklist: true, claudeInjectMode: "always", verifyMode: "always", verifyProfile: "core" };
+  const list = (p, host) => CL.implementerRuleSets({ ...base, ...p }, host || "claude", "normal");
+  assert.deepStrictEqual([list({}).checked, list({}).core], [RULES.concat(CORE), 2]);
+  assert.deepStrictEqual([list({ verifyMode: "off" }).checked, list({ verifyProfile: "integrity" }).checked], [RULES, RULES]);
+  assert.deepStrictEqual([list({ claudeChecklist: false }).plain, list({ claudeChecklist: false }).checked], [RULES, CORE]);
+  assert.deepStrictEqual(list({ claude: [CORE[1]] }).checked, [CORE[1], CORE[0]]);
+  assert.deepStrictEqual(list({ codexImplementer: [], codexInjectMode: "always", codexVerifyMode: "code" }, "codex").checked, CORE);
+});
+
+t("핵심 지침 — '코드 변경 시'면 매 차례 싣되, 코드를 바꾸지 않은 차례에는 지침 줄을 요구하지 않는다(사용자 규칙 줄은 종전대로) · 바꾼 차례에는 요구", () => {
+  const c = { claude: RULES, claudeChecklist: true, claudeInjectMode: "always", verifyMode: "code", verifyProfile: "core" };
+  const idle = CL.effectiveRuleCheck(c, "claude", "normal", false), changed = CL.effectiveRuleCheck(c, "claude", "normal", true), fp8 = CL.ruleCheckFp8(idle);
+  assert.ok(CL.ruleCheckSame(idle, changed), "same list and fingerprint — the inject hook cannot know yet whether code will change");
+  const three = block(fp8, ["준수", "준수", "준수"]);
+  const v = CL.ruleCheckVerdict(three, idle); assert.deepStrictEqual([v.ok, v.marks.map((m) => m.mark)], [true, ["complies", "complies", "complies", "n/a", "n/a"]]);
+  assert.deepStrictEqual(CL.ruleCheckVerdict(three, changed).missing, [4, 5]);
+  const only = CL.effectiveRuleCheck({ ...c, claude: [] }, "claude", "normal", false); assert.strictEqual(CL.ruleCheckVerdict("설명만 한 답", only).skipped, "not-needed");
+  const a = setup("corecode", { verifyMode: "code", verifyProfile: "core", claude: [] });
+  const ctx = ctxOf(runInject(a, "설명해 줘")); assert.ok(CORE.every((x) => ctx.includes(x)) && ctx.includes("1)~2) 줄은 이번 차례에 파일을 만들거나 고쳤을 때 적는다"), ctx.slice(0, 300));
+  putTx(a, [human(a), say(a, "설명만 한 답")]); assert.strictEqual(reasonOf(runGuard(a)), "", "no code change → finishes without the block"); assert.strictEqual(readRows(a).length, 0, "not counted as missing");
+  const b = setup("coreoff2code", { verifyMode: "off", verifyProfile: "core", claude: [] }); runInject(b, "설명해 줘"); b.setContract({ verifyMode: "code" });
+  putTx(b, [human(b), say(b, "설명만 한 답")]); assert.strictEqual(reasonOf(runGuard(b)), "", "turned on while explaining: no line to write, so the reply is not sent back"); assert.strictEqual(readRows(b).length, 0);
+  assert.ok([[idle, false], [changed, true]].every(([e, has]) => CL.ruleCheckInstruction("ko", e, null, "missing-block").includes(CORE[0]) === has), "the send-back text asks only for this turn's lines");
+});
+
+t("종료 훅 — 대화 기록이 한 번에 읽을 수 있는 크기(512MB)를 넘어도 이번 차례의 점검표를 검사한다 · Codex 구현 담당의 마지막 답도 찾는다(2026-12-16 실제로 조용히 지나감)", () => {
+  const a = setup("bigtx"); runInject(a, "고쳐줘");
+  const cx = (role, text) => ({ type: "response_item", payload: { type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] } });
+  try {
+    fs.writeFileSync(a.tx, ""); fs.truncateSync(a.tx, 540 * 1024 * 1024);
+    fs.appendFileSync(a.tx, NL + [human(a), say(a, "점검 줄 없이 끝낸 답"), cx("user", "고쳐줘"), cx("assistant", "마지막 답")].map((e) => JSON.stringify(e)).join(NL));
+    assert.ok(reasonOf(runGuard(a)).startsWith("[규칙 자가점검]"), "the missing block is caught in a huge transcript");
+    assert.strictEqual(require("../bridge/verify-cap-handoff.js").lastCodexAssistantText(a.tx), "마지막 답");
+  } finally { fs.unlinkSync(a.tx); }
+});
+
+t("핵심 지침 — '모든 턴': 지침 줄이 빠진 답은 지침 전문을 실어 되돌리고, 다 적으면 끝난다(장부 5줄) · Codex 구현 담당에게도 같은 글", () => {
+  const a = capFixture("coreall", { proof: true, profile: "core" });
+  const fp8 = anchorOf(a).ruleCheck.rulesFp.slice(0, 8);
+  putTx(a, [human(a), say(a, "고쳤습니다." + NL + block(fp8, ["준수", "준수", "준수"]))]);
+  const r1 = reasonOf(runGuard(a)); assert.ok(r1.startsWith("[규칙 자가점검]") && r1.includes("4, 5") && CORE.every((x) => r1.includes(x)), r1.slice(0, 200));
+  putTx(a, [human(a), say(a, "고쳤습니다." + NL + block(fp8, ["준수", "준수", "준수", "준수", "위반"]))]);
+  assert.strictEqual(reasonOf(runGuard(a)), ""); assert.strictEqual(readRows(a)[0].marks.length, 5);
+  const cx = CL.implementerRuleBlocks({ codexImplementer: [], codexInjectMode: "always", codexVerifyMode: "always", codexVerifyProfile: "core" }, "codex", "Codex Implementer", "normal", "abcd1234").join(NL);
+  assert.ok(CORE.every((x) => cx.includes(x)) && cx.includes("[계약점검 abcd1234]"));
+});
+
 t("소스 계약 — 세 칸 상수(REPORT_SECTIONS/reportShape*) 폐지·두 훅에 report 분기 없음·epoch에 유효 규칙 지문·검증자 요청 조립에 구현자 규칙 미동봉", () => {
   const vch = fs.readFileSync(path.join(__dirname, "..", "bridge", "verify-cap-handoff.js"), "utf8");
   const vg = fs.readFileSync(GUARD, "utf8"); const ch = fs.readFileSync(CHOOK, "utf8"); const cb = fs.readFileSync(path.join(__dirname, "..", "bridge", "codex-bridge.js"), "utf8");
@@ -430,6 +480,7 @@ t("소스 계약 — 세 칸 상수(REPORT_SECTIONS/reportShape*) 폐지·두 �
   assert.ok(!/reportShape|closeReport|reportOk/.test(vg) && !/reportShape|closeReport|report\.ok/.test(ch), "hooks no longer reference the report guard");
   assert.ok(vg.includes('ruleCheck: [eff.mode, eff.rulesFp || "", eff.rulesN].join("|")') && ch.includes('ruleCheck:[eff.mode,eff.rulesFp||"",eff.rulesN].join("|")'), "epoch carries the effective rule fingerprint");
   assert.ok(vg.includes("if (anchorObj && !ruleCheckSame(prevRC, eff)) {") && ch.includes("if(anchorRC&&!ruleCheckSame(prevRC,eff)){"), "recompute-then-compare in both hooks");
+  assert.ok(vg.includes("check = eff.must ?") && ch.includes("check=eff.must?"), "both hooks: a changed list is sent back only when this turn has lines to write");
   assert.ok(!/c\.claude\b.*verifierRules|verifierRules.*c\.claude\b/.test(cb), "verifier never receives implementer rules (user decision)");
 });
 

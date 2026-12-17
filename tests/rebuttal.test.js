@@ -241,7 +241,7 @@ t("B — 두 번째 되받아침 뒤 다시 복귀하면 분쟁: 판단 관문 �
 });
 
 // [D-2026-12-15-core-finish-first] 드문 가정에만 기댄 지적 — 핵심 방식에서 구현자가 같은 길로 닫고, 승인 수칙 위반은 이 길로 막히지 않는다
-t("핵심 — 드문 가정 되받아침(rebut --rare): 무결성이면 거부 · 핵심이면 닫힘 · 근거 없는 재소환은 강등 · 승인 수칙 번호를 달면 그대로 blocker", () => {
+t("핵심 — 가정에만 기댄 지적 되받아침(rebut --rare): 무결성이면 거부 · 핵심이면 닫힘 · 근거 없는 재소환은 강등 · 승인 수칙 번호를 달면 그대로 blocker", () => {
   const title = "설정 파일 읽기가 하필 한 번 실패하면 알림이 빠짐";
   freeze("ask-r5");
   verdict("ask-r5", [{ tag: "blocker", title, origin: "new-evidence", supported: true }]);
@@ -253,9 +253,9 @@ t("핵심 — 드문 가정 되받아침(rebut --rare): 무결성이면 거부 �
   assert.ok(no.status !== 0 && /핵심일 때만/.test(no.stdout + no.stderr) && open().length === 1, no.stdout + no.stderr);
   CL.updateContractPatch(wsE, "ko", { verifyProfile: "core" }, { tries: 3 });
   const ok = judge();
-  assert.ok(ok.status === 0 && ok.stdout.includes("드문 가정(핵심 기준)") && open().length === 0, ok.stdout + ok.stderr);
+  assert.ok(ok.status === 0 && ok.stdout.includes("가정에만 기댄 지적(핵심 기준)") && open().length === 0, ok.stdout + ok.stderr);
   const d = CB.v2DirectiveFor(wsE, "ko");
-  assert.ok(d.includes("> " + Z + " ← rare") && d.includes("평소 쓰는 순서로도 난다는 근거"), d);
+  assert.ok(d.includes("> " + Z + " ← rare") && d.includes("그 가정이나 기대 없이도 난다는 근거"), d);
   freeze("ask-r6");
   const again = verdict("ask-r6", [{ tag: "blocker", title, origin: "new-evidence", supported: true }]);
   assert.ok(again.machine.admission.kept === 0 && again.notice.includes("되받아친 지적의 재소환"), again.notice);

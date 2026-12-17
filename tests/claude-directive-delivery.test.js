@@ -89,7 +89,8 @@ t("둘째 턴=명령 줄+상태 줄(재전송 없음)+사용자 규칙+동적 �
   assert.ok(out.includes(JSON.stringify({ n: 1, r: RULES[0] }).slice(1, -1)), "user rules still every turn (user's own setting)");
   // [확인 검증 1회차 blocker①] 사용자 규칙은 사용자 글이라 예산 밖(길이 제한 없음 — 그 사용자의 선택). 하네스 소유분(명령 줄+상태 줄+동적 신호)만 잰다.
   const cRB = CL.loadContract(ws, "ko"); const effRB = CL.effectiveRuleCheck(cRB, "claude", "normal"); // [RULE-COMPLIANCE §3 A] 점검 블록 머리에 규칙 목록 지문(required일 때)
-  const rulesBlock = CL.buildInjection(RULES, "Claude Code", cRB.claudeChecklist, "ko", effRB.mode === "required" ? CL.ruleCheckFp8(effRB) : "");
+  const rulesBlock = CL.implementerRuleBlocks(cRB, "claude", "Claude Code", "normal", effRB.mode === "required" ? CL.ruleCheckFp8(effRB) : "").join(NL + NL); // 핵심의 구현 · 시험 지침도 같은 묶음(사용자가 쓴 글 — 예산 밖)
+  assert.ok(CL.CORE_RULES.ko.implementer.every((x) => rulesBlock.includes(x)) && rulesBlock.includes("- 4) <준수"), "core guidelines ride in the same block every turn");
   assert.ok(out.includes(rulesBlock), "user rules block present verbatim");
   slimLen = out.length - rulesBlock.length;
   assert.ok(slimLen <= CL.claudeTurnBudgetTotal(), `harness-owned per-turn injection ${slimLen} ≤ ${CL.claudeTurnBudgetTotal()} (user rules excluded — user text, unbounded by design)`);
@@ -97,7 +98,7 @@ t("둘째 턴=명령 줄+상태 줄(재전송 없음)+사용자 규칙+동적 �
   CL.updateContractPatch(ws, "ko", { scoutMode: "on" }, { tries: 3 });
   const outS = runInject("지도 없는 상태의 질문");
   assert.ok(outS.includes("재전송 없음"), "still slim (static gen unchanged by scout mode)");
-  const rulesS = CL.buildInjection(RULES, "Claude Code", CL.loadContract(ws, "ko").claudeChecklist, "ko");
+  const rulesS = CL.implementerRuleBlocks(CL.loadContract(ws, "ko"), "claude", "Claude Code", "normal", CL.ruleCheckFp8(CL.effectiveRuleCheck(CL.loadContract(ws, "ko"), "claude", "normal"))).join(NL + NL);
   const envDynS = (() => { const ep = CL.implementerEnvelopeInjectParts(ws, CL.loadContract(ws, "ko"), "ko", "", ""); return ep && ep.dyn ? String(ep.dyn).replace(/^\n+/, "") : ""; })();
   const harnessS = outS.length - rulesS.length - (envDynS && outS.includes(envDynS) ? envDynS.length : 0);
   assert.ok(/지도|MAP|scout|정찰/.test(outS.replace(rulesS, "")), "an advisory (map/scout signal) is present in this turn");

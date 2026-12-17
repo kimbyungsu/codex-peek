@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { extractVerdict, authoritativeVerdict, findingsBlockRange, askJobIdOk, readBacklog, normBacklogTitle, readDecisions, renderDecisionBlock, decisionTemplateLabels, repoKeyNow,
-  BRIDGE_DIR, wsKeyFor, appendLeadFor, INTEGRITY_FILE, verifyCampaignProgress, claudeCampaignAnchor, freezeImplementerContext, effectiveVerifyBudget, gitHeadState } = require("./contract-lib.js");
+  transcriptTailLines, BRIDGE_DIR, wsKeyFor, appendLeadFor, INTEGRITY_FILE, verifyCampaignProgress, claudeCampaignAnchor, freezeImplementerContext, effectiveVerifyBudget, gitHeadState } = require("./contract-lib.js");
 
 // 검증 상한은 검증 호출만 멈춘다. 마지막 검증 지적은 구현자가 먼저 네 갈래로 재판단한다.
 // 처리·반박·보관함 항목은 사용자에게 결정을 떠넘기지 않고, 실제 제품 선택만 한 번에 올린다.
@@ -421,15 +421,19 @@ function lastAssistantText(lines, lastUser) {
 }
 function lastCodexAssistantText(file) {
   if (!file) return "";
-  let lines = null; try { lines = fs.readFileSync(file, "utf8").split(/\r?\n/); } catch { return ""; }
   let last = "";
-  for (const line of lines) {
-    let o = null; try { o = JSON.parse(line); } catch { continue; }
-    if (!o || o.type !== "response_item" || o.payload?.type !== "message") continue;
-    const role = o.payload.role; const s = textOfContent(o.payload.content).trim();
-    if (role === "user" && s && !injectedCodexUser(s)) { last = ""; continue; }
-    if (role === "assistant" && s) last = s;
-  }
+  const scan = (lines) => { // 끝에서부터 사용자 말이 나올 때까지만(기록이 수백 MB 가 된다)
+    let user = false; last = "";
+    for (const line of lines) {
+      let o = null; try { o = JSON.parse(line); } catch { continue; }
+      if (!o || o.type !== "response_item" || o.payload?.type !== "message") continue;
+      const role = o.payload.role; const s = textOfContent(o.payload.content).trim();
+      if (role === "user" && s && !injectedCodexUser(s)) { last = ""; user = true; continue; }
+      if (role === "assistant" && s) last = s;
+    }
+    return user;
+  };
+  try { transcriptTailLines(file, scan); } catch { return ""; }
   return last;
 }
 // ── [RULE-SUPPLY 묶음 3 §4 · 2026-10-05] 마감 기록 — 답 본문 파싱 대신 명령으로 제출해 캠페인에 결속하고, 종료 관문이 현재 문맥으로 다시 검사한다 ──

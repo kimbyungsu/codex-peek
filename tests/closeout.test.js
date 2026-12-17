@@ -35,7 +35,7 @@ function project(tag, opts) {
   const sid = "co-" + tag + "-" + seq;
   const turnTs = new Date(Date.now() - 60 * 1000).toISOString();
   fs.mkdirSync(path.join(HOME, "contracts"), { recursive: true });
-  fs.writeFileSync(CL.contractFileFor(ws, "ko"), JSON.stringify(Object.assign({ verifyMode: "always", verifyBudget: 5 }, o.contract || {})));
+  fs.writeFileSync(CL.contractFileFor(ws, "ko"), JSON.stringify(Object.assign({ verifyMode: "always", verifyBudget: 5, verifyProfile: "integrity" }, o.contract || {})));
   fs.mkdirSync(CL.ACTIVE_DIR, { recursive: true });
   fs.writeFileSync(path.join(CL.ACTIVE_DIR, sid + ".json"), JSON.stringify({ workspace: ws, claudeSession: sid, ts: turnTs }));
   const tx = path.join(ws, "..", path.basename(ws) + ".jsonl");

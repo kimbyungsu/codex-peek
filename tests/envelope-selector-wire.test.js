@@ -225,7 +225,7 @@ async function runWorkerAndWait(file, ms) {
     process.env.CODEX_BRIDGE_JOB_PROMPT_FILE = file;
     process.env.CODEX_BRIDGE_ASK_JOB_ID = id;
     const es = CB.envelopeSliceFor(WS, "ko", "core", CL.loadContract(WS, "ko"));
-    assert.ok(es.envText.includes("[서고 수칙 · 이번 작업 선별 v1"), "선별 절 주입");
+    assert.ok(es.envText.includes("[서고 수칙 · 이번 작업 선별 v1") && !es.envText.includes("절대 blocker"), "선별 절 주입 · 핵심에는 '절대 blocker' 없음");
     assert.ok(es.envText.includes("> ab-2: " + arcObj.alwaysBlocker[1]), "★합본 번호=코어 다음 연속(코어 ab 1항→선별분 ab-2)");
     assert.strictEqual(es.envAxes.alwaysBlocker, 2, "carrier 축 개수=합본(코어 1+선별 1 — ab-2 인용이 오거부되지 않게)");
     const fz = CL.readFrozenEnvelopeRec(WS);

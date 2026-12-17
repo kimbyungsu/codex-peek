@@ -90,6 +90,7 @@ const runGate = (payload, env) => cp.spawnSync(process.execPath, [GATE], { encod
   const out = JSON.parse(r.stdout || "{}");
   const ctx = (out.hookSpecificOutput && out.hookSpecificOutput.additionalContext) || "";
   assert.ok(ctx.includes("[수칙 인지 — 코어 절대 차단(ab) 전문") && ctx.includes("> ab-1: " + coreObj.alwaysBlocker[0]), "코어 ab 전문 상시 주입(구현자 인지)");
+  assert.ok(ctx.includes("위반하면 blocker다(무엇이 위반인지는 검증 지침으로 가린다)") && !ctx.includes("언제나 blocker"), "핵심(기본값)=승인 수칙의 위반도 검증 지침으로 가린다(D-2026-12-17-core-rules-forced)");
   assert.ok(ctx.includes("selector-preview"), "무영수증 국면=미리보기 안내 줄(관문 예고)");
   writeActive(); // 주입이 active를 갱신했으므로 앵커 픽스처 복원(아래 시험의 결정론)
   fs.writeFileSync(CL.constraintTurnFileFor(WS, ANCHOR), SNAP);

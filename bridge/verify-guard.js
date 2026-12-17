@@ -8,7 +8,7 @@ const fs = require("fs");
 const path = require("path");
 const cp = require("child_process");
 const crypto = require("crypto");
-const { loadContract, BRIDGE, BRIDGE_DIR, atomicWrite, appendIntegrityEvent, supersedeIntegrity, writePhase, maybeCleanupState, loadLang, verifyTimeoutMin, claudeCampaignAnchor, verifyCampaignProgress, readResidual, addResidual, removeResidualItems, residualPending, judgeRequiredPending, effectiveRuleCheck, ruleCheckSame, ruleCheckRecord, ruleCheckVerdict, ruleCheckInstruction, appendRuleCheckRow, readClaudeAnchorFile, writeClaudeAnchorRuleCheck } = require("./contract-lib.js");
+const { transcriptTailLines, loadContract, BRIDGE, BRIDGE_DIR, atomicWrite, appendIntegrityEvent, supersedeIntegrity, writePhase, maybeCleanupState, loadLang, verifyTimeoutMin, claudeCampaignAnchor, verifyCampaignProgress, readResidual, addResidual, removeResidualItems, residualPending, judgeRequiredPending, effectiveRuleCheck, ruleCheckSame, ruleCheckRecord, ruleCheckVerdict, ruleCheckInstruction, appendRuleCheckRow, readClaudeAnchorFile, writeClaudeAnchorRuleCheck } = require("./contract-lib.js");
 const { capHandoffInstruction, capHandoffContext, lastAssistantText, stopCloseoutCheck } = require("./verify-cap-handoff.js");
 try { maybeCleanupState(); } catch { /* 오래된 상태파일 정리는 best-effort — 검증 흐름 방해 금지 */ } // 매 턴 끝(Stop 훅)에 들르되 실제 청소는 하루 1회
 const PROOFS_DIR = path.join(BRIDGE_DIR, "proofs");
@@ -172,39 +172,36 @@ process.stdin.on("end", () => {
   if (!tp || !fs.existsSync(tp)) process.exit(0);
   // [RULE-SUPPLY 묶음 2-나 §3-1] 이번 차례의 선택지 직접 입력 답을 이번 앵커에 결속해 기록(커서 이후만·best-effort — 종료 판정과 무관)
   try { const sidUW = process.env.CLAUDE_CODE_SESSION_ID || j.session_id || ""; if (sidUW) require("./user-words.js").captureForActiveTurn(ws, sidUW, tp); } catch { /* best-effort */ }
-  let lines;
-  try {
-    lines = fs.readFileSync(tp, "utf8").trim().split(/\r?\n/);
-  } catch {
-    process.exit(0);
-  }
-
   // 마지막 '사람' user 메시지 위치 + 그 시각(이번 턴 경계). 도구 결과 user는 제외.
   // sessionId도 같이 줍는다(CLAUDE_CODE_SESSION_ID env가 없을 때 proof 키 폴백).
-  let lastUser = -1;
-  let lastUserTs = 0;
-  let sessionIdFromTx = "";
-  for (let i = 0; i < lines.length; i++) {
-    let o;
-    try {
-      o = JSON.parse(lines[i]);
-    } catch {
-      continue;
-    }
-    if (o.sessionId && !sessionIdFromTx) sessionIdFromTx = o.sessionId;
-    // 진짜 사람 발화만 '턴 경계'로 본다. 시스템 주입 이벤트(차단 피드백·작업완료 알림·압축 요약)는 구조 표식으로
-    // 제외한다(isInjectedUserEvent — 본문 텍스트가 아니라 구조 필드 기준이라 사용자가 같은 문구를 붙여넣어도 오제외 없음).
-    if (o.type === "user" && o.message && !isInjectedUserEvent(o)) {
-      const ct = o.message.content;
-      const isToolResult = Array.isArray(ct) && ct.some((x) => x && x.type === "tool_result");
-      const isHuman = typeof ct === "string" || (Array.isArray(ct) && ct.some((x) => x && x.type === "text"));
-      if (isHuman && !isToolResult) {
-        lastUser = i;
-        const t = Date.parse(o.timestamp || "");
-        if (Number.isFinite(t)) lastUserTs = t;
+  // 기록은 수백 MB 가 되므로 끝에서부터 그 메시지가 나올 때까지만 읽는다(scan=읽은 줄에서 그 메시지를 찾았는가).
+  let lines, lastUser = -1, lastUserTs = 0, sessionIdFromTx = "";
+  const scan = (ls) => {
+    lastUser = -1; lastUserTs = 0; sessionIdFromTx = "";
+    for (let i = 0; i < ls.length; i++) {
+      let o;
+      try {
+        o = JSON.parse(ls[i]);
+      } catch {
+        continue;
+      }
+      if (o.sessionId && !sessionIdFromTx) sessionIdFromTx = o.sessionId;
+      // 진짜 사람 발화만 '턴 경계'로 본다. 시스템 주입 이벤트(차단 피드백·작업완료 알림·압축 요약)는 구조 표식으로
+      // 제외한다(isInjectedUserEvent — 본문 텍스트가 아니라 구조 필드 기준이라 사용자가 같은 문구를 붙여넣어도 오제외 없음).
+      if (o.type === "user" && o.message && !isInjectedUserEvent(o)) {
+        const ct = o.message.content;
+        const isToolResult = Array.isArray(ct) && ct.some((x) => x && x.type === "tool_result");
+        const isHuman = typeof ct === "string" || (Array.isArray(ct) && ct.some((x) => x && x.type === "text"));
+        if (isHuman && !isToolResult) {
+          lastUser = i;
+          const t = Date.parse(o.timestamp || "");
+          if (Number.isFinite(t)) lastUserTs = t;
+        }
       }
     }
-  }
+    return lastUser >= 0;
+  };
+  try { lines = transcriptTailLines(tp, scan); } catch { process.exit(0); }
 
   // 마지막 사람 발화 이후: 파일 변경(edited)·플랜 확정(planned) + '마지막 변경/플랜 시각'(lastActionTs).
   // 검증 여부는 명령이 아니라 proof로 판정(아래). 검증은 마지막 변경 '이후'여야 '검증=최종상태'가 보장된다.
@@ -287,12 +284,12 @@ process.stdin.on("end", () => {
     } catch { /* 정찰 판정 실패=기존 검증 판정 그대로(fail-open) */ }
   }
   const turnKind = anchorObj ? (anchorObj.permissionMode === "plan" ? "plan" : "normal") : "unknown";
-  const eff = effectiveRuleCheck(c, "claude", turnKind);
+  const eff = effectiveRuleCheck(c, "claude", turnKind, needVerify); // 핵심 지침 줄은 이 차례가 검증 대상일 때만 요구
   const prevRC = anchorObj && anchorObj.ruleCheck && typeof anchorObj.ruleCheck === "object" ? anchorObj.ruleCheck : null;
   let check = { ok: true, why: "", verdict: null };
   if (anchorObj && !ruleCheckSame(prevRC, eff)) {
     writeClaudeAnchorRuleCheck(claudeSession, ruleCheckRecord(eff, (anchorObj && anchorObj.constraintAnchor) || "")); // {mode,rulesFp,rulesN} 한 번에 교체
-    if (eff.mode === "required" && lastReply) check = { ok: false, why: "rules-changed", verdict: null };
+    if (eff.mode === "required" && lastReply) check = eff.must ? { ok: false, why: "rules-changed", verdict: null } : { ok: true, why: "", verdict: { skipped: "not-needed" } }; // 이번 차례에 적을 줄이 없으면(must 0) 되돌리지 않는다
   } else if (eff.mode === "required" && lastReply) {
     const v = ruleCheckVerdict(lastReply, eff);
     check = v.ok ? { ok: true, why: "", verdict: v } : { ok: false, why: v.reason, verdict: v };
@@ -305,7 +302,7 @@ process.stdin.on("end", () => {
     try { return require("./classify.js").classifyStopGate(ws, { turnAnchor: String(anchorObj.constraintAnchor), repoKey: String(anchorObj.constraintRepoKey || ""), provider: "claude", sessionId: claudeSession || "" }, { lang: loadLang() }); } catch { return null; }
   };
   const blockClassify = (cg) => { process.stdout.write(JSON.stringify({ decision: "block", reason: cg.block })); process.exit(0); };
-  const recordRuleCheck = (closedBy) => { if (eff.mode !== "required" || !lastReply) return; try { appendRuleCheckRow(ws, { ts: new Date().toISOString(), host: "claude", session: claudeSession || "", turnAnchor: String(rcTurnAnchor), rulesFp: eff.rulesFp, rulesN: eff.rulesN, marks: closedBy === "check" && check.verdict ? check.verdict.marks : [], closedBy }); } catch { /* 가시성 채널 — 종료를 막지 않음 */ } };
+  const recordRuleCheck = (closedBy) => { if (eff.mode !== "required" || !lastReply || (check.verdict && check.verdict.skipped)) return; try { appendRuleCheckRow(ws, { ts: new Date().toISOString(), host: "claude", session: claudeSession || "", turnAnchor: String(rcTurnAnchor), rulesFp: eff.rulesFp, rulesN: eff.rulesN, marks: closedBy === "check" && check.verdict ? check.verdict.marks : [], closedBy }); } catch { /* 가시성 채널 — 종료를 막지 않음 */ } };
   // 검증 불필요 또는 검증됨 → 통과 + 이번 턴 재검증 카운터 리셋.
   if ((!needVerify || verified) && residualOk && judgeOk && checkOk) {
     { const cg = classifyGate(); if (cg) blockClassify(cg); }

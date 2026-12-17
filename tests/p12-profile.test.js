@@ -5,7 +5,8 @@
  * 생성 후 계약 전환에도 동결값 유지), legacy job=integrity·전역 언어, formatForClaude 동결 프로필 문구,
  * integrity 프리셋 1글자 불변·오버라이드 바이트 불변, 판독기·P-6 불변, '턴 중 전환 한계' 정확 고지 존재.
  * [D-2026-12-15-core-finish-first] 부재·무효=core(사용자 결정 — 종전 기대값 integrity 는 무회귀 목적) · 옛 job(필드 없음)=integrity 그대로 ·
- * 핵심에 구현 원칙(말한 기능 끝까지 · 사용자 시험 문단)과 드문 가정 비차단 규칙이 들어감.
+ * 핵심에 구현 원칙(말한 기능 끝까지 · 사용자 시험 문단)과 드문 가정 비차단 규칙이 들어감. [D-2026-12-17-core-rules-forced] 그 자리를 사용자가 쓴 세 지침의 원문(CORE_RULES)이
+ * 맡고, 풀어 쓴 문장과 '승인 수칙이면 드물어도 실패' 예외는 빠짐(사용자 결정 — 전달과 점검표는 tests/rule-check · directive-delivery).
  */
 const fs = require("fs");
 const os = require("os");
@@ -38,12 +39,13 @@ ok(/\[주의\]/.test(coreKo.rejudge) && /같은 루프에서 함께 고치고/.t
 ok(/\[caution\]/.test(coreEn.verifyBaseline) && /\[caution\]/.test(coreEn.rejudge) && /never silently deferred/.test(coreEn.verifyBaseline), "core en — [caution] 쌍");
 ok(!/blocker\(실패 사유\)만 고치고/.test(coreKo.rejudge) && !/Fix only blockers/.test(coreEn.rejudge) && /이번 루프 처리로 결정한 항목만 함께 고쳐/.test(coreKo.rejudge), "재판단 내부 모순 부재 — 'blocker만' 문장 제거·3단 양립형(주의 동승) 잠금");
 ok(/구체 경로 1줄 필수/.test(coreKo.verifyBaseline) && /경로를 못 대면 다른 갈래로/.test(coreKo.verifyBaseline) && /one-line concrete path/.test(coreEn.verifyBaseline), "[주의] 남용 방지 — 위험 경로 1줄 필수(못 대면 다른 갈래 — v2.4)");
-ok(/실질 영향으로 판정/.test(coreKo.verifyBaseline) && /희귀 경합이라도/.test(coreKo.verifyBaseline), "blocker=종류 아닌 실질 영향(승인 수칙 위반이면 희귀 경합도 blocker)");
-// [D-2026-12-15-core-finish-first] 새 문안의 뜻 — 구현 원칙(기능 끝까지 · 사용자 시험 문단 · 멈추는 때) · 드문 가정 비차단 · 인수조건의 출처 · 드문 가정 반박
-ok([[coreKo, "사용자가 말한 기능이 되는 데까지 만든다", "최대 8개로 제한", "요청한 기능에 남은 일이 있으면 이어서 진행하라", "요청이 설명·조사·검토여서"], [coreEn, "Build until the feature the user asked for works", "at most 8 actually executed new cases", "continue if the requested feature still has work left", "the request was an explanation, investigation or review"]].every(([c, ...need]) => need.every((s) => c.transmit.includes(s))), "핵심 — 구현 원칙이 구현 담당에게 감(ko/en)");
-ok(/드문 가정\([^)]*\)은 그때 요구·기존 동작이 어긋나도 비차단이다 — 승인된 수칙서가 지키기로 한 것을 어길 때만 blocker/.test(coreKo.verifyBaseline) && /rare assumption [^.]*is non-blocking[^.]*only a breach of what the approved rulebook promises blocks/.test(coreEn.verifyBaseline), "핵심 — 드문 가정은 비차단, 승인 수칙 위반만 예외(ko/en)");
-ok(/인수조건에는 사용자가 말한 것과 승인된 수칙만 적어라/.test(coreKo.transmit) && /only what the user said and approved rules/.test(coreEn.transmit) && /드문 가정에만 기댄 지적은 반례 없이/.test(coreKo.rejudge) && /resting only on a rare assumption is rebutted without one/.test(coreEn.rejudge), "핵심 — 인수조건의 출처와 드문 가정 반박(ko/en)");
-ok(CL.buildVerifyDirectiveSlim("always", "ko", "core").includes("[핵심] 사용자가 말한 기능이 되는 데까지") && CL.buildVerifyDirectiveSlim("always", "en", "core").includes("Core: go on until the asked feature works.") && !CL.buildVerifyDirectiveSlim("always", "ko", "integrity").includes("[핵심]"), "핵심일 때만 매 턴 한 줄 되새김(전문은 세션 1회)");
+ok(/실질 영향으로 판정/.test(coreKo.verifyBaseline) && /여섯 모두 2\)의 검증 지침으로 가린다/.test(coreKo.verifyBaseline) && /All six are sorted by the guideline in 2\)/.test(coreEn.verifyBaseline), "blocker=종류 아닌 실질 영향 · 승인 수칙(ab)도 검증 지침으로 가림(ko/en)");
+// [D-2026-12-17-core-rules-forced] 세 지침은 사용자가 쓴 문장 그대로(지문 고정 — 바꿔 쓰면 실패) · 핵심 글에는 풀어 쓴 문장 · 좁힌 문장 · 예외가 없음 · 멈추는 때와 인수조건의 출처는 그대로
+const fp12 = (x) => require("crypto").createHash("sha1").update(x).digest("hex").slice(0, 12);
+ok(CL.CORE_RULES.ko.implementer.concat(CL.CORE_RULES.ko.verifier).map(fp12).join() === "3c5d9a408883,3509e9f63c44,984a95b08a23" && CL.CORE_RULES.en.implementer.length === 2 && CL.CORE_RULES.en.verifier.length === 1, "핵심 — 세 지침은 사용자 문장 그대로(구현 · 시험 · 검증)");
+ok([coreKo, coreEn].every((c) => !/드문 가정|희귀 경합|rare assumption|rare race|최대 8개로 제한|at most 8 actually/.test(c.verifyBaseline + c.transmit + c.rejudge)) && /검증 지침\(사용자가 쓴 문장\)을 그대로 따르라/.test(coreKo.verifyBaseline) && /word for word, the verification guideline/.test(coreEn.verifyBaseline) && !/드문 가정에서도|드물어도|Under a rare assumption|however rare/.test(["ko", "en"].map((l) => CL.envelopeCoreQualifier(l) + CL.RULEBOOK_SEAT_EFFECTS[l].alwaysBlocker).join("")), "핵심 — 좁힌 문장과 '드물어도 실패' 예외 없음 · 실패 여부는 쓰신 지침으로(ko/en)");
+ok(/인수조건에는 사용자가 말한 것과 승인된 수칙만 적어라/.test(coreKo.transmit) && /only what the user said and approved rules/.test(coreEn.transmit) && /요청이 설명·조사·검토여서/.test(coreKo.transmit) && /the request was an explanation, investigation or review/.test(coreEn.transmit) && /임의로 가정한 발생 조건이나 새롭게 정의한 기대 동작에만 기댄 지적은 반례 없이/.test(coreKo.rejudge) && /arbitrarily assumed for the verification, or on newly defined expected behavior, is rebutted without one/.test(coreEn.rejudge), "핵심 — 인수조건의 출처 · 멈추는 때 · 가정에만 기댄 지적의 반박(ko/en)");
+ok(["ko", "en"].every((l) => CL.buildVerifyDirectiveSlim("always", l, "core") === CL.buildVerifyDirectiveSlim("always", l, "integrity")), "매 턴 한 줄 되새김 없음 — 지침 전문이 매 차례 점검 줄로 감");
 // [편집 개방 2026-08-05] 판정 4단·지적 블록 서식은 캐논 '문안'에서 코드 고정 상수로 분리 — 두 프로필의
 // '실제 전달본'(verifierBaselineFor)에 항상 동봉되는지로 계약 ⓖ(판독기 불변)를 검사한다.
 ok(/'검증: 통과' \/ '검증: 통과\(보완\)' \/ '검증: 보류' \/ '검증: 실패'/.test(CL.verifierFormatDirective("ko")), "판정 4단 출력 형식=코드 고정 서식 상수(판독기 불변 — 계약 ⓖ)");

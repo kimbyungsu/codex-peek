@@ -61,7 +61,7 @@ export function sCard(d: any): void {
     : vm === "always" ? T("모든 응답에서 보고 전 검증을 받아요.", "Every reply is verified before reporting.") : "");
   const vp = sOn("segProfile", "data-vp");
   put("vsVpNote", vp === "integrity" ? T("관련 호출부·겹침·되돌림·문서까지 넓게 찾아요. 배포 전에 한 번 넓게 볼 때 좋아요. 빠뜨린 게 전혀 없다는 보증은 아니에요.", "Searches widely — call sites, overlaps, regressions, docs. Good for one wide look before release. Not a guarantee that nothing was missed.")
-    : vp === "core" ? T("요청하신 기능이 되는 데까지 만들고, 그 요구가 되는지만 좁고 빠르게 검증해요(기본값). 드물게만 생기고 승인한 수칙에 걸리지 않는 문제는 막지 않고 적어 둬요.", "Builds until the feature you asked for works and verifies narrowly and quickly whether it does (default). Rare-only problems that break no approved rule are noted, not blocking.") : "");
+    : vp === "core" ? T("요청하신 기능이 되는 데까지 만들고, 그 요구가 되는지만 좁고 빠르게 검증해요(기본값). 검증하려고 임의로 가정한 상황은 막지 않고 적어 둬요. 지침은 체크리스트로 등록돼 매번 확인해요.", "Builds until the feature you asked for works and verifies narrowly and quickly whether it does (default). Situations assumed only for the verification are noted, not blocking. The guidelines are registered as a checklist and checked every time.") : "");
   const sm = sOn("segScout", "data-sm");
   put("vsTrackNote", sm === "on" ? T("구현·검증에 정찰을 더해 이번 변경이 영향을 줄 곳을 찾아요. 운용 방식과 상관없이 같은 값이에요.", "Adds recon to implement·verify to find where this change has impact. Same value in both modes.")
     : sm === "off" ? T("구현과 검증만 돌아요. 프로젝트 지도는 쓰지 않아요. 운용 방식과 상관없이 같은 값이에요.", "Only implement and verify run. No project map. Same value in both modes.") : "");
