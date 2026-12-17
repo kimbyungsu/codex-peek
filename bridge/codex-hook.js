@@ -542,6 +542,8 @@ function onPrompt(j, ws, sid, c, roleRevision, preface, prePinned) {
       const snap = writeConstraintTurnSnapshot(ws, turnId, ptxt);
       if (snap.ok) capFields = { constraintAnchor: String(turnId), constraintSourceHash: snap.sourceHash, ...(rk9 ? { constraintRepoKey: rk9 } : {}) }; // [ab-1] 원문 시점 정찰 대상 지문
       if (snap.ok && !nonUtter9) { try { require("./user-words.js").enqueuePrompt(ws, { anchor: String(turnId), sourceHash: snap.sourceHash, sessionId: sid, repoKey: rk9, provider: "codex" }); } catch { /* best-effort */ } } // [묶음 2-나 §3-2] 미분류 대기열(선택지 직접 입력 수집은 Claude 경로만 — Codex 대응물 미확인 §8 Q1)
+      // [D-2026-12-16-user-request] 검증 요청에 붙일 사용자 원문(30일) — 같은 턴에 말이 또 들어와도 글마다 파일이 따로라 앞말이 남는다
+      try { const UR9 = require("./user-request.js"), who9 = { provider: "codex", sessionId: sid, promptId: String(turnId), turnAnchor: String(turnId), repoKey: rk9 }; if (UR9.wanted(c)) UR9.recordCodexInput(ws, { ...who9, text: ptxt, transcriptPath: typeof j.transcript_path === "string" ? j.transcript_path : "" }); else UR9.recordBlank(ws, who9, "off"); } catch { /* 보관 실패=이 말만 검증 요청에서 빠질 수 있다 */ }
     }
   } catch { /* best-effort — 훅 동작 막지 않음 */ }
   // [AUTO-LIVENESS §5-1·5-8] 정찰 자동 실행 — 이번 턴의 시작 지문(Claude 경로 contract-inject 와 같은 함수). 알림으로 이어진 턴(같은 앵커)은 그대로. 3트랙만.
@@ -835,7 +837,7 @@ function main(raw){
 if (require.main !== module) {
   module.exports = { classifyPromptSource, revertOnPinFailure, revertSwitchIfRoleUnchanged, heartbeat, implementerContext, onPreTool, pretoolMarkerFile, pretoolDistrustFileFor, pretoolObserveMarker, PRETOOL_DIR, PRETOOL_ATTEMPT_DIR, MAX_PRETOOL_HALT_BLOCKS, pretoolRegistration, pretoolHaltText, STOP_GUARD_DIR, MAX_IDLE_STOP_REPEATS, MAX_STOP_BLOCKS_PER_TURN, stopGuardAllows, stopCapAlarmId, stopAlarmSentFile, STOP_ALARM_SENT_DIR, preDispatchStopBlock, onStop };
 } else {
-let buf="";process.stdin.on("data",d=>buf+=d);process.stdin.on("end",()=>{try{main(buf);}catch(e){
+let buf="";process.stdin.setEncoding("utf8");process.stdin.on("data",d=>buf+=d);process.stdin.on("end",()=>{try{main(buf);}catch(e){
   try{
     const m9=preDispatchStopBlock(buf,e);
     if(m9!==null)jsonOut({decision:"block",reason:m9});

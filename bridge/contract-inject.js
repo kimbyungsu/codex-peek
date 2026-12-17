@@ -11,6 +11,7 @@ const { isRealHookInput, isSystemNotificationHook, claudeRedeliveredPromptKind, 
 // [P7 ⓐ 2026-09-01] 불러오기(require)만 됐을 때는 아무것도 하지 않는다 — stdin도 읽지 않고 앵커도 쓰지 않는다(2026-08-28 로드 시험이 앵커를 덮은 실사고).
 if (require.main !== module) return;
 let input = "";
+process.stdin.setEncoding("utf8"); // 긴 글이 조각으로 올 때 조각 경계의 한글이 깨지지 않게(64KB 넘는 입력 실측)
 process.stdin.on("data", (d) => (input += d));
 process.stdin.on("end", () => {
   let hook = {};
@@ -99,6 +100,21 @@ process.stdin.on("end", () => {
     if (sid && tp0) UW.captureChoiceAnswers(ws, { sessionId: sid, transcriptPath: tp0, provider: "claude" }); // 차례·저장소는 차례 열쇠로 차례 기록에서(열쇠 없음·중복=보류 · 세션 첫 훅=커서만 세움 · 소급 없음)
     if (!sysNotice && constraintAnchor) UW.enqueuePrompt(ws, { anchor: constraintAnchor, sourceHash: constraintSourceHash, sessionId: sid, repoKey: constraintRepoKey, provider: "claude" }); // 사람 말만(비-발화는 앵커 복원 성패와 무관하게 제외)
   } catch { /* best-effort */ }
+  // [D-2026-12-16-user-request] 검증 요청에 붙일 사용자 원문 보관(30일 · 말 1건 = 파일 1개) — 위 기록들과 따로 감싼다(하나가 실패해도 다른 것은 남게). 횟수 · 앵커 · 차례 기록 · 대기열은 그대로다.
+  // 사람의 말 = 원문 한 건 / 다시 전달된 선택 창 답 = 질문마다 한 건 / 사람이 열지 않은 차례(알림 · 보고 · 자동 이어 가기 · 다시 전달된 답) = 새 말 번호가 어느 차례에 이어지는지.
+  try {
+    const UR = require("./user-request.js"), CL9 = require("./contract-lib.js");
+    const text9 = typeof hook.prompt === "string" ? hook.prompt : "", tp9 = typeof hook.transcript_path === "string" ? hook.transcript_path : "";
+    if (sid && text9.trim()) {
+      const who9 = { provider: "claude", sessionId: sid, promptId: typeof hook.prompt_id === "string" ? hook.prompt_id : "", turnAnchor: constraintAnchor, repoKey: constraintRepoKey, ts: sysNotice ? new Date().toISOString() : activeTs, text: text9 };
+      // 글을 남기지 않는 차례(번호와 시각만): 검증을 꺼 둠 · 예약해 둔 글이 스스로 들어옴(입력 훅의 source 칸 — 구현 담당이 적어 둔 글일 수 있다)
+      const blank9 = hook.source === "loop_wakeup" || hook.source === "schedule_wakeup" ? "auto" : UR.wanted(CL9.loadContract(ws), "claude") ? "" : "off";
+      if (sysNotice) UR.recordLink(ws, who9); // 답보다 먼저 — 답을 남길 때 어느 차례의 것인지 이 연결로 안다
+      if (!sysNotice && blank9) UR.recordBlank(ws, who9, blank9);
+      else if (!blank9 && UR.isResend(text9)) UR.recordResend(ws, { ...who9, repoKey: CL9.constraintRepoKeyFor(ws) || "", transcriptPath: tp9 }, CL9.pendingAskOf(tp9)); // 저장소 = 답한 때의 대상
+      else if (!blank9 && !sysNotice) UR.recordMessage(ws, { ...who9, transcriptPath: tp9 });
+    }
+  } catch { /* 보관 실패=이 말만 검증 요청에서 빠질 수 있다(붙일 때 까닭이 적힌다) */ }
   // [P7 ⓑ] 이전 앵커의 폴더와 다르면 변경 기록(해제 전까지 승계) — ask-start가 이 기록을 보면 시작하지 않는다(--folder-changed-ok 로만).
   const folderChange = folderChangeOf(prevAnchor0, ws);
   // [RULE-COMPLIANCE §3 A] 이 턴의 규칙 점검 결정(required|disabled·규칙 목록 지문·개수)을 '첫 앵커 쓰기'에 기록 — 출력이 없는 의도적 미주입 턴에도 남는다.

@@ -182,11 +182,37 @@ function withContract(prompt, ws, lang, carrier, profile, contractSnap, askId9p)
       // 지도 미동봉(mapMode off 등)이어도 경계(envelope)가 실렸으면 행을 남긴다 — 경계 영수증이 지도에 종속되지 않게.
       const askId9 = askId9p || (typeof process.env.CODEX_BRIDGE_ASK_JOB_ID === "string" && process.env.CODEX_BRIDGE_ASK_JOB_ID ? process.env.CODEX_BRIDGE_ASK_JOB_ID : "");
       const env9 = carrier && carrier.envelope ? { hash: carrier.envelope.hash, sup: carrier.envelope.sup.slice(), ab: carrier.envelope.ab.slice(), oos: carrier.envelope.oos.slice() } : null;
-      appendAttachUsage({ ts: new Date().toISOString(), ws: ws || configWs(), repoKey: (() => { try { return repoKeyOf(resolveScoutRepo(ws || configWs(), loadContract(ws || configWs())).repo); } catch { return ""; } })(), askId: askId9, items: attSnap9 ? attSnap9.items : [], couplings: attSnap9 ? attSnap9.couplings : 0, omitted: attSnap9 ? attSnap9.omitted : false, mapAbsent: !attSnap9, ...(env9 ? { envelope: env9 } : {}), ...(so9 ? { selOver: so9 } : {}) });
+      appendAttachUsage({ ts: new Date().toISOString(), ws: ws || configWs(), repoKey: (() => { try { return repoKeyOf(resolveScoutRepo(ws || configWs(), loadContract(ws || configWs())).repo); } catch { return ""; } })(), askId: askId9, items: attSnap9 ? attSnap9.items : [], couplings: attSnap9 ? attSnap9.couplings : 0, omitted: attSnap9 ? attSnap9.omitted : false, mapAbsent: !attSnap9, ...(env9 ? { envelope: env9 } : {}), ...(carrier && carrier.userRequest ? { userReq: { n: carrier.userRequest.count, chars: carrier.userRequest.chars } } : {}), ...(so9 ? { selOver: so9 } : {}) });
     } catch { /* best-effort */ }
   }
   const reqLabel = (lang || loadLang()) === "en" ? "[Work Request]" : "[작업 요청]";
-  return `${head}\n\n---\n${reqLabel}\n${prompt}`;
+  // [D-2026-12-16-user-request] 이 작업에 이어진 사용자 원문은 요청문 뒤에 — 두 방식 · 두 판(전문 · 상태 줄)이 모두 이 한 줄을 지난다. 요청문(prompt)에는 섞지 않는다(지도 선별 · 뼈대 검사 · 중복 차단 · 화면 주제가 요청문만 본다).
+  const userWords = carrier && carrier.userRequest && typeof carrier.userRequest.text === "string" && carrier.userRequest.text ? "\n\n" + carrier.userRequest.text : "";
+  return `${head}\n\n---\n${reqLabel}\n${prompt}${userWords}`;
+}
+// 붙일 글 만들기 — 어떤 실패도 검증을 막지 않는다(새 모듈이 없는 설치본 포함 · 까닭 한 줄로 대신). 방금 고른 선택 창 답까지 들어가게 먼저 모은다.
+function collectChoicesNow(ws, ctx) { try { if (ctx && ctx.provider === "claude" && ctx.sessionId) require("./user-words.js").captureForActiveTurn(ws, ctx.sessionId); } catch { /* 다음 수집 때 */ } }
+const noUserRequest = (en) => ({ text: en ? "[User's words — not attached this time (reason: a required file is missing from this installation). This is not a defect of the request; judge by its goal and acceptance criteria as before]" : "[사용자가 한 말 — 이번에는 붙이지 못했다(까닭: 설치본에 필요한 파일이 없음). 요청문의 흠이 아니다. 종전대로 요청문의 목표·인수조건으로 판정하라]", count: 0, chars: 0, prev: 0, back: 0, cut: 0, list: [], reason: "module-missing" });
+function userRequestFor(ws, ctx, o) {
+  try { return require("./user-request.js").buildForAsk(ws, ctx, o); }
+  catch { return noUserRequest(o && o.lang === "en"); }
+}
+// 시작할 때 얼린 글을 실행 직전에 한 번 더 — 그 사이 정찰 대상 저장소가 바뀌었으면 앞 저장소의 말이므로 붙이지 않는다(ab-1)
+function frozenUserRequest(ws, job, contract, en) {
+  const u = job && job.userRequest;
+  if (!u || !u.count) return u || null;
+  try { const UR = require("./user-request.js"); return UR.sameRepo(ws, job.constraintCtx && job.constraintCtx.repoKey, contract) ? u : UR.missed("other-repo", en, u.held); } catch { return noUserRequest(en); }
+}
+function userRequestLine(u, en) {
+  if (!u) return "";
+  const left = u.held ? (en ? "more of what the user said or chose in this chat may be left out" : "이 대화에 싣지 않은 말이나 답이 더 있을 수 있음") : "";
+  if (!u.count) {
+    let why = en ? "a required file is missing from this installation" : "설치본에 필요한 파일이 없음";
+    if (u.reason !== "module-missing") { try { why = require("./user-request.js").missWhy(u.reason, en); } catch { /* 위의 까닭 그대로 */ } }
+    return (en ? "\n[user's words] none attached to this request — " : "\n[사용자 원문] 이 요청에 붙이지 못했습니다 — ") + why + (left ? " · " + left : "") + "\n";
+  }
+  const more = [u.prev ? (en ? `${u.prev} from previous work` : `앞 작업의 말 ${u.prev}건`) : "", u.back ? (en ? `${u.back} earlier for reference` : `참고로 실은 지난 말 ${u.back}건`) : "", u.cut ? (en ? `${u.cut} shortened` : `길어서 줄인 말 ${u.cut}건`) : "", left].filter(Boolean).join(" · ");
+  return en ? `\n[user's words] ${u.count} attached to this request by the harness${more ? " (" + more + ")" : ""}\n` : `\n[사용자 원문] 하네스가 이 요청에 붙인 말 ${u.count}건${more ? "(" + more + ")" : ""}\n`;
 }
 
 // §7 증분 2 — 경계 절 산출(전이 잠금 아래·구 스냅샷 무사용). cSnapshot은 '잠금 밖에서 읽힌 계약'이며 경계
@@ -2872,6 +2898,7 @@ function runClaudeVerifier(promptText) {
   // CLAUDE_CONFIG_DIR은 보존(로그인 자격이 그 안에 있다) — 세션·훅 문맥 변수만 제거.
   const env9 = { ...process.env };
   for (const k of Object.keys(env9)) if (/^CLAUDE_CODE_|^CLAUDECODE$|^CLAUDE_PROJECT_DIR$/.test(k)) delete env9[k];
+  env9.CODEX_BRIDGE_VERIFIER_RUN = "1"; // 이 실행이 받은 글은 사용자 말이 아니다(입력 훅이 검증 요청문을 사용자 원문으로 보관하지 않게 — user-request.js)
   if (inv.node) env9.ELECTRON_RUN_AS_NODE = "1"; // [설계 A-2] npm 셔틀 안 스크립트를 node 로 직접 실행할 때(확장 프로세스에서도 node 로 돌게)
   const r = spawnSync(inv.file, [...inv.args, "-p", "--output-format", "json", ...(inv.noPersist ? ["--no-session-persistence"] : [])], {
     input: promptText, stdio: ["pipe", "pipe", "pipe"], timeout: Math.max(1, budget9 - (Date.now() - t09)),
@@ -3185,6 +3212,7 @@ async function cmdSelectorPreview() {
   const c = loadContract(ws);
   if (!(typeof c.archiveHash === "string" && c.archiveHash)) {
     process.stdout.write(tB("서고(2층 수칙서) 미도입 — 미리보기가 필요 없습니다(코어 수칙은 매 검증 전량 주입).\n", "Archive (two-tier rulebook) not adopted — no preview needed (core rules are always fully injected).\n"));
+    process.stdout.write(userWordsPreview(ws, constraintTurnContext()));
     return;
   }
   const ctx = constraintTurnContext();
@@ -3239,7 +3267,11 @@ async function cmdSelectorPreview() {
   if (!un.selected.length) L.push(en ? "(no archived rule selected for this task)" : "(이번 작업 관련 선별 0건)");
   L.push(en ? `receipt: ${fname} · verification runs its own fresh selection` : `영수증: ${fname} · 검증 판은 별도 fresh 선별로 돕니다`);
   L.push(...userHeldLines(CLx.readBacklog(ws), en));
-  process.stdout.write(L.join("\n") + "\n");
+  process.stdout.write(L.join("\n") + "\n" + userWordsPreview(ws, ctx));
+}
+// [D-2026-12-16-user-request] 검증 요청에 하네스가 붙일 사용자 말의 목록(번호 · 시각 · 앞부분) — 구현 담당이 목표 · 인수조건 줄에 번호를 적을 수 있게(의무 아님)
+function userWordsPreview(ws, ctx) {
+  try { if (!ctx || !ctx.ok) return ""; collectChoicesNow(ws, ctx); const a = require("./user-request.js").previewLines(ws, ctx, loadLang()); return a.length ? a.join("\n") + "\n" : ""; } catch { return ""; }
 }
 // [D-2026-12-15-holds-at-gate] 사용자가 보류 · 요청한 것(보관함 by:"user" · 열린 것) — 변경 도구를 쓰기 전에 반드시 거치는 이 자리에서 늘 보인다.
 // 2026-12-15 에 구현 담당이 사용자가 11-21 에 보류한 동작을 찾아보지 않고 고쳤다(결정은 기억 기록에 24일 동안 있었고 한 번도 조회되지 않았다) — 찾아보라는 지시 대신, 안 찾아봐도 보이게 한다
@@ -3247,7 +3279,7 @@ function userHeldLines(r, en) {
   if (!r || r.readError) return [en ? "(could not read the parking lot — items held or asked by the user are not shown)" : "(보관함을 읽지 못해 사용자가 보류·요청한 것을 보이지 못했습니다)"];
   const held = (r.items || []).filter((x) => x && x.status === "open" && x.by === "user");
   if (!held.length) return [];
-  return [en ? `[Held or asked by the user: ${held.length} — ask the user before changing any of these]` : `[사용자가 보류·요청한 것 ${held.length}건 — 여기 있는 동작을 바꾸려면 먼저 사용자에게 여쭐 것]`, ...held.map((x) => "- " + (x.say || x.title) + " (" + x.id + ")")];
+  return [en ? `[Held or asked by the user: ${held.length} — ask before changing what was held; what was asked is still to be done, so keep it in the next-steps order]` : `[사용자가 보류·요청한 것 ${held.length}건 — 보류하신 동작은 바꾸기 전에 여쭙고, 요청하신 일은 아직 남은 일이니 다음 순서에서 빠뜨리지 말 것]`, ...held.map((x) => "- " + (x.say || x.title) + " (" + x.id + ")")];
 }
 function cmdAskStart(rest) {
   const req = askRequest(rest);
@@ -3284,7 +3316,8 @@ function cmdAskStart(rest) {
     if (sg9 && sg9.notice) { try { process.stderr.write(sg9.notice + "\n"); } catch { /* 안내 실패 무해 */ } }
     if (sg9 && sg9.note) req.prompt = req.prompt + "\n\n" + sg9.note;
   }
-  let id,timeoutMin,job,file;
+  collectChoicesNow(ws, constraintTurnContext()); // [D-2026-12-16-user-request] 잠금 밖 — 대화 기록을 읽는 일이 다른 ask-start 를 기다리게 하지 않게
+  let id,timeoutMin,job,file,userWords=null;
   // read-active/read-job/create-queued를 한 임계구역으로 묶는다. 동시 ask-start 둘이 모두 '없음'을 보고
   // 서로 다른 worker를 만드는 검사-쓰기 경합을 원천 차단한다.
   try { withAskJobLock(ws,()=>{
@@ -3360,9 +3393,12 @@ function cmdAskStart(rest) {
     // 원문을 그대로 동결한다(정규화는 footer 한 곳에서만) — 첨부가 거부된 경우에도 '무엇이 있었는지'를 알아야
     // 조용한 누락 대신 사유를 밝힐 수 있다. 파일 비대는 상한+1자 절단으로 막는다(길이 초과 판정에는 충분).
     const rejudgeSnap=safeLoadRejudge(askLangSnap,askProfileSnap).trim().slice(0,REJUDGE_SNAP_MAX+1);
+    // [D-2026-12-16-user-request] 사용자 원문도 같은 순간에 얼린다 — 검증이 도는 사이 온 말이 섞이지 않게. Codex 구현이면 얼린 구현 대화와 같은 대화의 말만.
+    const {list:userWordList,...userRequest}=userRequestFor(ws,cSnap.harnessMode==="codex-codex"&&!(constraintCtx&&constraintCtx.sessionId===frozen.implementerSession)?null:constraintCtx,{lang:askLangSnap,profile:askProfileSnap,prompt:req.prompt,contract:cSnap});
+    userWords={attached:userRequest.count,...(userRequest.reason?{reason:userRequest.reason}:{}),...(userWordList.length?{list:userWordList}:{})};
     // [3b] deadline=두 예산의 합(선별 예산+검증 예산 — 선별이 검증 몫을 잠식하지 않음). verifierDeadlineAt은
     // selecting→running 전이 시점에 worker가 절대 시각으로 확정(생성 시점 단일 deadline 전달 방식의 교체).
-    job={schema:"ask-job-v1",id,state:"queued",workspace:ws,execCwd:process.cwd(),flags:req.flags,prompt:req.prompt,timeoutMin,createdAt:new Date(now).toISOString(),deadlineAt:new Date(now+selBudgetMs+timeoutMin*60*1000).toISOString(),selector,selectorDeadlineAt:selector?new Date(now+selBudgetMs).toISOString():null,verifierDeadlineAt:null,workerPid:null,childPid:null,exitCode:null,harnessMode:cSnap.harnessMode,verifyProfile:askProfileSnap,verifyLang:askLangSnap,verifyProvider:askProviderSnap,rejudgeSnap,campaignId,constraintCtx,implementerSession:frozen.implementerSession,implementerTurnId:frozen.implementerTurnId,implementerRevision:frozen.implementerRevision};
+    job={schema:"ask-job-v1",id,state:"queued",workspace:ws,execCwd:process.cwd(),flags:req.flags,prompt:req.prompt,timeoutMin,createdAt:new Date(now).toISOString(),deadlineAt:new Date(now+selBudgetMs+timeoutMin*60*1000).toISOString(),selector,selectorDeadlineAt:selector?new Date(now+selBudgetMs).toISOString():null,verifierDeadlineAt:null,workerPid:null,childPid:null,exitCode:null,harnessMode:cSnap.harnessMode,verifyProfile:askProfileSnap,verifyLang:askLangSnap,verifyProvider:askProviderSnap,rejudgeSnap,campaignId,constraintCtx,implementerSession:frozen.implementerSession,implementerTurnId:frozen.implementerTurnId,implementerRevision:frozen.implementerRevision,userRequest};
     file=askJobFile(id);
     if(!atomicWrite(file,JSON.stringify(job)))throw new Error(tB("검증 작업 저장 실패 — 새 검증을 시작하지 않았습니다.","Failed to save the verification job — no verification was started."));
   }); } catch(e) { die(String(e&&e.message||e),Number(e&&e.exitCode)||1); }
@@ -3378,7 +3414,7 @@ function cmdAskStart(rest) {
     atomicWrite(file, JSON.stringify(Object.assign({}, job, { state: "failed", finishedAt: new Date().toISOString(), error: String(e && e.message || e) })));
     die(tB("검증 작업 worker 시작 실패: ", "Failed to start verification worker: ") + String(e && e.message || e));
   }
-  process.stdout.write(JSON.stringify({ jobId: id, state: "queued", workspace: ws, verifyTimeoutMin: timeoutMin, deadlineAt: job.deadlineAt, next: `node "${__filename}" ask-wait ${id}` }, null, 2) + "\n");
+  process.stdout.write(JSON.stringify({ jobId: id, state: "queued", workspace: ws, verifyTimeoutMin: timeoutMin, deadlineAt: job.deadlineAt, next: `node "${__filename}" ask-wait ${id}`, ...(userWords ? { userWords } : {}) }, null, 2) + "\n");
 }
 
 function cmdAskWait(rest) {
@@ -4311,8 +4347,8 @@ function cmdAskJob(rest) {
   const sub = rest[0] || "status";
   const id = rest[1] || "";
   if (sub === "status") {
-    if (id) { const j = readAskJob(id); if (!j) die(tB("검증 작업을 찾을 수 없습니다: ", "Verification job not found: ") + id, 2); process.stdout.write(JSON.stringify(Object.assign({}, j, { prompt: undefined, workerAlive: pidAlive(j.workerPid) }), null, 2) + "\n"); return; }
-    const a = activeAskJob(configWs()); process.stdout.write(a ? JSON.stringify(Object.assign({}, a, { prompt: undefined, workerAlive: pidAlive(a.workerPid) }), null, 2) + "\n" : tB("활성 검증 작업 없음\n", "No active verification job\n")); return;
+    if (id) { const j = readAskJob(id); if (!j) die(tB("검증 작업을 찾을 수 없습니다: ", "Verification job not found: ") + id, 2); process.stdout.write(JSON.stringify(Object.assign({}, j, { prompt: undefined, userRequest: j.userRequest ? { ...j.userRequest, text: undefined } : undefined, workerAlive: pidAlive(j.workerPid) }), null, 2) + "\n"); return; }
+    const a = activeAskJob(configWs()); process.stdout.write(a ? JSON.stringify(Object.assign({}, a, { prompt: undefined, userRequest: a.userRequest ? { ...a.userRequest, text: undefined } : undefined, workerAlive: pidAlive(a.workerPid) }), null, 2) + "\n" : tB("활성 검증 작업 없음\n", "No active verification job\n")); return;
   }
   if (sub === "clear" && id && rest.includes("--confirm")) {
     // id 문법 강제(구현검증 1차 blocker): 문자 제거식 경로 해석은 잘못된 id가 '다른 정상 job'으로 축소돼
@@ -5180,6 +5216,8 @@ async function cmdAsk(rest) {
   // 재판단 규약 동결본: 내구 job=ask-start 시점 동결값, 직접 ask=여기(프로필·언어와 같은 순간) 캡처.
   // 직접 ask에는 job이 없어 동결 자리가 이 지점뿐이다 — 두 formatForClaude 호출이 같은 값을 쓴다.
   const rejudgeSnap = jobFrozen ? jobFrozen.rejudge : safeLoadRejudge(langSnap, profileSnap).trim().slice(0, REJUDGE_SNAP_MAX + 1);
+  // [D-2026-12-16-user-request] 붙일 사용자 원문 — 내구 작업은 시작 때 얼린 값만(칸이 없는 옛 작업 = 붙이지 않음), 직접 실행은 여기서 한 번
+  const userReqSnap = durableEnv ? (durableEnv.ok ? frozenUserRequest(ws, durableEnv.job, contractSnap, langSnap === "en") : null) : (() => { const ctxU = constraintTurnContext(); collectChoicesNow(ws, ctxU); return userRequestFor(ws, ctxU && ctxU.ok ? ctxU : null, { lang: langSnap, profile: profileSnap, prompt, contract: contractSnap }); })();
   // [VerifierProvider §1·§3] 공급자 스냅샷 — 내구 job=시작 시점 동결값(legacy 무필드=codex 고정 —
   // 생성 후 계약 전환이 실행 중 작업의 공급자를 못 바꾼다), 직접 ask=계약 스냅샷.
   const providerSnap = durableEnv ? ((durableEnv.ok && VERIFIER_PROVIDERS.includes(durableEnv.job.verifyProvider)) ? durableEnv.job.verifyProvider : "codex") : normVerifierProvider(contractSnap);
@@ -5318,6 +5356,7 @@ async function cmdAsk(rest) {
       + (attCarrier && attCarrier.defaultsNotice ? "\n" + attCarrier.defaultsNotice : "") // [P7 ⓒ] 기본값 고지 — 머리와 같은 문자열의 독립 줄
       + (attCarrier && attCarrier.sessionNote ? "\n" + attCarrier.sessionNote : "") // [§A2] 무효 연결 → 새 방 생성 고지(침묵 생성 금지)
       + (attCarrier && attCarrier.selOver && (attCarrier.selOver.items || attCarrier.selOver.bytes) ? "\n" + (langSnap === "en" ? `[archive rules] related items ${attCarrier.selOver.count} · ${attCarrier.selOver.bytesTotal} bytes — above the normal range, ALL included · consider tidying the archive` : `[서고 수칙] 관련 수칙 ${attCarrier.selOver.count}항 · ${attCarrier.selOver.bytesTotal}바이트 — 정상 범위 초과, 전량 동봉 · 서고 정리 권장`) : "") // [§4-B ④] 정보 행(경보 아님)
+      + userRequestLine(attCarrier && attCarrier.userRequest, langSnap === "en") // [D-2026-12-16-user-request] 무엇이 함께 갔는지(건수만)
       + envelopeWarnLine(ws, langSnap)
       + evidenceInfoLine(answer, exec, verifierSession, citeRootsE9, langSnap) // [§B1·D3] 읽기 흔적·인용 대조 정보 줄(경보 아님)
       + budgetNoticeLines(budgetGate.res, langSnap, profileSnap)
@@ -5348,6 +5387,7 @@ async function cmdAsk(rest) {
     const attempt = beginVerifyAttempt(ws, budgetGate.res, profileSnap, modeSnap);
     const askId = require("crypto").randomUUID();
     const attCarrier = {};
+    attCarrier.userRequest = userReqSnap;
     const promptText = withContract(prompt + (net ? netNote(langSnap) : ""), ws, langSnap, attCarrier, profileSnap, contractSnap, askId);
     attempt.markCallStart();
     const r9 = runClaudeVerifier(promptText);
@@ -5405,6 +5445,7 @@ async function cmdAsk(rest) {
     const attCarrier = {};                        // L1-A: 이번 ask에 실제로 실린 동봉 스냅샷(재계산 아님)
     const rolloutFile9 = findRolloutById(link.codexSession) || "";
     attCarrier.delivery = { session: link.codexSession, rolloutFile: rolloutFile9 }; // [§4-B ①] 이어 쓰기=전달 계획(전문 1회·이후 상태 줄)
+    attCarrier.userRequest = userReqSnap;
     const promptText = withContract(prompt + (net ? netNote(langSnap) : ""), ws, langSnap, attCarrier, profileSnap, contractSnap, askId); // 프롬프트 조립은 측정 밖(1차 blocker①)
     const callStartIso9 = new Date().toISOString();
     recordDeliveryBeforeCall(link.codexSession, attCarrier, callStartIso9, rolloutFile9, askId, ws); // 전문 판=pending 기록(호출 실패=다음 판 재전송)
@@ -5489,6 +5530,7 @@ async function cmdAsk(rest) {
   const attCarrier = {};                        // L1-A: 이번 ask에 실제로 실린 동봉 스냅샷
   if (attNote9) attCarrier.sessionNote = attNote9; // [§A2] 무효 연결 → 새 방 생성 고지(답 상태 줄에도)
   attCarrier.delivery = { session: "", rolloutFile: "", first: true }; // [§4-B ①] 세션을 만드는 첫 메시지=규약 전문 1회
+  attCarrier.userRequest = userReqSnap;
   const promptText = withContract(prompt + (net ? netNote(langSnap) : ""), ws, langSnap, attCarrier, profileSnap, contractSnap, askId); // 프롬프트 조립은 측정 밖(1차 blocker①)
   const callStartIso9 = new Date().toISOString();
   attempt.markCallStart(); // duration=모델 호출 직전부터(7차 [보완])

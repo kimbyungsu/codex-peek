@@ -31,6 +31,9 @@ _backups/**
 # 확장이 치운 Claude 의 낡은 '대화 잡음' 기록의 사본(claude-session-ghosts/ — 대화 번호 · 작업 폴더가 들어 있다)도 같은 까닭으로 어느 폴더에 있든 · 이름의 대소문자와 무관하게 싣지 않는다
 **/claude-session-ghosts/**
 **/[Cc][Ll][Aa][Uu][Dd][Ee]-[Ss][Ee][Ss][Ss][Ii][Oo][Nn]-[Gg][Hh][Oo][Ss][Tt][Ss]/**
+# 검증 요청에 붙일 사용자 원문(user-requests/ — 사용자가 한 말이 그대로 들어 있다)도 같은 까닭으로 싣지 않는다(D-2026-12-16-user-request)
+**/user-requests/**
+**/[Uu][Ss][Ee][Rr]-[Rr][Ee][Qq][Uu][Ee][Ss][Tt][Ss]/**
 *.vsix
 # 릴리스 자산은 저장소 루트에 잠깐 놓였다가 업로드된다 — 그 사이에 확장을 구우면 설치 파일 안에
 # 7MB짜리 설치 묶음이 통째로 들어간다(2026-07-29 실측: 55개 1.98MB → 57개 9.57MB).

@@ -39,6 +39,7 @@ const CLEANUP_MARKER = path.join(BRIDGE_DIR, ".last-cleanup"); // 마지막 정�
 const PROOF_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90일 — 검증 증명은 오래 보존(연결/재방문 가능성).
 const ATTEMPTS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7일 — 재검증 카운터는 한 턴 단명이라 짧게.
 const ACTIVE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30일 — 휴면 후 재개 대비 길게. 만료돼도 active.json/cwd로 폴백(무해).
+const USER_REQUEST_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30일 — 검증 요청에 붙일 사용자 원문(사용자 결정 2026-12-16). 위 세 기간과 묶지 않는다(한쪽을 바꿔도 서로 따라가지 않게).
 
 // 오래된 상태파일 정리. 보수적 TTL + 파일 수정시각(mtime) 기준 — 진행 중/최근 세션 파일은 mtime이 새거라
 // 절대 안 지워진다(연결·active 세션을 따로 대조할 필요 없음). now를 인자로 받아 테스트에서 결정적으로 동작.
@@ -68,6 +69,7 @@ function cleanupOldState(now) {
   // 삭제·정리 로직이 없어야 '성공 반환된 영수증 소멸 불가'가 구조로 성립한다(f-162099b0 4연속 계보).
   sweep(path.join(STATS_DIR, "constraint-usage"), PROOF_TTL_MS);
   sweep(path.join(STATS_DIR, "selector-usage"), PROOF_TTL_MS); // 선별 영수증 — 같은 무유실 계보(v7 §3)
+  sweep(path.join(BRIDGE_DIR, "user-requests"), USER_REQUEST_TTL_MS); // [D-2026-12-16-user-request] 말 1건 = 파일 1개 — 읽을 때도 기록 안의 시각으로 다시 본다(user-request.js)
   // 약속 발화 포착 턴 스냅샷(.txt) — 턴 단명 사용자 프롬프트 원문(설계 §1: TTL 청소 대상). 공용 sweep은
   // .json만 보므로 전용 스윕. 원문 파일이라 재검증 카운터와 같은 7일(민감 최소화 방향 — 짧게).
   try {
@@ -622,6 +624,8 @@ function updateContractPatch(ws, lang, patch, opts) {
       if (typeof patch === "function") { next = { ...cur }; patch(next); }
       else next = { ...cur, ...patch };
       next.updatedAt = new Date().toISOString();
+      if (scoutRepoMoved(ws, lang, cur, next)) next.scoutRepoAt = next.updatedAt; // [ab-1] 대상 저장소가 바뀐 때 — 검증 요청에 붙일 사용자의 답과 구현 담당의 글이 지금 대상의 것인지 가른다(user-request.js sure)
+      if (verifySwitched(cur, next)) next.verifySwitchAt = next.updatedAt; // [ab-7] 검증을 끄거나 켠 때 — 꺼 둔 동안의 내용이 낀 글을 검증 요청에 붙이지 않으려고 적는다(user-request.js sure)
       if (ws) next.workspace = ws;
       // 2차 blocker②: 쓰기 '직전' 소유 재확인 — 승인 격리 이중 경합 등으로 내 잠금이 옮겨졌으면 기록 중단
       // (밀려난 작성자와 새 보유자의 동시 쓰기 차단 — 잔여 미시 간극은 P1 §5 동형 보장수준 명문화).
@@ -631,6 +635,18 @@ function updateContractPatch(ws, lang, patch, opts) {
     if (!r.ok) return { ok: false, state: r.state, error: r.error, lockPath: r.lockPath };
     return r.result ? { ok: true } : { ok: false, state: "refused", error: "corrupt-or-write-failed" };
   } catch (e) { return { ok: false, state: "exception", error: String((e && e.message) || e) }; }
+}
+// 이 저장으로 검증이 꺼지거나 켜지는가(두 운용 방식의 스위치 가운데 하나라도 · 값이 없으면 꺼짐)
+function verifySwitched(cur, next) { return (normVerifyMode(cur) === "off") !== (normVerifyMode(next) === "off") || (normCodexVerifyMode(cur) === "off") !== (normCodexVerifyMode(next) === "off"); }
+// 이 저장으로 '실제로 쓰이는' 대상 저장소가 바뀌는가 — 같은 폴더를 글자만 다르게 다시 적거나, 물려받던 값을 그대로 적거나 지우는 것은 바뀐 것이 아니다. 확인하지 못하면 바뀐 것으로 본다(저장은 막지 않는다)
+function scoutRepoMoved(ws, lang, cur, next) {
+  const own = (o) => String((o && o.scoutRepo) || "").trim();
+  if (own(cur) === own(next)) return false;
+  try {
+    const slot = LANGS.includes(lang) ? lang : loadLang();
+    let other = ""; try { other = ws ? own(JSON.parse(fs.readFileSync(contractFileFor(ws, LANGS.find((l) => l !== slot)), "utf8"))) : ""; } catch { /* 다른 언어 칸 없음 */ }
+    return normWs(own(cur) || other || ws || "") !== normWs(own(next) || other || ws || "");
+  } catch { return true; }
 }
 // P-8 1단(2026-07-15) 서명 유지 래퍼 — 기존 호출처(훅·테스트) 무변경. 실체는 단일 관문 updateContractPatch.
 function patchContractFields(ws, lang, patch) {
@@ -3951,7 +3967,7 @@ const BASE_CORE = {
   verifyBaseline: [
     "[검증 기본 원칙 · 핵심 프로필 — 요구 충족 판정]",
     "1) 논리만으로 단정하지 말고 코드·파일을 실제로 열어 확인하라.",
-    "2) 무엇을 실패로 볼지는 [고정 계약]에 실린 검증 지침(사용자가 쓴 문장)을 그대로 따르라. 거기서 말하는 정해진 검증 항목은 사용자가 요구한 것(선언된 목표·인수조건)·승인된 수칙서·이 변경이 직접 닿는 기존 동작이다. 지정 파일·범위는 시작점 — 범위 밖 확장은 직접 의존·안전 불변식 위반 의심 같은 구체 사유가 있을 때만(항목에 표기).",
+    "2) 무엇을 실패로 볼지는 함께 실린 검증 지침(사용자가 쓴 문장)을 그대로 따르라. 거기서 말하는 정해진 검증 항목은 사용자가 요구한 것(선언된 목표·인수조건)·승인된 수칙서·이 변경이 직접 닿는 기존 동작이다. 지정 파일·범위는 시작점 — 범위 밖 확장은 직접 의존·안전 불변식 위반 의심 같은 구체 사유가 있을 때만(항목에 표기).",
     "3) 판정 규약: '검증: 실패'는 미해결 blocker가 최소 1개일 때만. blocker는 종류가 아니라 실질 영향으로 판정한다 — ①인수조건 안의 재현 가능한 오작동 ②데이터·보안·역할·증명 무결성 훼손 ③명시 요구 위반 ④핵심 동작의 실행 증거 부재 ⑤이 변경이 깨뜨린 기존 동작 ⑥경계 ab-* 항목과의 직접 충돌(요청문의 요구를 이유로 낮추지 마라 — 단 현재 코드 증거가 제약을 무효화함을 직접 확인했다면 blocker 대신 증거 인용+'[주의] 제약 재검토 필요'. 간접 연관=기존 세 갈래. 반영한 ab는 행 단독 '제약적용|제약기각|제약대체 ab-N' 한 줄로 표기). 여섯 모두 2)의 검증 지침으로 가린다.",
     "4) 확인용 도구·기록 문서의 흠은 기능 결과나 사용자 보고를 틀리게 하거나 그 자체가 요청일 때만 blocker.",
     "5) 그 외 지적은 세 갈래로 표기하라: '[주의]'=보안·개인정보·데이터 손상·복구 불능·운영 오판 위험 '인접'(그 위험까지의 구체 경로 1줄 필수 — 경로를 못 대면 다른 갈래로. 처리는 구현모델이 재판단 — 침묵 이관 금지) / '[보완]'=구체·국소·새 설계 선택 없음(이번 루프 일괄 반영) / '[백로그]'=범위 밖 제안(인수조건 밖·불변식 훼손 경로 없음·채택=새 범위 — 추가 방어·커버리지 확장 포함). 이름만 '저확률·경합·테스트 보강'이라고 [백로그]로 보내지 마라 — 보안·데이터에 닿으면 [주의]다. 지적이 하나도 없으면 판정은 '검증: 통과', 비차단만이면 '검증: 통과(보완)'.",
@@ -3980,7 +3996,7 @@ const BASE_CORE_EN = {
   verifyBaseline: [
     "[Verification Baseline · Core profile — are the requirements met]",
     "1) Do not conclude from logic alone — open and inspect the actual code/files.",
-    "2) What counts as a failure follows, word for word, the verification guideline in the [Standing Contract] (the user's own sentence). The fixed verification items it speaks of are what the user asked for (declared goal/acceptance criteria), the approved rulebook, and existing behavior this change directly touches. Given files/scope are a starting point — expand only with a concrete reason (direct dependency, suspected safety-invariant violation), noted on the item.",
+    "2) What counts as a failure follows, word for word, the verification guideline sent with this (the user's own sentence). The fixed verification items it speaks of are what the user asked for (declared goal/acceptance criteria), the approved rulebook, and existing behavior this change directly touches. Given files/scope are a starting point — expand only with a concrete reason (direct dependency, suspected safety-invariant violation), noted on the item.",
     "3) Use 'Verdict: fail' only when at least one unresolved blocker exists. Judge a blocker by real impact, not category — (1) a reproducible malfunction within the acceptance criteria, (2) damage to data/security/role/proof integrity, (3) explicit-requirement violation, (4) no evidence the core behavior ran, (5) existing behavior this change broke, (6) direct conflict with an envelope ab-* item (do not downgrade because the request asked for it — unless current code evidence you verified invalidates it: then cite that as '[caution] constraint needs review'; indirect relations keep the three classes. Mark each ab you weighed on its own line: 'constraint-used|constraint-rejected|constraint-superseded ab-N'). All six are sorted by the guideline in 2).",
     "4) Flaws in checking tools or record documents block only if they make the feature's result or the user report wrong, or are the request.",
     "5) Mark other findings in three ways: '[caution]' = adjacent to security/privacy/data-loss/unrecoverable/operational-misjudgment risk (a one-line concrete path is mandatory — no path, use another class; the implementer re-judges — never silently deferred) / '[notes]' = concrete, local, no new design choice (batch-applied in this loop) / '[backlog]' = out-of-scope proposal (outside the criteria, no invariant-damaging path, adoption opens new scope — incl. extra hardening/coverage). Never send an item to '[backlog]' merely as 'low-probability/race/test-hardening' — security/data is '[caution]'. Zero findings = 'Verdict: pass'; only non-blocking ones = 'Verdict: pass (notes)'.",
@@ -7635,8 +7651,8 @@ function pendingAskOf(transcriptPath, tailBytes) {
       if (o.type === "assistant" && o.message && Array.isArray(o.message.content)) {
         for (const c of o.message.content) {
           if (!c || c.type !== "tool_use" || c.name !== "AskUserQuestion") continue;
-          const qs = (c.input && Array.isArray(c.input.questions) ? c.input.questions : []).map((q) => (q && typeof q.question === "string" ? q.question : "")).filter((q) => q.trim());
-          ask = qs.length ? { id: String(c.id || ""), questions: qs, open: true } : null; // 더 뒤의 선택 질문이 앞 질문을 대신한다
+          const items = (c.input && Array.isArray(c.input.questions) ? c.input.questions : []).filter((q) => q && typeof q.question === "string" && q.question.trim());
+          ask = items.length ? { id: String(c.id || ""), questions: items.map((q) => q.question), items, open: true } : null; // 더 뒤의 선택 질문이 앞 질문을 대신한다 · items = 보기까지(다시 전달된 답을 나눌 때 씀)
         }
         continue;
       }
@@ -7650,7 +7666,7 @@ function pendingAskOf(transcriptPath, tailBytes) {
         ask.open = false; // 일하는 도중 사람이 입력란에 쓴 말(대기열로 들어감)
       }
     }
-    return ask && ask.open ? { id: ask.id, questions: ask.questions } : null;
+    return ask && ask.open ? { id: ask.id, questions: ask.questions, items: ask.items } : null;
   } catch { return null; } finally { if (fd !== null) { try { fs.closeSync(fd); } catch { /* 무해 */ } } }
 }
 // [P7 ⓑ] 세션 도중 앵커의 폴더가 바뀐 기록 — 이전 앵커의 workspace와 이번 턴 폴더가 다르면 {from,to,ts}를 앵커에 남기고(해제 전까지 승계),
@@ -7734,6 +7750,7 @@ module.exports.isCodexNonUtterancePrompt = isCodexNonUtterancePrompt; // [⑤ 2�
 module.exports.lastTextUserRecordOf = lastTextUserRecordOf;
 module.exports.BACKLOG_AREAS = BACKLOG_AREAS; module.exports.backlogMark = backlogMark; // [D-2026-12-15-backlog-all-visible]
 module.exports.humanTurnPhase = humanTurnPhase; // [D-2026-12-15-live-count-basis]
+module.exports.USER_REQUEST_TTL_MS = USER_REQUEST_TTL_MS;
 module.exports.claudeRedeliveredPromptKind = claudeRedeliveredPromptKind; // [2026-12-14] 선택 창 답 재전송·자동 이어 가기 = 사람이 보내지 않은 말
 module.exports.pendingAskOf = pendingAskOf;
 module.exports.folderChangeOf = folderChangeOf;

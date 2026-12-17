@@ -82,6 +82,7 @@ const BRIDGE_SCRIPTS = [
   "rules-flow.js", // [HARNESS-STRUCTURE §B3 · D4] 수칙 흐름 4칸 자료(순수 계산) — 확장 개요 패널이 require
   "user-words.js", // [RULE-SUPPLY 묶음 2-나] 사용자 말 수집(선택지 직접 입력 원문·미분류 대기열) — 훅·약속 상신이 require
   "pasted-text.js", // [RULE-SUPPLY-CORRECTION 묶음 5(G)] 붙여 넣은 글 판별(구조 표지) — user-words·약속 상신 원문 대조가 require
+  "user-request.js", // [D-2026-12-16-user-request] 검증 요청에 붙일 사용자 원문(보관 · 고르기 · 글) — 입력 훅 · 선택 답 수집 · codex-bridge 가 require(누락 시 조용히 비활성 — 배포 편입 필수)
   "classify.js", // [RULE-SUPPLY 묶음 2-나-2] 사용자 말 분류 실행(독립·세 자리 후보) — classify 명령이 require
   "curation.js", // [CURATION v3] 독립 큐레이션(입력 집계·제안기·2단 커밋·잠금) — codex-bridge curate·확장이 require
   "reseat.js", // [RULEBOOK-SEATS 3-7] 수칙서 칸 다시 보기(정리 담당 계열 독립 실행) — codex-bridge curate tick·curate reseat 가 require
@@ -539,7 +540,7 @@ function sameVersionOverlayEntries(sourceRoot) {
   // 폴더 이름의 대소문자는 가리지 않는다 — Windows 에서는 이름의 대소문자만 다른 기존 폴더(Rollout-Cache)에 확장이 그대로 저장한다(구현 검증 2회차).
   // 일하는 쪽 폴더를 이 저장소의 out 아래로 지정해 쓰는 배치에서 저장본이 설치된 확장 폴더로 복사되면, 원본과 저장본을 지운 뒤에도 그 사본이 남는다(D-2026-12-13-rollout-resume 구현 검증 1회차).
   // 확장이 치운 Claude 의 낡은 '대화 잡음' 기록의 사본(claude-session-ghosts/ — 대화 번호 · 작업 폴더가 들어 있다)도 같은 규칙으로 넣지 않는다(D-2026-12-13-claude-ghost-sweep).
-  const skipDirs = new Set(["rollout-cache", "claude-session-ghosts"]);
+  const skipDirs = new Set(["rollout-cache", "claude-session-ghosts", "user-requests"]); // user-requests = 검증 요청에 붙일 사용자 원문(D-2026-12-16-user-request)
   const outRels = walkFiles(path.join(sourceRoot, "out")).filter((p) => !p.endsWith(".map") && !p.split(path.sep).slice(0, -1).some((seg) => skipDirs.has(seg.toLowerCase()))); // 폴더 마디만 본다(같은 이름의 파일은 종전대로 넣는다 — 구현 검증 3회차)
   for (const rel of outRels.filter((p) => p !== "extension.js")) add(path.join("out", rel));
   for (const rel of BRIDGE_SCRIPTS) add(path.join("bridge", rel));

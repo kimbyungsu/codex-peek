@@ -64,7 +64,7 @@ const REDACT_RULES = [
   { re: new RegExp(B9 + "//[^\\s/]+/[^\\s]*", "g"), keep: true },
   { re: new RegExp(B9 + "/[^\\s/]+/[^\\s]*", "g"), keep: true },
   { re: new RegExp(B9 + "~[^\\s]*/[^\\s]*", "g"), keep: true },
-  { re: /[^\s@]+@[^\s@]+\.[^\s@]{2,}/g, keep: false },
+  { re: /(?<![^\s@])[^\s@]+@[^\s@]+\.[^\s@]{2,}/g, keep: false }, // 앞을 보는 조건 = 덩어리 머리에서만 찾기 시작(빈칸 없는 20만 자에서 30초 걸리던 것 · 결과는 같다)
   { re: /\beyJ[A-Za-z0-9_-]{8,}/g, keep: false },
   { re: /\bAKIA[0-9A-Z]{8,}/g, keep: false },
   { re: /\bghp_[A-Za-z0-9]{8,}/g, keep: false },

@@ -6,6 +6,7 @@
 //  · 사용자 데이터(links.json·contracts/·stats/·proofs/ 등)는 항상 보존 — 완전 삭제는 PRIVACY 안내대로 폴더 삭제.
 //  · 확장이 코덱스 대화 기록을 읽어 둔 저장본(rollout-cache/ — 대화 글의 사본 · 확장만 쓰고 읽는다)은 표식과 무관하게 지운다:
 //    사용자가 만든 데이터가 아니라 확장의 작업 파일이고, 확장이 없어진 뒤에 대화 글의 사본이 남아 있을 까닭이 없다(D-2026-12-13-rollout-resume).
+//  · 검증 요청에 붙이려고 보관한 사용자 원문(user-requests/ · 30일)은 브릿지 스크립트까지 지울 때만 함께 지운다(D-2026-12-16-user-request).
 //  · 확장이 치운 Claude 의 낡은 '대화 잡음' 기록의 사본(claude-session-ghosts/ — 대화 번호 · 작업 폴더가 들어 있다)도 같은 까닭으로 지운다(D-2026-12-13-claude-ghost-sweep).
 import * as fs from "fs";
 import * as path from "path";
@@ -13,6 +14,14 @@ import * as os from "os";
 import { removeHooks, BRIDGE_SCRIPTS } from "./hook-setup";
 import { removeRolloutCache } from "./rollout-cache";
 import { removeGhostBackups, removeOwnSessionMarks } from "./claude-ghost";
+
+// 검증 요청에 붙이려고 보관한 사용자 원문(30일) — 실행 파일까지 지우는 제거에서만 함께 지운다(청소할 코드가 없어져 기한 없이 남지 않게 · 저장소 설치기로 계속 쓰는 사람의 기록은 건드리지 않는다). 우리가 쓴 이름의 파일만, 폴더는 비었을 때만.
+export function removeUserRequests(dir: string): void {
+  try {
+    for (const n of fs.readdirSync(dir)) if (/^[0-9a-f]{16}-[A-Za-z0-9_-]+-(?:msg|qa|link)-[0-9a-f]{16}\.json$/.test(n)) { try { fs.unlinkSync(path.join(dir, n)); } catch { /* 남은 것은 PRIVACY 안내대로 폴더 삭제로 */ } }
+    if (!fs.readdirSync(dir).length) fs.rmdirSync(dir);
+  } catch { /* 폴더 없음 */ }
+}
 
 type UninstallTestHooks = { onCodexOwnerLock?: () => void };
 export function doUninstall(bridgeDir: string, claudeDir: string, _codexHome?: string, testHooks?: UninstallTestHooks): { hooksRemoved: boolean; codexHooksRemoved: boolean; bridgeRemoved: boolean } {
@@ -49,6 +58,7 @@ export function doUninstall(bridgeDir: string, claudeDir: string, _codexHome?: s
         try{fs.unlinkSync(stamp);}catch{/* ignore */}
         try{fs.unlinkSync(path.join(bridgeDir,"hooks-prompt-dismissed"));}catch{/* 알림 플래그도 확장 소유물 */}
         bridgeRemoved=true;
+        removeUserRequests(path.join(bridgeDir, "user-requests"));
       }
       return{ok:true};
     });

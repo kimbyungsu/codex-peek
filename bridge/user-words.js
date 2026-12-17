@@ -166,8 +166,13 @@ function captureChoiceAnswers(ws, o) {
   let fd = null;
   try {
     let size;
-    try { fd = fs.openSync(tp, "r"); size = fs.fstatSync(fd).size; } catch { out.reason = "transcript-unreadable"; return out; }
     const cf = cursorFileFor(sid);
+    try { fd = fs.openSync(tp, "r"); size = fs.fstatSync(fd).size; } catch (e) {
+      // 새 대화의 첫 훅은 대화 기록 파일보다 먼저 돈다 — 커서를 0 에 세워 둔다(지난 글이 없으므로 소급이 아니다). 안 세우면 다음 수집이 '처음 보는 대화'로 보고 끝에서 시작해 첫 차례에 고른 답을 모두 놓친다.
+      // since = 세운 때 — 명령줄에서 대화를 갈라 만들면 옛 대화의 줄까지 담긴 파일이 생기므로, 첫 수집에서 그보다 앞선 줄은 건너뛴다.
+      if (e && e.code === "ENOENT" && !fs.existsSync(cf) && !process.env.CODEX_BRIDGE_VERIFIER_RUN) { const now9 = new Date().toISOString(); try { fs.mkdirSync(CURSOR_DIR, { recursive: true }); CL.atomicWrite(cf, JSON.stringify({ path: tp, offset: 0, ts: now9, since: now9 })); } catch { /* 다음 수집이 종전대로 */ } }
+      out.reason = "transcript-unreadable"; return out;
+    }
     let raw = null, cur = null, missing = false;
     try { raw = fs.readFileSync(cf, "utf8"); } catch (e) { if (e && e.code === "ENOENT") missing = true; else { out.reason = "cursor-unreadable"; return out; } }
     if (!missing) { try { cur = JSON.parse(raw); } catch { cur = null; } }
@@ -193,6 +198,8 @@ function captureChoiceAnswers(ws, o) {
         out.scanned++;
         if (l.indexOf('"toolUseResult"') < 0 || l.indexOf('"answers"') < 0) continue; // 싼 선별 — 선택지 결과 줄만 파싱
         let obj; try { obj = JSON.parse(l); } catch { continue; }
+        if (cur && cur.since && Date.parse(obj.timestamp) < Date.parse(cur.since) - 60000) continue; // 갈라 만든 대화의 옛 줄
+        try { require("./user-request.js").recordAnswerLine(ws, obj, { provider: String(a.provider || "claude"), sessionId: sid, transcriptPath: tp }); } catch { /* 검증 요청용 보관(질문 · 고른 보기까지) 실패 — 아래 수집과 무관 */ } // [D-2026-12-16-user-request]
         for (const x of choiceAnswersOfLine(obj)) found.push(Object.assign(x, { ts: String(obj.timestamp || "") }));
       }
     }
