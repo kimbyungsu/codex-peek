@@ -307,8 +307,8 @@ t("소스 핀 — 훅 두 곳이 map-bootstrap tick 옆에서 curationHookTick(a
   const dBeg = ext.indexOf("function decideActs(d){"); const dEnd = ext.indexOf("function renderOverview(d){", dBeg);
   assert.ok(!/curation/.test(ext.slice(dBeg, dEnd)), "개요 '지금 정할 것' 미합산");
   const pk = JSON.parse(rd("package.json"));
-  // 전체 시험 사슬 = test 와 test:* 스크립트(Windows 명령 줄 상한 때문에 여러 줄로 나눔 · 2026-12-18 CI)
-  assert.ok(/curation-trigger\.test\.js/.test(Object.keys(pk.scripts).filter((k) => k === "test" || k.startsWith("test:")).map((k) => pk.scripts[k]).join(" && ")), "체인 등록");
+  // 전체 시험 사슬 = test 줄과 그 줄이 npm run 으로 부르는 줄(Windows 명령 줄 상한 때문에 여러 줄로 나눔 · 2026-12-18 CI)
+  assert.ok(/curation-trigger\.test\.js/.test(require("./npm-test-chain.js").npmTestChain(pk.scripts)), "체인 등록");
   for (const f of ["install.js", "src/hook-setup.ts", "bridge/map-cutover.js"]) assert.ok(/"curation\.js"/.test(rd(f)), f + " 배포 목록");
 });
 

@@ -226,9 +226,8 @@ console.log("[7] 배선(소스) — 호출 전 1회 판독·요청문/응답 검
   ok(me.includes("if (free >= PMr.ENRICH_ADD_NODE_PER_ROUND) return { room: 0, reason: \"not-needed\""), "빈 칸이 라운드 상한 이상이면 git 판독 생략");
   ok(me.includes("screen: (p) => screen9.excluded(p) || goneNow9(p) || processedSame9(p)"), "판정기에 '지금 없는 파일'");
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
-  // 전체 시험 사슬 = test 와 test:* 스크립트(Windows 명령 줄 상한 때문에 여러 줄로 나눔 · 2026-12-18 CI)
-  const chainAll = Object.keys((pkg && pkg.scripts) || {}).filter((k) => k === "test" || k.startsWith("test:")).map((k) => pkg.scripts[k]).join(" && ");
-  ok(chainAll.includes("tests/enrich-rotation-room.test.js"), "전체 체인에 편입");
+  // 전체 시험 사슬 = test 줄과 그 줄이 npm run 으로 부르는 줄(Windows 명령 줄 상한 때문에 여러 줄로 나눔 · 2026-12-18 CI)
+  ok(require("./npm-test-chain.js").npmTestChain(pkg && pkg.scripts).includes("tests/enrich-rotation-room.test.js"), "전체 체인에 편입");
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
