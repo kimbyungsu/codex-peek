@@ -11,7 +11,8 @@ import { performance } from "perf_hooks";
 import { computeVerifyStats, VerifyStats, CodexTokens, parseSessionTokens, ClaudeTokens, computeProjectStats, ProjectStat, computeScoutCosts, ScoutCosts } from "./verify-stats";
 import * as hookSetup from "./hook-setup";
 import { localizeIntegrityDetail } from "./integrity-i18n";
-import { parseInstallResult, bridgeGenerationFp, installHalfState, composeDriftEvents, type DriftEvent, type DriftAsk, type HalfState } from "./install-half";
+import { parseInstallResult, bridgeGenerationFp, installHalfState, composeDriftEvents, halfEvent, halfSigKey, ASK_CLAUDE_KO, ASK_CLAUDE_EN, type DriftEvent, type DriftAsk, type HalfState, type SelfMode } from "./install-half";
+import type { InstallResult } from "./install-half"; // 덜 된 설치를 스스로 마저 넣기(D-2026-12-18-install-self-complete)가 쓰는 기록의 꼴
 import { VSCODE_HOST_FILE, buildHostRecord, sameHostRecord, hostRecordText } from "./vscode-host";
 import { parseLastModelCommand, parseLastAssistantModel, parseSessionStartTs, readSinceTs, resolveCcIntent, modelFamily, shouldAttributeSettingsChange, pruneIntentMap, ageLabel } from "./brain-intent";
 import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer, reopenEffortFor, reopenEffortState, readRaw, ccEffortDrifts, ccEffortPickNote, pickNoteText, pickFromValues, pinNoticeParts, openFixedText, pickedEffortOf, samePick, type EffortPickNote, readClaudeChoices, diffClaudeChoices, shouldPinChoice, applyProjectPin, clearProjectPin, plannedPinRecord, nextPinRecord, pinnedItems, projectLocalFile, projectSharedFile, normModelKey, type EffortTrail, type EffortPick, type ClaudeChoices, type PinRecord, type PickFrom, type ChoiceChange, projectPinGitGuard } from "./cc-effort";
@@ -45,6 +46,7 @@ import { execFile } from "child_process";
 import { sweepClaudeGhosts, ownPidDomain, procQueryScript, encodedPsCommand, parseProcQuery, GHOST_SWEEP_EVERY_MS, type ProcInfo } from "./claude-ghost";
 import { pickTimeOf, newTail, readNewLines, planPickNotice, gitGuardReadOnly, stillNoticeAfterGit, keepPickNotice, pickNoticeText, PICK_SETTLE_MS, PICK_MAX_AGE_MS, PICK_NOTICE_SHOW_MS, type TailIo, type GitRun, type PickNoticePlan } from "./cc-pick-notice";
 import { ownCodeFiles, takeOwnCodeSnapshot, initOwnCodeWatch, stepOwnCodeWatch, newerInstallView, ownCodeTexts, probeSig, bridgePromptPlan, OWN_CODE_ENTRY_REL, type Probe, type OwnCodeIo, type OwnCodeSnapshot, type OwnCodeWatch } from "./own-code-stale";
+import { EXT_STAGE_DIR, EXT_STAGE_FILES, EXT_STAGE_MANIFEST, parseStageManifest, planScreenComplete, overlayFromStage, stageDiffers, TRANSIENT_WHY, VSIX_SAME_REL, type OverlayIo, type CompletePlan, type StageManifest } from "./ext-complete";
 
 const HOME = os.homedir();
 // 자체 namespace 폴더. CODEX_BRIDGE_HOME으로 override(확장 호스트≠훅 home 환경 대비 — 브릿지·훅과 동일 규칙).
@@ -52,12 +54,15 @@ const HOME = os.homedir();
 const BRIDGE_DIR = process.env.CODEX_BRIDGE_HOME || path.join(HOME, ".codex-bridge");
 // [정찰 층 이관 2026-09-16] 사용자에게 보이는 실행 안내는 브릿지 홈 절대 경로(bridge/contract-lib.js bridgeCmd 와 같은 규칙) — 마켓 설치본엔 레포가 없다
 const bridgeCmd = (script: string, tail = ""): string => 'node "' + path.join(BRIDGE_DIR, script).replace(/\\/g, "/") + '"' + (tail ? " " + tail : "");
-// 런타임 복구 안내 — 설치 출처별(bridge/contract-lib.js runtimeRepairHint 와 같은 규칙): 마켓 설치본엔 install.js 가 없다(3판 blocker 2026-09-17)
+// 런타임 복구 안내 — 설치 출처별(bridge/contract-lib.js runtimeRepairHint 와 같은 갈래): 마켓 설치본엔 install.js 가 없다(3판 blocker 2026-09-17)
+// 이 글은 VS Code 화면(알림)에 뜬다 — 사용자는 설치기나 확장 설치를 직접 돌릴 수 없으므로(이 PC 에서 설치기는 Claude 가 돌린다), 사용자가 할 수 있는 길만 적는다:
+// 창 다시 불러오기(확장이 관리하는 설치본이면 확장이 다시 배치한다)와 Claude 에게 다시 설치를 맡기기(2026-12-18 사용자 지적). 브릿지 쪽 글(contract-lib.js)은 그 글을 읽는 쪽이
+// 명령을 돌리는 에이전트라 설치기 명령을 그대로 적는다. 부르는 곳이 글 뒤에 '. 그 뒤에 다시 시도하세요' 등을 잇는다 — 이 글은 끝맺음 없이 끝난다.
 function runtimeRepairHint(en: boolean): string {
   let managed = false; try { managed = fs.existsSync(path.join(BRIDGE_DIR, ".bridge-deployed-by.json")); } catch { managed = false; }
-  if (managed) return en ? "this runtime is managed by the extension — reload the VS Code window (Developer: Reload Window) so the extension redeploys the bridge; if it keeps failing, reinstall the extension"
-    : "확장이 관리하는 설치본입니다 — VS Code 창을 다시 로드(Developer: Reload Window)하면 확장이 브릿지를 다시 배치합니다. 계속 실패하면 확장을 재설치하세요";
-  return en ? "this is a repo install — re-run node install.js from the repository" : "레포 설치본입니다 — 저장소에서 node install.js 를 다시 실행하세요";
+  if (managed) return en ? "reload the window (Reload Window) — the extension redeploys the bridge; if it is still the same, " + ASK_CLAUDE_EN
+    : "창을 다시 불러와 주세요(창 다시 불러오기) — 확장이 브릿지를 다시 배치합니다. 그래도 같으면 " + ASK_CLAUDE_KO;
+  return en ? ASK_CLAUDE_EN + " (this runtime was installed from the repository)" : ASK_CLAUDE_KO + "(저장소에서 설치한 설치본입니다)";
 }
 // V11: codex가 실제 쓰는 home. env → 확장이 'codex doctor'로 적어둔 codex-home.txt → ~/.codex 폴백.
 // (syncCodexHome이 활성화 때 갱신하므로 let)
@@ -656,7 +661,7 @@ async function setMapExcerptFromUi(ws: string | null, input: { files: unknown; c
   const lang: Lang = slotLang || loadLangExt();
   let EX9: any = null;
   try { EX9 = require(path.join(BRIDGE_DIR, "enrich-excerpt-cfg.js")); } catch { EX9 = null; }
-  if (!EX9 || typeof EX9.parseExcerptInput !== "function") { vscode.window.showWarningMessage(tE("설치본에 발췌 범위 모듈이 없어요 — 설치를 다시 하고 창을 다시 로드해 주세요.", "The installed bridge lacks the excerpt-scope module — reinstall and reload the window.")); return; }
+  if (!EX9 || typeof EX9.parseExcerptInput !== "function") { vscode.window.showWarningMessage(tE("설치본에 발췌 범위 모듈이 없어요 — " + runtimeRepairHint(false) + ".", "The installed bridge lacks the excerpt-scope module — " + runtimeRepairHint(true) + ".")); return; }
   let patch: Record<string, unknown>;
   if (input === null) patch = { mapExcerpt: { files: EX9.MAP_EXCERPT_DEFAULT.files, charsPerFile: EX9.MAP_EXCERPT_DEFAULT.charsPerFile } }; // 기본값 복원=권장 기본값을 이 슬롯에 '명시' 저장(검증 1판 blocker: 키 삭제면 반대 언어 슬롯 값이 상속돼 버튼의 약속과 실효값이 갈린다)
   else {
@@ -1360,7 +1365,7 @@ async function runMapProbeFromUi(ws: string | null, only?: Set<string>, slotLang
   if (mapProbeBusy) return;
   const want = only || probeTargetsFor(ws, slotLang);
   const CLx: any = bridgeLib();
-  if (!CLx || !CLx.writeMapReadinessGuarded) { vscode.window.showWarningMessage(tE("브릿지 판이 낮아 준비 점검을 지원하지 않아요 — 재설치 후 다시 시도하세요.", "The deployed bridge is too old for readiness checks — reinstall and retry.")); return; }
+  if (!CLx || !CLx.writeMapReadinessGuarded) { vscode.window.showWarningMessage(tE("브릿지 판이 낮아 준비 점검을 지원하지 않아요 — " + runtimeRepairHint(false) + ". 그 뒤에 다시 시도하세요.", "The deployed bridge is too old for readiness checks — " + runtimeRepairHint(true) + ", then retry.")); return; }
   const goOn = await vscode.window.showWarningMessage(
     tE(`선택한 담당(${[...want].join(", ")})의 준비 상태를 실제로 점검합니다 — 고르지 않은 담당은 부르지 않아요. DeepSeek(경제형)은 소형 요청 최대 2회(과금 대상 — 형식 실패 시 교정 재요청 1회 포함), Codex(정밀형)는 계정 사용량 1회를 씁니다(키·설정이 없는 항목은 건너뜀). 진행할까요?`,
        `This checks readiness for the selected provider(s) only (${[...want].join(", ")}) — providers you did not choose are not called. DeepSeek (economy) uses up to 2 small billed requests (incl. one repair retry on format failure); Codex (precision) uses 1 run within your account usage (unconfigured providers are skipped). Proceed?`),
@@ -1373,14 +1378,14 @@ async function runMapProbeFromUi(ws: string | null, only?: Set<string>, slotLang
     // 캐시·알림만 담당.
     let MP: any = null;
     try { MP = require(path.join(BRIDGE_DIR, "map-probe.js")); } catch { MP = null; }
-    if (!MP) { vscode.window.showWarningMessage(tE("설치본에 준비 점검 실행기(map-probe.js)가 없어요 — 재설치 후 다시 시도하세요.", "The deployed bridge lacks the probe runner (map-probe.js) — reinstall and retry.")); return; }
+    if (!MP) { vscode.window.showWarningMessage(tE("설치본에 준비 점검 실행기(map-probe.js)가 없어요 — " + runtimeRepairHint(false) + ". 그 뒤에 다시 시도하세요.", "The deployed bridge lacks the probe runner (map-probe.js) — " + runtimeRepairHint(true) + ", then retry.")); return; }
     const notes: string[] = [];
     const wNote = (w: any) => w.reason === "fp-mismatch" ? tE("설정이 점검 중 바뀜 — 재점검 필요", "config changed during check — re-check") : w.reason === "stale-loser" ? tE("더 최신 점검 결과가 이미 저장돼 있어 이 결과는 반영 안 함", "a newer check result is already stored — this one was not applied") : tE("저장 실패(잠금/쓰기: " + (w.reason || "?") + ") — 잠시 후 재시도", "save failed (lock/write: " + (w.reason || "?") + ") — retry shortly"); // 1차 [보완]: 실패 사유 분리 / 5차 [보완]: stale-loser는 장애가 아니라 정상 폐기
     // self — 무과금. 버전 캐시는 '실패 포함' 그대로 반영(2차 blocker②: 실패 후 이전 캐시가 살아 있으면 옛 성공이 '준비됨'으로 잔존).
     if (want.has("self")) try {
       const rs = MP.probeSelf({ adapterHint: selfAdapterHintExt() });
       if (rs.ver || !rs.rec || rs.rec.failKind !== "transient") cachedClaudeVer = rs.ver; // null이면 null로 리셋 — view 재대조(selfFpNow)도 즉시 미준비로 뒤집힘 · [1-나] 일시 거절은 기억 유지(자동 경로와 같은 규칙)
-      const detS = rs.rec.detail === "adapter-missing" ? tE("보강 어댑터 파일을 찾지 못했어요 — 설치가 온전하지 않을 수 있어요(재설치 후 다시 점검)", "the enrichment adapter file was not found — the install may be incomplete (reinstall, then re-check)") : rs.rec.detail;
+      const detS = rs.rec.detail === "adapter-missing" ? tE("보강 어댑터 파일을 찾지 못했어요 — 설치가 온전하지 않을 수 있어요(" + runtimeRepairHint(false) + " — 그 뒤 다시 점검)", "the enrichment adapter file was not found — the install may be incomplete (" + runtimeRepairHint(true) + ", then re-check)") : rs.rec.detail;
       notes.push("self: " + (rs.write.ok ? (rs.rec.ok ? "OK" : detS) : wNote(rs.write)));
     } catch (e: any) { notes.push("self: " + String(e && e.message)); }
     // economy — 과금 최대 2회. Electron→node 전환 env 필수(2차 blocker③ — 실행기는 stdout capability-ok까지 검사).
@@ -2417,7 +2422,14 @@ function captureOwnCodeAtLoad(context: vscode.ExtensionContext): void {
   ownSnap = snap;
   ownWatch = initOwnCodeWatch(snap);
 }
-// 이 확장 폴더 옆의 그 버전 폴더(이름 = id 소문자-버전 · 없으면 그 이름으로 시작하는 폴더 — 플랫폼 꼬리)가 가진 package.json 의 id · version.
+// 그 버전의 폴더 이름 고르기 — '확장 이름-버전' 그대로가 먼저, 없으면 그 뒤에 VS Code 의 플랫폼 꼬리(예: -win32-x64)만 붙은 이름. 그 밖의 글자가 붙은 이름(보관해 둔 사본 등)은 고르지 않는다
+// (D-2026-12-18-install-self-complete 구현 검증 2회차: '그 이름으로 시작하는 폴더'를 받아 '확장 이름-버전-backup' 사본을 새로 설치된 폴더로 봤다). src/ext-complete.ts installFolderNameOk 와 같은 규칙 —
+// 이 묶음은 시험이 확장 코드에서 떼어 따로 돌리므로 다른 모듈에 기대지 않고 여기에 둔다(tests/ext-complete.test.js 가 두 규칙이 같은지 본다).
+const OWN_PLATFORM_TAIL = /^-(?:(?:win32|linux|alpine|darwin)-(?:x64|arm64|armhf|ia32)|web|universal)$/;
+function ownVersionFolderPick(names: string[], base: string): string | undefined {
+  return names.find((n) => n.toLowerCase() === base) || names.find((n) => { const l = n.toLowerCase(); return l.startsWith(base) && OWN_PLATFORM_TAIL.test(l.slice(base.length)); });
+}
+// 이 확장 폴더 옆의 그 버전 폴더(이름 = id 소문자-버전 · 없으면 그 뒤에 플랫폼 꼬리만 붙은 이름 — ownVersionFolderPick)가 가진 package.json 의 id · version.
 // 그런 폴더가 없으면 null · 확장 폴더 목록이나 그 폴더의 package.json 을 지금 못 읽으면 'retry'(다음 차례에 다시 본다 — 한 번 못 읽은 것을 '없음'으로 기억하지 않는다).
 function ownNeighborMeta(version: string): { id: string; version: string } | null | "retry" {
   if (!ownId || !version) return null;
@@ -2425,7 +2437,7 @@ function ownNeighborMeta(version: string): { id: string; version: string } | nul
   const base = (ownId + "-" + version).toLowerCase();
   let names: string[];
   try { names = fs.readdirSync(parent); } catch { return "retry"; }
-  const hit = names.find((n) => n.toLowerCase() === base) || names.find((n) => n.toLowerCase().startsWith(base + "-"));
+  const hit = ownVersionFolderPick(names, base);
   if (!hit) return null;
   const dir = path.join(parent, hit);
   if (normWs(dir) === normWs(root)) return null;
@@ -2433,6 +2445,289 @@ function ownNeighborMeta(version: string): { id: string; version: string } | nul
     const pj = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
     return { id: String(pj.publisher || "") + "." + String(pj.name || ""), version: String(pj.version || "") };
   } catch { return "retry"; }
+}
+// ── 덜 된 설치를 스스로 마저 넣기(D-2026-12-18-install-self-complete · 판정과 넣기 = src/ext-complete.ts) ──────────────────────────────
+// 켜질 때(배치 deployBridgeRuntime 앞)와 정기 처리 때 부른다. 정식으로 설치돼 켜졌고 자기 코드 판 어긋남 장치가 켜진 창만(screenCompleteOn · ownSnap) —
+// 마저 넣은 뒤의 '창 다시 불러오기'를 그 장치가 띄운다(같은 판 = package.json 이 바뀜 · 새 판 = 설치 결과 기록의 '화면 쪽까지 들어감' — newerInstallView). 그 장치가 꺼진 창은
+// 넣어 놓고 알리지 못하므로 넣지 않는다(설치기의 끝줄이 적은 종전의 할 일이 남는다).
+// 평소 비용 = 지문 넷(설치 결과 기록 · 꾸러미 정보 파일 · 설치 기록 · 이 확장의 package.json) — 넷이 지난번과 같으면 아무것도 읽지 않는다. 기록에 맡긴 꾸러미가 없으면 기록 하나만 읽고 끝난다.
+// 잠깐의 까닭으로 못 했으면(잠금을 못 잡음 · 파일이 잠겨 읽거나 쓰지 못함 · 설치 명령 실패 · 다른 창이 새 판 설치를 맡고 있음) 같은 지문이어도 10분 뒤에 다시 해 본다 — 같은 지문에서는
+// 세 번까지(되풀이로 보관 폴더가 쌓이지 않게). 다시 해도 같은 결과인 까닭(연결 폴더 · 다른 확장 · 꾸러미 파일이 기록과 다름 · 설치 파일이 없음)은 다시 하지 않는다.
+// 같은 판 넣기는 설치기 · 다른 창과 같은 배포 잠금 안에서 다시 가린 뒤에만 한다(다른 창이 먼저 마쳤거나 새 설치가 있었으면 할 일이 없다). 바꾸기 전 파일은 설치기의 같은 버전 덮어 넣기와 같은 자리
+// (운영체제의 임시 폴더 · codex-bridge-extension-<버전>-backup-…)에 둔다. 새 판 넣기는 VS Code 의 설치 명령이 하고 끝나는 때를 기다려야 해서, 꾸러미 폴더에 '맡았다'는 표를
+// 두어 한 창만 한다(그 창이 살아 있고 10분이 지나지 않았으면 다른 창은 새 판 넣기도 같은 판 넣기도 하지 않는다 — 같은 폴더에 함께 쓰지 않게 · 구현 검증 1회차).
+// 이 창의 폴더가 꾸러미와 같아지면 그 설치의 '설치가 한쪽만 됐어요' 경보를 이 창의 작업 폴더에서 거둔다 — 같은 폴더를 쓰는 다른 창도 package.json 이 바뀐 것을 보고 각자 거둔다.
+// 그 경보의 할 일은 이 함수가 남기는 처지(screenSelfMode)로 정해진다 — 마저 바꾸는 중 · 못 함 · Claude 에게 맡김(resyncInstallHalfAlert 가 처지가 바뀐 뒤 글을 맞춘다).
+// 다른 창이 새 판을 넣어 기록이 '화면 쪽까지 들어감'으로 바뀐 경우에도 그 설치의 경보를 거둔다(이 창의 할 일은 '창 다시 불러오기'다).
+// 다른 경보(어느 쪽이 나중인지 모름)는 건드리지 않는다 — 그것은 켜질 때의 배치가 가린다.
+let screenCompleteOn = false;
+let screenCompleteKey = "";
+let screenCompleteAt = 0;
+let screenCompleteRetry = false;
+let screenCompleteTries = 0;    // 같은 지문에서 해 본 횟수
+let screenCompleteBusy = false; // 새 판 설치 명령이 도는 중
+// [2026-12-18 고침 — 경보의 할 일을 하네스의 처지로] 사용자는 설치기를 돌릴 수 없다(이 PC 에서 설치기는 Claude 가 돌린다 — 사용자 지적). 그래서 '설치가 한쪽만 됐어요' 경보는
+// 하네스가 그 설치를 마저 넣는 중이면 '하실 일 없음', 해 봤는데 못 했으면 'VS Code 를 닫았다 열기(그래도 안 되면 Claude 에게)', 마저 넣지 않는 설치면 'Claude 에게 맡기기'라고 말한다.
+let screenCompleteTs = "";        // 마지막으로 살핀 설치(설치 결과 기록의 시각) — 할 일 갈래는 그 설치의 경보에만 말한다
+let screenCompleteGaveUp = false; // 맡긴 파일로는 넣을 수 없다고 판정됨(다시 해도 같은 결과 · 쓸 수 없는 꾸러미) — 세 번을 다 쓰지 않았어도 '못 함'
+let screenAlertDirty = false;     // 마저 넣기의 처지가 바뀌었을 수 있음 — 정기 처리가 그 설치의 경보 글을 맞춘다(resyncInstallHalfAlert)
+let screenAlertRetryAt = 0;       // 경보 글 맞추기를 끝내지 못했을 때 다시 해 볼 때(판정 · 경보 장부를 잠깐 못 읽음 — 구현 검증 2026-12-18 1회차)
+const SCREEN_ALERT_RETRY_MS = 60 * 1000;
+const SCREEN_COMPLETE_RETRY_MS = 10 * 60 * 1000;
+const SCREEN_COMPLETE_MAX_TRIES = 3;
+const SCREEN_CLAIM_FILE = "claim.json";
+const SCREEN_FAIL_FINAL = /^(target-link|target-other|stage-differs:|outside:|link:)/; // 다시 해도 같은 결과인 까닭(overlayFromStage 의 why)
+// 설치기가 맡긴 꾸러미가 있는데 이 창이 그것으로 넣을 수 없는 판정(planScreenComplete 의 why) — 끝줄이 '스스로 마저 넣는다'고 했으니 경보는 '못 함'으로 말한다.
+// 넣을 것이 없는 판정(same · reached · gen-changed · version — 이미 같음 · 화면 쪽까지 들어갔다고 적힌 설치 · 다른 세대 · 확장이 더 새 버전)과 잠깐의 까닭(TRANSIENT_WHY)은 들지 않는다.
+const SCREEN_PLAN_FINAL = new Set(["checkout", "linked", "foreign", "stage-mismatch", "other-extension", "no-vsix"]);
+// 그 설치(ts)를 하네스가 스스로 마저 넣는 처지 — 경보의 할 일 갈래(src/install-half.ts SelfMode). 이 창이 마저 넣기를 하지 않는 창이면(개발 모드 · 장치 꺼짐) null.
+// 새 판 설치 명령이 도는 중 · 잠깐 미뤄져 다시 해 볼 차례가 남음 = completing · 세 번을 다 썼거나 맡긴 파일로는 넣을 수 없음 = gave-up · 그 밖(넣을 것이 없음 · 이미 넣음) = null.
+// 아직 살피지 못한 설치(첫 기록 읽기가 실패해 그 설치를 모름 · 살핀 뒤에 새 설치가 옴): 맡긴 파일이 있으면(staged) 마저 넣기가 곧 살피므로 completing — 살피고 나면 정기 처리가 글을 맞춘다.
+// 다만 기록을 끝내 읽지 못해 세 번을 다 썼으면 gave-up(구현 검증 2026-12-18 1회차: 첫 기록 읽기만 실패하면 다시 해 볼 차례가 남았는데도 'Claude 에게'라고 했다).
+function screenSelfMode(ts: string, staged: boolean): SelfMode {
+  if (!screenCompleteOn || !ownSnap || !ts) return null;
+  if (ts !== screenCompleteTs) return !staged ? null : screenCompleteRetry && screenCompleteTries >= SCREEN_COMPLETE_MAX_TRIES ? "gave-up" : "completing";
+  if (screenCompleteBusy) return "completing";
+  if (screenCompleteGaveUp) return "gave-up";
+  if (screenCompleteRetry) return screenCompleteTries >= SCREEN_COMPLETE_MAX_TRIES ? "gave-up" : "completing";
+  return null;
+}
+// 마저 넣기의 처지가 바뀐 뒤 '설치가 한쪽만 됐어요' 경보의 글을 맞춘다(정기 처리에서 screenAlertDirty 일 때만 — 켜질 때는 배치가 경보를 만든다).
+// 켜질 때 만든 경보의 글은 그때의 처지('마저 바꾸는 중')로 굳는다 — 세 번 해 봐도 못 넣었거나 맡긴 파일로는 넣을 수 없게 되면 그 글이 거짓이 되므로, 같은 설치의 경보를 새 글로 바꾼다.
+// 설치 전에 켜져 경보가 없는 창에는 하네스가 끝내 넣지 못했을 때(gave-up · 기록이 '화면 쪽에 들어가지 않았다'고 한 설치)만 새로 낸다 — 마저 바꾸는 중이면 할 일이 없고,
+// 그 밖의 설치는 종전처럼 켜질 때 말한다. 이 창 작업 폴더 앞으로 다른 경보(어느 쪽이 나중인지 모르는 경보)가 있으면 새로 내지 않는다 — 그 경보가 이미 말하고 있다.
+// 한쪽만 설치된 상태가 아니게 되면(마저 넣음 · 다시 한 설치가 화면 쪽까지 들어감) 남은 이 종류의 경보를 거둔다 — 어느 쪽이 나중인지 모르는 경보(덮는 단추)는 건드리지 않는다.
+// 같은 설치 · 같은 갈래의 경보가 이미 있으면 글 · 확인함을 그대로 둔다(켜질 때 만든 것은 일하는 쪽 파일 이름까지 넣은 구분 값이라 여기서 다시 만들지 않는다).
+// 돌려주는 값 = 끝까지 맞췄는가 — 판정을 가리지 못했거나(기록을 잠깐 못 읽음) 경보 장부를 읽거나 쓰지 못했으면 false 이고, 부르는 쪽이 잠시 뒤 다시 한다(구현 검증 2026-12-18 1회차:
+// 한 번 못 읽으면 그대로 끝나 '하실 일 없음'이 남았다). 경보 장부는 통째로 다시 쓰므로, 읽지 못한 차례에는 쓰지 않는다(빈 목록으로 보고 쓰면 다른 기능의 경보까지 사라졌다 · 같은 회차).
+function resyncInstallHalfAlert(root: string): boolean {
+  const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || null;
+  if (!ws) return true;
+  const half = installHalfNow(root, ownVersion);
+  if (half.state === "unsure") return false;
+  const self = half.state === "half" ? screenSelfMode(half.ts, half.staged) : null;
+  const ev = half.state === "half" ? halfEvent(half, sha1Hex, null, self) : null;
+  const want = ev ? halfSigKey(ev.sig) : null;
+  return withIntegrityLockExt(() => {
+    const events = readIntegrityStrict() as any[] | null;
+    if (!events) return false;
+    const wsMatch = (e: any) => !e.workspace || normWs(e.workspace) === normWs(ws);
+    const isHalf = (e: any) => !!e && e.kind === "bridge-drift" && wsMatch(e) && typeof e.sig === "string" && e.sig.startsWith("install-half:");
+    const mine = events.filter(isHalf);
+    let next: any[] | null = null;
+    if (!ev || !want) { if (mine.length) next = events.filter((e) => !isHalf(e)); }
+    else {
+      const keep = mine.filter((e) => { const k = halfSigKey(e.sig); return !!k && k.ts === want.ts && k.tag === want.tag; });
+      if (keep.length) { if (keep.length !== mine.length) next = events.filter((e) => !isHalf(e) || keep.includes(e)); }
+      else if (mine.length || (half.state === "half" && half.known && self === "gave-up" && !events.some((e) => !!e && e.kind === "bridge-drift" && wsMatch(e)))) {
+        next = events.filter((e) => !isHalf(e));
+        next.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ack: false, ts: new Date().toISOString(), session: "", workspace: ws, kind: "bridge-drift", severity: "warning", detail: tE(ev.detailKo, ev.detailEn), detailKo: ev.detailKo, detailEn: ev.detailEn, sig: ev.sig, act: ev.act });
+      }
+    }
+    return next ? atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: next.slice(-50) })) : true;
+  });
+}
+function clearInstallHalfAlerts(ws: string | null, ts: string): void {
+  if (!ws || !ts) return;
+  withIntegrityLockExt(() => {
+    const events = readIntegrity() as any[];
+    const kept = events.filter((e) => !(e && e.kind === "bridge-drift" && typeof e.sig === "string" && e.sig.startsWith("install-half:" + ts + ":") && (!e.workspace || normWs(e.workspace) === normWs(ws))));
+    if (kept.length !== events.length) atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: kept.slice(-50) }));
+  });
+}
+function screenOverlayIo(): OverlayIo {
+  return {
+    read: (p) => fs.readFileSync(p),
+    sha1: (b) => crypto.createHash("sha1").update(b).digest("hex"),
+    exists: (p) => fs.existsSync(p),
+    isSymlink: (p) => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } },
+    realpath: (p) => fs.realpathSync(p),
+    mkdirp: (p) => { fs.mkdirSync(p, { recursive: true }); },
+    write: (p, b) => fs.writeFileSync(p, b),
+    rename: (a, b) => fs.renameSync(a, b),
+    unlink: (p) => fs.unlinkSync(p),
+    copy: (a, b) => fs.copyFileSync(a, b),
+    join: (...ps) => path.join(...ps),
+    dirname: (p) => path.dirname(p),
+    sep: path.sep,
+  };
+}
+// 같은 확장의 그 버전 폴더(새 판 설치가 만드는 자리) — ownNeighborMeta 와 같은 찾기 규칙. 없으면 null · 목록을 못 읽으면 "retry"
+function ownNeighborDir(version: string): string | null | "retry" {
+  if (!ownId || !version) return null;
+  const root = path.dirname(__dirname), parent = path.dirname(root);
+  const base = (ownId + "-" + version).toLowerCase();
+  let names: string[];
+  try { names = fs.readdirSync(parent); } catch { return "retry"; }
+  const hit = ownVersionFolderPick(names, base);
+  if (!hit) return null;
+  const dir = path.join(parent, hit);
+  return normWs(dir) === normWs(root) ? null : dir;
+}
+// 다른 창이 이 꾸러미의 새 판 설치를 맡고 있는가 — 맡은 창이 살아 있고 10분이 지나지 않은 표. 표가 있는데 이번에 읽히지 않으면 맡고 있는 것으로 본다(겹쳐 쓰지 않는 쪽).
+function stageClaimedByOther(stageDir: string, fp: string): boolean {
+  let raw: string;
+  try { raw = fs.readFileSync(path.join(stageDir, SCREEN_CLAIM_FILE), "utf8"); } catch (e: any) { return !(e && (e.code === "ENOENT" || e.code === "ENOTDIR")); }
+  let c: any = null;
+  try { c = JSON.parse(raw); } catch { return false; } // 깨진 표 — 맡은 창이 없는 것으로 본다
+  if (!c || c.fp !== fp || c.pid === process.pid || !(Date.now() - Number(c.at) < SCREEN_COMPLETE_RETRY_MS)) return false;
+  try { process.kill(Number(c.pid), 0); return true; } catch (e: any) { return !!(e && e.code === "EPERM"); }
+}
+// 새 판 설치를 한 창만 하게 — 꾸러미 폴더에 '맡았다'는 표를 둔다(배포 잠금 안에서 부른다).
+function claimStageInstall(stageDir: string, fp: string): "mine" | "taken" | "failed" {
+  if (stageClaimedByOther(stageDir, fp)) return "taken";
+  return hookSetup.atomicWriteFile(path.join(stageDir, SCREEN_CLAIM_FILE), JSON.stringify({ pid: process.pid, at: Date.now(), fp })) ? "mine" : "failed";
+}
+function releaseStageClaim(stageDir: string): void {
+  const f = path.join(stageDir, SCREEN_CLAIM_FILE);
+  try { const c = JSON.parse(fs.readFileSync(f, "utf8")); if (c && c.pid === process.pid) fs.unlinkSync(f); } catch { /* 없으면 무시 */ }
+}
+// 설치 결과 기록 읽기 — 없음과 읽지 못함을 가른다(읽지 못함 = 잠깐의 까닭 — 다시 해 본다)
+function readOwnInstallResult(): { rec: InstallResult | null; unreadable: boolean } {
+  let raw: string;
+  try { raw = fs.readFileSync(OWN_INSTALL_RESULT, "utf8"); } catch (e: any) { return { rec: null, unreadable: !(e && e.code === "ENOENT") }; }
+  try { return { rec: parseInstallResult(JSON.parse(raw)), unreadable: false }; } catch { return { rec: null, unreadable: false }; }
+}
+type ScreenRead = { plan: CompletePlan; rec: InstallResult | null; recUnreadable: boolean; manifest: StageManifest | null; fp: string | null };
+function readScreenComplete(root: string, stageDir: string): ScreenRead {
+  const { rec, unreadable: recUnreadable } = readOwnInstallResult();
+  let genOk: boolean | null = false; // 그 기록의 일하는 쪽 세대가 지금 설치 기록의 세대와 같은가(한쪽만 설치됨 판정 installHalfNow 와 같은 값)
+  try {
+    const mani = JSON.parse(fs.readFileSync(path.join(BRIDGE_DIR, "deploy-manifest.json"), "utf8"));
+    const table = mani && mani.files && typeof mani.files === "object" ? mani.files : null;
+    genOk = !!(rec && table && bridgeGenerationFp(table, sha1Hex) === rec.bridgeFp);
+  } catch (e: any) { genOk = e && e.code === "ENOENT" ? false : (e instanceof SyntaxError ? false : null); }
+  let manifest: StageManifest | null = null, fp: string | null = null, stageUnreadable = false;
+  try {
+    const raw = fs.readFileSync(path.join(stageDir, EXT_STAGE_MANIFEST));
+    fp = crypto.createHash("sha1").update(raw).digest("hex");
+    try { manifest = parseStageManifest(JSON.parse(raw.toString("utf8"))); } catch { manifest = null; }
+  } catch (e: any) { stageUnreadable = !(e && (e.code === "ENOENT" || e.code === "ENOTDIR")); }
+  let checkout: boolean | null;
+  try { fs.statSync(path.join(root, ".git")); checkout = true; } catch (e: any) { checkout = e && (e.code === "ENOENT" || e.code === "ENOTDIR") ? false : null; }
+  let linked: boolean | null;
+  try { linked = fs.lstatSync(root).isSymbolicLink(); } catch { linked = null; }
+  // 같은 판일 때만 확장 폴더를 꾸러미와 견준다(꾸러미에 든 파일 전부 — 이 차례에 넣을 것이 있는가)
+  const differs = rec && manifest && rec.version === ownVersion ? stageDiffers(screenOverlayIo(), path.join(stageDir, EXT_STAGE_FILES), manifest, root) : null;
+  const plan = planScreenComplete({ production: true, checkout, linked, folderName: path.basename(root), rec, genOk, manifest, manifestFp: fp, stageUnreadable, differs, extensionId: ownId, extVersion: ownVersion });
+  return { plan, rec, recUnreadable, manifest, fp };
+}
+function maybeCompleteScreenSide(where: "activate" | "upkeep"): void {
+  if (!screenCompleteOn || screenCompleteBusy || !ownSnap) return;
+  const root = path.dirname(__dirname);
+  const stageDir = path.join(BRIDGE_DIR, EXT_STAGE_DIR);
+  const key = [OWN_INSTALL_RESULT, path.join(stageDir, EXT_STAGE_MANIFEST), path.join(BRIDGE_DIR, "deploy-manifest.json"), path.join(root, "package.json")].map(fileCacheKey).join("|");
+  const now = Date.now();
+  if (key === screenCompleteKey) {
+    if (!screenCompleteRetry || now - screenCompleteAt < SCREEN_COMPLETE_RETRY_MS || screenCompleteTries >= SCREEN_COMPLETE_MAX_TRIES) return;
+  } else screenCompleteTries = 0;
+  screenCompleteKey = key; screenCompleteAt = now; screenCompleteRetry = false;
+  screenAlertDirty = true; screenAlertRetryAt = 0; // 이번 차례가 처지를 바꿀 수 있다 — 정기 처리가 그 설치의 경보 글을 맞춘다(켜질 때 만든 경보는 첫 정기 처리에서)
+  const later = (why: string): void => { screenCompleteRetry = true; screenCompleteTries++; console.warn(`codex-bridge: screen-side completion postponed — ${why} (${where})`); };
+  const r0 = readOwnInstallResult();
+  if (r0.unreadable) { later("install record unreadable"); return; } // 어느 설치인지 모른다 — 앞서 살핀 설치의 처지를 그대로 둔다(한 번 못 읽었다고 글을 바꾸지 않는다)
+  screenCompleteTs = r0.rec ? r0.rec.ts : ""; screenCompleteGaveUp = false;
+  if (!r0.rec || !r0.rec.stage) return; // 맡긴 꾸러미가 없는 설치 — 할 일 없음(종전과 같다)
+  const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || null;
+  const first = readScreenComplete(root, stageDir);
+  const rec = first.rec;
+  if (first.recUnreadable) { later("install record unreadable"); return; }
+  if (!rec || !rec.stage) return;
+  // 다른 창이 이 꾸러미로 새 판을 넣고 기록을 '화면 쪽까지 들어감'으로 바꿨다(시각이 옮겨짐) — 그 설치의 '설치가 한쪽만 됐어요' 경보는 더 이상 할 일이 아니다
+  if (first.manifest && first.fp === rec.stage.fp && rec.ext.step === "updated" && first.manifest.ts !== rec.ts) clearInstallHalfAlerts(ws, first.manifest.ts);
+  if (first.plan.act === "none") {
+    if (first.plan.why === "same") clearInstallHalfAlerts(ws, rec.ts); // 이 창의 폴더가 이미 꾸러미와 같다(다른 창이 마저 넣었거나 다른 길로 맞춰짐)
+    else if (TRANSIENT_WHY.has(first.plan.why)) later(first.plan.why);
+    else if (SCREEN_PLAN_FINAL.has(first.plan.why)) screenCompleteGaveUp = true; // 맡긴 꾸러미로는 이 창이 넣을 수 없다 — 경보는 '못 함'
+    return;
+  }
+  if (first.plan.act === "overlay") {
+    screenCompleteTries++;
+    const backupDir = path.join(os.tmpdir(), `codex-bridge-extension-${ownVersion}-backup-${Date.now().toString(36)}-${process.pid}`);
+    let result: ReturnType<typeof overlayFromStage> | "skip" | "claimed" | "transient" | null = null;
+    const lk = withDeployLockSync(() => {
+      const again = readScreenComplete(root, stageDir); // 잠금 안에서 다시 가린다 — 다른 창이 먼저 마쳤거나 그 사이에 새 설치가 있었으면 하지 않는다
+      if (again.recUnreadable || (again.plan.act === "none" && TRANSIENT_WHY.has(again.plan.why))) { result = "transient"; return true; } // 잠깐 못 읽음 — 그만두지 않고 다시 해 본다(구현 검증 2회차)
+      if (again.plan.act !== "overlay" || again.fp !== first.fp || !again.fp) { result = "skip"; return true; }
+      if (stageClaimedByOther(stageDir, again.fp)) { result = "claimed"; return true; } // 다른 창의 새 판 설치가 같은 폴더에 쓰는 중일 수 있다
+      result = overlayFromStage(screenOverlayIo(), path.join(stageDir, EXT_STAGE_FILES), again.plan.manifest, root, backupDir, process.pid);
+      return true;
+    });
+    const r = result as ReturnType<typeof overlayFromStage> | "skip" | "claimed" | "transient" | null;
+    if (lk === null || r === null) { screenCompleteRetry = true; console.warn("codex-bridge: screen-side completion postponed — deploy lock unavailable (" + where + ")"); return; }
+    // 잠금 안에서 보니 넣을 일이 바뀌었다(다른 창이 먼저 마침 · 새 설치) — 다음 차례가 다시 가린다. 그동안은 '마저 바꾸는 중'으로 둔다(그 사이에 글이 'Claude 에게'로 뒤집혔다 돌아오지 않게)
+    if (r === "skip") { screenCompleteRetry = true; return; }
+    if (r === "claimed" || r === "transient") { screenCompleteRetry = true; console.warn(`codex-bridge: screen-side completion postponed — ${r === "claimed" ? "another window is installing the newer build" : "could not read the install files"} (${where})`); return; }
+    if (r.ok) {
+      console.log(`codex-bridge: completed the half install on the screen side — ${r.count} file(s) · previous files kept in ${r.backupDir} (${where})`);
+      clearInstallHalfAlerts(ws, rec.ts);
+      return;
+    }
+    if (!SCREEN_FAIL_FINAL.test(r.why)) screenCompleteRetry = true;
+    else screenCompleteGaveUp = true; // 다시 해도 같은 결과 — 경보는 '못 함'
+    console.warn(`codex-bridge: could not complete the half install (${r.why}) · touched=${r.touched}${r.backupDir ? " · previous files kept in " + r.backupDir : ""} (${where})`);
+    return;
+  }
+  if (first.plan.act !== "vsix" || !first.plan.manifest.vsix) return;
+  const v = first.plan.manifest.vsix;
+  const vsixFile = path.join(stageDir, v.name);
+  const recTs = rec.ts, recFp = rec.stage.fp, recVersion = rec.version;
+  // 들어갔는가 — 같은 확장 폴더에 그 버전의 폴더(이름 = 확장 이름-버전 · 플랫폼 꼬리만 허용)가 있고, 설치 파일에 바이트 그대로 실리는 파일(화면 쪽 코드 · 품은 실행 파일 · 확장 정보 파일 —
+  // VSIX_SAME_REL)이 꾸러미 정보에 적힌 지문과 모두 같다. 진입 파일 하나만 보면 다른 모듈이 옛 것인 폴더를 들어갔다고 적었고(구현 검증 1회차), 설치 결과 기록의 화면 쪽 지문으로 보면
+  // 기록에서 빠진 모듈과 확장 정보 파일(명령 선언 등)의 차이를 놓쳤다(2회차) — 꾸러미에 적힌 목록으로 본다.
+  const manifest = first.plan.manifest;
+  const landed = (): "yes" | "no" | "unsure" => {
+    const dir = ownNeighborDir(recVersion);
+    if (dir === "retry") return "unsure";
+    if (!dir) return "no";
+    const d = stageDiffers(screenOverlayIo(), path.join(stageDir, EXT_STAGE_FILES), manifest, dir, VSIX_SAME_REL);
+    return d === false ? "yes" : d === null ? "unsure" : "no";
+  };
+  // 화면 쪽까지 들어갔다고 설치 결과 기록에 적는다 — 그래야 이 판으로 켜진 모든 창이 '창 다시 불러오기'(새 판 설치 · newerInstallView)를 띄운다.
+  // 그 사이에 새 설치가 기록을 바꿨으면 건드리지 않는다(그 설치의 기록이 맞다). 시각을 지금으로 옮기므로 같은 꾸러미로 다시 넣지 않는다(꾸러미와 기록의 묶음이 끝난다).
+  const finish = (): void => {
+    const wrote = withDeployLockSync(() => {
+      let cur: any = null;
+      try { cur = JSON.parse(fs.readFileSync(OWN_INSTALL_RESULT, "utf8")); } catch { return false; }
+      const p = parseInstallResult(cur);
+      if (!p || p.ts !== recTs || !p.stage || p.stage.fp !== recFp) return false;
+      cur.ext = Object.assign({}, cur.ext, { step: "updated", why: null, verified: "unchecked", by: "extension" });
+      cur.ts = new Date().toISOString();
+      return hookSetup.atomicWriteFile(OWN_INSTALL_RESULT, JSON.stringify(cur, null, 1) + "\n");
+    });
+    if (wrote !== true) { screenCompleteRetry = true; console.warn(`codex-bridge: installed the newer build but could not update the install record yet (${where})`); return; }
+    clearInstallHalfAlerts(ws, recTs);
+    console.log(`codex-bridge: installed the newer build ${recVersion} from the staged file ${v.name} (${where})`);
+  };
+  const l0 = landed();
+  if (l0 === "yes") { finish(); return; } // 앞 차례에 들어갔는데 기록만 못 바꿨다 — 다시 설치하지 않는다
+  if (l0 === "unsure") { later("could not read the newer build's folder"); return; }
+  let good = false;
+  try { const b = fs.readFileSync(vsixFile); good = b.length === v.size && crypto.createHash("sha1").update(b).digest("hex") === v.sha1; }
+  catch (e: any) { if (!(e && (e.code === "ENOENT" || e.code === "ENOTDIR"))) { later("could not read the staged install file"); return; } good = false; }
+  if (!good) { screenCompleteGaveUp = true; console.warn(`codex-bridge: the staged install file is missing or differs from its record — not installed (${where})`); return; }
+  screenCompleteTries++;
+  let claim: "mine" | "taken" | "failed" | "skip" | "transient" = "skip";
+  const lk = withDeployLockSync(() => {
+    const again = readScreenComplete(root, stageDir);
+    if (again.recUnreadable || (again.plan.act === "none" && TRANSIENT_WHY.has(again.plan.why))) { claim = "transient"; return true; } // 잠깐 못 읽음 — 다시 해 본다(구현 검증 2회차)
+    if (again.plan.act !== "vsix" || again.fp !== first.fp || !again.fp) { claim = "skip"; return true; }
+    claim = claimStageInstall(stageDir, again.fp);
+    return true;
+  });
+  const cl = claim as "mine" | "taken" | "failed" | "skip" | "transient";
+  if (lk === null || cl === "failed" || cl === "taken" || cl === "transient") { screenCompleteRetry = true; if (cl !== "taken") console.warn("codex-bridge: newer-build install postponed — could not take it on (" + where + ")"); return; }
+  if (cl === "skip") { screenCompleteRetry = true; return; } // 같은 판 넣기의 skip 과 같다 — 다음 차례가 다시 가린다
+  screenCompleteBusy = true;
+  // 부르기를 한 차례 미룬다 — 명령이 그 자리에서 예외를 내도 아래의 실패 갈래로 받아, '도는 중' 표시와 맡았다는 표가 남지 않게 한다
+  Promise.resolve().then(() => vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(vsixFile))).then(() => {
+    const l = landed();
+    if (l === "yes") finish();
+    else { screenCompleteRetry = true; console.warn(`codex-bridge: the install command finished but version ${recVersion} ${l === "unsure" ? "could not be read" : "was not found (or differs)"} next to this extension (${where})`); }
+  }, (e: any) => {
+    screenCompleteRetry = true;
+    console.warn(`codex-bridge: could not install the staged build (${String((e && e.message) || e)}) (${where})`);
+  }).then(() => { screenCompleteBusy = false; screenAlertDirty = true; releaseStageClaim(stageDir); }, () => { screenCompleteBusy = false; screenAlertDirty = true; releaseStageClaim(stageDir); });
 }
 // 정기 처리(runStateUpkeep)에서 한 번 — 평소 비용 = 지문 2번(자기 package.json · 설치 결과 기록). 옛 코드로 판정되면 그동안 경고 알림 1번(풀리면 다시 무장).
 // bridgeNow = 같은 차례의 브릿지 판 어긋남 — 둘 다면 '뒤에서 일하는 쪽도' 문장을 넣은 글. 돌려주는 값 = 대시보드 띠 재료(없으면 null).
@@ -2774,6 +3069,13 @@ function computeChallengeView(recs: any[], now: number, unacked?: Set<string>): 
 interface IntegrityEvent { id: string; ts?: string; kind?: string; severity?: string; detail?: string; detailKo?: string; detailEn?: string; ack?: boolean; session?: string; workspace?: string; repoKey?: string; sig?: string; stopScope?: string; pending?: "running" | "scheduled" }
 function readIntegrity(): IntegrityEvent[] {
   try { const d = JSON.parse(fs.readFileSync(INTEGRITY_FILE, "utf8")); return Array.isArray(d.events) ? d.events : []; } catch { return []; }
+}
+// 없음과 읽지 못함을 가르는 판 — 없으면 빈 목록, 있는데 읽거나 풀지 못하면 null. 장부를 통째로 다시 쓰는 쪽이 읽지 못한 차례에 남의 경보를 지우지 않게 쓴다
+// (resyncInstallHalfAlert · 구현 검증 2026-12-18 1회차: 읽기 한 번 실패에 다른 기능의 미해결 경보가 사라졌다).
+function readIntegrityStrict(): IntegrityEvent[] | null {
+  let raw: string;
+  try { raw = fs.readFileSync(INTEGRITY_FILE, "utf8"); } catch (e: any) { return e && e.code === "ENOENT" ? [] : null; }
+  try { const d = JSON.parse(raw); return d && Array.isArray(d.events) ? d.events : null; } catch { return null; }
 }
 // 창 격리: integrity.json도 모든 창이 공유하는 한 파일이라, 필터 없이 보이면 '다른 창'의 검증 미완/근거의심
 // 경보가 내 상태바·대시보드에 새어 보인다(phase와 같은 누수). 이 창 워크스페이스 것만 보여준다(표시 전용 — ack는
@@ -3713,6 +4015,16 @@ type StateUpkeep = { ws: string | null; intentBase: { repo: string; recovery: an
 function runStateUpkeep(): StateUpkeep {
   const ws = dashboardWorkspace();
   try { maybePruneRolloutCache(); } catch { /* 저장본 정리(켜진 뒤 한 번 · 그 뒤 10분마다) — 실패=다음 차례 */ }
+  // [D-2026-12-18-install-self-complete] 덜 된 설치를 스스로 마저 넣기 — 자기 코드 판 어긋남 관측보다 먼저(마저 넣었으면 같은 차례에 그 관측이 바뀐 것을 본다). 평소 = 지문 넷
+  try { maybeCompleteScreenSide("upkeep"); } catch (e) { console.warn("codex-bridge: screen-side completion failed", e); }
+  // 마저 넣기의 처지가 바뀐 차례 뒤에만 그 설치의 경보 글을 맞춘다(마저 바꾸는 중 → 못 함 · 넣어서 한쪽만 설치가 풀림 · 다시 한 설치가 화면 쪽까지 들어감). 평소 = 값 하나 보기
+  // 끝까지 맞추지 못했으면(판정 · 경보 장부를 잠깐 못 읽음) 표시를 남겨 1분 뒤 다시 — 그사이 처지가 바뀌지 않아도 글을 맞출 때까지
+  if (screenAlertDirty && Date.now() >= screenAlertRetryAt) {
+    screenAlertDirty = false;
+    let settled = false;
+    try { settled = resyncInstallHalfAlert(path.dirname(__dirname)); } catch (e) { console.warn("codex-bridge: install alert resync failed", e); }
+    if (!settled) { screenAlertDirty = true; screenAlertRetryAt = Date.now() + SCREEN_ALERT_RETRY_MS; }
+  }
   syncCodexImplementerAutoPin(ws);
   let bridgeNow = false;
   try { bridgeNow = bridgeStaleView().stale; } catch { /* 판 어긋남 관측·1회 알림 — 실패=다음 차례 */ }
@@ -6320,7 +6632,7 @@ class Dashboard {
           const wsD = dashboardWorkspace(); const tgtD = wsD ? scoutTargetFor(wsD).repo : null; if (!wsD || !tgtD) return;
           if (normWs(tgtD) !== normWs(m.repo)) { vscode.window.showWarningMessage(enD ? "The scout target changed — the card refreshes. Please open it again." : "정찰 대상이 바뀌었어요 — 카드가 갱신됩니다. 다시 열어 주세요."); this.post(); return; }
           let CLD: any = null; try { CLD = require(path.join(BRIDGE_DIR, "contract-lib.js")); } catch { CLD = null; }
-          if (!CLD || typeof CLD.envelopeDriftView !== "function" || typeof CLD.restoreEnvelopeApproved !== "function") { vscode.window.showWarningMessage(enD ? "This runtime lacks the drift view — " + runtimeRepairHint(true) + "." : "이 설치본은 바뀐 내용 보기를 지원하지 않아요 — " + runtimeRepairHint(false) + " 후 다시 시도하세요."); return; }
+          if (!CLD || typeof CLD.envelopeDriftView !== "function" || typeof CLD.restoreEnvelopeApproved !== "function") { vscode.window.showWarningMessage(enD ? "This runtime lacks the drift view — " + runtimeRepairHint(true) + "." : "이 설치본은 바뀐 내용 보기를 지원하지 않아요 — " + runtimeRepairHint(false) + ". 그 뒤에 다시 시도하세요."); return; }
           let dv: any = null; try { dv = CLD.envelopeDriftView(wsD, tgtD, tgD); } catch { dv = null; }
           if (!dv || !dv.ok) { vscode.window.showWarningMessage(enD ? "Cannot read the rules state." : "수칙 상태를 읽을 수 없어요."); this.post(); return; }
           if (!dv.drift) { vscode.window.showInformationMessage(enD ? "The rules file matches the approved copy now — nothing to decide." : "수칙 파일이 지금은 승인본과 같아요 — 정할 것이 없습니다."); this.post(); return; }
@@ -7133,7 +7445,7 @@ class Dashboard {
               }
               // legacy — 정본 잠금 안 재판정 후 기록(설계검증 1차 #1: cutover와 같은 잠금으로 직렬화)
               const MRt = mapRuntimeLib();
-              if (!MRt || typeof MRt.withMapLock !== "function") { vscode.window.showErrorMessage(tE("MAP 런타임 판독 불가 — 기록을 거부했어요(" + runtimeRepairHint(false) + " 후 재시도).", "MAP runtime unreadable — write refused (" + runtimeRepairHint(true) + ", then retry).")); return; }
+              if (!MRt || typeof MRt.withMapLock !== "function") { vscode.window.showErrorMessage(tE("MAP 런타임 판독 불가 — 기록을 거부했어요(" + runtimeRepairHint(false) + " — 그 뒤 재시도).", "MAP runtime unreadable — write refused (" + runtimeRepairHint(true) + ", then retry).")); return; }
               const lkw = MRt.withMapLock(targetSnap, () => {
                 try {
                   const a2 = require(path.join(BRIDGE_DIR, "map-bindings.js")).authorityStateFor(targetSnap);
@@ -7268,18 +7580,18 @@ class Dashboard {
           if (r9.kind === "failed") {
             vscode.window.showErrorMessage(tE("맞추지 못했어요 — 파일이 잠겨 있을 수 있어요. 잠시 뒤 다시 눌러 주세요.", "Could not align — files may be locked. Try again shortly."));
           } else if (r9.kind === "replaced") {
-            // 파일은 끝까지 맞춰졌는데 마무리 확인('설치를 한 번 더'가 필요한지 가리기 · 잠금을 풀 때의 확인)을 이번에 하지 못했다 — 맞추지 못했다고 하지 않는다. 보관한 것이 있으면 그곳을 알린다
+            // 파일은 끝까지 맞춰졌는데 마무리 확인(설치가 끝까지 됐는지 가리기 · 잠금을 풀 때의 확인)을 이번에 하지 못했다 — 맞추지 못했다고 하지 않는다. 보관한 것이 있으면 그곳을 알린다
             // (없던 자리에 처음 넣은 경우에는 보관한 것이 없다). '다시 불러오면 다시 살펴본다'고 약속하지 않는다 — 잠금을 풀 때의 확인을 끝내 하지 못한 경우에는 잠금이 남아 다시 불러와도 살펴보지 못한다.
-            // 그래서 할 일만 말한다: 다시 불러오고, 그래도 경보가 그대로면 설치를 한 번 더(설치기는 남은 잠금을 알려 준다 · 구현 검증 14회차).
+            // 그래서 할 일만 말한다: 다시 불러오고, 그래도 경보가 그대로면 Claude 에게 다시 설치를 맡긴다(설치기는 남은 잠금을 알려 준다 · 구현 검증 14회차 · 사용자는 설치기를 돌릴 수 없다 — 2026-12-18).
             // 보관한 것이 없을 때에도 보관 문장을 빼지 않는다 — 빼면 '보관한다고 했는데 왜 말이 없나(지워졌나)'로 읽힌다(2026-12-10 사용자 지적). 그 경우는 하나뿐이다:
             // 일하는 쪽에 실행 파일이 하나도 없던 자리에 처음 넣었다(바꾸기 전에 있던 파일이 없다). 보관한 파일을 지우는 흐름은 없다.
-            vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요.${r9.backup ? ` 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}.` : " 바꾸기 전에 있던 파일이 없어 보관한 것은 없어요."} 다만 마무리 확인(설치를 한 번 더 돌려야 하는지 등)은 이번에 하지 못했어요 — 창을 한 번 다시 불러와 주세요. 그 뒤에도 이 경보가 그대로면 설치를 한 번 더 돌려 주세요.`, `The working side now matches the screen side.${r9.backup ? ` The previous files were kept here: ${r9.backup}.` : " There were no previous files, so nothing was kept."} However, the final check (such as whether the installer needs to be run once more) could not be completed this time — please reload the window once. If this alert is still there afterwards, run the installer once more.`));
+            vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요.${r9.backup ? ` 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}.` : " 바꾸기 전에 있던 파일이 없어 보관한 것은 없어요."} 다만 마무리 확인(설치가 끝까지 됐는지 등)은 이번에 하지 못했어요 — 창을 한 번 다시 불러와 주세요. 그 뒤에도 이 경보가 그대로면 ${ASK_CLAUDE_KO}.`, `The working side now matches the screen side.${r9.backup ? ` The previous files were kept here: ${r9.backup}.` : " There were no previous files, so nothing was kept."} However, the final check (such as whether the install finished) could not be completed this time — please reload the window once. If this alert is still there afterwards, ${ASK_CLAUDE_EN}.`));
           } else if (r9.kind === "done" || (r9.backup && !r9.reinstall)) {
             vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요. 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}. 창을 한 번 다시 불러오면 적용됩니다.`, `The working side now matches the screen side. The previous files were kept here: ${r9.backup}. Reload the window once to apply.`));
           } else if (r9.backup) {
-            vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요(바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}). 그런데 화면 쪽이 마지막 설치와 다른 판이에요 — 가장 최근에 설치한 판을 쓰려면 설치를 한 번 더 돌려 주세요(경보의 안내를 따라 주세요).`, `The working side now matches the screen side (the previous files were kept here: ${r9.backup}). However, the screen side differs from the last install — to use the most recently installed build, run the installer once more (please follow the alert).`));
+            vscode.window.showInformationMessage(tE(`일하는 쪽을 화면 쪽과 같게 바꿨어요(바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}). 그런데 화면 쪽이 마지막 설치와 다른 판이에요 — 가장 최근에 설치한 판을 쓰려면 경보의 안내를 따라 주세요.`, `The working side now matches the screen side (the previous files were kept here: ${r9.backup}). However, the screen side differs from the last install — to use the most recently installed build, please follow the alert.`));
           } else if (r9.reinstall) {
-            vscode.window.showInformationMessage(tE("이 단추로는 맞출 수 없어요 — 지금 다시 살펴보니 화면 쪽이 마지막 설치와 다른 판이에요. 덮기가 아니라 설치를 한 번 더 돌려야 해요(경보의 안내를 따라 주세요).", "This button cannot fix it — on re-checking just now, the screen side differs from the last install. The fix is to run the installer once more, not to overwrite (please follow the alert)."));
+            vscode.window.showInformationMessage(tE("이 단추로는 맞출 수 없어요 — 지금 다시 살펴보니 화면 쪽이 마지막 설치와 다른 판이에요. 덮어서 풀 일이 아니에요 — 경보의 안내를 따라 주세요.", "This button cannot fix it — on re-checking just now, the screen side differs from the last install. Overwriting is not the fix — please follow the alert."));
           } else {
             vscode.window.showInformationMessage(tE("지금 다시 살펴보니 두 쪽이 같아요 — 이 단추로 덮을 것이 없어요. 남아 있던 경보는 지웠어요.", "On re-checking just now, the two sides match — there is nothing for this button to overwrite. The leftover alert was cleared."));
           }
@@ -7317,7 +7629,7 @@ class Dashboard {
     const wsS = dashboardWorkspace(); const tgtS = wsS ? scoutTargetFor(wsS).repo : null;
     if (!wsS || !tgtS || normWs(tgtS) !== normWs(repoAt)) { vscode.window.showWarningMessage(en9 ? "The target changed during approval — not approved." : "승인하는 사이 정찰 대상이 바뀌어 승인하지 않았습니다."); this.post(); return; }
     let CLS: any = null; try { CLS = require(path.join(BRIDGE_DIR, "contract-lib.js")); } catch { CLS = null; }
-    if (!CLS || typeof CLS.stampEnvelopeAllSlots !== "function") { vscode.window.showWarningMessage(en9 ? "This runtime cannot stamp — " + runtimeRepairHint(true) + "." : "이 설치본은 도장을 지원하지 않아요 — " + runtimeRepairHint(false) + " 후 다시 시도하세요."); return; }
+    if (!CLS || typeof CLS.stampEnvelopeAllSlots !== "function") { vscode.window.showWarningMessage(en9 ? "This runtime cannot stamp — " + runtimeRepairHint(true) + "." : "이 설치본은 도장을 지원하지 않아요 — " + runtimeRepairHint(false) + ". 그 뒤에 다시 시도하세요."); return; }
     let ev2: any = null; try { ev2 = target === "archive" ? CLS.readVerifyEnvelopeArchive(tgtS) : CLS.readVerifyEnvelope(tgtS); } catch { ev2 = null; }
     if (!ev2 || ev2.st !== "ok" || String(ev2.sha1) !== shaAt) { vscode.window.showWarningMessage(en9 ? "The rules file changed while approving — not approved. Please review again." : "승인하는 사이 수칙 파일이 바뀌어 승인하지 않았습니다 — 다시 확인해 주세요."); this.post(); return; }
     if (target === "core" && ev2.truncated === true) { vscode.window.showWarningMessage(en9 ? "Some items exceed the caps and are cut off — approval is blocked until the file is trimmed." : "일부 항목이 상한을 넘어 잘려요 — 파일을 줄이기 전에는 승인할 수 없어요."); this.post(); return; }
@@ -12382,14 +12694,25 @@ function syncBridgeDriftEvents(ws: string | null, drifts: DriftEvent[], soft = f
   withIntegrityLockExt(() => {
     if (!ws) return;
     const KIND = "bridge-drift";
-    const events = readIntegrity() as any[];
+    // 장부를 통째로 다시 쓰므로 읽지 못한 차례에는 쓰지 않는다 — 빈 목록으로 보고 쓰면 다른 기능의 미해결 경보(자동 보강을 다시 켜야 함 등)가 사라진다(구현 검증 2026-12-18 2회차).
+    // 이번 켜짐의 이 종류 경보는 맞추지 못한 채로 남고, 다음 켜짐 · 덮는 단추 · 마저 넣기 뒤의 정기 처리가 맞춘다.
+    const events = readIntegrityStrict() as any[] | null;
+    if (!events) return;
     const wsMatch = (e: any) => !e.workspace || normWs(e.workspace) === normWs(ws);
     const curSigs = new Set(drifts.map((d) => d.sig));
     const kept = events.filter((e) => e.kind !== KIND || !wsMatch(e) || (soft ? e.act === "reinstall" : curSigs.has(e.sig)));
     if (soft && kept.some((e) => e.kind === KIND && wsMatch(e))) drifts = [];
     const present = new Set(kept.filter((e) => e.kind === KIND && wsMatch(e)).map((e) => e.sig));
     for (const d of drifts) {
-      if (present.has(d.sig)) continue;
+      if (present.has(d.sig)) {
+        // 같은 경보인데 글이 바뀐 판이면(사용자가 할 수 없는 '설치를 한 번 더 돌려 주세요'를 고친 2026-12-18 등) 글만 새 것으로 — 번호 · 확인함은 그대로
+        // (구현 검증 2026-12-18 1회차: 구분 값이 같아 옛 글이 화면에 남았다)
+        for (let i = 0; i < kept.length; i++) {
+          const e = kept[i];
+          if (e.kind === KIND && wsMatch(e) && e.sig === d.sig && (e.detailKo !== d.detailKo || e.detailEn !== d.detailEn)) kept[i] = { ...e, detail: tE(d.detailKo, d.detailEn), detailKo: d.detailKo, detailEn: d.detailEn };
+        }
+        continue;
+      }
       kept.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ack: false, ts: new Date().toISOString(), session: "", workspace: ws, kind: KIND, severity: "warning", detail: tE(d.detailKo, d.detailEn), detailKo: d.detailKo, detailEn: d.detailEn, sig: d.sig, act: d.act }); // act — 화면이 '덮는 단추'를 낼지 가른다(reinstall = 할 일이 '설치를 한 번 더'라 단추 없음)
     }
     if (kept.length !== events.length || kept.some((e, i) => e !== events[i])) atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: kept.slice(-50) }));
@@ -12468,7 +12791,7 @@ function finishBridgeDriftEvents(extRoot: string, ver: string, ask: DriftAsk | n
   const wsA = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || null;
   const half = halfIn || installHalfNow(extRoot, ver);
   if (half.state === "unsure") return null;
-  const ev = composeDriftEvents(ver, ask, half, sha1Hex);
+  const ev = composeDriftEvents(ver, ask, half, sha1Hex, half.state === "half" ? screenSelfMode(half.ts, half.staged) : null); // 할 일 = 하네스가 그 설치를 마저 넣는 처지대로(켜질 때는 마저 넣기가 배치 앞에서 먼저 돈다)
   const soft = softIn || (half.state === "half" && half.partial);
   if (soft && !(ev.length === 1 && ev[0].act === "reinstall")) return null;
   syncBridgeDriftEvents(wsA, ev, soft);
@@ -13190,6 +13513,13 @@ export function activate(context: vscode.ExtensionContext): void {
   // [D-2026-12-14-own-code-stale] 맨 먼저 — 이 창이 읽어 둔 확장 자신의 코드의 내용 지문을 뜬다(아래 배치 · 다른 단계가 이 창의 폴더에 무엇을 쓰기 전). 실패=감지기 꺼짐
   // 정식으로 설치돼 켜진 경우에만 — 개발 모드(작업 사본을 띄운 창) · 시험 모드의 확장 폴더는 설치된 자리가 아니라 작업 사본이라 '새로 설치됐다'는 글이 사실이 아니다(아래 syncVscodeHost 와 같은 규칙 · 독립 검토 host-2)
   try { if (context.extensionMode === vscode.ExtensionMode.Production) captureOwnCodeAtLoad(context); } catch { /* 감지기 꺼짐 — 확장의 다른 일은 그대로 */ }
+  // [D-2026-12-18-install-self-complete] 지문을 뜬 다음 · 배치 앞 — 설치기가 화면 쪽에 다 넣지 못하고 맡겨 둔 꾸러미가 이 창의 폴더 것이면 마저 넣는다(같은 판은 이 자리에서 끝난다 ·
+  // 그러면 아래 배치가 '같음'으로 보고 그 설치의 경보를 만들지 않는다). 정식으로 설치돼 켜진 창만 — 개발 모드 · 시험 모드의 확장 폴더는 작업 사본이다(위와 같은 규칙).
+  // 자기 코드 판 어긋남 장치가 꺼진 창(지문을 뜨지 못함)도 하지 않는다 — 넣은 뒤 '창 다시 불러오기'를 띄울 장치가 없다.
+  try {
+    screenCompleteOn = context.extensionMode === vscode.ExtensionMode.Production && !!ownId && !!ownVersion && !!ownSnap;
+    maybeCompleteScreenSide("activate");
+  } catch (e: any) { console.warn("codex-bridge: screen-side completion skipped at activation — " + String((e && e.message) || e)); }
   let markCodexHomeReady: (()=>void)|null=null;
   codexHomeIsReady=false;
   codexHomeReady=new Promise<void>((resolve)=>{markCodexHomeReady=resolve;});

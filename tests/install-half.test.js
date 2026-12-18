@@ -55,14 +55,14 @@ console.log("[3] 글과 경보 — 무엇이라고 알리나");
   const half = (o) => Object.assign({ state: "half", known: true, older: false, why: "cli-not-found", ts: TS, recVersion: "0.1.110", extVersion: "0.1.110", diff: 2, screenNames: ["out/x.js"], bundleNames: [] }, o || {});
   const HE = (h, bridgeNames) => H["halfEvent"](h, sha1, bridgeNames === undefined ? null : bridgeNames); // bridgeNames = 일하는 쪽 파일 가운데 화면 쪽이 가진 것과 다른 것(없으면 화면 쪽만 다른 경우)
   const e1 = HE(half());
-  ok(e1.act === "reinstall" && /^install-half:/.test(e1.sig) && /설치가 한쪽만 됐어요/.test(e1.detailKo) && /VS Code 명령을 찾지 못함/.test(e1.detailKo) && /설치를 한 번 더 돌려 주세요/.test(e1.detailKo) && /다른 파일 2개/.test(e1.detailKo), "한쪽만 설치됨 — 할 일은 하나(설치를 한 번 더) · 이유와 다른 파일 수를 적음 · 덮는 단추 없음(act = reinstall)");
+  ok(e1.act === "reinstall" && /^install-half:/.test(e1.sig) && /설치가 한쪽만 됐어요/.test(e1.detailKo) && /VS Code 명령을 찾지 못함/.test(e1.detailKo) && e1.detailKo.includes(H.ASK_CLAUDE_KO) && !/설치를 (한 번 더|다시) 돌려/.test(e1.detailKo) && /다른 파일 2개/.test(e1.detailKo), "한쪽만 설치됨 — 하네스가 마저 넣지 않는 설치면 할 일은 하나(Claude 에게 다시 설치를 맡기기 — 사용자는 설치기를 돌릴 수 없다 · 2026-12-18) · 이유와 다른 파일 수를 적음 · 덮는 단추 없음(act = reinstall)");
   ok(!/실행부|브릿지|세대|확장이 품은/.test(e1.detailKo) && /The install reached only one side/.test(e1.detailEn), "★글에 내부 용어(실행부 · 브릿지 · 세대 · 확장이 품은 사본)가 없음 · 영문도 같은 뜻");
   const w = H.whenText(TS), d = new Date(TS);
   ok(w.ko === `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` && e1.detailKo.includes(w.ko) && H.whenText("x").ko === "지난", "설치한 때를 이 PC 의 시각으로 적음(읽지 못하면 '지난')");
   const e2 = HE(half({ known: false, why: null }));
   ok(/설치한 판과 달라요/.test(e2.detailKo) && /다른 VS Code 에 들어갔을 수 있어요/.test(e2.detailKo) && !/한쪽만 됐어요/.test(e2.detailKo) && e2.act === "reinstall" && !/맞추기/.test(e2.detailKo), "그 뒤에 달라진 경우는 단정하지 않고 가능성을 말함(일하는 쪽 파일이 같으면 덮는 단추가 쓸모없으니 내지 않음)");
   const e2b = HE(half({ known: false, why: null }), ["a.js"]);
-  ok(e2b.act === "sync" && /설치를 한 번 더 돌려 주세요/.test(e2b.detailKo) && /지금 이 확장이 가진 판을 쓰려면 '화면 쪽 것으로 맞추기'/.test(e2b.detailKo) && /따로 보관해 두고/.test(e2b.detailKo) && e2b.sig !== e2.sig, "★그 뒤에 달라졌고 일하는 쪽 파일도 다르면 두 길을 함께 적고 덮는 단추를 냄(어느 쪽이 나중인지 모르는 경우의 종전 길을 없애지 않음)");
+  ok(e2b.act === "sync" && e2b.detailKo.includes(H.ASK_CLAUDE_KO) && /지금 이 확장이 가진 판을 쓰려면 '화면 쪽 것으로 맞추기'/.test(e2b.detailKo) && /따로 보관해 두고/.test(e2b.detailKo) && e2b.sig !== e2.sig, "★그 뒤에 달라졌고 일하는 쪽 파일도 다르면 두 길을 함께 적고 덮는 단추를 냄(어느 쪽이 나중인지 모르는 경우의 종전 길을 없애지 않음)");
   ok(HE(half(), ["a.js"]).act === "reinstall" && !/맞추기/.test(HE(half(), ["a.js"]).detailKo) && HE(half({ older: true, known: false, why: null, recVersion: "0.1.111" }), ["a.js"]).act === "reinstall", "★★그 설치가 화면 쪽에 들어가지 않았다고 기록이 말해 주면(또는 화면 쪽이 옛 버전이면) 일하는 쪽 파일이 달라도 덮는 단추를 내지 않음");
   const e3 = HE(half({ older: true, recVersion: "0.1.111" })), e4 = HE(half({ older: true, known: false, why: null, recVersion: "0.1.111" }));
   ok(/버전 0\.1\.111/.test(e3.detailKo) && /버전 0\.1\.110/.test(e3.detailKo) && /옛 버전이에요/.test(e4.detailKo), "옛 버전일 때는 두 버전을 적음");
@@ -73,6 +73,17 @@ console.log("[3] 글과 경보 — 무엇이라고 알리나");
   const p1 = H.plainDriftEvent("0.1.110", ["b.js", "a.js"], sha1), p2 = H.plainDriftEvent("0.1.110", ["a.js", "b.js"], sha1), p3 = H.plainDriftEvent("0.1.110", ["a.js", "c.js"], sha1);
   ok(p1.act === "sync" && p1.sig === p2.sig && p1.sig !== p3.sig && /^bridge-drift:0\.1\.110:2:[0-9a-f]{8}$/.test(p1.sig), "★어느 쪽이 나중인지 모를 때의 경보는 다른 파일의 이름까지 구분(수만 같고 파일이 다르면 다른 경보 · 순서는 무관)");
   ok(/두 곳에 들어 있어요/.test(p1.detailKo) && /어느 쪽이 나중 것인지 알 수 없어서/.test(p1.detailKo) && /'화면 쪽 것으로 맞추기'/.test(p1.detailKo) && /따로 보관해 두고/.test(p1.detailKo) && !/실행부|브릿지|세대/.test(p1.detailKo), "모를 때의 글 — 두 곳이 있다는 것 · 모른다는 사실 · 단추가 하는 일과 보관을 쉬운 말로");
+  // [2026-12-18 사용자 지적 — 사용자는 설치기를 돌릴 수 없다(창 다시 불러오기 · VS Code 다시 열기 · Claude 에게 말하기뿐)] 할 일은 하네스의 처지로 정한다
+  const noRun = /설치를 (한 번 더|다시) 돌려|installer (once more|again)|run the installer/;
+  const sc = H.halfEvent(half(), sha1, null, "completing"), sg = H.halfEvent(half(), sha1, null, "gave-up"), sa = H.halfEvent(half(), sha1, null, null);
+  ok(/스스로 마저 바꾸는 중이에요 — 하실 일은 없어요/.test(sc.detailKo) && /'창 다시 불러오기' 알림/.test(sc.detailKo) && !sc.detailKo.includes(H.ASK_CLAUDE_KO) && /nothing for you to do/.test(sc.detailEn)
+    && /VS Code 를 완전히 닫았다가 다시 열어 주세요 — 열면 하네스가 다시 해 봐요/.test(sg.detailKo) && sg.detailKo.includes(H.ASK_CLAUDE_KO) && sg.detailEn.includes(H.ASK_CLAUDE_EN)
+    && /스스로 마저 바꿀 수 없어요/.test(sa.detailKo) && sa.detailKo.includes(H.ASK_CLAUDE_KO) && /Reinstall the harness/.test(sa.detailEn)
+    && [sc, sg, sa].every((e) => e.act === "reinstall" && !noRun.test(e.detailKo + e.detailEn) && /이유: VS Code 명령을 찾지 못함/.test(e.detailKo)), "★★한쪽만 설치됨의 할 일은 하네스의 처지대로 — 마저 바꾸는 중(하실 일 없음 · 끝나면 창 다시 불러오기 알림) · 해 봤는데 못 함(VS Code 를 닫았다 열면 다시 해 봄 → 그래도면 Claude 에게) · 마저 넣지 않는 설치(Claude 에게) · 셋 다 이유는 그대로 · 어느 글에도 설치를 돌리라는 말이 없음(영문 포함)");
+  ok([sc, sg, sa].map((e) => H.halfSigKey(e.sig).tag).join("") === "cga" && H.halfSigKey(sc.sig).ts === TS && new Set([sc.sig, sg.sig, sa.sig]).size === 3 && H.halfSigKey("install-half:" + TS + ":k:s:2:n:abcd1234").tag === "" && H.halfSigKey("install-half:" + TS + ":k:s:2:n:abcd1234").ts === TS && H.halfSigKey("bridge-drift:0.1.110:1:abcd1234") === null && H.halfSigKey(H.halfEvent(half({ known: false, why: null }), sha1, null, "completing").sig).tag === "a", "할 일 갈래가 경보 구분 값 끝에 붙음(갈래가 바뀌면 새 경보) · 옛 꼴(갈래 없음)도 그 설치의 시각은 읽힘 · 그 뒤에 달라진 경우(기록이 '화면 쪽까지 들어감')는 언제나 Claude 에게");
+  const ck = H.halfEvent(half({ why: "target-checkout" }), sha1, null, null);
+  ok(/Claude 대화에 「브릿지 확장 작업 폴더를 설치한 판으로 맞춰 줘」/.test(ck.detailKo) && /설치기의 끝줄/.test(ck.detailKo) && /덮지 않으므로/.test(ck.detailKo) && !/git pull|npm run compile|터미널/.test(ck.detailKo + ck.detailEn) && /Claude 가 하네스를 설치했다면/.test(p1.detailKo) && p1.detailKo.includes(H.ASK_CLAUDE_KO) && !noRun.test(ck.detailKo + ck.detailEn + p1.detailKo + p1.detailEn + e2b.detailKo + e2b.detailEn + e3.detailKo + e3.detailEn + e4.detailKo + e4.detailEn), "작업 폴더였던 설치도 사용자에게 명령을 시키지 않고 그 폴더를 맞추는 일을 Claude 에게 맡김(다시 설치해도 덮지 않음 · 어느 폴더인지는 설치기의 끝줄 · 구현 검증 2026-12-18 1회차) · 모를 때의 글 · 그 뒤에 달라진 경우 · 옛 버전 경우도 설치를 돌리라는 말 대신 Claude 에게 맡김");
+  ok(H.composeDriftEvents("0.1.110", null, half(), sha1, "gave-up")[0].sig === sg.sig && H.composeDriftEvents("0.1.110", { names: ["a.js"], mismatch: 0 }, half(), sha1, "completing")[0].detailKo.includes("하실 일은 없어요") && H.composeDriftEvents("0.1.110", null, half(), sha1)[0].sig === sa.sig, "남길 경보를 고를 때 하네스의 처지를 그 경보의 글까지 넘김(넘기지 않으면 Claude 에게 맡기는 글)");
   const none = { state: "none" };
   ok(H.composeDriftEvents("0.1.110", null, none, sha1).length === 0, "차이도 없고 한쪽만 설치된 것도 아니면 남길 경보 없음(남아 있던 것은 지워짐)");
   ok(H.composeDriftEvents("0.1.110", null, half(), sha1)[0].act === "reinstall", "일하는 쪽은 같고 화면 쪽만 다르면 한쪽만 설치됨");
@@ -91,7 +102,7 @@ console.log("[4] 설치기와 같은 식 · 이유 열쇠가 양쪽에 모두 �
   ok(H.verLt("0.1.109", "0.1.110") && !H.verLt("0.1.110", "0.1.110") && !H.verLt("dev", "0.1.110"), "버전 비교(읽지 못하면 거짓)");
   const whys = [...instSrc.matchAll(/step\((?:true|false), "not-updated", "([a-z-]+)"\)/g)].map((m) => m[1]);
   const uniq = [...new Set(whys)];
-  ok(uniq.length === 9 && uniq.every((k) => new RegExp('"' + k + '": \\[').test(halfSrc)), "설치기가 돌려주는 '못 바꾼 이유' 아홉 가지가 모두 확장의 글 표에 있음(" + uniq.join(" · ") + ")");
+  ok(uniq.length === 9 && uniq.every((k) => (halfSrc.match(new RegExp('"' + k + '": "', "g")) || []).length === 2), "설치기가 돌려주는 '못 바꾼 이유' 아홉 가지가 모두 확장의 글 표(한글 · 영문 두 표)에 있음(" + uniq.join(" · ") + ")");
   const okWhys = [...new Set([...instSrc.matchAll(/step\(true, "not-updated", "([a-z-]+)"\)/g)].map((m) => m[1]))];
   ok(okWhys.length === 7 && okWhys.every((k) => Array.isArray(I.EXT_WHY_TEXT[k]) && I.EXT_WHY_TEXT[k].length === 2), "설치는 이어지지만 화면 쪽을 못 바꾼 일곱 가지 이유마다 끝줄의 '이유 · 할 일'이 있음(" + okWhys.join(" · ") + ")");
 }
@@ -105,7 +116,7 @@ const pick = (name) => {
 };
 const FUNCS = ["versionLt", "decideManualBridgeSync", "syncBridgeDriftEvents", "clearBridgeDriftEventsEverywhere", "installHalfNow", "finishBridgeDriftEvents", "forceSyncBridgeRuntime", "deployBridgeRuntime", "bundleDriftScan", "bundleDriftFiles", "driftForeignCount", "maniTable", "unionNames", "askOutcome", "extFileState", "writeDeployManifest", "manifestSays", "settleManagedManifest", "pressSyncBridge", "backupRuntimeForPress", "runtimeFileHere"];
 // (sha1Hex 는 clearBridgeDriftEventsEverywhere 바로 뒤의 한 줄이라 그 함수를 뽑을 때 함께 온다)
-const BODY = FUNCS.map(pick).join("\n") + "\nreturn { deployBridgeRuntime, forceSyncBridgeRuntime, clearBridgeDriftEventsEverywhere, pressSyncBridge };";
+const BODY = FUNCS.map(pick).join("\n") + "\nreturn { deployBridgeRuntime, forceSyncBridgeRuntime, clearBridgeDriftEventsEverywhere, pressSyncBridge, syncBridgeDriftEvents };";
 const SCRIPTS = ["a.js", "b.js"];
 function world(name, scripts) { // scripts = 이 세계의 실행 파일 이름들(주지 않으면 a.js · b.js)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cb_half_" + name + "_"));
@@ -149,8 +160,10 @@ function world(name, scripts) { // scripts = 이 세계의 실행 파일 이름�
   // (구현 검증 14회차: 이 자리에 바로 실행하는 대역을 써서, 잠금을 풀 때의 확인 읽기가 실패하는 경우를 한 번도 돌려 보지 못했다).
   const realLock = new Function("fs", "path", "crypto", "BRIDGE_DIR", pick("withDeployLockSync") + "\nreturn withDeployLockSync;")(wfs, path, crypto, home);
   w.lockP = path.resolve(path.join(home, ".deploy.lock"));
-  const fns = new Function("fs", "path", "crypto", "hookSetup", "vscode", "install_half_1", "BRIDGE_DIR", "BRIDGE_STAMP", "INTEGRITY_FILE", "withDeployLockSync", "withIntegrityLockExt", "readIntegrity", "atomicWrite", "tE", "normWs", BODY)(
-    wfs, path, crypto, hookSetup, vscode, H, home, path.join(home, ".bridge-deployed-by.json"), "INTEGRITY", realLock, (f) => f(), () => w.events, (_f, json) => { w.events = JSON.parse(json).events; return true; }, (ko) => ko, (s) => String(s).toLowerCase());
+  // screenSelfMode = 하네스가 그 설치를 스스로 마저 넣는 처지(경보의 할 일 갈래 · D-2026-12-18) — 이 세계에서는 마저 넣기가 돌지 않으므로 w.self 로 정한다(기본 = 없음 → Claude 에게 맡기는 글)
+  // readIntegrityStrict = 경보 장부 읽기(없음과 읽지 못함을 가름) — w.strictFail 이면 이번에 읽지 못한 것(통째로 다시 쓰는 쪽이 쓰지 않는지 본다 · 구현 검증 2026-12-18 2회차)
+  const fns = new Function("fs", "path", "crypto", "hookSetup", "vscode", "install_half_1", "BRIDGE_DIR", "BRIDGE_STAMP", "INTEGRITY_FILE", "withDeployLockSync", "withIntegrityLockExt", "readIntegrity", "atomicWrite", "tE", "normWs", "screenSelfMode", "readIntegrityStrict", BODY)(
+    wfs, path, crypto, hookSetup, vscode, H, home, path.join(home, ".bridge-deployed-by.json"), "INTEGRITY", realLock, (f) => f(), () => w.events, (_f, json) => { w.events = JSON.parse(json).events; return true; }, (ko) => ko, (s) => String(s).toLowerCase(), (ts) => (w.self ? w.self(ts) : null), () => (w.strictFail ? null : w.events));
   w.setExt = (bridge, out, ver) => {
     if (ver) w.ver = ver;
     fs.writeFileSync(path.join(ext, "package.json"), JSON.stringify({ version: w.ver }));
@@ -172,6 +185,7 @@ function world(name, scripts) { // scripts = 이 세계의 실행 파일 이름�
   w.open = () => fns.deployBridgeRuntime({ extensionPath: ext, extension: { packageJSON: { version: w.ver } } });
   w.sync = () => fns.forceSyncBridgeRuntime(ext);
   w.press = () => fns.pressSyncBridge(ext); // 경고 띠의 덮는 단추를 누름(실제 처리 함수 그대로)
+  w.syncDrift = (drifts, soft) => fns.syncBridgeDriftEvents(w.ws, drifts, !!soft); // 경보 맞추기(켜질 때의 배치 끝이 부르는 실제 함수)
   w.clearAll = () => fns.clearBridgeDriftEventsEverywhere();
   w.homeFile = (f) => fs.readFileSync(path.join(home, f), "utf8");
   w.stamp = () => fs.existsSync(path.join(home, ".bridge-deployed-by.json"));
@@ -1990,12 +2004,34 @@ console.log("[8c] (실행) 덮는 단추 — 누른 순간에 켜질 때의 판�
   ok(f5.homeFile("b.js") === "B2" && !f5.stamp() && f5c === sha1("C") && f5.drift().length === 1 && f5.drift()[0].act === "reinstall", "(실행) 한쪽만 설치됨인 동안에는 채워서 두 벌이 같아져도 설치 기록을 다시 쓰지 않음(그 설치만 아는 이름이 그대로 · 표식 없음 · '설치를 한 번 더' 경보 그대로)");
   f5.done();
 }
+// [구현 검증 2026-12-18 1회차] 같은 경보(구분 값이 같음)인데 글이 바뀐 판이면 글만 새 것으로 — 번호 · 확인함은 그대로. 종전에는 옛 글('설치를 한 번 더 돌려 주세요')이 화면에 남았다.
+{
+  const g = world("refresh");
+  const p = H.plainDriftEvent("0.1.110", ["a.js"], sha1);
+  g.events = [{ id: "old1", ack: true, kind: "bridge-drift", sig: p.sig, workspace: g.ws, detail: "옛 글", detailKo: "방금 설치를 돌렸다면 설치를 한 번 더 돌려 주세요.", detailEn: "If you just ran the installer, run it once more.", act: "sync", ts: "x", session: "", severity: "warning" },
+    { id: "oth", ack: false, kind: "verify-missing", sig: "x", workspace: g.ws }];
+  g.syncDrift([p], false);
+  const r1 = g.drift();
+  const kept1 = r1.length === 1 && r1[0].id === "old1" && r1[0].ack === true && r1[0].detailKo === p.detailKo && r1[0].detailEn === p.detailEn && !/한 번 더 돌려/.test(r1[0].detail) && g.events.some((e) => e.id === "oth");
+  // 읽지 못한 것이 걸린 켜짐(soft)은 있던 경보(덮는 단추 없음)의 글 · 확인함을 종전처럼 그대로 둔다
+  const e1 = H.halfEvent({ state: "half", known: true, older: false, why: "cli-not-found", ts: TS, recVersion: "0.1.110", extVersion: "0.1.110", diff: 2, screenNames: [], bundleNames: [], partial: false, staged: false }, sha1);
+  g.events = [{ id: "h1", ack: true, kind: "bridge-drift", sig: e1.sig, workspace: g.ws, detailKo: "옛 한쪽 글", detailEn: "old", detail: "옛 한쪽 글", act: "reinstall" }];
+  g.syncDrift([e1], true);
+  ok(kept1 && g.drift().length === 1 && g.drift()[0].detailKo === "옛 한쪽 글" && g.drift()[0].ack === true, "★★같은 경보인데 글이 바뀐 판이면 글만 새 것으로 — 번호 · 확인함 그대로 · 다른 종류의 경보 그대로(옛 '설치를 한 번 더 돌려 주세요'가 남지 않음) · 읽지 못한 것이 걸린 켜짐은 종전처럼 건드리지 않음");
+  // [구현 검증 2026-12-18 2회차] 경보 장부를 이번에 읽지 못하면 쓰지 않는다 — 빈 목록으로 보고 통째로 쓰면 다른 기능의 미해결 경보(자동 보강을 다시 켜야 함 등)가 사라졌다
+  g.events = [{ id: "enr", ack: false, kind: "enrich-consent", sig: "e", workspace: g.ws }];
+  g.strictFail = true; g.syncDrift([p], false);
+  const untouched = g.events.length === 1 && g.events[0].id === "enr";
+  g.strictFail = false; g.syncDrift([p], false);
+  ok(untouched && g.events.some((e) => e.id === "enr") && g.drift().length === 1 && g.drift()[0].sig === p.sig, "★★경보 장부를 이번에 읽지 못하면 이 종류의 경보를 맞추지 않고 장부를 그대로 둠(다른 기능의 경보가 사라지지 않음) · 다시 읽히면 맞춤(다른 경보 그대로)");
+  g.done();
+}
 
 console.log("[9] 배선");
 {
-  ok(/import \{ parseInstallResult, bridgeGenerationFp, installHalfState, composeDriftEvents, type DriftEvent, type DriftAsk, type HalfState \} from "\.\/install-half";/.test(src), "확장이 판정 모듈을 불러 씀");
+  ok(/import \{ parseInstallResult, bridgeGenerationFp, installHalfState, composeDriftEvents, halfEvent, halfSigKey, ASK_CLAUDE_KO, ASK_CLAUDE_EN, type DriftEvent, type DriftAsk, type HalfState, type SelfMode \} from "\.\/install-half";/.test(src), "확장이 판정 모듈을 불러 씀");
   const fin = src.slice(src.indexOf("function finishBridgeDriftEvents("), src.indexOf("function forceSyncBridgeRuntime("));
-  ok(/if \(ask === undefined\) return null;/.test(fin) && /const half = halfIn \|\| installHalfNow\(extRoot, ver\);\s*if \(half\.state === "unsure"\) return null;\s*const ev = composeDriftEvents\(ver, ask, half, sha1Hex\);\s*const soft = softIn \|\| \(half\.state === "half" && half\.partial\);\s*if \(soft && !\(ev\.length === 1 && ev\[0\]\.act === "reinstall"\)\) return null;\s*syncBridgeDriftEvents\(wsA, ev, soft\);\s*return ev;\s*\}/.test(fin) && (fin.match(/return null;/g) || []).length === 3, "끝에서 한 번에: 가리지 못했으면 손대지 않음 · 설치 결과 기록과 함께 판정 · 읽지 못한 것이 걸렸으면 '설치를 한 번 더' 하나일 때만 · 경보를 한 번에 맞춤 · 가린 '남길 경보'를 돌려줌(가리지 못한 세 갈래는 null)");
+  ok(/if \(ask === undefined\) return null;/.test(fin) && /const half = halfIn \|\| installHalfNow\(extRoot, ver\);\s*if \(half\.state === "unsure"\) return null;\s*const ev = composeDriftEvents\(ver, ask, half, sha1Hex, half\.state === "half" \? screenSelfMode\(half\.ts, half\.staged\) : null\);[^\n]*\s*const soft = softIn \|\| \(half\.state === "half" && half\.partial\);\s*if \(soft && !\(ev\.length === 1 && ev\[0\]\.act === "reinstall"\)\) return null;\s*syncBridgeDriftEvents\(wsA, ev, soft\);\s*return ev;\s*\}/.test(fin) && (fin.match(/return null;/g) || []).length === 3, "끝에서 한 번에: 가리지 못했으면 손대지 않음 · 설치 결과 기록과 함께 판정 · 읽지 못한 것이 걸렸으면 '설치를 한 번 더' 하나일 때만 · 경보를 한 번에 맞춤 · 가린 '남길 경보'를 돌려줌(가리지 못한 세 갈래는 null)");
   const prs = src.slice(src.indexOf("function pressSyncBridge("), src.indexOf("function deployBridgeRuntime("));
   ok(/let ver = ""; try \{ ver = String\(JSON\.parse\(fs\.readFileSync\(path\.join\(extRoot, "package\.json"\), "utf8"\)\)\.version \|\| ""\); \} catch \{ ver = ""; \}\s*if \(!ver\) return \{ kind: "failed" \};\s*const judged: PressJudged = \{ ev: null, backup: "", put: false \};\s*deployBridgeRuntime\(\{ extensionPath: extRoot, extension: \{ packageJSON: \{ version: ver \} \} \}, judged\);\s*if \(judged\.ev === null\) return judged\.put \? \{ kind: "replaced", backup: judged\.backup \} : \{ kind: "failed" \};\s*if \(!judged\.ev\.some\(\(e\) => e\.act === "sync"\)\) return \{ kind: "stale", reinstall: judged\.ev\.some\(\(e\) => e\.act === "reinstall"\), backup: judged\.backup \};\s*const r = forceSyncBridgeRuntime\(extRoot, ver\);\s*if \(!r\.ok\) return r\.unsettled \? \{ kind: "replaced", backup: r\.backup \} : \{ kind: "failed" \};[^\n]*\s*clearBridgeDriftEventsEverywhere\(\);[^\n]*\s*return \{ kind: "done", backup: r\.backup \};/.test(prs), "덮는 단추의 순서: 켜질 때의 판정을 한 번 더(배치 함수 그대로) → 가리지 못했으면 덮지 않음 → 그 판정이 단추를 내지 않으면 덮지 않음(그 판정이 보관한 곳을 함께 돌려줌) → 덮기(누른 순간에 읽은 버전을 넘김 — 다시 읽지 않음) → 성공했을 때만 모든 프로젝트의 이 종류 경보를 지움");
   // 단추가 부른 판정이 있던 실행 파일을 바꾸게 되면 바꾸기 전에 보관한다(보관 → 설치 기록 → 파일) · 보관하지 못하면 아무것도 바꾸지 않는다 · 켜질 때의 부름은 보관하지 않는다(judged 가 있을 때만)
@@ -2011,10 +2047,10 @@ console.log("[9] 배선");
     ok(/const r9 = pressSyncBridge\(this\.uri\.fsPath\);/.test(hd) && !/forceSyncBridgeRuntime\(/.test(hd) && !/clearBridgeDriftEventsEverywhere\(/.test(hd) && (src.match(/forceSyncBridgeRuntime\(extRoot, ver\)/g) || []).length === 1 && !/forceSyncBridgeRuntime\(extRoot\)/.test(src) && (src.match(/clearBridgeDriftEventsEverywhere\(\);/g) || []).length === 1, "단추 처리는 그 함수 하나만 부른다 — 맞추기 함수와 '모든 프로젝트의 경보 지우기'를 부르는 곳은 그 함수 안의 한 곳씩뿐");
     // 누른 뒤의 글을 고르는 순서: 맞추지 못했음 → 있던 파일이 바뀜(단추가 덮었거나 · 누른 순간의 판정이 다시 넣고 보관함 — 보관한 곳을 알림) → 바뀌었는데 '설치를 한 번 더'도 남음 → 이 단추로는 못 맞춤 → 두 쪽이 같음
     ok(/if \(r9\.kind === "failed"\) \{[^]*?\} else if \(r9\.kind === "replaced"\) \{[^]*?\} else if \(r9\.kind === "done" \|\| \(r9\.backup && !r9\.reinstall\)\) \{[^]*?\} else if \(r9\.backup\) \{[^]*?\} else if \(r9\.reinstall\) \{[^]*?\} else \{/.test(hd)
-      && hd.includes("일하는 쪽을 화면 쪽과 같게 바꿨어요.${r9.backup ? ` 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}.` : \" 바꾸기 전에 있던 파일이 없어 보관한 것은 없어요.\"} 다만 마무리 확인(설치를 한 번 더 돌려야 하는지 등)은 이번에 하지 못했어요 — 창을 한 번 다시 불러와 주세요. 그 뒤에도 이 경보가 그대로면 설치를 한 번 더 돌려 주세요.") && hd.includes("The working side now matches the screen side.${r9.backup ? ` The previous files were kept here: ${r9.backup}.` : \" There were no previous files, so nothing was kept.\"} However, the final check (such as whether the installer needs to be run once more) could not be completed this time — please reload the window once. If this alert is still there afterwards, run the installer once more.")
+      && hd.includes("일하는 쪽을 화면 쪽과 같게 바꿨어요.${r9.backup ? ` 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}.` : \" 바꾸기 전에 있던 파일이 없어 보관한 것은 없어요.\"} 다만 마무리 확인(설치가 끝까지 됐는지 등)은 이번에 하지 못했어요 — 창을 한 번 다시 불러와 주세요. 그 뒤에도 이 경보가 그대로면 ${ASK_CLAUDE_KO}.") && hd.includes("The working side now matches the screen side.${r9.backup ? ` The previous files were kept here: ${r9.backup}.` : \" There were no previous files, so nothing was kept.\"} However, the final check (such as whether the install finished) could not be completed this time — please reload the window once. If this alert is still there afterwards, ${ASK_CLAUDE_EN}.")
       && hd.includes("일하는 쪽을 화면 쪽과 같게 바꿨어요. 바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}. 창을 한 번 다시 불러오면 적용됩니다.") && hd.includes("The working side now matches the screen side. The previous files were kept here: ${r9.backup}. Reload the window once to apply.")
-      && hd.includes("일하는 쪽을 화면 쪽과 같게 바꿨어요(바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}). 그런데 화면 쪽이 마지막 설치와 다른 판이에요 — 가장 최근에 설치한 판을 쓰려면 설치를 한 번 더 돌려 주세요(경보의 안내를 따라 주세요).") && hd.includes("The working side now matches the screen side (the previous files were kept here: ${r9.backup}). However, the screen side differs from the last install — to use the most recently installed build, run the installer once more (please follow the alert).")
-      && hd.includes("이 단추로는 맞출 수 없어요 — 지금 다시 살펴보니 화면 쪽이 마지막 설치와 다른 판이에요. 덮기가 아니라 설치를 한 번 더 돌려야 해요(경보의 안내를 따라 주세요).") && hd.includes("지금 다시 살펴보니 두 쪽이 같아요 — 이 단추로 덮을 것이 없어요. 남아 있던 경보는 지웠어요.") && hd.includes("This button cannot fix it — on re-checking just now, the screen side differs from the last install.") && hd.includes("On re-checking just now, the two sides match — there is nothing for this button to overwrite. The leftover alert was cleared.") && hd.includes("맞추지 못했어요 — 파일이 잠겨 있을 수 있어요. 잠시 뒤 다시 눌러 주세요."), "누른 뒤의 글 여섯 가지(ko/en): 맞추지 못했음 · 바꿨는데 설치를 한 번 더가 필요한지는 확인하지 못했음(보관한 곳) · 바꿨음(보관한 곳) · 바꿨는데 설치를 한 번 더도 필요(보관한 곳) · 이 단추로는 못 맞춤(설치를 한 번 더) · 두 쪽이 같음 — 있던 파일이 바뀐 글에는 보관한 곳이 들어 있음");
+      && hd.includes("일하는 쪽을 화면 쪽과 같게 바꿨어요(바꾸기 전 파일은 여기에 보관했어요: ${r9.backup}). 그런데 화면 쪽이 마지막 설치와 다른 판이에요 — 가장 최근에 설치한 판을 쓰려면 경보의 안내를 따라 주세요.") && hd.includes("The working side now matches the screen side (the previous files were kept here: ${r9.backup}). However, the screen side differs from the last install — to use the most recently installed build, please follow the alert.")
+      && hd.includes("이 단추로는 맞출 수 없어요 — 지금 다시 살펴보니 화면 쪽이 마지막 설치와 다른 판이에요. 덮어서 풀 일이 아니에요 — 경보의 안내를 따라 주세요.") && !/설치를 한 번 더 돌려|installer once more/.test(hd) && hd.includes("지금 다시 살펴보니 두 쪽이 같아요 — 이 단추로 덮을 것이 없어요. 남아 있던 경보는 지웠어요.") && hd.includes("This button cannot fix it — on re-checking just now, the screen side differs from the last install.") && hd.includes("On re-checking just now, the two sides match — there is nothing for this button to overwrite. The leftover alert was cleared.") && hd.includes("맞추지 못했어요 — 파일이 잠겨 있을 수 있어요. 잠시 뒤 다시 눌러 주세요."), "누른 뒤의 글 여섯 가지(ko/en): 맞추지 못했음 · 바꿨는데 마무리 확인은 하지 못했음(보관한 곳 · 그래도 경보가 그대로면 Claude 에게 다시 설치를 맡김) · 바꿨음(보관한 곳) · 바꿨는데 화면 쪽이 마지막 설치와 다른 판(보관한 곳 · 경보의 안내를 따름) · 이 단추로는 못 맞춤(경보의 안내를 따름) · 두 쪽이 같음 — 있던 파일이 바뀐 글에는 보관한 곳이 들어 있음 · 어느 글에도 사용자에게 설치를 돌리라는 말이 없음(2026-12-18 사용자 지적)");
     ok((hd.match(/\$\{r9\.backup\}/g) || []).length === 6 && /\} else if \(r9\.reinstall\) \{\s*vscode\.window\.showInformationMessage\(tE\("이 단추로는/.test(hd), "보관한 곳을 적는 글은 셋(ko/en 여섯 자리) — 바뀐 것이 없는 두 글과 맞추지 못한 글에는 보관 폴더를 말하지 않음");
     // 덮지 않고 끝난 두 글은 '아무 파일도 바뀌지 않았다'고 말하지 않는다(누른 순간의 판정이 켜질 때 하던 일을 했을 수 있다)
     ok(!/덮지 않았어요|Nothing was overwritten/.test(hd), "덮지 않고 끝난 글이 '아무것도 바뀌지 않았다'고 단정하지 않음"); }
@@ -2040,7 +2076,7 @@ console.log("[9] 배선");
   ok(/try \{ for \(const f of hookSetup\.BRIDGE_SCRIPTS\) bodies\.set\(f, fs\.readFileSync\(path\.join\(src, f\), "utf8"\)\); \} catch \{ return false; \}\s*const says = manifestSays\(bodies, ver\);\s*if \(says === "same"\) return true;\s*if \(says === "busy"\) return false;\s*return writeDeployManifest\(src, bodies, ver\);/.test(stl) && /bundleDriftFiles\(src\)\.length === 0\) \{[^]*?if \(!settleManagedManifest\(src, ver\)\) return false;\s*out\.ask = null; return false;\s*\}/.test(dep), "표식이 있는 지름길: 설치 기록이 그대로 말하면 건드리지 않고 · 없거나 다른 말을 하면 쓰고 · 읽히지 않으면 건드리지 않음 — 그대로 말하는 것이 확인되지 않은 켜짐(읽히지 않음 · 쓰지 못함)은 경보를 건드리지 않음");
   ok(/function forceSyncBridgeRuntime\(extRoot: string, verIn\?: string\)/.test(fsr) && /let ver = verIn \|\| "";\s*if \(!ver\) \{ try \{ ver = String\(JSON\.parse\(fs\.readFileSync\(path\.join\(extRoot, "package\.json"\), "utf8"\)\)\.version \|\| ""\); \} catch \{ ver = ""; \} \}\s*if \(!ver\) return \{ ok: false, backup: "" \};\s*const work = \(\): \{ ok: boolean; backup: string \} => \{/.test(fsr) && /let ran: \{ ok: boolean; backup: string \} \| null = null;\s*const lk = withDeployLockSync<\{ ok: boolean; backup: string \}>\(\(\) => \{ const r = work\(\); ran = r; return r; \}\);\s*if \(lk !== null\) return lk;\s*const did = ran as \{ ok: boolean; backup: string \} \| null;\s*return did && did\.ok \? \{ ok: false, backup: did\.backup, unsettled: true \} : \{ ok: false, backup: "" \};/.test(fsr) && (fsr.replace(/\/\/[^\n]*/g, "").match(/package\.json/g) || []).length === 1, "맞추기 함수는 넘겨받은 버전을 쓰고(다시 읽지 않음), 넘겨받지 않았을 때만 한 번 읽으며(읽는 자리 하나), 읽히지 않으면 잠금도 잡지 않고 아무것도 바꾸지 않음");
   ok(/act: d\.act \}\);/.test(src.slice(src.indexOf("function syncBridgeDriftEvents("), src.indexOf("function clearBridgeDriftEventsEverywhere("))), "경보에 '덮는 단추를 낼지'를 함께 적음");
-  ok(/const INSTALL_RESULT_FILE = "install-result\.json";/.test(instSrc) && /atomicWrite\(path\.join\(BRIDGE_DIR, INSTALL_RESULT_FILE\), JSON\.stringify\(buildInstallResult\(extension, extVerify, extension\.version\), null, 1\) \+ "\\n"\)/.test(instSrc), "설치기가 같은 이름의 파일에 설치 결과 기록을 남김");
+  ok(/const INSTALL_RESULT_FILE = "install-result\.json";/.test(instSrc) && /atomicWrite\(path\.join\(BRIDGE_DIR, INSTALL_RESULT_FILE\), JSON\.stringify\(buildInstallResult\(extension, extVerify, extension\.version, __dirname, BRIDGE_SCRIPTS, nowIso, stage\), null, 1\) \+ "\\n"\)/.test(instSrc), "설치기가 같은 이름의 파일에 설치 결과 기록을 남김(맡긴 꾸러미의 지문과 같은 시각을 함께 — D-2026-12-18-install-self-complete)");
 }
 
 console.log(`결과: ${pass} 통과 / ${fail} 실패`);
