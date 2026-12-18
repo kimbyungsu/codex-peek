@@ -103,7 +103,7 @@ t("1차: v2 blocker 2건=전부 기록·강등 0(입장 심사 미발동)", () =
   const op = CL.openFindingsFor(G.ws, "no-campaign", CL.GEN0_HASH);
   assert.strictEqual(op.length, 2, "GEN0 세대 open 2");
 });
-t("2차: 재지적 인용=occurrence · 후속 신규 blocker=강등 없음(활성 프로젝트라면 late-theory 강등) · 범위확장=보관함(승격 없음)", () => {
+t("2차: 재지적 인용=occurrence · 후속 신규 blocker=강등 없음(늦은 지적 강등은 2026-12-18 폐지 — 활성 프로젝트도 같음) · 범위확장=보관함(승격 없음)", () => {
   const op1 = CL.openFindingsFor(G.ws, "no-campaign", CL.GEN0_HASH);
   const r = run("ask-g2", v2([{ tag: "blocker", title: "실결함 하나 남음", id: op1[0].id, origin: "baseline" }, { tag: "blocker", title: "새 이론", origin: "baseline" }, { tag: "범위확장", title: "범위 밖 큰 발견", abId: "ab-1" }], "실패"));
   assert.ok(r.machine.admission.kept === 2 && r.machine.admission.demoted === 0, "신규 이론도 유지 " + JSON.stringify(r.machine.admission));

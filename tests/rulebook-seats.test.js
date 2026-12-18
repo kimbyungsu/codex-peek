@@ -124,7 +124,7 @@ t("[7] 입장 심사 — 면제는 supported:true 명시만 · 부재=효과 없
   assert.strictEqual(a.keptBlockers, 1); assert.strictEqual(a.items[0].receiptKey, "jm-exempt");
   assert.ok(a.receipts.some((r) => r.key === "jm-exempt" && r.detail === "jm-1"));
   const b = J([{ tag: "blocker", title: "방향 미기재", jmId: "jm-1", origin: "baseline" }]);
-  assert.strictEqual(b.items[0].receiptKey, "late-theory", "supported 부재=jm 효과 없음(확인 라운드 규칙 그대로)");
+  assert.ok(b.items[0].receiptKey === undefined && !b.receipts.some((r) => r.key === "jm-exempt" || r.key === "out-of-criterion") && b.keptBlockers === 1, "supported 부재=jm 효과 없음(면제도 강등도 아님 · 늦은 지적 강등 폐지 뒤로 막음 그대로 — D-2026-12-18-no-late-demotion)");
   const c = J([{ tag: "blocker", title: "빼기로 한 기준만", jmId: "jm-2", supported: false, origin: "baseline" }], "discovery");
   assert.strictEqual(c.items[0].demotedTo, "백로그"); assert.strictEqual(c.items[0].receiptKey, "out-of-criterion");
   const d = J([{ tag: "blocker", title: "무효 번호", jmId: "jm-9", supported: true, origin: "baseline" }], "discovery");

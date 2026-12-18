@@ -6052,7 +6052,7 @@ function draftEnvelopeCandidateLocked(ws, repo, candidateId, approvedHash) {
   try { appendEnvelopeCandidates(ws, [{ candidateId, envelopeHash: approvedHash, status: "adopted", note: "draft " + w.newHash, ts: new Date().toISOString() }]); } catch { /* 상태 기록 실패해도 제안본은 유효 */ }
   return { ok: true, newHash: w.newHash, parallelCopied: dup };
 }
-// roundType 유도(§3.2 규칙 4 계약 — ask 텍스트 표기 미사용): 캠페인 첫 라운드=discovery /
+// roundType 유도(장부 기록 · 통계용 — 2026-12-18 부터 입장 심사에는 쓰지 않음 · D-2026-12-18-no-late-demotion · ask 텍스트 표기 미사용): 캠페인 첫 라운드=discovery /
 // 직전 verdict 실패·보류 계열("fail"|"inconclusive")=fix-verify / 통과 계열=confirm / "error"=fix-verify(안전 방향).
 // 1차 blocker④ 반영: 유도·회차는 '같은 동결 세대(envelopeHash)'의 round만 본다 — 경계 비활성(null) 기록이
 // 승인 후 첫 활성 라운드를 confirm/fix-verify로 만들어 baseline blocker를 강등하는 오염 차단(활성 행렬
@@ -6514,7 +6514,7 @@ function implementerEnvelopeInjectParts(ws, c, lang, snapshotHash, turnAnchor) {
 // ── [Envelope Selector v7 §2] ab 합본 manifest·boundaryGen — '이번 판의 판정 경계' 표식 ──────────
 // manifest=[{n(합본 ab-N 번호), source:"core"|"archive", textFp(sha1-16)}] — 코어 1..k 다음 선별 서고분 연속.
 // boundaryGen=sha1(coreHash|appliedArchiveHash|manifestFp): 용도 한정(§2) — ①신규 지적 경계 표기
-// ②confirm-scope(같은 경계의 재확인만 confirm) ③ab-exempt 범위. 생명주기(openFindings·처분)는 캠페인 축 그대로.
+// ②회차 종류 기록(같은 경계의 재확인만 confirm — 2026-12-18 부터 강등에는 쓰지 않음) ③ab-exempt 범위. 생명주기(openFindings·처분)는 캠페인 축 그대로.
 // 선별 미도입 판(stage 2)=서고 미주입이므로 appliedArchiveHash=""·manifest=코어 ab 전 항목.
 function buildAbManifest(coreAbItems, archiveSelectedItems) {
   const rows = [];
@@ -6701,10 +6701,11 @@ function resolveJudgeRequired(ws, askId, choice, opts) {
 }
 
 // ── 증분 2(§3.2): 입장 심사 — 순수 함수(강등 계산만·장부 기록은 호출자) ─────────────────────────
-// findings=v2 파싱 결과·roundType=deriveRoundType·openIds=Set(열린 findingId)·oosCount=동결 세대의 outOfScope
+// findings=v2 파싱 결과·roundType=deriveRoundType(2026-12-18 부터 판정에 쓰지 않음 — 호출 호환을 위해 자리만 남김)·openIds=Set(열린 findingId)·oosCount=동결 세대의 outOfScope
 // 항목 수(경계 비활성=null → 규칙 2 미발동). 반환: { items:[{...f, demotedTo?, receiptKey}], flips, receipts }.
-// 규칙 순서(첫 매칭이 결정 — §3.2 동결): 0 abId 인용=면제 / 1 incomplete-fix=면제(prevId 유무는 영수증만) /
-// 2 supported:false+유효 oosId=백로그 강등 / 3 비discovery 신규+origin 부적격=백로그 / 4 confirm 신규+비유발=백로그.
+// 규칙 순서(첫 매칭이 결정 — §3.2): 0 abId 인용=면제 / 2b 되받아친 지적의 반증 없는 재소환=백로그 / J jmId+supported:true=면제 /
+// 1 incomplete-fix=면제(prevId 유무는 영수증만) / 2 supported:false+유효 oosId(또는 jmId)=백로그 강등. 그 밖의 blocker 는 그대로 막음.
+// 옛 규칙 3 · 4(늦게 처음 나온 지적의 강등)는 D-2026-12-18-no-late-demotion 으로 폐지.
 // rebutted(개선 1-B): Map<findingId, {oosId, restores}> — 구현자가 제외 n번으로 되받아쳐 닫은 지적. 재소환은 규칙 2b가 심사한다.
 // [RULEBOOK-SEATS 3-3] jmCount=동결 세대의 판정 방법 줄 수(경계 비활성·세대 변경=null → jm 규칙 미발동). 규칙 J(2b 뒤·규칙 1 앞):
 // jmId 유효+supported===true(명시)=면제 · 규칙 2 확장: jmId 유효+supported===false=백로그 강등. supported 부재·형식 오류=jm 효과 없음.
@@ -6728,7 +6729,6 @@ function judgeAdmission(findings, roundType, openIds, oosCount, abCount, rebutte
       continue;
     }
     if (f.tag !== "blocker") { items.push(it); continue; } // 심사 대상은 blocker의 '차단 권한'만(비차단은 그대로)
-    const isReref = f.id && openIds.has(f.id);
     if (f.abId && abCount !== null && abCount !== undefined) { // 규칙 0(1차 blocker① 반영): 면제는 '승인 세대의 유효 불변식 인덱스 정확 인용'만 — 형식만 맞는 ab-999는 면제 아님(oosId와 동일 결정론 대조)
       const an = parseInt(f.abId.slice(3), 10);
       if (Number.isInteger(an) && an >= 1 && an <= abCount) { it.receiptKey = "ab-exempt"; kept++; items.push(it); receipts.push({ idx, key: "ab-exempt", detail: f.abId }); continue; }
@@ -6781,16 +6781,8 @@ function judgeAdmission(findings, roundType, openIds, oosCount, abCount, rebutte
       items.push(it); receipts.push({ idx, key: "out-of-criterion", detail: f.jmId });
       continue;
     }
-    if (roundType !== "discovery" && !isReref && !["fix-induced", "new-evidence"].includes(f.origin || "")) { // 규칙 3
-      it.demotedTo = "백로그"; it.receiptKey = "late-theory"; demoted++;
-      items.push(it); receipts.push({ idx, key: "late-theory", detail: f.origin || "none" });
-      continue;
-    }
-    if (roundType === "confirm" && !isReref && f.origin !== "fix-induced") { // 규칙 4(확인 라운드=수정 유발만)
-      it.demotedTo = "백로그"; it.receiptKey = "confirm-scope"; demoted++;
-      items.push(it); receipts.push({ idx, key: "confirm-scope", detail: f.origin || "none" });
-      continue;
-    }
+    // [D-2026-12-18-no-late-demotion] 옛 규칙 3(후속 회차의 신규 blocker 강등) · 규칙 4(확인 회차는 수정 유발만)는 사용자 결정으로 폐지 —
+    // 늦게 처음 나왔다는 이유만으로는 낮추지 않는다. 대신하는 판정 장치나 예외는 두지 않는다(과잉검증은 핵심의 검증 지침 · 되받아친 지적의 규칙 2b · 검증 횟수 상한이 맡는다).
     kept++; items.push(it);
   }
   return { items, keptBlockers: kept, demotedBlockers: demoted, receipts };

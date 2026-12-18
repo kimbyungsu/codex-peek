@@ -36,7 +36,8 @@
 
 - **boundaryGen = sha1(coreHash + "|" + archiveHash + "|" + manifestFp)** — 이번 판의 판정 경계
   표식. freeze에 저장. **용도 한정(3차 blocker① — 세대와 생명주기의 분리)**: boundaryGen은
-  ①신규 지적 레코드의 경계 표기 ②confirm-scope(같은 경계의 재확인만 confirm) ③ab-exempt 권위
+  ①신규 지적 레코드의 경계 표기 ②confirm-scope(같은 경계의 재확인만 confirm — 2026-12-18 부터는 강등에
+  쓰지 않고 회차 종류 기록만 · D-2026-12-18-no-late-demotion) ③ab-exempt 권위
   판정에만 쓴다. **열린 지적의 생명주기(openFindingsFor·처분 관문·재판단 의무)는 현행 캠페인 축
   그대로** — fresh 선별로 boundaryGen이 판마다 달라져도 같은 캠페인의 미해결 blocker는 살아서
   처분을 요구한다(경계가 바뀌었다고 열린 지적이 소실되는 경로 차단). deriveRoundType의 confirm
@@ -135,7 +136,7 @@ boundaryGen 경계 표식(생명주기는 캠페인 축)·preview 기계 관문�
 - target: core/archive 왕복+교차 반례(archive 전이가 코어 무접촉)+legacy WAL=core+복구 target 승계+
   부분 슬롯 WAL 보존. 제안본 이중 결속: archive 초안 폐기→후보가 candidateGeneration(core 세대)으로
   복원되는 실행 반례+targetBaseHash drift 거부.
-- boundaryGen: 같은 코어·다른 선별판=다른 세대(confirm-scope 오강등 반례의 정방향)·legacy 폴백 무회귀.
+- boundaryGen: 같은 코어·다른 선별판=다른 세대(confirm-scope 오강등 반례의 정방향 — 2026-12-18 강등 폐지 뒤에는 회차 종류 기록만)·legacy 폴백 무회귀.
 - 선별: 페이지 경계·병렬 P·deadline 산식·한 페이지 실패=전체 실패·출력 손상 전종·overflow·세대/변경물
   drift=중단·영수증 read-back 실패=중단·스냅샷 부재=시작 중단(활성 시)·빈 서고 0/0·미도입 무회귀.
 - 취소: cancel-intent→페이지 경계 회수→failed(cancelled) 실행 반례.

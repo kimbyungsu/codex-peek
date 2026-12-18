@@ -197,7 +197,7 @@ t("길이 — 넘치면 앞 작업의 오래된 말부터 앞부분만 남기고
   assert.ok(paste.cut === 1 && /^U[\d-]+ · .* · 붙여 넣은 글은 가운데 줄임\n│ 이대로 해 주세요$/m.test(paste.text), paste.text.slice(-900));
 });
 
-t("검증 시작부터 검증 담당이 받는 글까지(실제 실행) — 시작할 때 얼린 말만, 요청문 바로 뒤에, 두 방식 모두 · 새 지적 표시 안내는 핵심에만 · 상태 명령은 글을 내보내지 않음 · 검증을 꺼 두면 붙이지 않음", () => {
+t("검증 시작부터 검증 담당이 받는 글까지(실제 실행) — 시작할 때 얼린 말만, 요청문 바로 뒤에, 두 방식 모두 · 새 지적의 출처를 지정하는 안내는 두 방식 모두 없음(2026-12-18) · 상태 명령은 글을 내보내지 않음 · 검증을 꺼 두면 붙이지 않음", () => {
   const ws = project({ verifierProvider: "claude" }), SID = "ur-e2e-1", tp = path.join(tmp("ureq-tx-"), SID + ".jsonl"), got = path.join(HOME, "got.txt"), fake = path.join(HOME, "fake-claude.js"), noop = path.join(HOME, "noop.js");
   fs.writeFileSync(noop, "process.exit(0);");
   fs.writeFileSync(fake, `let s="";process.stdin.setEncoding("utf8");process.stdin.on("data",(d)=>s+=d).on("end",()=>{require("fs").writeFileSync(${JSON.stringify(got)},s);process.stdout.write(JSON.stringify({type:"result",is_error:false,result:"본문\\n[지적 목록 v2]\\n[지적 목록 끝]\\n검증: 통과\\n",session_id:"fake-1"}));});`);
@@ -223,7 +223,7 @@ t("검증 시작부터 검증 담당이 받는 글까지(실제 실행) — 시�
   fs.unlinkSync(a.f);
   assert.ok(CL.updateContractPatch(ws, "ko", { verifyProfile: "integrity" }, { tries: 3 }).ok);
   const b = start();
-  assert.ok(b.job.userRequest.count === 2 && a.job.userRequest.text.includes('"origin":"new-evidence"') && !b.job.userRequest.text.includes("new-evidence"), JSON.stringify(b.o));
+  assert.ok(b.job.userRequest.count === 2 && !a.job.userRequest.text.includes("new-evidence") && !b.job.userRequest.text.includes("new-evidence"), JSON.stringify(b.o)); // [D-2026-12-18-no-late-demotion] 핵심 전용 'new-evidence 로 적어라' 한 문장은 늦은 지적 강등과 함께 뺌 — 핵심 · 무결성 모두 없음
   assert.ok(CL.updateContractPatch(ws, "ko", { verifyMode: "off" }, { tries: 3 }).ok); fs.unlinkSync(b.f);
   const c = start(); assert.ok(c.job.userRequest.count === 0 && c.job.userRequest.text === "" && c.o.userWords.reason === "off", "검증을 꺼 둔 프로젝트 = 직접 불러도 붙이지 않음 " + JSON.stringify(c.o.userWords));
   // 기본 배치(검증 담당 = Codex) — 새 대화로 보낼 때와 이어 보낼 때 모두 · 시작 직전에 고른 답까지 · 영문도

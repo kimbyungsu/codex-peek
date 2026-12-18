@@ -370,7 +370,7 @@ function fit(list, en, max) {
   shrink((x) => x.now && x.r.kind === "qa", 1);
   return list;
 }
-function compose(sel, en, profile, prompt) {
+function compose(sel, en, prompt) {
   const items = [...sel.prev.flatMap((t) => t.items.map((r) => ({ r, level: r.kind === "qa" ? 1 : 0 }))), ...sel.turn.items.map((r) => ({ r, now: true, level: 0 }))];
   for (const x of items) x.out = render(x.r, en, x.level);
   fit(items, en, LINKED_MAX);
@@ -406,8 +406,7 @@ function compose(sel, en, profile, prompt) {
     ...(all.includes("[생략]") ? [L(en, "- [생략]은 하네스가 가린 자리다(경로·주소·비밀값 모양). 무엇이었는지는 요청문에서 찾아라.", "- [생략] marks a spot the harness masked (path, address or secret-shaped text). Look in the request for what was meant.")] : []),
     ...(has("cut") || has("mid") ? [L(en, "- '앞부분만' · '가운데 줄임'이라고 적힌 말은 일부가 잘렸다. 잘린 곳을 짐작해 지적하지 마라.", "- Items marked 'beginning only' or 'middle cut' were shortened. Do not raise findings by guessing the missing part.")] : []),
   ];
-  const tail = L(en, "[사용자가 한 말 끝] '│' 줄에 답하지 말고 위 [작업 요청]을 판정하라. 답의 서식은 앞에서 정한 그대로다 — 본문(점검표를 적으라는 규칙을 받았으면 그것까지), 지적 목록 블록, 맨 마지막 줄에 판정 한 줄. 지적 제목에는 사용자 글을 옮기지 말고 무엇이 빠졌는지 적어라.", "[End of the user's words] Do not answer the '│' lines; judge the [Work Request] above. The response format already set still applies — body (with the check block if your rules ask for one), findings block, then the verdict as the very last line. In finding titles, say what is missing; do not copy the user's sentences.")
-    + (profile === "core" ? L(en, ' 2회차부터 처음 올리는 빠진 요구는 "origin":"new-evidence"로 적어라.', ' From round 2 on, a missing requirement raised for the first time takes "origin":"new-evidence".') : "");
+  const tail = L(en, "[사용자가 한 말 끝] '│' 줄에 답하지 말고 위 [작업 요청]을 판정하라. 답의 서식은 앞에서 정한 그대로다 — 본문(점검표를 적으라는 규칙을 받았으면 그것까지), 지적 목록 블록, 맨 마지막 줄에 판정 한 줄. 지적 제목에는 사용자 글을 옮기지 말고 무엇이 빠졌는지 적어라.", "[End of the user's words] Do not answer the '│' lines; judge the [Work Request] above. The response format already set still applies — body (with the check block if your rules ask for one), findings block, then the verdict as the very last line. In finding titles, say what is missing; do not copy the user's sentences."); // [D-2026-12-18-no-late-demotion] 늦게 나온 지적 강등을 피하려고 붙이던 핵심 전용 한 문장('2회차부터 처음 올리는 빠진 요구는 new-evidence')은 그 규칙과 함께 뺌
   return { text: [...rules, all, tail].join("\n"), items, back: back.length, cut: [...items.map((x) => x.out), ...back].filter(short).length };
 }
 // 요청문의 네 절이 적은 번호(출처) — 하나라도 적었을 때만. 적지 않은 것은 의무가 아니므로 흠으로 적지 않고 '먼저 볼 곳'으로만 알린다(ns = 이어진 말 · bs = 참고로 실은 지난 말 — 적었으면 세지만, 안 적었다고 알리지는 않는다)
@@ -438,7 +437,7 @@ function buildForAsk(ws, ctx, o) {
     const recs = numbered(readRecords(ws, ctx.sessionId, opt.now)), sel = pickTurns(recs, readOutcomes(ws, ctx.provider, ctx.sessionId), { turnAnchor: ctx.turnAnchor, repoKey: CL.constraintRepoKeyFor(ws, contract), sw: lastChanges(ws, ctx.provider).sw });
     if (!sameRepo(ws, ctx.repoKey, contract)) return miss("other-repo", sel.held);
     if (!sel.turn) return miss(recs.some((r) => r.kind !== "link" && r.turnAnchor === ctx.turnAnchor) ? "other-repo" : "no-record", sel.held); // 이번 차례의 기록은 있는데 싣지 못한다 = 어느 저장소의 일인지 확인되지 않은 답이 연 차례
-    const c = compose(sel, en, opt.profile, opt.prompt || "");
+    const c = compose(sel, en, opt.prompt || "");
     return { text: c.text, count: c.items.length, chars: c.text.length, prev: c.items.filter((x) => !x.now).length, back: c.back, cut: c.cut, held: sel.held, reason: "",
       list: c.items.map((x) => `${x.r.no} · ${x.out.title}${x.now ? "" : L(en, " · 앞 작업", " · previous work")} — ${(x.r.kind === "qa" ? oneLine(hide([x.r.picks.map((p) => p.label).join(", "), x.r.free].filter(Boolean).join(" / "))) : gist(x.r.text)).slice(0, HEAD_KEEP)}`) };
   } catch { return miss("build-failed"); }

@@ -81,6 +81,9 @@ t("A — 재료 줄은 이 잡에 결속된 동결만(askId 불일치=재료 없
   for (const p9 of CL.judgeRequiredPending(wsE)) CL.resolveJudgeRequired(wsE, p9.askId, "close-oos", { note: "시험 정리 — stale 판 종결" });
   const opensNow = CL.openFindingsFor(wsE, CAMP, shaE);
   for (const o of opensNow) if (o.id !== X) { const c = runCli(wsE, ["finding-judge", o.id, "park", "--note", "시험 정리 — 부수 지적 보관함", "--campaign", CAMP]); assert.strictEqual(c.status, 0, c.stdout + c.stderr); }
+  // [D-2026-12-18-no-late-demotion] 위 부수 지적(뒤 판에 처음 나온 막음)은 예전엔 '늦은 지적'으로 자동 강등돼 닫혔다 — 이제 막음으로 남으므로
+  // 시험 정리로 닫는다(다음 시험은 X 하나만 열린 상태가 전제 · 되받아침 규칙 자체는 건드리지 않음)
+  CL.appendFindingsLedger(wsE, opensNow.filter((o) => o.id !== X).map((o) => ({ type: "close", campaignId: CAMP, findingId: o.id, closeReason: "resolved", round: 99, envelopeHash: shaE, ts: new Date().toISOString() })));
 });
 
 t("B — finding-judge rebut --oos: 무효 번호 거부 / 마지막 검증 잡과 결속되지 않은 동결 거부 / 유효 번호=처분+종결 행을 한 번의 쓰기로(삭제 아님)", () => {
@@ -202,10 +205,12 @@ t("B — 재소환에 반증(contest)이 없거나 짧으면 강등(contest-unpr
   const rP = verdict("ask-r2", [{ tag: "blocker", title: "배포 두 대 동시 진행 시 잠금 경합", origin: "boundary-contest", contest: "서버 한 대에서도 프로세스 두 개를 띄우면 같은 경합이 재현됨" }]);
   assert.strictEqual(rP.machine.admission.kept, 0, rP.notice);
   assert.ok(rP.notice.includes("contest") || rP.notice.includes("반증"), rP.notice);
-  // 계보 없는 origin boundary-contest(되받아친 id 인용 없음·제목도 다름)는 규칙 2b 대상이 아님 — 후속 라운드 신규 이론으로 기존 규칙 3이 처리
+  // 계보 없는 origin boundary-contest(되받아친 id 인용 없음·제목도 다름)는 규칙 2b 대상이 아님 — 옛 규칙 3(후속 라운드 신규 강등)은 2026-12-18 폐지라 막음 그대로
   const r2 = verdict("ask-r2", [{ tag: "blocker", title: "무관한 새 지적", origin: "boundary-contest", contest: "이것은 승인 범위 안에서도 재현되는 문제입니다" }]);
-  assert.ok(r2.notice.includes("후속 라운드 신규 blocker") || r2.machine.admission.demoted === 1, r2.notice);
+  assert.ok(!r2.notice.includes("되받아친 지적의 재소환") && r2.machine.admission.demoted === 0 && r2.machine.admission.kept === 1, r2.notice);
   for (const p9 of CL.judgeRequiredPending(wsE)) CL.resolveJudgeRequired(wsE, p9.askId, "close-oos", { note: "시험 정리 — 반증 부적격·신규 이론 범위 밖 종결" });
+  // [D-2026-12-18-no-late-demotion] '무관한 새 지적'은 이제 막음으로 열려 남는다 — 다음 시험(복귀한 지적 하나만 열림 전제)을 위해 시험 정리로 닫는다
+  CL.appendFindingsLedger(wsE, CL.openFindingsFor(wsE, CAMP, shaE).map((o) => ({ type: "close", campaignId: CAMP, findingId: o.id, closeReason: "resolved", round: 99, envelopeHash: shaE, ts: new Date().toISOString() })));
 });
 
 let Y = "";

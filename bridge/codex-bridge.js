@@ -4681,7 +4681,8 @@ function v2DynamicData(ws, lang) {
 }
 function v2DirectiveFor(ws, lang) { return [v2StaticDirective(lang), v2DynamicData(ws, lang)].filter(Boolean).join("\n"); } // 종전 바이트 그대로(무회귀)
 // 증분 3(§4): 상한 소진(마지막 예약 왕복) 시 '구현이 놓쳤나 vs 검증이 올렸나'에 데이터로 답하는 원인 분해 1줄.
-// demote 사유 구분: demoted+oosId=범위 밖 / demoted+oosId 없음=후속 이론(신규성·확인 라운드 심사).
+// demote 사유 구분: demoted+oosId·jmId=범위 밖 / 그 밖의 demoted=그 밖의 강등(되받아친 지적의 반증 없는 재소환 · 근거 없는 범위 확장 ·
+// 2026-12-18 전 기록이면 폐지된 '늦게 처음 나온 지적' 강등도 — D-2026-12-18-no-late-demotion).
 // §7 수칙서 후보 집계(요구 동결 2026-07-24) — 후보 원천(①~③=기계): ①같은 oosId 강등 2회+ ②입장 심사 승격 범위확장(escalation)
 // ③같은 계보(occurrence) 반복 2회+(원 등장 포함 3회). 재제시 스킵: 후보 장부에서 같은 (candidateId, 승인 세대)에 declined|failed → 제외.
 // [RULE-SUPPLY-CORRECTION 묶음 2(I) · 사용자 결정 D-e 2026-10-07] 상한 소진 판정 끝에 붙이던 '수칙서 후보 재료'와 구현 담당의 '수칙서 후보 절
@@ -4842,8 +4843,8 @@ function breakdownNoticeFor(ws, lang, res, repoKey) {
     }
     const esc9 = escIds9.size;
     return en
-      ? `\n[cause breakdown · this campaign] initial defects ${base9} · fix-induced ${fixi} · out-of-scope demoted ${oos9} · late-theory demoted ${theory} · scope-expansions ${esc9}\n`
-      : `\n[원인 분해 · 이번 캠페인] 초기 결함 ${base9} · 수정 유발 ${fixi} · 범위 밖 강등 ${oos9} · 후속 이론 강등 ${theory} · 범위 확장 ${esc9}\n`;
+      ? `\n[cause breakdown · this campaign] initial defects ${base9} · fix-induced ${fixi} · out-of-scope demoted ${oos9} · other demoted ${theory} · scope-expansions ${esc9}\n`
+      : `\n[원인 분해 · 이번 캠페인] 초기 결함 ${base9} · 수정 유발 ${fixi} · 범위 밖 강등 ${oos9} · 그 밖의 강등 ${theory} · 범위 확장 ${esc9}\n`;
   } catch { return ""; }
 }
 // 증분 3(§4·프로필 공통 결정): 무결성 검증 결과에 '경계 재심 재료' 병기 — 치워둔(강등) 지적을 oos 항목별로
@@ -4960,8 +4961,6 @@ function machineFindingsLayer(answer, ws, langSnap, profileSnap, harnessModeSnap
       "lineage-bound": en ? "incomplete-fix — lineage bound (prevId verified)" : "미완 수정 — 계보 결속(prevId 확인)",
       "lineage-unproven": en ? "incomplete-fix kept — [lineage unproven] (prevId missing/unmatched)" : "미완 수정 — blocker 유지·[계보 미증명](prevId 부재/불일치)",
       "out-of-scope": en ? "out-of-scope (approved boundary) → demoted to [backlog]" : "범위 밖(승인 경계) → [백로그] 강등",
-      "late-theory": en ? "late new blocker without qualifying origin (theory not raised in round 1) → [backlog]" : "후속 라운드 신규 blocker(자격 origin 없음 — 1차에 제출하지 않은 이론 강화) → [백로그] 강등",
-      "confirm-scope": en ? "confirm-round new blocker not fix-induced → [backlog]" : "확인 라운드 신규 blocker(수정 유발 아님) → [백로그] 강등",
       "ab-invalid": en ? "abId cites an invalid index — exemption not applied (other rules evaluated)" : "abId가 무효 인덱스 — 면제 미발동(다른 규칙으로 계속 평가)",
       "expansion-candidate": en ? "scope-expansion with a valid abId — escalation candidate (once per campaign)" : "범위 확장 — 유효 abId 인용(승격 후보·캠페인당 1회)",
       "expansion-unproven": en ? "scope-expansion without a valid abId → [backlog]" : "범위 확장 — abId 무효/미인용 → [백로그] 강등",

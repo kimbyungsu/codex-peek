@@ -71,7 +71,7 @@ console.log("[4] 입장 심사 규칙 0~4 — 순수 함수");
   r = CL.judgeAdmission([B({ abId: "ab-999", origin: "baseline", supported: false, oosId: "oos-1" })], "discovery", noOpen, 3, 5);
   ok(r.demotedBlockers === 1 && r.receipts.some((x) => x.key === "ab-invalid") && r.receipts.some((x) => x.key === "out-of-scope"), "규칙 0: 무효 인덱스(ab-999>5)=면제 미발동 영수증+다른 규칙 계속 평가(형식만 맞는 인용의 만능 면제 차단)");
   r = CL.judgeAdmission([B({ abId: "ab-1", origin: "baseline" })], "confirm", noOpen, 3, null);
-  ok(r.demotedBlockers === 1, "규칙 0: 세대 불일치(abCount null — 참조 무시 상태)=면제 미발동");
+  ok(!r.receipts.some((x) => x.key === "ab-exempt") && r.keptBlockers === 1 && r.demotedBlockers === 0, "규칙 0: 세대 불일치(abCount null — 참조 무시 상태)=면제 미발동(면제 영수증 없음 · 늦은 지적 강등 폐지로 막음 그대로 — D-2026-12-18-no-late-demotion)");
   // 규칙 1: incomplete-fix=면제 — prevId는 영수증만
   r = CL.judgeAdmission([B({ origin: "incomplete-fix", prevId: "f-aaaaaaaa" })], "confirm", new Set(["f-aaaaaaaa"]), 3);
   ok(r.keptBlockers === 1 && r.receipts[0].key === "lineage-bound", "규칙 1: 미완 수정+유효 prevId=유지·계보 결속 영수증");
@@ -84,20 +84,20 @@ console.log("[4] 입장 심사 규칙 0~4 — 순수 함수");
   ok(r.keptBlockers === 1, "규칙 2: 무효 인덱스(oos-9>3)=미발동(발견은 유지 — 결정론 대조)");
   r = CL.judgeAdmission([B({ supported: false, oosId: "oos-1", origin: "baseline" })], "discovery", noOpen, null);
   ok(r.keptBlockers === 1, "규칙 2: 경계 비활성(oosCount null)=미발동");
-  // 규칙 3: 후속 라운드 신규+자격 origin 없음
+  // 옛 규칙 3(후속 라운드 신규 강등) — 2026-12-18 폐지(D-2026-12-18-no-late-demotion): 늦게 처음 나왔다는 이유만으로는 낮추지 않는다
   r = CL.judgeAdmission([B({ origin: "baseline" })], "fix-verify", noOpen, 3);
-  ok(r.demotedBlockers === 1 && r.receipts[0].key === "late-theory", "규칙 3: 후속 라운드 신규 blocker(origin baseline)=백로그 강등");
+  ok(r.keptBlockers === 1 && r.demotedBlockers === 0 && r.receipts.length === 0, "옛 규칙 3 폐지: 후속 라운드 신규 blocker(origin baseline)=막음 그대로 · 강등 영수증 없음");
   r = CL.judgeAdmission([B({ origin: "fix-induced" })], "fix-verify", noOpen, 3);
-  ok(r.keptBlockers === 1, "규칙 3: fix-induced=인정");
+  ok(r.keptBlockers === 1, "후속 라운드 fix-induced=막음 그대로");
   r = CL.judgeAdmission([B({ id: "f-aaaaaaaa", origin: "baseline" })], "fix-verify", new Set(["f-aaaaaaaa"]), 3);
-  ok(r.keptBlockers === 1, "규칙 3: 열린 id 인용=재지적(신규 아님 — 강등 없음)");
+  ok(r.keptBlockers === 1, "열린 id 인용=재지적 — 막음 그대로");
   r = CL.judgeAdmission([B({ origin: "baseline" })], "discovery", noOpen, 3);
-  ok(r.keptBlockers === 1, "규칙 3: discovery(1차)=일괄 제출 라운드 — 강등 없음");
-  // 규칙 4: 확인 라운드=수정 유발만
+  ok(r.keptBlockers === 1, "discovery(1차)=강등 없음");
+  // 옛 규칙 4(확인 라운드=수정 유발만) — 같은 결정으로 폐지: 통과 뒤 회차의 새 막음도 그대로
   r = CL.judgeAdmission([B({ origin: "new-evidence" })], "confirm", noOpen, 3);
-  ok(r.demotedBlockers === 1 && r.receipts[0].key === "confirm-scope", "규칙 4: 확인 라운드 신규(new-evidence)=백로그 강등(fix-induced만 인정)");
+  ok(r.keptBlockers === 1 && r.demotedBlockers === 0 && r.receipts.length === 0, "옛 규칙 4 폐지: 확인 라운드 신규(new-evidence)=막음 그대로 · 강등 영수증 없음");
   r = CL.judgeAdmission([B({ origin: "fix-induced" })], "confirm", noOpen, 3);
-  ok(r.keptBlockers === 1, "규칙 4: 확인 라운드 fix-induced=인정");
+  ok(r.keptBlockers === 1, "확인 라운드 fix-induced=막음 그대로");
   // 비차단=무심사
   r = CL.judgeAdmission([{ tag: "보완", title: "노트", supported: false, oosId: "oos-1" }], "confirm", noOpen, 3);
   ok(!r.items[0].demotedTo && r.receipts.length === 0, "비차단 태그=심사 대상 아님(차단 권한만 제한 — §1 원칙)");
@@ -160,15 +160,16 @@ console.log("[4.7] 실행 통합 — machineFindingsLayer 실경로(1차 blocker
   ok(r1.machine.effective === "fail" && r1.machine.admission && r1.machine.admission.kept === 2 && r1.machine.admission.demoted === 0, "E1: 1차 일괄=전부 인정·실패 유지");
   const open1 = CL.openFindingsFor(wsE, "no-campaign", shaE);
   ok(open1.length === 2, "E1: 장부에 open 2건(신규 발급 id·세대 결속)");
-  // E2: 2차(fix-verify) — 재지적 id 인용=유지·신규 이론=강등+기존 open 불변
+  // E2: 2차(fix-verify) — 재지적 id 인용=유지 · 신규 지적도 유지(늦은 지적 강등 폐지 — D-2026-12-18-no-late-demotion) · 범위 밖 인용 신규=강등+기존 open 불변
   process.env.CODEX_BRIDGE_ASK_JOB_ID = "ask-e2"; CL.writeEnvelopeFreeze(wsE, shaE, "ask-e2");
   const r2 = CB.machineFindingsLayer(["본문", "[지적 목록 v2]",
     JSON.stringify({ tag: "blocker", title: "실결함 하나 남음", id: open1[0].id, origin: "baseline" }),
     JSON.stringify({ tag: "blocker", title: "새 이론 강화", origin: "baseline" }),
+    JSON.stringify({ tag: "blocker", title: "범위 밖 경합 하나", origin: "baseline", supported: false, oosId: "oos-1" }),
     "[지적 목록 끝]", "", "검증: 실패"].join(NLc), wsE, "ko", "core", "claude-codex", "ask-e2");
-  ok(r2.machine.effective === "fail" && r2.machine.admission.kept === 1 && r2.machine.admission.demoted === 1, "E2: 재지적 유지+신규 이론 강등(실패 유지 — 진짜 잔존 blocker 있음)");
+  ok(r2.machine.effective === "fail" && r2.machine.admission.kept === 2 && r2.machine.admission.demoted === 1, "E2: 재지적 유지+신규 지적 유지(늦게 처음 나와도 막음) · 범위 밖 인용만 강등(실패 유지)");
   ok(r2.notice.includes("[입장 심사]") && r2.notice.includes("[장부 자동 등록]"), "E2: 영수증 병기+강등분 백로그 자동 등록(발견 보존)");
-  ok(CL.openFindingsFor(wsE, "no-campaign", shaE).length === 2, "E2: 강등 신규=closed(demoted)·기존 open 2건 불변(제목 폴백 제거)");
+  ok(CL.openFindingsFor(wsE, "no-campaign", shaE).length === 3, "E2: 강등 신규=closed(demoted)·기존 open 2건 불변(제목 폴백 제거)+신규 막음 1건 open");
   // E3: 반전 — 전부 범위 강등된 실패=보류 재산출(자동 통과 금지)
   const ws3 = fs.mkdtempSync(path.join(os.tmpdir(), "vadmexw3_"));
   CL.updateContractPatch(ws3, "ko", { envelopeHash: shaE, scoutRepo: repoE }, { tries: 3 });
@@ -199,6 +200,15 @@ console.log("[4.7] 실행 통합 — machineFindingsLayer 실경로(1차 blocker
     JSON.stringify({ tag: "blocker", title: "철회 후 지적", origin: "fix-induced", supported: false, oosId: "oos-1" }),
     "[지적 목록 끝]", "", "검증: 실패"].join(NLc), ws6, "ko", "core", "claude-codex", "ask-e6");
   ok(r6.notice.includes("[경계 세대 변경") && r6.machine.effective === "fail", "E6: 승인 철회(계약 도장 부재)=참조 무시(동결·파일·도장 3자 일치 시에만 심사)");
+  // E7 [D-2026-12-18-no-late-demotion]: 앞 검증 통과 뒤 새로 만든 것의 첫 지적=실패 그대로 · 다음 검증의 열린 지적으로 이어짐(옛 규칙이면 보류+백로그)
+  const ws7 = fs.mkdtempSync(path.join(os.tmpdir(), "vadmexw7_"));
+  CL.updateContractPatch(ws7, "ko", { envelopeHash: shaE, scoutRepo: repoE }, { tries: 3 });
+  const run7 = (id9, rows9, verdict9) => { process.env.CODEX_BRIDGE_ASK_JOB_ID = id9; CL.writeEnvelopeFreeze(ws7, shaE, id9); return CB.machineFindingsLayer(["본문", "[지적 목록 v2]", ...rows9.map((x) => JSON.stringify(x)), "[지적 목록 끝]", "", "검증: " + verdict9].join(NLc), ws7, "ko", "core", "claude-codex", id9); };
+  run7("ask-e7a", [], "통과"); // 앞 일(답 글 등)의 검증이 통과
+  const r7 = run7("ask-e7b", [{ tag: "blocker", title: "새 코드 결함 하나", origin: "baseline" }, { tag: "blocker", title: "새 코드 결함 둘", origin: "new-evidence" }], "실패");
+  ok(r7.machine.effective === "fail" && r7.machine.admission.roundType === "confirm" && r7.machine.admission.kept === 2 && r7.machine.admission.demoted === 0 && !r7.notice.includes("[입장 심사]") && CL.openFindingsFor(ws7, "no-campaign", shaE).length === 2, "E7: 통과 뒤 새 일의 첫 지적 둘=막음 그대로 · 보류 아님 · 열린 지적 2");
+  const r7c = run7("ask-e7c", [{ tag: "blocker", title: "고치며 처음 본 다른 결함", origin: "baseline" }], "실패");
+  ok(r7c.machine.effective === "fail" && r7c.machine.admission.roundType === "fix-verify" && r7c.machine.admission.kept === 1 && r7c.machine.admission.demoted === 0 && CL.openFindingsFor(ws7, "no-campaign", shaE).length === 3, "E7: 실패 뒤 뒤늦게 처음 나온 지적도 막음 그대로(열린 지적 3)");
   delete process.env.CODEX_BRIDGE_ASK_JOB_ID;
 }
 
@@ -277,7 +287,7 @@ console.log("[6] 배선 소스 단언 — codex-bridge·캐논·정본");
   ok(doc.includes("프로필 공통(사용자 결정 2026-07-22") && doc.includes("부채로 되살아나는 경로 차단"), "정본=프로필 공통 결정·부채화 차단·구현 한정 명문");
 }
 
-console.log("[7] 통합 시나리오 — 1차 일괄→재지적 유지·신규 강등→통과 종결");
+console.log("[7] 통합 시나리오 — 1차 일괄→재지적 유지·신규 유지(늦은 지적 강등 폐지)→통과 종결");
 {
   const C = "camp-INT";
   // 1차(discovery): blocker 2 제출 — 전부 인정·open
@@ -291,13 +301,13 @@ console.log("[7] 통합 시나리오 — 1차 일괄→재지적 유지·신규 
     { type: "finding", findingId: "f-11111111", campaignId: C, round: 1, tag: "blocker", titleNorm: "결함1", status: "open", ts: "t" },
     { type: "finding", findingId: "f-22222222", campaignId: C, round: 2, tag: "blocker", titleNorm: "결함2", status: "open", ts: "t" },
   ]);
-  // 2차(fix-verify): 재지적 유지+신규 이론 강등
+  // 2차(fix-verify): 재지적 유지+신규 지적도 유지(옛 '신규 이론 강등'은 2026-12-18 폐지 — 과잉검증은 핵심 검증 지침 · 되받아침 2b · 횟수 상한이 맡음)
   const opens2 = new Set(CL.openFindingsFor(WS, C).map((o) => o.id));
   const r2 = CL.judgeAdmission([
     { tag: "blocker", title: "결함1 남음", id: "f-11111111", origin: "baseline" },
     { tag: "blocker", title: "새 이론", origin: "baseline" },
   ], CL.deriveRoundType(WS, C), opens2, 3);
-  ok(CL.deriveRoundType(WS, C) === "fix-verify" && r2.keptBlockers === 1 && r2.demotedBlockers === 1, "2차: 재지적(id 인용)=유지·신규 이론=강등 — C-7 폭주 패턴의 기계 차단");
+  ok(CL.deriveRoundType(WS, C) === "fix-verify" && r2.keptBlockers === 2 && r2.demotedBlockers === 0, "2차: 재지적(id 인용)=유지·신규 지적=유지(늦게 처음 나왔다는 이유로 낮추지 않음 — D-2026-12-18-no-late-demotion)");
   // 통과 라운드: round<N 개설분만 종결(같은 라운드 첫 등장은 open 유지)
   CL.appendFindingsLedger(WS, [
     { type: "round", campaignId: C, round: 2, roundType: "fix-verify", verdict: "pass-notes", ts: "t" },
