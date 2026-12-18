@@ -8077,7 +8077,9 @@ const PROVIDER_FAIL_KINDS = ["config", "transient"];
 const PROVIDER_LADDER_MIN = [5, 10, 20, 40, 60]; // 그 뒤 60분마다(§7 기본값 · AUTO-HEAL §6)
 const PROVIDER_DETAIL_MAX = 300;
 const PROVIDER_SLOTS_MAX = 32; // 실행 환경이 바뀐 옛 칸이 끝없이 쌓이지 않게(최근 활동 순으로 남김)
-const PROVIDER_LAUNCH_FAIL_CODES = ["ENOENT", "EACCES", "ENOTDIR", "EFTYPE"]; // 띄우기 자체 실패(실행 파일 없음·권한 없음·실행 파일 형식 아님)
+// 띄우기 자체 실패(실행 파일 없음·권한 없음·실행 파일 형식 아님). UNKNOWN — Windows 일부 환경은 실행 파일이 아닌 파일을 띄우면 이 이름을 돌려준다(GitHub CI 의
+// Windows 서버 2026-12-18: 이 PC 는 다른 이름) — 띄우지 못한 경우(launched 아님)에만 쓰는 목록이라, 규칙대로 설정 문제로 본다.
+const PROVIDER_LAUNCH_FAIL_CODES = ["ENOENT", "EACCES", "ENOTDIR", "EFTYPE", "UNKNOWN"];
 // 비밀값 가림(ab-7): 담당이 남긴 실패 문장은 화면·기록에 남으므로 토큰·이메일 꼴은 가리고 300자로 자른다.
 const PROVIDER_REDACT_RULES = [/\bBearer\s+[^\s"']+/gi, /\beyJ[A-Za-z0-9_-]{8,}[A-Za-z0-9._-]*/g, /\bAKIA[0-9A-Z]{8,}/g, /\bghp_[A-Za-z0-9]{8,}/g, /\bsk-[A-Za-z0-9_-]{8,}/g, /\bxox[a-z]?-[A-Za-z0-9-]{8,}/g, /[^\s@"'<>()]+@[^\s@"'<>()]+\.[^\s@"'<>()]{2,}/g, /[A-Za-z0-9+/=_-]{32,}/g];
 // secrets=그 호출이 실제로 쓴 자격증명 값(경제형 키 등) — 꼴·길이와 무관하게 그 값 자체를 먼저 가린다(구현 검증 2회차 blocker · ab-7).

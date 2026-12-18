@@ -87,7 +87,9 @@ console.log("[3] 볼 파일 고르기 · 폴더 열쇠");
   const picked = T.pickTokenFiles(proj, NOW);
   ok(picked.length === 2 && picked[0] === recent && picked[1] === older && T.pickTokenFiles(path.join(tmp, "없는 폴더"), NOW).length === 0, "최근 28일 안에 바뀐 대화 기록만, 최근에 바뀐 것부터(도우미 대화 · 다른 꼴의 파일 · 28일 밖은 빠짐 — 종전과 같은 고르기) · 폴더가 없으면 빈 목록");
   const m = extSrc.match(/function normWs\(p: string\): string \{[^}]*return ([^;]+);/);
-  ok(!!m && m[1].trim() === 'path.normalize(p || "").replace(/[\\\\/]+$/, "").toLowerCase().normalize("NFC")' && T.normWsKey("D:\\Work\\Proj\\") === T.normWsKey("d:/work/proj") , "폴더 열쇠는 확장의 것과 같은 식(일꾼은 확장의 함수를 부를 수 없어 같은 식을 따로 둔다 — 두 식이 어긋나면 이 시험이 잡는다)");
+  // 같은 폴더의 다른 표기는 그 OS 의 꼴로 — 리눅스에서는 역슬래시가 경로 구분자가 아니다(Ubuntu CI 2026-12-18 · 두 식이 같은지는 위의 글자 대조가 본다)
+  const sameDir = process.platform === "win32" ? T.normWsKey("D:\\Work\\Proj\\") === T.normWsKey("d:/work/proj") : T.normWsKey("/Work/Proj/") === T.normWsKey("/work/proj");
+  ok(!!m && m[1].trim() === 'path.normalize(p || "").replace(/[\\\\/]+$/, "").toLowerCase().normalize("NFC")' && sameDir, "폴더 열쇠는 확장의 것과 같은 식(일꾼은 확장의 함수를 부를 수 없어 같은 식을 따로 둔다 — 두 식이 어긋나면 이 시험이 잡는다)");
 }
 
 console.log("[4] 일꾼 · 배선");
