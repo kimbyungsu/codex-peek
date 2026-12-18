@@ -423,7 +423,8 @@ console.log("[13] 배포 사본 패리티 — bridge/project-map.js == out/proje
   ok(chk.status === 0, "sync-map-core --check 통과(검사 모드는 파일을 고치지 않음)");
   const pkg = fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8");
   ok(/"watch":\s*"node scripts\/sync-map-core\.js --watch-with-tsc"/.test(pkg), "watch 스크립트가 sync 통합 모드(1차 검증 회귀 잠금: tsc만 돌리면 CLI가 낡은 bridge 사본을 실행)");
-  ok(/"compile":[^\n]*sync-map-core\.js --write/.test(pkg) && /"test":[^\n]*sync-map-core\.js --check/.test(pkg), "compile=--write·test=--check 체인 계약");
+  // 시험 사슬은 test 와 test:* 줄(Windows 명령 줄 상한 때문에 여러 줄로 나눔 · 2026-12-18 CI) — 그 가운데 한 줄에 --check 가 있으면 된다
+  ok(/"compile":[^\n]*sync-map-core\.js --write/.test(pkg) && /"test(?::[a-z0-9]+)?":[^\n]*sync-map-core\.js --check/.test(pkg), "compile=--write·test=--check 체인 계약");
 }
 
 watchLifecycleTests().then(runConcurrentInit);
