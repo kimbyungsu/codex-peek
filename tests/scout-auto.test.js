@@ -798,7 +798,11 @@ console.log("[13] 목업 대조 고침(2026-11-09) — 실패 사유를 말로 �
   for (; i0 < out.length; i0++) { if (out[i0] === "{") dep++; else if (out[i0] === "}") { dep--; if (dep === 0) { e0 = i0 + 1; break; } } }
   const r9 = mkRepo();
   const head9 = git(r9, ["rev-parse", "HEAD"]).stdout.trim();
-  const parts = new Function("require", "path", "fs", "scoutTargetFor", "normWs", out.slice(s0, e0) + "\nreturn computeScoutMapStaleParts;")(require, path, fs, () => ({ repo: r9 }), (p) => path.resolve(p).toLowerCase());
+  // [F4 · 2026-12-18] 이 함수의 git 재료는 src/git-stale.ts 가 받아 둔다(뒤에서 받기 · 기억은 tests/git-stale.test.js 가 본다). 여기서는 해석 규칙만 보므로
+  // 부를 때마다 그 자리에서 읽는 재료 함수를 넣어 준다(확장과 같은 git 인자).
+  const GS9 = require(path.join(ROOT, "out", "git-stale.js"));
+  const gitRaw9 = (t, head) => GS9.readGitStaleSync((args) => { const r = cp.spawnSync("git", ["-c", "safe.directory=" + String(t).replace(/\\/g, "/"), "-C", t, ...args], { encoding: "utf8", timeout: 3000, windowsHide: true }); return { error: r.error || null, status: typeof r.status === "number" ? r.status : null, stdout: String(r.stdout || "") }; }, head);
+  const parts = new Function("require", "path", "fs", "scoutTargetFor", "normWs", "gitStaleRawFor", out.slice(s0, e0) + "\nreturn computeScoutMapStaleParts;")(require, path, fs, () => ({ repo: r9 }), (p) => path.resolve(p).toLowerCase(), gitRaw9);
   const mapsAt = (t) => ({ latest: { ts: new Date(t).toISOString(), head: head9, seedFiles: ["a.js"], seedMissing: [], seedHashes: {} } });
   const t0 = Date.now() - 5000;
   const past = new Date(t0 - 60000); for (const f of ["a.js", "README.md"]) fs.utimesSync(path.join(r9, f), past, past); // 저장소를 방금 만들었으므로 기존 파일을 '지도 이전'으로

@@ -40,6 +40,7 @@ import { collectCurrentMapState, collectMapHistoryState, CurrentMapState, MapAut
 import { syncClaudeBinFrom } from "./claude-bundle";
 import { pickTokenFilesDetail, nextTokenMemo, tokenMemoStale, type TokenMemo, type TokenPick } from "./cc-tokens";
 import { createAutoTicker, unseenSinceRun } from "./tick-budget";
+import { createGitStaleProbe, GitStaleRaw } from "./git-stale";
 import { execFile } from "child_process";
 import { sweepClaudeGhosts, ownPidDomain, procQueryScript, encodedPsCommand, parseProcQuery, GHOST_SWEEP_EVERY_MS, type ProcInfo } from "./claude-ghost";
 import { pickTimeOf, newTail, readNewLines, planPickNotice, gitGuardReadOnly, stillNoticeAfterGit, keepPickNotice, pickNoticeText, PICK_SETTLE_MS, PICK_MAX_AGE_MS, PICK_NOTICE_SHOW_MS, type TailIo, type GitRun, type PickNoticePlan } from "./cc-pick-notice";
@@ -2856,10 +2857,23 @@ function readVisibleIntegrity(ws: string | null, actIn?: EnrichAlertAct): Integr
 
 // ── 탭2 검증 통계: verdicts.jsonl(append-only)을 읽어 기간별 분포·전환·히트맵으로 집계 ──
 // 순수 집계는 verify-stats.ts의 computeVerifyStats로 분리(extension·테스트가 '같은 함수'를 쓴다 — 미러 복제 제거). 여기선 파일을 읽어 넘기기만 한다.
+// [F4 · D-2026-12-18-dashboard-weight] 차례마다 통째로 다시 읽던 큰 기록(검증 장부 · 지도 처리 기록 등) — 하네스의 같은 파일 기억(contract-lib readUtf8Memo:
+// 파일 번호 · 수정 시각 · 크기가 같으면 읽어 둔 글)을 쓴다. 기억은 파일마다 한 칸이고 상한이 있어 옛 글이 쌓이지 않는다. 없으면/못 읽으면 readFileSync 처럼 던진다.
+function readWholeMemo(file: string): string {
+  const CLm: any = bridgeLib();
+  if (CLm && typeof CLm.readUtf8Memo === "function") {
+    const m = CLm.readUtf8Memo(file);
+    if (m && m.st === "ok") return String(m.raw);
+    const e: any = new Error((m && m.st) === "absent" ? "ENOENT: " + file : "EIO: " + file);
+    e.code = (m && m.st) === "absent" ? "ENOENT" : "EIO";
+    throw e;
+  }
+  return fs.readFileSync(file, "utf8");
+}
 function readVerifyStats(ws: string | null, now = Date.now()) {
   if (!ws) return computeVerifyStats("", now, ws, normWs); // 폴더 없는 빈 창 → 다른 폴더 통계 누수 차단(readVisibleIntegrity와 같은 정책 — 프로젝트별 원칙)
   let raw = "";
-  try { raw = fs.readFileSync(VERDICTS_FILE, "utf8"); } catch { /* 아직 검증 기록 없음 → 빈 통계 */ }
+  try { raw = readWholeMemo(VERDICTS_FILE); } catch { /* 아직 검증 기록 없음 → 빈 통계 */ }
   return computeVerifyStats(raw, now, ws, normWs);
 }
 // 개요 '지난 검증 기록' — 검증 장부와 지적 계보 장부를 캠페인·회차로 묶는다(src/ui-recent.ts). 두 파일이 안 바뀌면 다시 읽지 않는다.
@@ -3695,7 +3709,7 @@ function mapActualRepoFor(ws: string | null, contract: any): string | null {
 // 패널 유무와 무관하게 지금과 같은 빈도·같은 순서로 돈다(구현 세션 자동 고정 → 판 어긋남 1회 알림 → 두뇌·세션 끊김·훅 경보 동기화 →
 // 준비 상태 보기+자동 재점검+'실제로 열림' 표시 → 자동 보강 띄우기 → 지도 대기 자동 반영). 화면 계산은 대시보드가 보일 때만 하며 이 결과를 받아
 // 다시 하지 않는다(실측: 화면 계산 1회 약 11초가 패널을 닫아 둬도 15초마다·폴더 변경마다 돌아 확장 실행 공간을 붙잡았다).
-type StateUpkeep = { ws: string | null; intentBase: { repo: string; recovery: any; sweep: any } | null; rvSnap: any | null; cutRepo: string | null; envelope: ReturnType<typeof readEnvelopeView>; ownCode: OwnCodeBanner | null };
+type StateUpkeep = { ws: string | null; intentBase: { repo: string; recovery: any; sweep: any; ctx?: any } | null; rvSnap: any | null; cutRepo: string | null; envelope: ReturnType<typeof readEnvelopeView>; ownCode: OwnCodeBanner | null };
 function runStateUpkeep(): StateUpkeep {
   const ws = dashboardWorkspace();
   try { maybePruneRolloutCache(); } catch { /* 저장본 정리(켜진 뒤 한 번 · 그 뒤 10분마다) — 실패=다음 차례 */ }
@@ -3719,8 +3733,9 @@ function runStateUpkeep(): StateUpkeep {
       const MI9: any = require(path.join(BRIDGE_DIR, "map-intent.js"));
       const recovery = MI9.collectRecoveryState(repo9, { ws });
       let sweep: any = null;
-      if (recovery && recovery.ok && recovery.topologyState === "ok" && typeof recovery.mapId === "string") sweep = MI9.sweepIntentAuto(repo9, recovery.mapId, { ws });
-      intentBase = { repo: repo9, recovery, sweep };
+      const keep9: { ctx?: any } = {}; // [F4 · D-2026-12-18-dashboard-weight] 대기 반영이 지도를 바꾸지 않았으면 그 맥락을 화면 계산이 받아 쓴다(같은 차례에 두 번 만들지 않음)
+      if (recovery && recovery.ok && recovery.topologyState === "ok" && typeof recovery.mapId === "string") sweep = MI9.sweepIntentAuto(repo9, recovery.mapId, { ws, keepCtx: keep9 });
+      intentBase = { repo: repo9, recovery, sweep, ctx: keep9.ctx || null };
     } catch { intentBase = null; }
   }
   let cutRepo: string | null = null; // 지도 자동 전환·전환 뒤 리로드 고지(종전엔 화면 계산의 지도 장부 읽기 안 — 검증 1판 지적 3)
@@ -3853,7 +3868,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
       let dashboard: any = null;
       const sweep: any = base.sweep;
       if (recovery && recovery.ok && recovery.topologyState === "ok" && typeof recovery.mapId === "string") {
-        dashboard = MI9.collectIntentDashboard(repo9, recovery.mapId);
+        dashboard = MI9.collectIntentDashboard(repo9, recovery.mapId, base.ctx ? { ctx: base.ctx } : undefined);
       }
       return {
         repo: repo9,
@@ -3884,8 +3899,8 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
       if (!CL10 || typeof CL10.repoKeyForStats !== "function") throw new Error("stats key unavailable");
       return CL10.repoKeyForStats(repo);
     },
-    readUsage: () => fs.readFileSync(MAP_USAGE_FILE, "utf8"),
-    readAutomation: () => fs.readFileSync(MAP_AUTOMATION_FILE, "utf8"),
+    readUsage: () => readWholeMemo(MAP_USAGE_FILE), // [F4] 바뀌지 않았으면 읽어 둔 글(차례마다 통째로 다시 읽던 자리)
+    readAutomation: () => readWholeMemo(MAP_AUTOMATION_FILE),
     observeRunLock: (repoKey) => observeMapRunLock(repoKey),
   });
 
@@ -4211,6 +4226,30 @@ function computeScoutMapStale(ws: string | null, scope: ScopeState | null, maps:
   const p = computeScoutMapStaleParts(ws, scope, maps);
   return p ? p.total : null;
 }
+// [F4 · D-2026-12-18-dashboard-weight] 정찰 지도 낡음의 git 재료는 뒤에서 받아 둔 것을 쓰고, 계산할 때마다 다음 재료를 뒤에서 청한다(src/git-stale.ts — 머리 주석).
+// 종전에는 대시보드가 계산할 때마다 git 을 네 번 불러 끝날 때까지 확장 실행 쪽을 붙잡았다. 부르는 방법(인자 · 시간 상한 · 창 숨김)은 종전과 같다.
+function gitStaleArgs(t: string, args: string[]): string[] { return ["-c", "safe.directory=" + String(t).replace(/\\/g, "/"), "-C", t, ...args]; }
+const gitStaleProbe = createGitStaleProbe({
+  runSync: (t, args) => {
+    try {
+      const r = require("child_process").spawnSync("git", gitStaleArgs(t, args), { encoding: "utf8", timeout: 3000, windowsHide: true });
+      return { error: r.error || null, status: typeof r.status === "number" ? r.status : null, stdout: String(r.stdout || "") };
+    } catch (e) { return { error: e, status: null, stdout: "" }; }
+  },
+  // execFile 의 결과를 spawnSync 의 꼴로 맞춘다 — 종료 코드가 0 이 아니면 err.code 가 그 숫자, 실행 자체가 안 되면(없는 명령 · 시간 초과 · 출력 넘침) 오류.
+  runAsync: (t, args) => new Promise((res) => {
+    try {
+      require("child_process").execFile("git", gitStaleArgs(t, args), { encoding: "utf8", timeout: 3000, windowsHide: true, maxBuffer: 1024 * 1024 }, (err: any, stdout: string) => {
+        if (!err) return res({ error: null, status: 0, stdout: String(stdout || "") });
+        if (typeof err.code === "number" && !err.killed) return res({ error: null, status: err.code, stdout: String(stdout || "") });
+        return res({ error: err, status: null, stdout: "" });
+      });
+    } catch (e) { res({ error: e, status: null, stdout: "" }); }
+  }),
+  now: () => performance.now(),
+  keyOf: (t) => normWs(t),
+});
+function gitStaleRawFor(t: string, head: string | null): GitStaleRaw { return gitStaleProbe.rawFor(t, head); }
 // 낡음 합계 + 종류별 건수(seed=지도가 본 파일 · commits=새 커밋(기준 커밋 소실 포함) · files=작업 중인 파일(비-git 은 바뀐 파일)) — 합계는 종전 계산 그대로
 export type ScoutMapStaleParts = { total: number; seed: number; commits: number; files: number };
 function computeScoutMapStaleParts(ws: string | null, scope: ScopeState | null, maps: ScoutMapsView | null): ScoutMapStaleParts | null {
@@ -4248,23 +4287,19 @@ function computeScoutMapStaleParts(ws: string | null, scope: ScopeState | null, 
       }
       catch { if (hasBaseline && !missingAtMap.has(s)) { n++; pSeed++; } /* 신형 메타만 '당시 존재 seed 소실'=변경(브릿지 정합 — 구형은 무회귀) */ }
     }
-    const sp = (args: string[]) => require("child_process").spawnSync("git", ["-c", "safe.directory=" + String(t).replace(/\\/g, "/"), "-C", t, ...args], { encoding: "utf8", timeout: 3000, windowsHide: true });
-    const isGit = (() => { try { const r = sp(["rev-parse", "--is-inside-work-tree"]); return !r.error && r.status === 0; } catch { return false; } })();
     const head = (maps.latest as { head?: string }).head;
-    if (isGit && typeof head === "string" && /^[0-9a-f]{7,40}$/i.test(head) && !/^0+$/.test(head)) {
+    const headOk = typeof head === "string" && /^[0-9a-f]{7,40}$/i.test(head) && !/^0+$/.test(head);
+    const g = gitStaleRawFor(t, headOk ? String(head) : null); // [F4] git 재료 — 뒤에서 받아 둔 것(없을 때만 그 자리에서)
+    const isGit = g.isGit;
+    if (isGit && headOk) {
       // 기준 커밋 존재부터(정본 동형 — 이력 재작성이 거짓 fresh로 삼켜지지 않게). 무이력 지도(0000000)는 제외.
-      try {
-        const ex = sp(["cat-file", "-e", head + "^{commit}"]);
-        if (ex.error) { /* 신호 0 */ }
-        else if (ex.status !== 0) { n++; pCommits++; } // historyLost
-        else { const r = sp(["rev-list", "--count", head + "..HEAD"]); if (r.status === 0) { const c = Math.min(parseInt(String(r.stdout).trim(), 10) || 0, 999); n += c; pCommits += c; } }
-      } catch { /* 신호 0 */ }
+      if (g.cat === "lost") { n++; pCommits++; } // historyLost
+      else if (g.cat === "ok" && g.count !== null) { const c = Math.min(g.count, 999); n += c; pCommits += c; }
     }
     if (isGit) {
       try {
-        const r = sp(["status", "--porcelain", "-z"]);
-        if (r.status === 0) {
-          const toks = String(r.stdout || "").split("\0");
+        if (g.status !== null) {
+          const toks = String(g.status).split("\0");
           let seen = 0;
           for (let i = 0; i < toks.length && seen < 200; i++) {
             const tok = toks[i];
@@ -6163,7 +6198,7 @@ function readClaudeTokens(ws: string | null, now = Date.now()): ClaudeTokensView
 // 프로젝트별 비교(3c) — ws 필터 없이 모든 폴더의 28일 검증 분포. '이 폴더 통계'와 별개 섹션. 연 폴더 규칙과 무관(전체 group-by가 목적).
 function readProjectStats(now = Date.now()): Record<string, ProjectStat> {
   let raw = "";
-  try { raw = fs.readFileSync(VERDICTS_FILE, "utf8"); } catch { /* 아직 검증 기록 없음 */ }
+  try { raw = readWholeMemo(VERDICTS_FILE); } catch { /* 아직 검증 기록 없음 */ }
   return computeProjectStats(raw, now, normWs);
 }
 

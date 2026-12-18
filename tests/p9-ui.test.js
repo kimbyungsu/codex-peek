@@ -14,8 +14,9 @@ function ok(cond, name) {
 console.log("[1] 상태 수집 — 3트랙에서만 sweep 뒤 최신 대시보드 판독");
 ok(ext.includes("intent: any | null") && ext.includes("const MI9: any = require(path.join(BRIDGE_DIR, \"map-intent.js\"))"),
   "BridgeState와 설치본 map-intent 연결");
-const sweepAt = ext.indexOf("sweep = MI9.sweepIntentAuto(repo9, recovery.mapId, { ws });");
-const collectAt = ext.indexOf("dashboard = MI9.collectIntentDashboard(repo9, recovery.mapId);");
+// [F4 · 2026-12-18] 대기 반영이 지도를 바꾸지 않았으면 그 맥락을 화면 계산이 받아 쓴다(keepCtx · opts.ctx) — 순서 확인은 그대로
+const sweepAt = ext.indexOf("sweep = MI9.sweepIntentAuto(repo9, recovery.mapId, { ws, keepCtx: keep9 });");
+const collectAt = ext.indexOf("dashboard = MI9.collectIntentDashboard(repo9, recovery.mapId, base.ctx ? { ctx: base.ctx } : undefined);");
 ok(ext.includes('if (contract.scoutMode !== "on") return null;') && sweepAt >= 0 && collectAt > sweepAt,
   "2트랙 조기 종료·자동 sweep 후 최신 카드 수집 순서");
 

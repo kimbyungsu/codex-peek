@@ -326,7 +326,10 @@ function decisionAutomationSummary(repo) {
 
 function collectIntentDashboard(repo, mapId, opts) {
   if (!UUID_RE.test(String(mapId))) return { ok: false, error: "mapId 형식 위반" };
-  const ctx = contextFor(repo, mapId);
+  // [F4 · D-2026-12-18-dashboard-weight] 같은 차례의 정기 처리(sweepIntentAuto)가 넘긴 맥락(opts.ctx — 그 처리가 지도를 바꾸지 않았을 때만 넘어옴)이
+  // 같은 지도의 것이면 다시 만들지 않는다(차례마다 지도 맥락을 두 번 만들던 자리). 없거나 다른 지도면 지금처럼 새로 만든다.
+  const shared = opts && opts.ctx;
+  const ctx = shared && shared.ok === true && shared.topo && shared.topo.mapId === mapId ? shared : contextFor(repo, mapId);
   if (!ctx.ok) return ctx;
   const supplied = opts && opts.cardIdFor;
   const cardIdFor = typeof supplied === "function" ? supplied : () => crypto.randomUUID();
@@ -997,6 +1000,9 @@ function sweepIntentAuto(repo, mapId, opts) {
     if (!rr.ok && !rr.retryable) out.errors++;
   }
   const initial = contextFor(repo, mapId);
+  // [F4 · D-2026-12-18-dashboard-weight] 같은 차례의 화면 계산(collectIntentDashboard)에 넘길 맥락 — 마지막으로 만든 맥락 뒤에 이 처리가 지도를
+  // 바꾸는 일(거절로 만료 · 위임 적용)을 했거나 맥락을 못 만들었거나 예외가 났으면 넘기지 않는다(화면이 지금처럼 다시 만든다). 부른 쪽이 o.keepCtx 를 줄 때만.
+  let shareCtx = initial.ok ? initial : null;
   if (!initial.ok) { out.ok = false; out.outcome = "error"; out.errors++; out.error = initial.error; }
   else {
     const ids = initial.pending.filter((x) => x.lifecycle === "classified" && x.classification === "intent-choice"
@@ -1005,6 +1011,7 @@ function sweepIntentAuto(repo, mapId, opts) {
       try {
         if (!threeTrackOn(repo, o)) { out.outcome = "two-track"; break; }
         const ctx = contextFor(repo, mapId);
+        shareCtx = ctx.ok ? ctx : null;
         if (!ctx.ok) { out.errors++; out.results.push({ patchId, action: "context", ok: false }); continue; }
         const old = ctx.pending.find((x) => x.patch.patchId === patchId);
         if (!old || old.lifecycle !== "classified" || old.classification !== "intent-choice") continue;
@@ -1016,16 +1023,19 @@ function sweepIntentAuto(repo, mapId, opts) {
         const selected = heads[0];
         if (selected.rec.chosenMeaning.disposition === "decline") {
           if (!threeTrackOn(repo, o)) { out.outcome = "two-track"; break; }
+          shareCtx = null; // 지도를 바꾸는 일 — 만든 맥락을 넘기지 않음
           const ex = MP.expirePendingPatch(repo, mapId, patchId, PM.opHashOf(old.patch), "policy-declined");
           if (ex.ok) out.declined++; else out.errors++;
           out.results.push({ patchId, action: "decline", ...ex });
           continue;
         }
+        shareCtx = null; // 지도를 바꾸는 일 — 만든 맥락을 넘기지 않음
         const dr = driveDelegation(repo, mapId, patchId, selected, o);
         if (dr.ok && !dr.stopped) out.applied++;
         else if (!dr.ok && !dr.retryable && dr.reason !== "stale" && dr.reason !== "parked") out.errors++;
         out.results.push({ patchId, action: "apply", ...dr });
       } catch (e) {
+        shareCtx = null;
         out.errors++;
         out.results.push({ patchId, action: "exception", ok: false, reason: String(e && e.message || e) });
       }
@@ -1043,6 +1053,7 @@ function sweepIntentAuto(repo, mapId, opts) {
   const line = "[map-intent] scanned=" + out.scanned + " applied=" + out.applied + " declined=" + out.declined + " conflicts=" + out.conflicts + " errors=" + out.errors;
   out.summary = line;
   try { if (typeof o.log === "function") o.log(line, out); } catch { /* 로그 실패는 전이 결과를 바꾸지 않음 */ }
+  if (o.keepCtx && typeof o.keepCtx === "object") o.keepCtx.ctx = shareCtx; // 결과(out)에는 싣지 않는다 — 결과를 글로 내보내는 길에 큰 맥락이 섞이지 않게
   return out;
 }
 

@@ -563,10 +563,18 @@ function lockAlive(ws) {
   return !!(cur && pidAlive(Number(cur.pid)) && age < CURATE_LOCK_STALE_MS);
 }
 // 최근 선별 영수증(최신 TICK_RECEIPTS_MAX개) — 전체 디렉터리 판독 대신 이름순 꼬리
+// [F4 · D-2026-12-18-dashboard-weight] 영수증 하나 읽기는 contract-lib 의 이름 기억(readSelectorReceipt)을 쓴다 — 한 번 해석된 영수증은 다시 읽지 않는다.
 function readRecentSelectorUsage(max) {
-  let names; try { names = fs.readdirSync(CL.SELECTOR_USAGE_DIR).filter((x) => x.endsWith(".json")).sort().slice(-max); } catch { return []; }
+  let names; try { names = typeof CL.selectorUsageNames === "function" ? CL.selectorUsageNames() : fs.readdirSync(CL.SELECTOR_USAGE_DIR).filter((x) => x.endsWith(".json")).sort(); } catch { return []; }
+  if (!names) return [];
+  names = names.slice(-max);
   const out = [];
-  for (const nm of names) { try { const o = JSON.parse(fs.readFileSync(path.join(CL.SELECTOR_USAGE_DIR, nm), "utf8")); if (o && typeof o === "object") out.push(o); } catch { /* 손상=무시 */ } }
+  for (const nm of names) {
+    try {
+      const o = typeof CL.readSelectorReceipt === "function" ? CL.readSelectorReceipt(nm) : JSON.parse(fs.readFileSync(path.join(CL.SELECTOR_USAGE_DIR, nm), "utf8"));
+      if (o && typeof o === "object") out.push(o);
+    } catch { /* 손상=무시 */ }
+  }
   return out;
 }
 // 신호(유계) — ③-a 반복 신호는 대시보드 산출과 같은 규칙을 '현재 세대(envelopeHash)·그 세대의 마지막 캠페인·열린 지적'으로 한정(1회차 blocker①):
