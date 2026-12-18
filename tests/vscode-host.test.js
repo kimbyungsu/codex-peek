@@ -497,7 +497,10 @@ console.log("[7] 설치기 — code 를 부르는 두 방식: 있는 파일을 �
   const refd2 = mkVscode("ref-root-2", true, true);
   const re2 = withEnv(Object.assign({}, CLEAN, { CBX_ROOT: refd2.root }), () => I.installVsixWithCli(rawCli, vsixOdd, ID, "0.1.110", cp.spawnSync));
   const le2 = readLog(refd2.calls);
-  ok(re2.kind === "installed" && le2.length === 2 && le2[1] === "[] --install-extension " + gotVsix(fwd(vsixOdd)) + " --force", "★(실행) 종전 방식: 같은 설치 파일 경로가 커밋된 판과 같이 그대로 전달됨(환경에 아무것도 더하지 않으므로 그 이름이 풀리지 않는다)");
+  // 종전 방식은 경로를 큰따옴표로 감싸 셸에 넘긴다(커밋된 판 그대로) — Windows 셸은 정의되지 않은 %이름%을 그대로 두고, 그 밖의 셸은 큰따옴표 안의 $이름도 풀어 빈 글로 바꾼다(Ubuntu CI 2026-12-18).
+  // 어느 쪽이든 설치기가 환경 값 방식에 쓰는 값(명령 경로)은 섞이지 않는다 — 이 부름에는 환경을 더하지 않기 때문이다.
+  const legacyGot = isWin ? fwd(vsixOdd) : vsixOdd.split(oddName(E)).join("");
+  ok(re2.kind === "installed" && le2.length === 2 && le2[1] === "[] --install-extension " + gotVsix(legacyGot) + " --force", "★(실행) 종전 방식: 같은 설치 파일 경로가 커밋된 판과 같이 전달됨(환경에 아무것도 더하지 않으므로 그 이름이 설치기의 값으로 풀리지 않는다 — Windows 는 그대로 · 그 밖의 셸은 빈 글로)");
   ok(/const call = codeCall\(tok, \["--version"\], env\);/.test(instSrc) && /const call = codeCall\(codeCli, \["--list-extensions", "--show-versions"\]\);/.test(instSrc) && /const call = codeCall\(codeCli, \["--install-extension", \{ path: vsixPath \}, "--force"\]\);/.test(instSrc), "배선: code 를 부르는 세 곳(돌아가는지 확인 · 목록 조회 · 설치)이 모두 같은 함수로 부름");
 }
 
