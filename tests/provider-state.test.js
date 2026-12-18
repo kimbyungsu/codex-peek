@@ -149,7 +149,9 @@ t("[7] 비밀값 가림 — 토큰·이메일·긴 덩어리는 가리고 제어
 
 t("[8] 칸 열쇠 — 실행 환경마다(홈이 다르면 다른 칸) · 경로 대소문자 무관 · 키 없음=none 칸 · 모르는 종류 거부", () => {
   const inv = { file: "C:/x/codex.exe", args: [] };
-  assert.strictEqual(CL.codexProviderKey(inv, "C:/h1"), CL.codexProviderKey({ file: "c:\\X\\codex.exe", args: [] }, "c:\\H1"));
+  // 같은 칸이 되는 다른 표기 — Windows 는 구분자(/ · \)와 대소문자를 가리지 않고, 그 밖의 OS 는 대소문자만 가리지 않는다(역슬래시는 경로 구분자가 아니다 · Ubuntu CI 2026-12-18)
+  const W8 = process.platform === "win32";
+  assert.strictEqual(CL.codexProviderKey(inv, "C:/h1"), CL.codexProviderKey({ file: W8 ? "c:\\X\\codex.exe" : "c:/X/codex.exe", args: [] }, W8 ? "c:\\H1" : "c:/H1"));
   assert.notStrictEqual(CL.codexProviderKey(inv, "C:/h1"), CL.codexProviderKey(inv, "C:/h2"));
   assert.notStrictEqual(CL.codexProviderKey(inv, "C:/h1"), CL.codexProviderKey({ file: process.execPath, args: ["a.js"] }, "C:/h1"));
   assert.ok(/^codex\|[0-9a-f]{16}$/.test(CL.codexProviderKey(inv)));
@@ -412,15 +414,17 @@ t("[12] 배선 소스 확인 — 담당을 부르는 자리마다 결과 기록�
 // ── [2단계 묶음 1-나-1 · AUTO-NEED-STATE 3-1 '읽는 곳' · 3-2 준비 점검] ──
 t("[13] 칸 열쇠 — 스크립트 진입점을 node 로 띄우든 VS Code 실행기로 띄우든 같은 칸(1-나 조사: 훅=node · 확장이 띄운 실행기=Code.exe)", () => {
   const js = path.join(HOME, "codex-entry.js");
-  const viaNode = CL.codexProviderKey({ file: "C:\\Program Files\\nodejs\\node.exe", args: [js] });
-  const viaCode = CL.codexProviderKey({ file: "C:\\Users\\x\\VSCode\\Code.exe", args: [js] });
+  // 실행기 경로는 그 OS 의 꼴로 쓴다 — 리눅스에서는 역슬래시가 경로 구분자가 아니라 Windows 꼴 경로의 이름(node.exe · Code.exe)을 가려내지 못한다(Ubuntu CI 2026-12-18 · 제품은 그 OS 의 경로만 받는다)
+  const P13 = (win, posix) => (process.platform === "win32" ? win : posix);
+  const viaNode = CL.codexProviderKey({ file: P13("C:\\Program Files\\nodejs\\node.exe", "/usr/local/bin/node"), args: [js] });
+  const viaCode = CL.codexProviderKey({ file: P13("C:\\Users\\x\\VSCode\\Code.exe", "/usr/share/code/code"), args: [js] });
   const viaSelf = CL.codexProviderKey({ file: process.execPath, args: [js] });
   assert.strictEqual(viaNode, viaCode, "node 와 Code.exe 실행기가 같은 칸");
   assert.strictEqual(viaNode, viaSelf, "지금 실행기와도 같은 칸");
-  assert.notStrictEqual(viaNode, CL.codexProviderKey({ file: "C:\\tools\\codex.exe", args: [] }), "다른 실행 파일=다른 칸");
-  assert.notStrictEqual(CL.codexProviderKey({ file: "C:\\tools\\node.exe", args: ["exec"] }), viaNode, "스크립트가 아닌 인자는 그대로(실행 파일 이름이 node 여도)");
-  const h1 = CL.claudeHelperProviderKey({ file: "C:\\Program Files\\nodejs\\node.exe", args: [path.join(HOME, "cli.js")] }, {});
-  const h2 = CL.claudeHelperProviderKey({ file: "D:\\VSCode\\Code.exe", args: [path.join(HOME, "cli.js")] }, {});
+  assert.notStrictEqual(viaNode, CL.codexProviderKey({ file: P13("C:\\tools\\codex.exe", "/opt/tools/codex"), args: [] }), "다른 실행 파일=다른 칸");
+  assert.notStrictEqual(CL.codexProviderKey({ file: P13("C:\\tools\\node.exe", "/opt/tools/node"), args: ["exec"] }), viaNode, "스크립트가 아닌 인자는 그대로(실행 파일 이름이 node 여도)");
+  const h1 = CL.claudeHelperProviderKey({ file: P13("C:\\Program Files\\nodejs\\node.exe", "/usr/local/bin/node"), args: [path.join(HOME, "cli.js")] }, {});
+  const h2 = CL.claudeHelperProviderKey({ file: P13("D:\\VSCode\\Code.exe", "/opt/VSCode/code"), args: [path.join(HOME, "cli.js")] }, {});
   assert.strictEqual(h1, h2, "도우미 Claude 도 같은 규칙");
 });
 

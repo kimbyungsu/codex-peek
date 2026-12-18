@@ -510,11 +510,16 @@ console.log("[주입 구조화 3단계] 요청문 뼈대 — 코드 소유 단�
 console.log("[주입 구조화 4단계] 코드 소유 주입분 길이 예산 — 사용자 편집분(transmit)은 계산 제외");
 {
   const CAPS = { ko: 1000, en: 1800 }; // 실측(2026-08-05) 최장 ko 936(always)/en 1727 수준 — 넘기려면 같은 분량 제거·사건 자리 이동·검사 승격 중 하나(플랜 4단계)
+  // 지시문에 든 브릿지 명령 경로(이 시험의 임시 브릿지 홈 = os.tmpdir() 아래 verify-seq_ 폴더)는 실행 환경의 글이라 PC 마다 길이가 다르다 — Windows CI 의 임시 폴더는
+  // 이 예산을 잰 PC 보다 길어 같은 코드가 1801자로 넘쳤고, Ubuntu CI 는 짧아 60자 느슨하게 쟀다(2026-12-18 푸시 뒤 CI). 그 경로를 예산을 잰 기준 환경의 길이(그 PC 의
+  // Windows 임시 폴더 아래 verify-seq_ 폴더 — 52자)의 같은 자리 글로 바꿔 세어, 어느 환경에서나 같은 수로 잰다(예산 · 코드가 소유한 글의 셈은 그대로).
+  const REF_HOME = "H".repeat(52);
+  const atRef = (s) => s.split(home).join(REF_HOME).split(home.replace(/\\/g, "/")).join(REF_HOME);
   for (const lang of ["ko", "en"]) {
     for (const mode of ["always", "code", "plancode"]) { // 재검증 [보완] — 최장 분기(plancode)까지 전 모드 고정
       const lens = [];
       for (const prof of ["core", "integrity"]) {
-        const d = CL.buildVerifyDirective(mode, lang, prof, { tracked: true, count: 2, budget: 5 });
+        const d = atRef(CL.buildVerifyDirective(mode, lang, prof, { tracked: true, count: 2, budget: 5 }));
         const b = CL.loadBaseDirective(lang, prof);
         ok(d.includes(b.transmit), `${lang}/${mode}/${prof} — transmit 포함(제외 계산의 전제)`);
         lens.push(d.length - b.transmit.length);
