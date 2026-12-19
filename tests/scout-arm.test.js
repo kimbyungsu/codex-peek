@@ -268,7 +268,10 @@ console.log("[5b] P6 — 자동 지시·어긋남 분기의 codex 러너 반영"
   ok((extSrc.match(/=== "codex" \? "·Codex"/g) || []).length === 3, "소비점⑧⑨⑩′ 상태바 '탐색중' 접미 3곳(연결 상태바+미연결 상태바+flow 화살표) — codex 무표기 잔재 소멸(2·3차 blocker①)");
   ok(extSrc.includes('["codex","Codex"]') && extSrc.includes('addPurpose(T("정찰","Scout"),usage.byFlowProvider,"map-scout")'), "소비점⑩ P10 목적별 통계의 Codex 정찰 행(정찰 탭 '나' 새 이름)");
   ok(clSrc.includes('const armLabel9 = scoutArmLabel(meta.arm === "deepseek" ? "deepseek" : meta.arm === "codex" ? "codex" : "self", defaultScoutArmFor(normHarnessMode(c)), en ? "en" : "ko")') && (clSrc.match(/\$\{armLabel9\}\$\{staleNote\}/g) || []).length === 2, "소비점⑪ 검증 프롬프트 동봉 머리(지도 attach) 3값 ko/en — 이름 정본(모드 기본 반영 · 4판 지적)");
-  ok((extSrc.match(/scope-scout-codex\.js \("\+armName\("codex"\)\+"\)/g) || []).length === 2, "빈 게시판 안내에 codex 러너 포함(ko/en · 이름 정본)");
+  // 기대값 바뀜(D-2026-12-19-screens-self-act · 2026-12-19): 빈 게시판이 보이던 터미널 명령('scope-scout-codex.js (Codex 정찰)' 꼴 ko/en 2곳)을 하네스의 처지와 단추로 바꿨다(사용자는 명령을 돌릴 수 없다 · 사용자 결정).
+  // 이 단언이 지키던 것 — 빈 게시판이 codex 를 포함한 실효 담당을 이름 정본으로 말함 — 은 그대로 확인한다: 갈래 함수가 실효 담당(scoutArm.eff)을 쓰고, 그리기가 armName · armText 를 거치며, 실행 파일 이름은 화면에 없다.
+  const eb9 = extSrc.slice(extSrc.indexOf("function scoutEmptyBoard9(d, sec){"), extSrc.indexOf("function codexWhy9(g){")), ek9 = extSrc.slice(extSrc.indexOf("function scoutEmptyKind(d){"), extSrc.indexOf("function mdhm9(iso){"));
+  ok(eb9.length > 0 && ek9.length > 0 && ek9.includes('arm=(av&&av.eff)||"self"') && eb9.includes("nm=armName(k.arm)") && eb9.includes("armText(k.arm)") && !/scope-scout-/.test(eb9), "빈 게시판 안내가 실효 담당(codex 포함)을 이름 정본(armName · armText)으로 말함 · 실행 파일 이름(터미널 명령)은 보이지 않음");
   ok(extSrc.includes('o.scoutArm === "codex"'), "확장 Contract 정규화(loadContract)·타입 합타입도 codex 허용(보완 수용)");
   const provSrc9 = fs.readFileSync(path.join(ROOT, "bridge", "scout-providers.js"), "utf8");
   const clSrc9 = fs.readFileSync(path.join(ROOT, "bridge", "contract-lib.js"), "utf8");
