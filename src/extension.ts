@@ -191,6 +191,7 @@ interface Candidate {
   implementer: boolean;
   verifierSource: "claude" | "shared" | "dedicated" | "";
   missing?: boolean; // 연결 기록은 있는데 대화 파일을 찾지 못한 줄(세션 칸 맨 위 경고 줄)
+  refindBusy?: boolean; // [D-2026-12-19-screens-self-act] 그 경고 줄의 '다시 찾기'를 지금 누를 수 없음(다시 찾는 중 · 창이 켜질 때의 첫 찾기가 아직 도는 중)
 }
 interface BridgeState {
   workspace: string | null;
@@ -248,7 +249,10 @@ interface BridgeState {
   knownModels: string[];  // 이 세션이 써본 모델들(캐시 없을 때 폴백 추천)
   availModels: AvailModel[]; // 계정 캐시(models_cache.json)의 모델·모델별 생각강도 — 하드코딩 대신 계정 실제 목록
   modelsCacheNote: string;   // 계정 캐시 못 읽을 때 사용자에게 보여줄 이유("" = 정상)
-  sessionDiag: { home: string; source: string; sessionsDir: string; sessionsExists: boolean; codexBin: string } | null; // 세션 후보 0개일 때만 진단(지금 어디를 보는지·codex·출처). null=세션 있음(정상)
+  // 세션 후보 0개일 때만 진단(지금 어디를 보는지·codex·출처). null=세션 있음(정상).
+  // [D-2026-12-19-screens-self-act] 화면이 '하네스가 찾아본 곳과 그 까닭'을 말하도록 출처(sourceKey) · Codex 에게 물어본 마지막 결과(doctor) · 다시 찾기(refind) ·
+  // 창이 켜질 때의 첫 찾기가 아직 도는 중(startup) · 새 대화 자동 만들기가 멈춤(autoNewBlocked)을 함께 싣는다(터미널 명령 안내 대신)
+  sessionDiag: { home: string; sourceKey: "env" | "doctor" | "default"; sessionsDir: string; sessionsExists: boolean; codexBin: string; codexFound: boolean; doctor: CodexDoctorRecord | null; refind: CodexRefindRecord | null; startup: boolean; autoNewBlocked: boolean } | null;
   integrity: IntegrityEvent[]; // 무결성 신호(검증 미완 등) — 미확인 error는 상태바 빨강 + 대시보드 경보
   live: LiveStage | null;      // 검증 파이프라인 라이브 단계(없으면 대기) — 상태바·진행 스트립
   verifyTimeoutMin: number;    // 검증(codex) 대기시간(분) — 저장값 또는 기본 8. 브릿지 verifyTimeoutMin과 같은 규칙.
@@ -265,6 +269,8 @@ interface BridgeState {
   scoutMapStale: number | null;    // 낡은 지도 배지 — 지도 이후 변경 신호 수(seed 변경+새 커밋+작업트리 — 브릿지 scoutMapStatus 정합·판단 불가면 null·경고 아님)
   scoutMapStaleParts: ScoutMapStaleParts | null; // 위 합계의 종류별 건수(정찰 카드 '그 뒤 바뀐 것')
   scoutLive: { arm: string; startedAt: string } | null; // 지도 생성중(러너 실행 동안만 — TTL로 잔존 걸러냄)
+  scoutWait: { waiting: boolean; nextTryAt: string | null } | null; // [D-2026-12-19-screens-self-act] 정찰 담당이 지금 '잠시 거절 · 다음 시도 시각 전'인가(정찰 결과 0장인 3트랙에서만 · 표시 전용) · null=계산 안 함
+  scoutRunNow: { busy: boolean; at: string; code: number | null; arm: string } | null; // [D-2026-12-19-screens-self-act] 이 창에서 '지금 정찰 돌리기'로 띄운 정찰(at=도는 중이면 시작 시각 · 끝났으면 끝난 시각 · code=종료 코드) · null=이 프로젝트로 띄운 적 없음
   scoutAuto: ScoutAutoView | null; // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록(결과 없음 연속 횟수·마지막 전달·최근 정찰 턴) — 3트랙에서만. null=2트랙·판독 실패
   deepseek: { hasKey: boolean; masked: string; model: string }; // 고급설정 탭 표시용 — 키 원문은 절대 웹뷰로 안 보냄(마스킹만)
   scoutCodex: { model: string; reasoning: string }; // 고급설정 탭 — Codex 정찰 두뇌 설정(P6b·전역·비밀 아님)
@@ -631,6 +637,33 @@ function scoutArmViewExt(ws: string, slotIn?: Lang): { raw: string | null; eff: 
   let noKeyReady = ready;
   if (hasKey || eff !== noKeyArm) { try { const lib: any = bridgeLib(); noKeyReady = lib && typeof lib.scoutArmReadinessOf === "function" ? lib.scoutArmReadinessOf(noKeyArm, hasKey).ready !== false : true; } catch { noKeyReady = true; } }
   return { raw, eff, hasKey, slot, defaultArm, ready, reason, noKeyArm, noKeyReady };
+}
+// [D-2026-12-19-screens-self-act] 정찰 담당이 지금 '잠시 거절 · 다음 시도 시각 전'인가 — 빈 정찰 게시판이 '하네스가 언제 다시 부르는지'를 말하는 재료(표시 전용 ·
+// 하네스의 실제 판단은 브릿지 scout-auto 의 providerWaitFor 가 같은 담당 상태 기록으로 한다). 그 종류(codex · economy · claude-helper)의 대기 칸이 없으면 열쇠를
+// 계산하지 않는다(providerKindWaiting — 평소 비용 0). Claude 담당(self)의 열쇠 계산(도우미 고르기 — 최대 20초 실행)은 화면 계산에서 하지 않고, 같은 종류 칸 가운데
+// 대기 중인 칸의 가장 늦은 다시 시도 시각을 쓴다(maybeAutoReprobe 의 waiting9 와 같은 이유 · D-2026-12-12-exthost-freeze). 옛 브릿지(함수 없음) · 판독 실패=대기 아님.
+function scoutWaitViewExt(arm: string): { waiting: boolean; nextTryAt: string | null } {
+  const none = { waiting: false, nextTryAt: null };
+  try {
+    const CLs: any = bridgeLib();
+    if (!CLs || typeof CLs.providerKindWaiting !== "function" || typeof CLs.providerCallGate !== "function") return none;
+    const kind = arm === "codex" ? "codex" : arm === "deepseek" ? "economy" : "claude-helper";
+    if (!CLs.providerKindWaiting(kind)) return none;
+    if (kind === "claude-helper") {
+      if (typeof CLs.readProviderState !== "function" || typeof CLs.providerSlotView !== "function" || typeof CLs.providerKindOf !== "function") return none;
+      const st = CLs.readProviderState();
+      let last: string | null = null;
+      for (const k of Object.keys((st && st.slots) || {})) {
+        if (CLs.providerKindOf(k) !== "claude-helper") continue;
+        const v = CLs.providerSlotView(k, undefined, st);
+        if (v && v.waiting === true && typeof v.nextTryAt === "string" && Number.isFinite(Date.parse(v.nextTryAt)) && (!last || Date.parse(v.nextTryAt) > Date.parse(last))) last = v.nextTryAt;
+      }
+      return last ? { waiting: true, nextTryAt: last } : none;
+    }
+    const key = kind === "codex" ? CLs.codexProviderKey(codexInvForProbe()) : (CLs.economyProviderKey() || {}).key;
+    const g = key ? CLs.providerCallGate(key) : null;
+    return g && g.wait === true ? { waiting: true, nextTryAt: typeof g.nextTryAt === "string" ? g.nextTryAt : null } : none;
+  } catch { return none; }
 }
 // ── P7: MAP 의미 보강 모드(mapMode)·readiness(정본 MAP-V2-DESIGN 'P7 상세 설계' v4 — 사용자 승인 확정) ──
 const MAP_MODES_EXT = ["self", "economy", "precision", "auto"]; // ⚠ contract-lib MAP_MODES와 동일 목록
@@ -1045,6 +1078,58 @@ function retryMapPrepFromUi(ws: string | null, slotLang: Lang, shownRepo: unknow
       vscode.commands.executeCommand("codexBridge.refresh");
     });
   } catch { mapPrepRetryBusy = false; }
+}
+// [D-2026-12-19-screens-self-act] 정찰 탭 빈 게시판의 '지금 정찰 돌리기'(변경 기록(git)이 없는 폴더에서만 보이는 단추) — 사용자가 터미널에서 직접 돌리던 정찰 실행기
+// (브릿지 홈의 scope-scout-<담당>.js <대상 저장소>)를 확장이 대신 띄운다. 보내는 곳 · 보내는 것은 직접 실행과 같다(그 폴더는 '최근 수정 파일 기준'으로 정찰 — scope-package 의
+// 무이력 꾸러미). 한 번에 하나만 · 2트랙이면 · 화면이 보이던 대상 저장소와 지금 대상이 다르면(ab-1) · 정찰이 이미 돌고 있으면 · 정찰 담당이 준비 안 됐으면 · 실행기가 없으면 띄우지 않는다.
+// 끝나면 결과를 기록하고(화면이 '방금 돌린 정찰이 결과 없이 끝났어요'를 말할 재료) 게시판의 5초 기억을 비운 뒤 다시 그리며 알린다(새 결과가 늦게 뜨지 않게).
+// 실행기는 따로 떠서 돌므로 창을 다시 불러와도 정찰은 끝까지 돌고 결과는 게시판에 뜬다(이 기록만 사라짐). 실패 까닭 글은 받지 않는다(종료 코드만).
+let scoutRunNow: { ws: string; busy: boolean; at: string; code: number | null; arm: string } | null = null;
+function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown): void {
+  const already = () => vscode.window.showInformationMessage(tE("정찰이 이미 돌고 있어요 — 끝나면 정찰 탭에 떠요.", "A scout is already running — the result appears on the Scout tab when it finishes."));
+  if (scoutRunNow && scoutRunNow.busy) { already(); return; }
+  try {
+    if (loadContract(ws, slotLang).scoutMode !== "on") return; // 2트랙 — 정찰 탭 자체가 꺼진 상태(옛 화면에 남은 단추)
+    const repo9 = scoutTargetFor(ws).repo;
+    if (typeof shownRepo === "string" && shownRepo && normWs(shownRepo) !== normWs(repo9)) {
+      vscode.window.showWarningMessage(tE("정찰 대상 저장소가 화면을 그린 뒤 바뀌어 아무것도 하지 않았어요 — 화면을 새로 고친 뒤 다시 눌러 주세요.", "The scout target repository changed after the screen was drawn, so nothing was done — refresh and press again."));
+      return;
+    }
+    if (readScoutLive(ws)) { already(); return; } // 하네스의 자동 정찰 · 다른 창이 띄운 정찰이 도는 중
+    const av = scoutArmViewExt(ws, slotLang);
+    if (av.ready === false) {
+      vscode.window.showWarningMessage(tE("정찰 담당이 준비되지 않아 정찰을 돌리지 않았어요 — 정찰 탭의 '정찰 담당 설정 열기'에서 다른 담당을 고를 수 있어요.", "The scout is not ready, so it was not run — you can pick another scout via 'Open scout settings' on the Scout tab."));
+      return;
+    }
+    const arm = av.eff;
+    const runner = path.join(BRIDGE_DIR, "scope-scout-" + arm + ".js");
+    if (!fs.existsSync(runner)) {
+      vscode.window.showWarningMessage(tE("설치된 하네스에 정찰 실행 파일이 없어 정찰을 돌리지 못했어요 — " + runtimeRepairHint(false) + ".", "The installed harness lacks the scout runner, so the scout was not run — " + runtimeRepairHint(true) + "."));
+      return;
+    }
+    scoutRunNow = { ws, busy: true, at: new Date().toISOString(), code: null, arm };
+    let settled = false;
+    const finish = (code: number) => {
+      if (settled) return;
+      settled = true;
+      scoutRunNow = { ws, busy: false, at: new Date().toISOString(), code, arm };
+      scoutMapsCache = null; // 게시판 5초 기억 — 방금 저장된 결과가 바로 보이게
+      if (code === 0) vscode.window.showInformationMessage(tE("정찰을 마쳤어요 — 정찰 탭에 결과가 떴어요.", "The scout finished — the result is on the Scout tab."));
+      else vscode.window.showWarningMessage(tE("정찰이 결과 없이 끝났어요 — 정찰 탭에서 다시 누를 수 있어요.", "The scout ended without a result — you can press it again on the Scout tab."));
+      vscode.commands.executeCommand("codexBridge.refresh");
+    };
+    const child = spawn(process.execPath, [runner, repo9], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+    child.on("exit", (code) => finish(typeof code === "number" ? code : -1));
+    child.on("error", () => finish(-1));
+    child.unref();
+  } catch {
+    if (scoutRunNow && scoutRunNow.busy && scoutRunNow.ws === ws) scoutRunNow = { ...scoutRunNow, busy: false, at: new Date().toISOString(), code: -1 }; // 띄우기 자체가 던짐 — '도는 중'으로 남기지 않음
+  }
+}
+// 화면 상태용 — 이 프로젝트로 띄운 기록만(다른 프로젝트 것은 보이지 않음)
+function scoutRunNowFor(ws: string | null): BridgeState["scoutRunNow"] {
+  if (!ws || !scoutRunNow || normWs(scoutRunNow.ws) !== normWs(ws)) return null;
+  return { busy: scoutRunNow.busy, at: scoutRunNow.at, code: scoutRunNow.code, arm: scoutRunNow.arm };
 }
 // [처음 설정 — 2026-11-08] 시작 안내 '프로젝트 지도' 단계의 '동의하고 만들기 / 지금 만들기' — 3트랙을 켤 때와 같은 동의 창(아직 동의가 없을 때만)과
 // 같은 지도 만들기 기동(trySpawnMapBootstrap · 동의 기록은 사용자가 창으로 동의한 저장소에만). 화면이 보이던 저장소와 지금 저장소가 다르면 아무것도 하지 않는다(ab-1).
@@ -4140,7 +4225,8 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
   const linkedRoll = linkedId ? allRoll.find((r) => r.id === linkedId) : undefined;
   const linkedSessionInfo: BridgeState["linkedSessionInfo"] = linkedId ? { id: linkedId, found: !!linkedRoll, lastUsedTs: linkedRoll ? linkedRoll.mtime : null } : null;
   // 연결 기록은 있는데 대화 파일이 없으면(지워짐·옮겨짐) 맨 위에 그 사실을 보인다 — 조용히 목록에서 빠지지 않게
-  if (sessionRows.missingLinked && linkedId) candidates.unshift({ id: linkedId, when: "", snippet: "", linked: true, implementer: false, verifierSource: String(link?.verifierSource || "") as Candidate["verifierSource"], missing: true });
+  // [D-2026-12-19-screens-self-act] 그 줄의 '다시 찾기'는 다시 찾는 중이거나 창이 켜질 때의 첫 찾기가 아직 돌면 누를 수 없다(같은 물음을 둘 띄우지 않게)
+  if (sessionRows.missingLinked && linkedId) candidates.unshift({ id: linkedId, when: "", snippet: "", linked: true, implementer: false, verifierSource: String(link?.verifierSource || "") as Candidate["verifierSource"], refindBusy: !!(codexRefind && codexRefind.busy) || !codexHomeIsReady, missing: true });
   const hiddenCandidates: Candidate[] = allRoll.filter((r) => hid.has(r.id)).slice(0, 50).map(mkCand);
 
   // 모델·생각강도 옵션은 계정 캐시에서 온다. 못 읽으면 '왜'를 알려줄 진단 문구(빈 문자열=정상).
@@ -4152,17 +4238,22 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
       : tE("계정 모델 목록 파일을 못 찾아 기본값으로 보여줘요 — 코덱스가 아직 목록을 안 받았거나 폴더 위치(CODEX_HOME)가 바뀐 경우예요.","Model list file not found — showing defaults. Codex may not have fetched it yet, or CODEX_HOME moved.");
   }
 
-  // 세션 후보가 0개(연결할 세션이 안 뜸)면 '지금 어느 home/sessions를 보는지·codex·출처'를 노출 → 침묵 실패를 자가진단 가능하게.
+  // 세션 후보가 0개(연결할 세션이 안 뜸)면 '지금 어느 home/sessions를 보는지·codex·출처'를 노출 → 침묵 실패가 없게.
+  // [D-2026-12-19-screens-self-act] 사용자가 터미널에서 비교하던 것(codex doctor 의 저장 위치)은 하네스가 이미 물어본 결과(doctor)로 보이고, 다시 묻기는 '다시 찾기' 단추가 한다.
+  // 출처(sourceKey): env=환경 변수 CODEX_HOME · doctor=Codex 에게 물어본 저장 위치(이번 창에서 · 또는 지난번 기록 codex-home.txt) · default=기본 위치(~/.codex)
   let sessionDiag: BridgeState["sessionDiag"] = null;
   if (!candidates.length && !hiddenCandidates.length) {
     let sessionsExists = false;
     try { sessionsExists = fs.existsSync(SESSIONS_DIR); } catch { /* ignore */ }
     const envHome = (process.env.CODEX_HOME || "").trim();
     const fileHome = readTextSafe(path.join(BRIDGE_DIR, "codex-home.txt")).trim();
-    const source = envHome && envHome === CODEX_HOME ? tE("환경변수 CODEX_HOME","env CODEX_HOME")
-      : fileHome && fileHome === CODEX_HOME ? tE("자동탐지(codex-home.txt)","auto-detected (codex-home.txt)")
-      : tE("기본값 ~/.codex","default ~/.codex");
-    sessionDiag = { home: CODEX_HOME, source, sessionsDir: SESSIONS_DIR, sessionsExists, codexBin: resolveCodexPathForBridge() || tE("설정·형제확장에서 못 찾음 → PATH의 codex 시도", "not found via setting/sibling extension → trying codex on PATH") };
+    const sourceKey: "env" | "doctor" | "default" = envHome && envHome === CODEX_HOME ? "env"
+      : (fileHome && fileHome === CODEX_HOME) || (codexDoctorLast && codexDoctorLast.outcome === "found" && codexDoctorLast.home === CODEX_HOME) ? "doctor"
+      : "default";
+    const codexBin9 = resolveCodexPathForBridge(); // 한 번만 — 경로와 '찾았나'를 같은 판독에서
+    sessionDiag = { home: CODEX_HOME, sourceKey, sessionsDir: SESSIONS_DIR, sessionsExists,
+      codexBin: codexBin9 || tE("찾지 못함 — 설정과 Codex 확장에 없어 PATH 의 codex 에게 물어요", "not found — not in the setting or the Codex extension, so the harness asks codex on PATH"), codexFound: !!codexBin9,
+      doctor: codexDoctorLast, refind: codexRefind, startup: !codexHomeIsReady, autoNewBlocked: !!ws && !!(links.autoNewFailed || {})[normWs(ws)] };
   }
 
   // 두뇌 drift·세션 끊김·훅 상태의 integrity 동기화는 정기 처리(runStateUpkeep)가 이 차례에 이미 했다 — 상태바 render() 도 따로 호출한다.
@@ -4220,6 +4311,8 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     readAutomation: () => readWholeMemo(MAP_AUTOMATION_FILE),
     observeRunLock: (repoKey) => observeMapRunLock(repoKey),
   });
+  // 정찰 담당 실효 뷰 — scoutArm 칸과 [D-2026-12-19-screens-self-act] scoutWait 칸이 같은 계산을 한 번만 쓴다(3트랙에서만 · slot 은 뷰가 계산과 원자 결속해 반환)
+  const scoutArmNow = (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; return scoutArmViewExt(ws); } catch { return null; } })();
 
   const st9 = {
     workspace: ws,
@@ -4370,6 +4463,8 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     scoutMapStale: staleParts ? staleParts.total : null, // 낡은 지도 배지 — 최신 지도 생성 후 더 바뀐 seed 파일 수(경고 아님·게시판 표기)
     scoutMapStaleParts: staleParts, // [AUTO-LIVENESS §5-6 목업 대조] 정찰 카드 '그 뒤 바뀐 것'의 종류별 건수(지도가 본 파일 · 새 커밋 · 작업 중인 파일)
     scoutLive: readScoutLive(ws),       // 지도 생성중 신호(러너 실행 동안만 — 카드 '지금:'과 상태바 라벨)
+    scoutWait: scoutArmNow && scoutMaps && !scoutMaps.count ? scoutWaitViewExt(scoutArmNow.eff) : null, // [D-2026-12-19-screens-self-act] 빈 게시판의 '다음 시도 시각'(읽기만 · 정찰 결과가 있으면 계산 안 함)
+    scoutRunNow: scoutRunNowFor(ws),    // [D-2026-12-19-screens-self-act] '지금 정찰 돌리기'로 띄운 정찰(모듈 기록 읽기만)
     scoutAuto: readScoutAutoExt(ws),    // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록(3트랙에서만)
     scoutTarget: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const r = scoutTargetFor(ws); const dr = detectScoutTargetDriftExt(r.repo, ws); return { repo: r.repo, differs: normWs(r.repo) !== normWs(ws), invalid: r.source === "ws-fallback-invalid", configured: r.source === "contract" || r.source === "contract-other-lang", inherited: r.source === "contract-other-lang", drift: dr.drift ? { repo: dr.repo as string, sample: dr.sample || 0, agree: dr.agree || 0 } : null }; } catch { return null; } })(),
     scoutGate: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; return effectiveScoutGate(ws); } catch { return null; } })(),
@@ -4377,7 +4472,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     ownCodeStale: up.ownCode || null, // 자기 코드 판 어긋남 — 같은 차례 정기 처리의 결과를 싣기만 한다(다시 계산하지 않음)
     scoutNames: scoutNamesExt(ws), // 담당 표시명(정찰 on/off 무관 — 고급설정 키 안내 등 상시 표면이 쓴다)
     vibeText: (() => { try { const lib9: any = bridgeLib(); return lib9 && typeof lib9.vibeRuleText === "function" ? { ko: String(lib9.vibeRuleText("ko") || ""), en: String(lib9.vibeRuleText("en") || "") } : null; } catch { return null; } })(), // [D-2026-12-19-vibe-rules]
-    scoutArm: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; return scoutArmViewExt(ws); } catch { return null; } })(), // slot은 뷰가 계산과 원자 결속해 반환(3차 blocker — 사후 재판독 금지)
+    scoutArm: scoutArmNow, // slot은 뷰가 계산과 원자 결속해 반환(3차 blocker — 사후 재판독 금지) · 계산은 위 scoutArmNow 한 번
     mapMode: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const CLx: any = bridgeLib(); return CLx && CLx.mapModeView ? CLx.mapModeView(ws) : null; } catch { return null; } })(), // P7 — 3트랙에서만
     mapExcerpt: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const EX9: any = require(path.join(BRIDGE_DIR, "enrich-excerpt-cfg.js")); const v9 = EX9.mapExcerptView(ws, loadLangExt(), contractFileFor); return { ws, raw: v9.raw, eff: v9.eff, source: v9.source, slot: v9.slot, presetKey: v9.presetKey, presets: EX9.MAP_EXCERPT_PRESETS, bounds: { filesMin: EX9.EXCERPT_FILES_MIN, filesMax: EX9.EXCERPT_FILES_MAX, charsMin: EX9.EXCERPT_CHARS_MIN, charsMax: EX9.EXCERPT_CHARS_MAX }, text: EX9.excerptCfgText(v9.eff, loadLangExt()) }; } catch { return null; } })(), // 묶음 3 — 발췌 범위 옵션(3트랙에서만 · 설치본 모듈이 없으면 null=줄 숨김)
     mapReadiness: (rvSnap = up.rvSnap), // P7 — 정기 처리(runStateUpkeep)가 이 차례에 만든 준비 상태 보기(저장 레코드+현재 지문 재대조+자동 재점검+'실제로 열림' 표시). rvSnap=아래 enrich의 사람 조치 판정이 같은 스냅샷을 쓰도록 보관(재계산 금지)
@@ -6091,7 +6186,8 @@ function readScopeState(ws: string | null): ScopeState | null {
 
 // ── 영향지도 게시판(3트랙) — 러너(scope-scout-self/-deepseek)가 브릿지 홈 scouts/<wsKey>/에 보관한 지도를 읽는다 ──
 // wsKey = sha1(normWs) 앞 16자(계약 키·scripts/scout-store.js와 동일 규칙 — 한쪽만 바꾸면 게시판이 빈다).
-// 읽기 전용 표시일 뿐 — 확장은 지도를 생성·전송하지 않는다(생성은 사용자의 수동 스크립트 실행. PRIVACY와 일치).
+// 읽기 전용 표시일 뿐 — 이 판독은 지도를 생성·전송하지 않는다(생성은 정찰 실행기: 사용자의 직접 실행 · 하네스의 자동 정찰 · [D-2026-12-19-screens-self-act] 변경 기록 없는 폴더에서
+// 사용자가 누른 '지금 정찰 돌리기'(runScoutNowFromUi — 같은 실행기를 확장이 띄움). PRIVACY와 일치).
 type ScoutMapItem = { ts: string | null; arm: string; model: string | null; usageIn: number | null; usageOut: number | null };
 // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록 — 브릿지 scout-auto.js 가 대상 저장소별로 남긴 stats 파일(결과 없음 연속 횟수·마지막 전달·최근 20개) 판독.
 type ScoutAutoRec = { ts: string; kind: string; reason: string | null; highCount: number | null; arm: string | null; basisChanged?: number; basisUnknown?: boolean; fallback?: { sent: number; total: number } }; // [§13-9] 정찰 실패·건너뜀 때 기계 후보를 대신 보낸 수
@@ -6629,6 +6725,7 @@ class Dashboard {
         if (m?.type === "grantEnrichSelf") { const wsG = boundCardWs(m.ws); const lgG = wsG ? boundCardSlot(m.lang) : null; if (wsG && lgG) grantEnrichSelfFromUi(wsG, lgG).then(() => this.post()); else this.post(); } // P8 — self 자동 보강 동의(1클릭·모달 고지)
         if (m?.type === "mapConsentAsk") { const wsC = boundCardWs(m.ws); const lgC = wsC ? boundCardSlot(m.lang) : null; if (wsC && lgC) startMapFromUi(wsC, lgC, m.repo).then(() => this.post()); else this.post(); } // [처음 설정 2026-11-08] 지도 동의·만들기
         if (m?.type === "mapPrepRetry") { const wsP = boundCardWs(m.ws); const lgP = wsP ? boundCardSlot(m.lang) : null; if (wsP && lgP) retryMapPrepFromUi(wsP, lgP, m.repo); this.post(); } // [지도 준비 멈춤 2026-11-08] 수동 복구와 같은 명령
+        if (m?.type === "runScoutNow") { const wsS = boundCardWs(m.ws); const lgS = wsS ? boundCardSlot(m.lang) : null; if (wsS && lgS) runScoutNowFromUi(wsS, lgS, m.repo); this.post(); return; } // [D-2026-12-19-screens-self-act] 정찰 탭 빈 게시판(변경 기록 없는 폴더)의 '지금 정찰 돌리기' — 직접 실행하던 실행기를 확장이 띄움 · 누른 즉시 '돌리는 중'
         if (m?.type === "retryEnrich") { const wsR = boundCardWs(m.ws); const lgR = wsR ? boundCardSlot(m.lang) : null; if (wsR && lgR) retryEnrichFromUi(wsR, lgR).then(() => this.post()); else this.post(); } // P8 — parked 재시도(open 복원+동일 진입점)
         // [경계 통일 2026-08-29] 승인 없이 바뀐 수칙 파일 — 창 하나에서 차이(추가/빠짐)를 보고 [이 변경을 승인] 또는 [승인 안 함 — 마지막 승인 목록으로 복구].
         // 확인 없이 지우는 버튼은 없다(사용자 지적). 복구=현재 파일 백업 후 승인본 사본 기록(브릿지 restoreEnvelopeApproved·fail-closed).
@@ -7575,6 +7672,22 @@ class Dashboard {
         }
         if (m?.type === "openSettings") {
           vscode.commands.executeCommand("workbench.action.openSettings", "codexBridge.codexPath");
+        }
+        if (m?.type === "refindCodexSessions") {
+          // [D-2026-12-19-screens-self-act] 세션·연결 탭의 '다시 찾기' — 하네스가 Codex 실행 파일 위치와 Codex 의 대화 저장 위치를 다시 묻고 그곳을 찾아본다(터미널 비교 안내 대신).
+          // 누른 즉시 '찾는 중'을 보이고, 끝나면 찾은 수를 알린다. 하나도 없으면 상자가 Claude 에게 맡기는 말을 보인다 — 상자가 없는 화면(연결한 대화의 기록 파일만 없는 줄)이면 같은 말을 알림으로.
+          const wsF = dashboardWorkspace();
+          const started = refindCodexSessions(() => {
+            const r9 = codexRefind;
+            // 상자 없이 '연결한 대화의 기록 파일을 찾을 수 없어요' 줄만 보이는 화면인가 — 그 줄은 연결 기록이 있고 그 번호를 숨기지 않았을 때만 나온다(computeState 의 sessionRowsFor 와 같은 조건)
+            const lk9 = wsF ? verifierLinkForMode(workspaceLink(loadLinks(), wsF), loadContract(wsF).harnessMode)?.codexSession : null;
+            if (r9 && r9.found) vscode.window.showInformationMessage(tE(`Codex 대화 ${r9.found}개를 찾았어요 — 세션·연결 탭 목록에 떴어요.`, `Found ${r9.found} Codex conversation(s) — they are listed on the Sessions tab.`));
+            else if (r9 && r9.found === 0 && lk9 && !hiddenSessions().has(lk9)) vscode.window.showWarningMessage(tE("다시 찾아봤지만 Codex 대화 기록이 하나도 없어요. Codex 와 대화한 적이 있다면 Claude 대화에 「Codex 대화 기록을 찾아 줘」라고 적어 주세요 — Claude 가 Codex 의 대화 저장 위치를 확인해 하네스가 그곳을 보게 맞춰요.", "Searched again and found no Codex conversations at all. If you have talked with Codex, type “Find my Codex conversations” in the Claude chat — Claude checks where Codex saves conversations and points the harness there."));
+            this.post();
+          });
+          if (!started) vscode.window.showInformationMessage(tE("Codex 대화 기록을 이미 찾는 중이에요 — 끝나면 세션·연결 탭이 바뀌어요.", "Already looking for Codex conversations — the Sessions tab updates when it finishes."));
+          this.post();
+          return;
         }
         if (m?.type === "installCodexHooks") {
           void runCodexHookInstallFlow(this.uri.fsPath).then(() => this.post());
@@ -9223,6 +9336,109 @@ class Dashboard {
   function scoutName(k){ var m = scoutNames9 ? (UI_EN ? scoutNames9.en : scoutNames9.ko) : null; return (m && m[k]) || (k==="defaultText" ? T("모드 기본 정찰 담당","the mode's default scout") : String(k)); }
   function armName(arm){ return scoutName(arm==="deepseek" ? "deepseek" : arm==="codex" ? "codex" : "self"); }
   function armText(arm){ return scoutName(arm==="deepseek" ? "deepseekText" : arm==="codex" ? "codexText" : "selfText"); } // 이름+비용 구절(안내문용)
+  // [D-2026-12-19-screens-self-act] 정찰 결과가 0장일 때 빈 게시판이 말할 처지(순수 — 시험이 산출물에서 꺼내 실행). 사용자에게 터미널 명령을 시키지 않고 하네스가 지금 하는 일 · 못 하는 까닭 ·
+  // 누를 수 있는 단추로 말한다. 우선순위: running(정찰이 지금 도는 중 — 하네스의 자동 정찰이든 '지금 정찰 돌리기'든) > not-ready(정찰 담당 준비 안 됨) >
+  // no-git(변경 기록이 없는 폴더 — 하네스가 스스로 돌리지 않으므로 단추로) > waiting(정찰 담당이 잠시 거절 중) > auto(코드·설정 파일이 바뀌는 다음 턴에 하네스가 스스로).
+  function scoutEmptyKind(d){
+    var av=d&&d.scoutArm, arm=(av&&av.eff)||"self", live=d&&d.scoutLive, rn=d&&d.scoutRunNow;
+    if(live) return {kind:"running", arm:live.arm||arm, at:live.startedAt||""};
+    if(rn&&rn.busy) return {kind:"running", arm:rn.arm||arm, at:rn.at||""};
+    var nonGit=!!(d&&d.scope&&d.scope.note==="no-git");
+    var wait=d&&d.scoutWait&&d.scoutWait.waiting?(d.scoutWait.nextTryAt||""):"";
+    if(av&&av.ready===false) return {kind:"not-ready", arm:arm, reason:av.reason||"", nonGit:nonGit};
+    if(nonGit) return {kind:"no-git", arm:arm, lastFail:(rn&&typeof rn.code==="number"&&rn.code!==0)?(rn.at||""):"", wait:wait};
+    if(wait) return {kind:"waiting", arm:arm, nextTryAt:wait};
+    return {kind:"auto", arm:arm, missed:(d&&d.scoutAuto&&Number(d.scoutAuto.consecutiveMiss))||0};
+  }
+  // 'M/D HH:MM'(최근 정찰 칸과 같은 꼴) — 읽을 수 없는 시각은 빈 글자(글에서 그 조각을 뺀다)
+  function mdhm9(iso){ var t=new Date(iso||""); return isNaN(t.getTime())?"":(t.getMonth()+1)+"/"+t.getDate()+" "+String(t.getHours()).padStart(2,"0")+":"+String(t.getMinutes()).padStart(2,"0"); }
+  // 빈 정찰 게시판 그리기(시험이 산출물에서 꺼내 가짜 문서로 실행) — 모든 갈래가 'AI 정찰 결과가 아직 없어요 — '로 시작한다. '지금 정찰 돌리기'는 변경 기록이 없는 폴더에만(사용자에게 약속한 범위)
+  // · 누르기 전 확인 창 없이 담당 이름과 비용 구절(armText)을 글에 보인다. '정찰 담당 설정 열기'는 위 경고 상자(결과 없음 2번 연속)가 같은 단추를 이미 보이면 생략한다.
+  function scoutEmptyBoard9(d, sec){
+    var k=scoutEmptyKind(d), nm=armName(k.arm);
+    var say=function(txt){ var e=document.createElement("div"); e.className="muted"; e.textContent=txt; sec.appendChild(e); return e; };
+    var act=null;
+    var btn=function(label){ if(!act){ act=document.createElement("div"); act.style.margin="4px 0 8px"; sec.appendChild(act); } var b=document.createElement("button"); b.type="button"; b.textContent=label; act.appendChild(b); return b; };
+    var missWarn=!!(d&&d.scoutAuto&&Number(d.scoutAuto.consecutiveMiss)>=2); // 위 경고 상자가 '정찰 담당 설정 열기'를 이미 보임
+    if(k.kind==="running"){
+      var t0=mdhm9(k.at);
+      say(T("AI 정찰 결과가 아직 없어요 — 지금 하네스가 정찰을 돌리는 중이에요(담당: "+nm+(t0?" · "+t0+" 시작":"")+"). 끝나면 몇 초 뒤 여기에 떠요.","No AI scout result yet — the harness is running the scout now (scout: "+nm+(t0?" · started "+t0:"")+"). The result appears here a few seconds after it finishes."));
+      return k;
+    }
+    if(k.kind==="not-ready"){
+      var why=k.reason==="no-key"?T("DeepSeek 키가 없어요","there is no DeepSeek key"):k.reason==="cli-not-found"?(k.arm==="codex"?T("이 PC 에서 Codex 프로그램을 찾지 못했어요","the Codex program was not found on this PC"):T("이 PC 에서 Claude 프로그램을 찾지 못했어요","the Claude program was not found on this PC")):"";
+      say(T("AI 정찰 결과가 아직 없어요 — 정찰 담당인 "+nm+"이 준비되지 않아 하네스가 정찰을 돌리지 못해요"+(why?": "+why:"")+". ","No AI scout result yet — the "+nm+" is not ready, so the harness cannot run it"+(why?": "+why:"")+". ")
+        +(k.nonGit?T("정찰 담당 설정에서 다른 담당을 고르면 이 자리에 '지금 정찰 돌리기' 단추가 나와요.","Pick another scout in the scout settings and a 'Run the scout now' button appears here.")
+          :T("정찰 담당 설정에서 다른 담당을 고르면, 그다음 코드·설정 파일이 바뀌는 턴부터 하네스가 그 담당으로 돌려요.","Pick another scout in the scout settings and, from the next turn that changes code or config files, the harness runs that one.")));
+      if(!missWarn){ var sb=btn(T("정찰 담당 설정 열기","Open scout settings")); sb.addEventListener("click",function(){ var t9=$("scoutArmRow"); if(t9){ gotoEl(t9); flashNode(t9); } }); }
+      return k;
+    }
+    if(k.kind==="no-git"){
+      say(T("AI 정찰 결과가 아직 없어요 — 이 폴더는 변경 기록(git)이 없어 하네스가 턴마다 무엇이 바뀌었는지 알 수 없으므로 정찰을 스스로 돌리지 않아요. 변경 기록이 없는 폴더는 '최근 수정 파일 기준'(전후 비교 없음)으로 정찰해요. 아래 '지금 정찰 돌리기'를 누르면 하네스가 "+armText(k.arm)+"로 지금 돌려요 — 끝나면 몇 초 뒤 여기에 떠요.","No AI scout result yet — this folder has no change history (git), so the harness cannot tell what changed in each turn and does not run the scout by itself. Folders without change history are scouted from recently modified files (no before/after diff). Press 'Run the scout now' below and the harness runs it now with "+armText(k.arm)+" — the result appears here a few seconds after it finishes."));
+      if(k.lastFail){ var t1=mdhm9(k.lastFail); say(T("방금 돌린 정찰이 결과 없이 끝났어요"+(t1?"("+t1+")":"")+". 다시 눌러 볼 수 있어요 — 계속 같으면 Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요.","The scout you started ended without a result"+(t1?" ("+t1+")":"")+". You can press it again — if it keeps happening, type “Check why the scout does not run” in the Claude chat.")); }
+      if(k.wait){ var t2=mdhm9(k.wait); if(t2) say(T("정찰 담당이 "+t2+"까지 잠시 거절 중이라, 그 전에 누르면 결과 없이 끝날 수 있어요.","The scout is briefly refusing requests until "+t2+", so pressing before then may end without a result.")); }
+      var rb=btn(T("지금 정찰 돌리기","Run the scout now"));
+      rb.addEventListener("click",function(){ rb.disabled=true; rb.textContent=T("정찰 시작 중…","Starting the scout…"); vscode.postMessage({type:"runScoutNow", ws:d.workspace||"", lang:UI_EN?"en":"ko", repo:(d.scoutTarget&&d.scoutTarget.repo)||""}); });
+      return k;
+    }
+    if(k.kind==="waiting"){
+      var t3=mdhm9(k.nextTryAt);
+      say(T("AI 정찰 결과가 아직 없어요 — 정찰 담당인 "+nm+"이 잠시 거절 중이라 하네스가 "+(t3?t3+"까지는":"다음 시도 시각까지는")+" 정찰을 부르지 않아요. 그 뒤 코드·설정 파일이 바뀌는 턴에 스스로 다시 돌려요 — 하실 일은 없어요.","No AI scout result yet — the "+nm+" is briefly refusing requests, so the harness does not call it until "+(t3?t3:"its next try time")+". After that it runs the scout by itself on a turn that changes code or config files — nothing for you to do."));
+      return k;
+    }
+    if(k.missed>=2) say(T("AI 정찰 결과가 아직 없어요 — 코드·설정 파일이 바뀌는 다음 턴에 하네스가 정찰을 다시 돌려요(담당: "+nm+"). 최근 "+k.missed+"번은 결과 없이 끝났어요 — 까닭은 위 안내와 '최근 정찰' 칸에 있어요.","No AI scout result yet — on the next turn that changes code or config files, the harness runs the scout again (scout: "+nm+"). The last "+k.missed+" runs ended without a result — the reasons are in the notice above and in 'Recent scout'."));
+    else say(T("AI 정찰 결과가 아직 없어요 — 코드·설정 파일이 바뀌는 다음 턴에 하네스가 정찰을 스스로 돌려요(담당: "+nm+"). 하실 일은 없어요 — 끝나면 몇 초 뒤 여기에 떠요.","No AI scout result yet — on the next turn that changes code or config files, the harness runs the scout by itself (scout: "+nm+"). Nothing for you to do — the result appears here a few seconds after it finishes."));
+    return k;
+  }
+  // [D-2026-12-19-screens-self-act] 세션·연결 탭 'Codex 대화 기록을 찾지 못했어요' 상자의 '이 폴더를 본 까닭'(순수 — 시험이 꺼내 실행). g=호스트 sessionDiag.
+  // 출처(환경 변수 · Codex 에게 물어본 위치 · 기본 위치)와 Codex 에게 물어본 마지막 결과(doctor)로 고른다 — 사용자가 터미널에서 비교하던 것을 하네스가 물어본 결과로 말한다.
+  function codexWhy9(g){
+    var dr=g&&g.doctor, o=dr&&dr.outcome;
+    var reason=g&&g.startup?T("Codex 에게 아직 물어보는 중이에요","still asking Codex")
+      :o==="failed"?T("Codex 프로그램을 실행하지 못했거나 오류로 끝나 Codex 에게 물어보지 못했어요","Codex could not be started or ended with an error, so it could not be asked")
+      :o==="timeout"?T("Codex 가 30초 안에 답하지 않았어요","Codex did not answer within 30 seconds")
+      :o==="no-home"?T("Codex 의 답에 저장 위치가 없었어요","Codex's answer did not include a storage location")
+      :o==="missing-dir"?T("Codex 가 알려 준 폴더가 없었어요","the folder Codex reported does not exist")
+      :o==="write-failed"?T("Codex 가 알려 준 위치를 기록하지 못했어요","the location Codex reported could not be saved"):"";
+    if(g&&g.sourceKey==="env") return T("환경 변수 CODEX_HOME 에 적힌 곳","the place set in the CODEX_HOME environment variable");
+    if(g&&g.sourceKey==="doctor"){
+      if(!g.startup&&o==="found"){ var t=mdhm9(dr.at); return T("Codex 에게 직접 물어본 저장 위치"+(t?"("+t+" 확인)":""),"the storage location Codex reported when asked"+(t?" (checked "+t+")":"")); }
+      return g.startup?T("지난번에 Codex 에게 물어본 저장 위치(Codex 에게 아직 물어보는 중이에요)","the location Codex reported last time (still asking Codex)")
+        :T("지난번에 Codex 에게 물어본 저장 위치"+(reason?"(이번에는 물어보지 못함 — "+reason+")":""),"the location Codex reported last time"+(reason?" (could not ask this time — "+reason+")":""));
+    }
+    return T("기본 위치(사용자 폴더의 .codex)","the default location (.codex in your user folder)")+(reason?" — "+reason:"");
+  }
+  // [D-2026-12-19-screens-self-act] 'Codex 대화 기록을 찾지 못했어요' 상자(시험이 꺼내 실행) — 하네스가 찾아본 곳 · 그 까닭 · 운용 방식별로 하실 일 · '다시 찾기' 단추.
+  // 단추는 다시 찾는 중이거나 창이 켜질 때의 첫 찾기가 아직 돌면 꺼진다. Claude 에게 맡기는 말은 다시 찾기가 끝났는데도 하나도 없을 때만(그 전에는 하네스가 할 수 있는 일이 남아 있다).
+  function sessionDiagBox9(g){
+    const box = el("div","card");
+    box.style.cssText = "border-color:var(--vscode-inputValidation-warningBorder,#c90);background:var(--vscode-inputValidation-warningBackground,rgba(204,153,0,0.12));font-size:12px;line-height:1.7";
+    box.appendChild(el("div","", T("⚠ Codex 대화 기록을 찾지 못했어요 — 하네스가 찾아본 곳:","⚠ No Codex conversations found — where the harness looked:")));
+    const line = (label,val,note) => { const r=el("div"); r.appendChild(el("span","muted",label)); if(val) r.appendChild(el("code","",val)); if(note) r.appendChild(el("span","muted",(val?" ":"")+note)); box.appendChild(r); };
+    line(T("Codex 프로그램: ","Codex program: "), g.codexFound ? g.codexBin : "", g.codexFound ? "" : g.codexBin); // 못 찾았으면 그 사정(호스트 글)을 경로 칸 대신 보통 글로
+    line(T("대화 기록 폴더: ","Conversation folder: "), g.sessionsDir, g.sessionsExists ? T("(폴더는 있지만 대화 기록이 없어요)","(the folder exists but holds no conversations)") : T("(이 폴더가 없어요)","(this folder does not exist)"));
+    line(T("이 폴더를 본 까닭: ","Why this folder: "), "", codexWhy9(g));
+    // Codex 프로그램을 설정 · Codex 확장에서 찾지 못했고 PATH 의 codex 로도 물어보지 못했으면 '하실 일은 없어요'가 틀린다 — 그 사실과 Claude 에게 맡기는 말을 먼저
+    const noCodex = !g.codexFound && !g.startup && !!(g.doctor && g.doctor.outcome === "failed");
+    box.appendChild(el("div","muted", noCodex
+      ? T("하네스가 이 PC 에서 Codex 프로그램을 찾거나 실행하지 못해 Codex 에게 아무것도 물을 수 없었어요. Claude 대화에 「Codex 를 쓸 수 있게 준비해 줘」라고 적어 주세요 — 준비되면 '다시 찾기'를 눌러 주세요.","The harness could not find or start the Codex program on this PC, so it could not ask Codex anything. Type “Get Codex ready to use” in the Claude chat — once it is ready, press 'Find again'.")
+      : g.autoNewBlocked
+      ? T("지난번에 하네스가 새 Codex 대화를 만들었지만 연결하지 못해, 새 대화를 자동으로 만드는 것을 멈춰 두었어요. '다시 찾기'를 눌러 주세요 — 하네스가 Codex 에게 저장 위치를 다시 물어보고 그곳을 찾아봐요. 대화가 보이면 그 줄의 단추로 연결하면 돼요.","Last time the harness created a new Codex conversation but could not link it, so it paused creating new ones automatically. Press 'Find again' — the harness asks Codex where it saves conversations and looks there. If the conversation shows up, link it with the button on its row.")
+      : harnessMode==="codex-codex"
+      ? T("Codex 와 대화한 적이 아직 없다면 Codex 에서 대화를 시작하세요 — 하네스가 그 대화를 구현 담당으로 고정해요. 대화한 적이 있는데 여기에 안 보이면 '다시 찾기'를 눌러 주세요 — 하네스가 Codex 에게 저장 위치를 다시 물어보고 그곳을 찾아봐요.","If you have not talked with Codex yet, start a conversation in Codex — the harness pins it as the implementer. If you have, but it does not show here, press 'Find again' — the harness asks Codex where it saves conversations and looks there.")
+      : T("Codex 와 대화한 적이 아직 없다면 하실 일은 없어요 — 검증을 처음 맡길 때 하네스가 새 Codex 대화를 만들어 연결해요. 대화한 적이 있는데 여기에 안 보이면 '다시 찾기'를 눌러 주세요 — 하네스가 Codex 에게 저장 위치를 다시 물어보고 그곳을 찾아봐요.","If you have not talked with Codex yet, there is nothing to do — the harness creates and links a new Codex conversation the first time it hands off a verification. If you have, but it does not show here, press 'Find again' — the harness asks Codex where it saves conversations and looks there.")));
+    const busy = !!((g.refind && g.refind.busy) || g.startup);
+    const act = el("div"); act.style.margin = "4px 0";
+    const b = el("button","secondary", busy ? T("찾는 중…","Searching…") : T("다시 찾기","Find again"));
+    b.setAttribute("data-refind","1"); if (busy) b.disabled = true;
+    b.title = T("하네스가 Codex 에게 대화 저장 위치를 다시 물어보고 그곳을 찾아봐요","The harness asks Codex again where it saves conversations and looks there");
+    act.appendChild(b); box.appendChild(act);
+    if (!noCodex && g.refind && !g.refind.busy && g.refind.found === 0) { // Codex 를 못 쓰는 경우는 위 글이 이미 Claude 에게 맡기는 말을 함(두 말을 겹치지 않음)
+      const t = mdhm9(g.refind.at);
+      box.appendChild(el("div","muted", T("다시 찾아봤지만"+(t?"("+t+")":"")+" 이번에도 없어요. Codex 와 대화한 적이 있다면 Claude 대화에 「Codex 대화 기록을 찾아 줘」라고 적어 주세요 — Claude 가 Codex 의 대화 저장 위치를 확인해 하네스가 그곳을 보게 맞춰요.","Searched again"+(t?" ("+t+")":"")+" and still found none. If you have talked with Codex, type “Find my Codex conversations” in the Claude chat — Claude checks where Codex saves conversations and points the harness there.")));
+    }
+    return box;
+  }
   function noKeyArm9(av){ if(av && (av.noKeyArm==="self"||av.noKeyArm==="codex")) return av.noKeyArm; if(scoutNames9 && (scoutNames9.noKeyArm==="self"||scoutNames9.noKeyArm==="codex")) return scoutNames9.noKeyArm; var d9 = (scoutNames9 && scoutNames9.defaultArm) || (av && av.defaultArm) || "self"; return av && (av.raw==="self"||av.raw==="codex") ? av.raw : d9; } // 키 없을 때 실제 실행될 담당(정찰 카드 상태 → 상시 상태 → 규칙 폴백 · 4판 blocker)
   function noKeyReady9(av){ if(av && typeof av.noKeyReady==="boolean") return av.noKeyReady; if(scoutNames9 && typeof scoutNames9.noKeyReady==="boolean") return scoutNames9.noKeyReady; return true; } // 그 담당의 준비 상태(5판 blocker: 키 있는 DeepSeek 의 ready 를 빌리지 않음 · 정찰 off 면 상시 상태 · 둘 다 없으면(구 판) 준비로 간주)
   var mxDraft = null; // 묶음 3: 발췌 범위 미저장 초안 {files, chars, slot} — 15초 상태 갱신이 줄을 다시 그려도 입력을 지키고, 저장이 확인되거나(정본=초안) 기본값을 누를 때만 비운다(검증 1판 blocker)
@@ -9324,6 +9540,8 @@ class Dashboard {
   function scoutArmClick(curSel, arm){ return curSel===arm ? "noop" : "save"; }
   function flashSaved(node, msg){ if(!node) return; node.textContent = msg || T("저장됨 ✓ (다음 턴부터 적용)","Saved ✓ (applies from next turn)"); node.classList.remove("flash"); void node.offsetWidth; node.classList.add("flash"); }
   $("cands").addEventListener("click", (ev) => {
+    const f = ev.target.closest("[data-refind]"); // [D-2026-12-19-screens-self-act] '다시 찾기' — 누른 자리에서 바로 꺼 두고 '찾는 중'(호스트가 찾는 동안 다시 그려도 그 상태로 옴)
+    if (f) { if (f.disabled) return; f.disabled = true; f.textContent = T("찾는 중…","Searching…"); vscode.postMessage({type:"refindCodexSessions"}); return; }
     const b = ev.target.closest("[data-relink]");
     if (b) { vscode.postMessage({type:"relink", id:b.getAttribute("data-relink")}); return; }
     const x = ev.target.closest("[data-del]");
@@ -10625,7 +10843,7 @@ class Dashboard {
       if (ckM.claude.state().act === "fill") { $("ckClaude").checked = ccMode ? d.contract.codexImplementerChecklist !== false : d.contract.claudeChecklist !== false; appCkC = $("ckClaude").checked; $("ckClaude").disabled = false; }
       if (ckM.codex.state().act === "fill") { $("ckCodex").checked = ccMode ? d.contract.codexVerifierChecklist !== false : d.contract.codexChecklist !== false; appCkX = $("ckCodex").checked; $("ckCodex").disabled = false; }
       if (ckM.vibe.state().act === "fill" && $("ckVibe")) { $("ckVibe").checked = ccMode ? d.contract.codexImplementerVibe === true : d.contract.claudeVibe === true; appCkV = $("ckVibe").checked; $("ckVibe").disabled = false; } // [D-2026-12-19-vibe-rules] 같은 채움 규칙(대기 중 skip)
-      safe(function(){ var vt=$("vibeText"); if(vt) vt.textContent = d.vibeText ? T(d.vibeText.ko, d.vibeText.en) : T("(하네스를 다시 설치하면 보여요)","(shown after the harness is reinstalled)"); });
+      safe(function(){ var vt=$("vibeText"); if(vt) vt.textContent = d.vibeText ? T(d.vibeText.ko, d.vibeText.en) : T("지금 설치된 하네스가 이 글을 아직 몰라요 — Claude 대화에 「하네스 설치를 다시 해 줘」라고 적어 주세요.","The installed harness does not know this text yet — type “Reinstall the harness” in the Claude chat."); }); // [D-2026-12-19-screens-self-act] 옛 브릿지(글 없음) — 사용자가 할 수 있는 말로(ASK_CLAUDE_KO/EN 과 같은 말)
       const first = (appVM===null);
       // 되돌리기 직후(cardM.revert가 renderedMode를 리셋 → 이번 state가 first)는 초안 폐기 확정 — 저장값으로 강제 동기화.
       const forceSync = cardStLast.first === true && !first;
@@ -11578,7 +11796,8 @@ class Dashboard {
       });
     });
     // ⑤-2 영향지도 게시판(3트랙 LLM 탐색 결과) — 러너가 보관한 지도를 읽기 전용으로 게시(사용자 결정 2026-07-06:
-    // AI 역할의 시각적 확인). 확장은 지도를 생성·전송하지 않는다 — 빈 게시판엔 생성 명령을 정직하게 안내.
+    // AI 역할의 시각적 확인). 보는 것만으로는 아무것도 만들거나 보내지 않는다. 단 [D-2026-12-19-screens-self-act] 빈 게시판은 터미널 명령 대신
+    // 하네스의 처지를 말하고, 변경 기록(git)이 없는 폴더에서 사용자가 '지금 정찰 돌리기'를 누르면 확장이 직접 실행과 같은 실행기를 띄운다(runScoutNowFromUi).
     safe(function(){
       const box=$("scoutBox"); if(!box || box.style.display==="none") return; // 3트랙 카드가 보일 때만 이어붙임
       // [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 탭 맨 위 경고 자리 · '최근 정찰' 칸은 매번 새로(자료가 없으면 숨김)
@@ -11596,14 +11815,15 @@ class Dashboard {
       });
       // 플랜 게이트 상태 — informed consent(기본 승격 2026-07-09): 지도 없음/낡음이면 플랜 확정 전에 훅이 먼저 지도를
       // 요청한다는 사실을 '지도 게시판'에서 상시 고지. 지도가 0장이어도 보여야 하므로 아래 조기 return보다 앞.
+      // [D-2026-12-19-screens-self-act] 끄기·켜기는 사용자가 터미널에서 돌리는 명령 대신 Claude 대화에 적는 말로(사용자는 명령을 돌릴 수 없다 — Claude 가 scope-gate 를 돌린다)
       safe(function(){
         const g=d.scoutGate; if(!g) return;
         const gl=document.createElement("div"); gl.className="muted"; gl.style.margin="2px 0 6px";
         gl.textContent = g.eff==="plan"
           ? (g.raw==="plan"
-            ? T("🚧 플랜 게이트: 켜짐(직접 설정) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과) · 끄기: " + BC9("scope-gate.js") + " <이 폴더> off","🚧 Plan gate: on (set by you) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes) · turn off: " + BC9("scope-gate.js") + " <this folder> off")
-            : T("🚧 플랜 게이트: 켜짐(3트랙 기본) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과 · 안내에는 이 프로젝트의 관찰 신호가 함께 실림) · 끄기: " + BC9("scope-gate.js") + " <이 폴더> off","🚧 Plan gate: on (3-track default) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes · the notice carries this project's observation signal) · turn off: " + BC9("scope-gate.js") + " <this folder> off"))
-          : T("플랜 게이트: 꺼짐(직접 끄심) — 켜기: " + BC9("scope-gate.js") + " <이 폴더> on","Plan gate: off (turned off by you) — turn on: " + BC9("scope-gate.js") + " <this folder> on");
+            ? T("🚧 플랜 게이트: 켜짐(직접 설정) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과) · 끄려면 Claude 대화에 「플랜 게이트를 꺼 줘」라고 적어 주세요","🚧 Plan gate: on (set by you) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes) · to turn it off, type “Turn off the plan gate” in the Claude chat")
+            : T("🚧 플랜 게이트: 켜짐(3트랙 기본) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과 · 안내에는 이 프로젝트의 관찰 신호가 함께 실림) · 끄려면 Claude 대화에 「플랜 게이트를 꺼 줘」라고 적어 주세요","🚧 Plan gate: on (3-track default) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes · the notice carries this project's observation signal) · to turn it off, type “Turn off the plan gate” in the Claude chat"))
+          : T("플랜 게이트: 꺼짐(직접 끄심) — 켜려면 Claude 대화에 「플랜 게이트를 켜 줘」라고 적어 주세요","Plan gate: off (turned off by you) — to turn it on, type “Turn on the plan gate” in the Claude chat");
         sec.appendChild(gl);
       });
       // [AUTO-LIVENESS §5-6] 정찰 자동 실행 — 코드·설정 파일이 바뀌었는데 정찰 결과가 최신이 아닌 턴에 하네스가 돌린 기록(목업 https://claude.ai/artifact/Dcw9YpjTAHNiCppKuxZySD).
@@ -11670,17 +11890,13 @@ class Dashboard {
         if(typeof d.scoutMapStale==="number") row(T("그 뒤 바뀐 것","Changed since"), d.scoutMapStale>0
           ? (spTxt||T("바뀐 것 "+d.scoutMapStale+"건",d.scoutMapStale+" change(s)"))+T(" — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요"," — runs again on the next turn that changes code/config files")
           : T("없음 — 지금 상태에 맞아요","nothing — it matches the current state"));
-        row(T("최근 정찰 턴","Recent scout turns"), (sa.recent||[]).length ? sa.recent.slice(0,3).map(r=>fmt(r.ts)+" "+kindTxt(r)).join(" / ") : T("아직 없음 — 코드·설정 파일이 바뀐 다음 턴부터 여기에 쌓여요","none yet — they appear from the next turn that changes code/config files"));
+        row(T("최근 정찰 턴","Recent scout turns"), (sa.recent||[]).length ? sa.recent.slice(0,3).map(r=>fmt(r.ts)+" "+kindTxt(r)).join(" / ")
+          : (d.scope&&d.scope.note==="no-git") ? T("아직 없음 — 이 폴더는 변경 기록(git)이 없어 자동 정찰이 돌지 않아요","none yet — this folder has no change history (git), so the automatic scout does not run") // [D-2026-12-19-screens-self-act] 비-git 은 자동 정찰이 돌지 않는다(쌓인다고 말하지 않음)
+          : T("아직 없음 — 코드·설정 파일이 바뀐 다음 턴부터 여기에 쌓여요","none yet — they appear from the next turn that changes code/config files"));
         row(T("결과 없음","No result"), T("연속 "+sa.consecutiveMiss+"번",sa.consecutiveMiss+" in a row"));
       });
       const sm=d.scoutMaps;
-      if(!sm || !sm.count){
-        const nonGit = d.scope && d.scope.note==="no-git";
-        add(nonGit
-          ? T("AI 정찰 결과가 아직 없어요 — 변경 기록이 없는 폴더는 '최근 수정 파일 기준'(전후 비교 없음)으로 정찰해요. 생성은 터미널에서: " + BC9("scope-scout-self.js") + " <이 폴더 경로>. 생성되면 몇 초 뒤 여기 자동으로 떠요.","No AI scout result yet — folders without change history are scouted from recently modified files (no before/after diff). Generate from a terminal: " + BC9("scope-scout-self.js") + " <this folder>. New results appear here a few seconds after generation.")
-          : T("AI 정찰 결과가 아직 없어요 — 생성은 터미널에서: " + BC9("scope-scout-self.js") + " <프로젝트경로> ("+armName("self")+" · 별도 과금 없음) 또는 같은 폴더의 scope-scout-deepseek.js ("+armName("deepseek")+") · scope-scout-codex.js ("+armName("codex")+"). 마켓 설치본에도 이 실행 파일이 함께 들어 있어요. 생성되면 몇 초 뒤 여기 자동으로 떠요.","No AI scout result yet — generate from a terminal: " + BC9("scope-scout-self.js") + " <repo> ("+armName("self")+" · no separate billing), or scope-scout-deepseek.js ("+armName("deepseek")+") / scope-scout-codex.js ("+armName("codex")+") in the same folder. The marketplace build ships these runners too. New results appear here a few seconds after generation."),"muted");
-        return;
-      }
+      if(!sm || !sm.count){ scoutEmptyBoard9(d, sec); return; } // [D-2026-12-19-screens-self-act] 빈 게시판 — 터미널 명령 대신 다섯 갈래(돌리는 중 · 담당 준비 안 됨 · 변경 기록 없는 폴더의 '지금 정찰 돌리기' · 담당 잠시 거절 · 다음 코드 변경 턴에 하네스가 스스로)
       // 낡은 지도 배지(신선도 — 경고 아님): 최신 지도 생성 이후 지금 변경 중인 파일이 더 바뀌었으면 정직 표기.
       if(!d.scoutAuto && typeof d.scoutMapStale==="number" && d.scoutMapStale>0){ // [AUTO-LIVENESS §5-6] 자동 정찰 기록이 있으면 위 '그 뒤 바뀐 것' 줄이 같은 사실을 말한다
         add(T("⏳ 최신 정찰 결과 이후 변경 신호 "+d.scoutMapStale+"건(파일 변경·새 커밋·작업트리) — 정찰 결과가 지금 상태보다 낡았을 수 있어요(다시 만들기는 아래 명령 그대로).","⏳ "+d.scoutMapStale+" change signal(s) since the latest scout result (file edits · new commits · working tree) — it may be older than your current state (regenerate with the same command)."),"muted");
@@ -12277,6 +12493,8 @@ class Dashboard {
         const r=el("button","secondary",T("복원","Restore")); r.setAttribute("data-restore", c.id); acts.appendChild(r);
         const p=el("button","secondary del",T("삭제","Delete")); p.title=T("영구 삭제 (대화 파일이 지워지며 되돌릴 수 없음)","Permanently delete (removes the conversation file · irreversible)"); p.setAttribute("data-purge", c.id); acts.appendChild(p);
       } else {
+        // [D-2026-12-19-screens-self-act] 대화 파일을 못 찾은 연결 줄 — 상자와 같은 '다시 찾기'(하네스가 Codex 에게 저장 위치를 다시 묻는다 · 찾는 중이면 꺼짐)
+        if (c.missing){ const f=el("button","secondary",c.refindBusy?T("찾는 중…","Searching…"):T("다시 찾기","Find again")); f.setAttribute("data-refind","1"); if(c.refindBusy) f.disabled=true; f.title=T("하네스가 Codex 에게 대화 저장 위치를 다시 물어보고 그곳을 찾아봐요","The harness asks Codex again where it saves conversations and looks there"); acts.appendChild(f); }
         if (harnessMode==="codex-codex"){
           if(!c.linked&&!c.implementer){const bv=el("button","secondary",T("전용 검증으로 교체","Use as dedicated verifier"));bv.setAttribute("data-relink",c.id);acts.appendChild(bv);}
         } else if (!c.linked){ const b=el("button",null,T("검증 연결","Link verifier")); b.setAttribute("data-relink", c.id); acts.appendChild(b); }
@@ -12287,18 +12505,7 @@ class Dashboard {
     };
     const cs = $("cands"); cs.replaceChildren();
     d.candidates.forEach((c) => cs.appendChild(mkRow(c, false)));
-    if (!d.candidates.length && d.sessionDiag) {
-      const g = d.sessionDiag;
-      const box = el("div","card");
-      box.style.cssText = "border-color:var(--vscode-inputValidation-warningBorder,#c90);background:var(--vscode-inputValidation-warningBackground,rgba(204,153,0,0.12));font-size:12px;line-height:1.7";
-      box.appendChild(el("div","", T("⚠ 찾은 Codex 세션이 없습니다 — 지금 이 위치를 보고 있어요:","⚠ No Codex sessions found — currently looking at:")));
-      const line = (label,val,note) => { const r=el("div"); r.appendChild(el("span","muted",label)); r.appendChild(el("code","",val)); if(note) r.appendChild(el("span","muted"," "+note)); box.appendChild(r); };
-      line(T("세션 폴더: ","sessions dir: "), g.sessionsDir, g.sessionsExists ? T("(있음·비어있음)","(exists · empty)") : T("(폴더 없음)","(missing)"));
-      line("Codex home: ", g.home, T("(출처: ","(source: ")+g.source+")");
-      line(T("codex 실행파일: ","codex binary: "), g.codexBin, "");
-      box.appendChild(el("div","muted",T("여기에 당신의 Codex 대화가 없다면, codex가 세션을 다른 곳에 저장하는 것입니다. 터미널에서 'codex doctor'의 CODEX_HOME과 위 경로를 비교해, 다르면 설정 codexBridge.codexPath(또는 환경변수 CODEX_HOME)로 맞춰 주세요.","If your Codex conversations are not here, codex stores sessions elsewhere. Compare CODEX_HOME from codex doctor in a terminal with the path above; if different, set codexBridge.codexPath (or the CODEX_HOME env var).")));
-      cs.appendChild(box);
-    }
+    if (!d.candidates.length && d.sessionDiag) cs.appendChild(sessionDiagBox9(d.sessionDiag)); // [D-2026-12-19-screens-self-act] 터미널 비교 안내 대신 하네스가 찾아본 곳 · 다시 찾기 단추
     // 숨긴 세션: 접힌 채로, 개수 토글로 펼침 (원본은 지우지 않음)
     const hw = $("hiddenWrap"); hw.replaceChildren();
     if (d.hiddenCandidates && d.hiddenCandidates.length){
@@ -12437,10 +12644,20 @@ function syncVscodeHost(host: { execPath?: string; appRoot?: string; extensionPa
   }
 }
 
+// [D-2026-12-19-screens-self-act] Codex 에게 저장 위치를 물어본 마지막 결과 — 세션·연결 탭의 '이 폴더를 본 까닭'이 말한다(사용자에게 터미널에서 codex doctor 를 돌려 비교하라고 하지 않으려고).
+//  found=답의 폴더로 정함(home) · no-home=답에 저장 위치 줄이 없음 · missing-dir=답의 폴더가 없음 · write-failed=그 위치를 기록하지 못해 바꾸지 않음 · timeout=30초 안에 답이 없음 · failed=Codex 를 띄우지 못했거나 실패로 끝남
+type CodexDoctorOutcome = "found" | "no-home" | "missing-dir" | "write-failed" | "timeout" | "failed";
+type CodexDoctorRecord = { at: string; outcome: CodexDoctorOutcome; home: string };
+type CodexRefindRecord = { busy: boolean; at: string; found: number | null; changed: boolean }; // '다시 찾기' — at=누른 때(찾는 중) · 끝난 때(끝남) · found=끝난 뒤 대화 기록 수
+let codexDoctorLast: CodexDoctorRecord | null = null;
+let codexRefind: CodexRefindRecord | null = null;
+let codexSessionsWatch: ((dir: string) => void) | null = null; // 활성화가 채운다 — 세션 폴더 감시를 폴더마다 한 번만 붙인다(활성화 · 다시 찾기 공용)
 // V11: codex가 실제 쓰는 home을 'codex doctor'로 1회 탐지 → codex-home.txt 기록 + 메모리 SESSIONS_DIR 갱신.
 // 브릿지(codex-home.txt 읽음)와 대시보드가 같은 세션 폴더를 보게 한다. 못 찾으면(또는 PATH-only codex) 스킵·폴백.
+// 끝나는 길마다 결과를 codexDoctorLast 에 남긴다(onDone 보다 먼저 — 받는 쪽이 같은 차례에 읽는다).
 function syncCodexHome(onDone: (changed: boolean) => void): void {
   let done = false;
+  const note = (outcome: CodexDoctorOutcome, home: string) => { if (!done) codexDoctorLast = { at: new Date().toISOString(), outcome, home }; };
   const finish = (c: boolean) => { if (done) return; done = true; onDone(c); };
   const codex = resolveCodexPathForBridge();
   // [갭 수정] 설정·형제확장에서 codex를 못 찾아도 PATH의 codex로 doctor 시도(브릿지 resolveCodex의 PATH 폴백과 대칭).
@@ -12458,17 +12675,19 @@ function syncCodexHome(onDone: (changed: boolean) => void): void {
   try {
     const cp = spawn(file, args, opts);
     // [보완] timeout/kill — PATH의 임의 codex doctor가 멈춰도 finish가 불려 렌더가 지연되지 않게(브릿지 detectCodexHome 30초와 대칭).
-    const killer = setTimeout(() => { try { cp.kill(); } catch { /* ignore */ } finish(false); }, 30000);
+    const killer = setTimeout(() => { try { cp.kill(); } catch { /* ignore */ } note("timeout", ""); finish(false); }, 30000);
     cp.stdout?.on("data", (d) => (out += d.toString()));
     cp.stderr?.on("data", (d) => (out += d.toString()));
-    cp.on("error", () => { clearTimeout(killer); finish(false); });
-    cp.on("close", () => {
+    cp.on("error", () => { clearTimeout(killer); note("failed", ""); finish(false); });
+    cp.on("close", (code) => {
       clearTimeout(killer);
       if (done) return; // timeout이 먼저 finish(false)했으면 close 본문(파싱·home 기록·watcher 갱신)은 건너뜀(경합 방어 — finish의 done 가드 밖이라 별도 필요)
       // ⚠ 세션찾기 고장 시 1순위 점검: codex 업데이트로 'codex doctor' 출력 형식이 바뀌면 이 파싱이 깨진다.
       const m = out.match(/^\s*CODEX_HOME\s+([^\r\n]+?)\s*\(dir\)\s*$/m);
       const home = m ? m[1].trim() : "";
       let changed = false;
+      // 결과: 저장 위치 줄이 없을 때 종료 코드가 0 이 아니면 Codex 가 제대로 돌지 못한 것(PATH 에 codex 가 없어 셸이 실패한 경우 포함)
+      let outcome: CodexDoctorOutcome = home ? "missing-dir" : code === 0 ? "no-home" : "failed";
       try {
         if (home && fs.existsSync(home)) {
           const f = path.join(BRIDGE_DIR,"codex-home.txt");
@@ -12476,19 +12695,43 @@ function syncCodexHome(onDone: (changed: boolean) => void): void {
           // 메모리만 새 home으로 바꾸면 확장은 새 home·브릿지는 옛 home을 봐 '확장·브릿지 일치'가 깨진다 → 갱신 보류.
           const persisted = readTextSafe(f) === home || atomicWrite(f, home);
           if (persisted) {
+            outcome = "found";
             if (CODEX_HOME !== home) { CODEX_HOME = home; SESSIONS_DIR = path.join(home, "sessions"); changed = true; }
           } else {
+            outcome = "write-failed";
             console.error("[codex-bridge] codex-home.txt 기록 실패 — home 갱신 보류(확장·브릿지 일치 유지, 다음 활성화 때 재시도).");
           }
         }
       } catch {
         /* ignore */
       }
+      note(outcome, home);
       finish(changed);
     });
   } catch {
+    note("failed", "");
     finish(false);
   }
+}
+// [D-2026-12-19-screens-self-act] 세션·연결 탭의 '다시 찾기' — 창이 켜질 때 한 번 하던 일(Codex 실행 파일 위치 기록 → Codex 에게 저장 위치 묻기)을 지금 다시 한다.
+// 한 번에 하나만 · 창이 켜질 때의 첫 물음이 아직 돌면 하지 않는다(같은 물음을 둘 띄우지 않게 — 화면 단추도 그동안 꺼져 있다). 저장 위치가 바뀌면 활성화와 같은 정리를 한다:
+// 새 세션 폴더 감시 · Codex 훅 신뢰 기억 비우기(새 위치의 훅 파일로 다시 확인) · 훅 파일 세대 기준을 새 위치의 파일로(옛 위치 기준과 견줘 '창 다시 불러오기' 권고가 잘못 뜨지 않게).
+// 끝나면 찾은 대화 기록 수를 남기고 done 을 부른다. 시작했으면 true.
+function refindCodexSessions(done: () => void): boolean {
+  if ((codexRefind && codexRefind.busy) || !codexHomeIsReady) return false;
+  codexRefind = { busy: true, at: new Date().toISOString(), found: null, changed: false };
+  try { syncCodexBin(); } catch { /* 실행 파일 기록 실패 — 아래 물음은 그대로(설정 · Codex 확장 · PATH 순서로 찾는다) */ }
+  syncCodexHome((changed) => {
+    if (changed) {
+      try { codexSessionsWatch?.(SESSIONS_DIR); } catch { /* 감시 실패 → 15초 정기 갱신 */ }
+      try { codexHookTrustCache.reset(); codexHooksGenAtLoad = codexHooksFileHash(); } catch { /* 다음 확인에서 */ }
+    }
+    let found = 0;
+    try { found = recentRollouts(99999).length; } catch { found = 0; }
+    codexRefind = { busy: false, at: new Date().toISOString(), found, changed };
+    try { done(); } catch { /* 화면 갱신 실패 — 다음 갱신에서 */ }
+  });
+  return true;
 }
 
 // ── 마켓 설치 경로: 브릿지 엔진 자동 배치 + 훅 1클릭 설치(설치 → 첫 알림 1클릭 → 완결) ──
@@ -13930,11 +14173,18 @@ export function activate(context: vscode.ExtensionContext): void {
   } catch {
     /* ignore */
   }
-  try {
-    if (fs.existsSync(SESSIONS_DIR)) watchers.push(fs.watch(SESSIONS_DIR, { recursive: true }, () => scheduleRender()));
-  } catch {
-    /* ignore */
-  }
+  // 세션 폴더 감시 — 폴더마다 한 번만(활성화의 첫 폴더 · Codex 에게 물어 바뀐 폴더 · [D-2026-12-19-screens-self-act] '다시 찾기'로 바뀐 폴더가 같은 길). 붙이지 못한 폴더(아직 없음 등)는 다음에 다시 시도한다.
+  const watchedSessionDirs = new Set<string>();
+  codexSessionsWatch = (dir: string) => {
+    const k9 = normWs(dir);
+    if (watchedSessionDirs.has(k9)) return;
+    try {
+      if (fs.existsSync(dir)) { watchers.push(fs.watch(dir, { recursive: true }, () => scheduleRender())); watchedSessionDirs.add(k9); }
+    } catch {
+      /* ignore — 15초 정기 갱신이 대신 본다 */
+    }
+  };
+  codexSessionsWatch(SESSIONS_DIR);
   // 정찰 라이브 감시: scout-live/ 하위는 BRIDGE_DIR 비재귀 watch가 못 잡음 — '지도 생성중' 등장·해제가 15초 폴에
   // 묶이던 지연 해소(감사 B-E). 폴더는 러너가 만들지만 워처 등록을 위해 선생성(무해).
   try {
@@ -13967,9 +14217,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // V11: 활성화 시 codex home 1회 자동탐지 → 세션 폴더 갱신. 폴더가 바뀌었으면 그 폴더도 감시 추가 + 새로고침.
   syncCodexHome((changed) => {
-    if (changed) {
-      try { if (fs.existsSync(SESSIONS_DIR)) watchers.push(fs.watch(SESSIONS_DIR, { recursive: true }, () => scheduleRender())); } catch { /* ignore */ }
-    }
+    if (changed) codexSessionsWatch?.(SESSIONS_DIR);
     codexHomeIsReady=true;codexHookTrustCache.reset();
     codexHooksGenAtLoad=codexHooksFileHash(); // 이 창이 로드될 때의 훅 파일 세대 — 리로드 권고 기준(P-5 계약 ③)
     const ready=markCodexHomeReady;markCodexHomeReady=null;ready?.();

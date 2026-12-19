@@ -70,6 +70,13 @@
 //   맨 앞에 '내가 보류·요청한 것'이 들어와 머리를 나눔 — 사라진 것은 이 세 짝뿐). 같이 분류 단추 · '나머지 N건도 보기' · '원문: ' · 횟수 기준 한 줄의 새 글자 39짝을 붙임(1,846→1,882 · 마크업 345 그대로).
 // - 2026-12-15 핵심이 기본 · 권장(사용자 결정: '핵심이 권장, 기본 추천값으로 표시되도록' — D-2026-12-15-core-finish-first): 검증 방식 단추 둘과 그 풀이 네 짝, 단계별 기본 원칙 ①의 이름과 받는 곳,
 //   고른 방식 한 줄 설명 둘을 제자리에서 바꿈(사라진 것은 이 12짝뿐 · 마크업 345 · 화면 코드 1,882 그대로).
+// - 2026-12-19 터미널 명령을 시키던 두 화면(D-2026-12-19-screens-self-act · 보관함 2ea91ba9ea6ea286 — 사용자는 터미널 명령을 돌릴 수 없다): 정찰 탭 빈 게시판의
+//   '생성은 터미널에서: … scope-scout-self.js …' 두 글(조각 6짝) · 같은 화면 플랜 게이트 줄의 '끄기/켜기: node …/scope-gate.js <이 폴더> off|on' 꼬리가 붙은 세 줄(조각 6짝) ·
+//   세션·연결 탭 '⚠ 찾은 Codex 세션이 없습니다 — 지금 이 위치를 보고 있어요' 상자(머리 · '세션 폴더: ' · '(있음·비어있음)' · '(폴더 없음)' · '(출처: ' · 'codex 실행파일: ' ·
+//   '터미널에서 codex doctor 의 CODEX_HOME 과 … codexBridge.codexPath' 안내 7짝)를 하네스가 하는 일 · 누르면 하네스가 하는 단추('지금 정찰 돌리기' · '다시 찾기') · Claude 대화에 적는 말로
+//   바꿈 — 사라진 것은 이 19짝뿐임을 이 시험이 확인. 같이 빈 게시판 다섯 갈래 · 플랜 게이트 세 줄 · 비-git '최근 정찰 턴' 줄 · 세션 상자(찾아본 곳 · 까닭 · 운용 방식별 안내 · 단추 ·
+//   맡기는 말) · 대화 파일 없는 연결 줄의 '다시 찾기' · 바이브코딩 추천 글을 모르는 옛 설치본 안내(75a3059 의 '(하네스를 다시 설치하면 보여요)' — 목록에 없던 글을 사용자가 할 수 있는
+//   말로)의 새 글자 66짝을 붙임(1,882→1,929 · 마크업 345 그대로).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -130,7 +137,7 @@ console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
   ok(markupAll.length === 345, `마크업 목록은 345개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1882, `화면 코드 목록은 1882개(지금 ${fixed.code.texts.length})`);
+  ok(fixed.code.texts.length === 1929, `화면 코드 목록은 1929개(지금 ${fixed.code.texts.length})`); // 2026-12-19 1882→1929: 터미널 명령을 시키던 두 화면을 고쳐 19짝이 사라지고 66짝이 새로 붙음(머리 이력 참조)
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "여섯 화면 모두 목록에 있음(정찰 탭 포함)");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;

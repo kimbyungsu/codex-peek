@@ -5508,30 +5508,6 @@
     "ⓘ Scout result = a checklist from the scout AI of how far your current change reaches (direct/indirect impact candidates, tests to check, safely out-of-scope). New maps land on this board."
    ],
    [
-    "🚧 플랜 게이트: 켜짐(직접 설정) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과) · 끄기: ",
-    null
-   ],
-   [
-    " <이 폴더> off",
-    "🚧 Plan gate: on (set by you) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes) · turn off: "
-   ],
-   [
-    "🚧 플랜 게이트: 켜짐(3트랙 기본) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과 · 안내에는 이 프로젝트의 관찰 신호가 함께 실림) · 끄기: ",
-    null
-   ],
-   [
-    " <이 폴더> off",
-    "🚧 Plan gate: on (3-track default) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes · the notice carries this project's observation signal) · turn off: "
-   ],
-   [
-    "플랜 게이트: 꺼짐(직접 끄심) — 켜기: ",
-    null
-   ],
-   [
-    " <이 폴더> on",
-    "Plan gate: off (turned off by you) — turn on: "
-   ],
-   [
     "실행 · 결과 전달",
     "ran · result delivered"
    ],
@@ -5630,30 +5606,6 @@
    [
     "번",
     null
-   ],
-   [
-    "AI 정찰 결과가 아직 없어요 — 변경 기록이 없는 폴더는 '최근 수정 파일 기준'(전후 비교 없음)으로 정찰해요. 생성은 터미널에서: ",
-    null
-   ],
-   [
-    " <이 폴더 경로>. 생성되면 몇 초 뒤 여기 자동으로 떠요.",
-    "No AI scout result yet — folders without change history are scouted from recently modified files (no before/after diff). Generate from a terminal: "
-   ],
-   [
-    "AI 정찰 결과가 아직 없어요 — 생성은 터미널에서: ",
-    null
-   ],
-   [
-    " <프로젝트경로> (",
-    null
-   ],
-   [
-    " · 별도 과금 없음) 또는 같은 폴더의 scope-scout-deepseek.js (",
-    null
-   ],
-   [
-    "). 마켓 설치본에도 이 실행 파일이 함께 들어 있어요. 생성되면 몇 초 뒤 여기 자동으로 떠요.",
-    "No AI scout result yet — generate from a terminal: "
    ],
    [
     "⏳ 최신 정찰 결과 이후 변경 신호 ",
@@ -6646,34 +6598,6 @@
    [
     "목록에서 숨기기 (원본 파일은 보존 · 복원 가능)",
     "Hide from list (file preserved · restorable)"
-   ],
-   [
-    "⚠ 찾은 Codex 세션이 없습니다 — 지금 이 위치를 보고 있어요:",
-    "⚠ No Codex sessions found — currently looking at:"
-   ],
-   [
-    "세션 폴더: ",
-    "sessions dir: "
-   ],
-   [
-    "(있음·비어있음)",
-    "(exists · empty)"
-   ],
-   [
-    "(폴더 없음)",
-    "(missing)"
-   ],
-   [
-    "(출처: ",
-    "(source: "
-   ],
-   [
-    "codex 실행파일: ",
-    "codex binary: "
-   ],
-   [
-    "여기에 당신의 Codex 대화가 없다면, codex가 세션을 다른 곳에 저장하는 것입니다. 터미널에서 'codex doctor'의 CODEX_HOME과 위 경로를 비교해, 다르면 설정 codexBridge.codexPath(또는 환경변수 CODEX_HOME)로 맞춰 주세요.",
-    "If your Codex conversations are not here, codex stores sessions elsewhere. Compare CODEX_HOME from codex doctor in a terminal with the path above; if different, set codexBridge.codexPath (or the CODEX_HOME env var)."
    ],
    [
     "숨긴 세션 ",
@@ -8934,6 +8858,270 @@
    [
     ")의 결과예요.",
     "Counting restarted from your message at "
+   ],
+   [
+    "AI 정찰 결과가 아직 없어요 — 지금 하네스가 정찰을 돌리는 중이에요(담당: ",
+    null
+   ],
+   [
+    " 시작",
+    null
+   ],
+   [
+    "). 끝나면 몇 초 뒤 여기에 떠요.",
+    "No AI scout result yet — the harness is running the scout now (scout: "
+   ],
+   [
+    "DeepSeek 키가 없어요",
+    "there is no DeepSeek key"
+   ],
+   [
+    "이 PC 에서 Codex 프로그램을 찾지 못했어요",
+    "the Codex program was not found on this PC"
+   ],
+   [
+    "이 PC 에서 Claude 프로그램을 찾지 못했어요",
+    "the Claude program was not found on this PC"
+   ],
+   [
+    "AI 정찰 결과가 아직 없어요 — 정찰 담당인 ",
+    null
+   ],
+   [
+    "이 준비되지 않아 하네스가 정찰을 돌리지 못해요",
+    null
+   ],
+   [
+    "정찰 담당 설정에서 다른 담당을 고르면 이 자리에 '지금 정찰 돌리기' 단추가 나와요.",
+    "Pick another scout in the scout settings and a 'Run the scout now' button appears here."
+   ],
+   [
+    "정찰 담당 설정에서 다른 담당을 고르면, 그다음 코드·설정 파일이 바뀌는 턴부터 하네스가 그 담당으로 돌려요.",
+    "Pick another scout in the scout settings and, from the next turn that changes code or config files, the harness runs that one."
+   ],
+   [
+    "AI 정찰 결과가 아직 없어요 — 이 폴더는 변경 기록(git)이 없어 하네스가 턴마다 무엇이 바뀌었는지 알 수 없으므로 정찰을 스스로 돌리지 않아요. 변경 기록이 없는 폴더는 '최근 수정 파일 기준'(전후 비교 없음)으로 정찰해요. 아래 '지금 정찰 돌리기'를 누르면 하네스가 ",
+    null
+   ],
+   [
+    "로 지금 돌려요 — 끝나면 몇 초 뒤 여기에 떠요.",
+    "No AI scout result yet — this folder has no change history (git), so the harness cannot tell what changed in each turn and does not run the scout by itself. Folders without change history are scouted from recently modified files (no before/after diff). Press 'Run the scout now' below and the harness runs it now with "
+   ],
+   [
+    "방금 돌린 정찰이 결과 없이 끝났어요",
+    null
+   ],
+   [
+    ". 다시 눌러 볼 수 있어요 — 계속 같으면 Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요.",
+    "The scout you started ended without a result"
+   ],
+   [
+    "정찰 담당이 ",
+    null
+   ],
+   [
+    "까지 잠시 거절 중이라, 그 전에 누르면 결과 없이 끝날 수 있어요.",
+    "The scout is briefly refusing requests until "
+   ],
+   [
+    "지금 정찰 돌리기",
+    "Run the scout now"
+   ],
+   [
+    "정찰 시작 중…",
+    "Starting the scout…"
+   ],
+   [
+    "AI 정찰 결과가 아직 없어요 — 정찰 담당인 ",
+    null
+   ],
+   [
+    "이 잠시 거절 중이라 하네스가 ",
+    null
+   ],
+   [
+    "까지는",
+    null
+   ],
+   [
+    "다음 시도 시각까지는",
+    null
+   ],
+   [
+    " 정찰을 부르지 않아요. 그 뒤 코드·설정 파일이 바뀌는 턴에 스스로 다시 돌려요 — 하실 일은 없어요.",
+    "No AI scout result yet — the "
+   ],
+   [
+    "AI 정찰 결과가 아직 없어요 — 코드·설정 파일이 바뀌는 다음 턴에 하네스가 정찰을 다시 돌려요(담당: ",
+    null
+   ],
+   [
+    "). 최근 ",
+    null
+   ],
+   [
+    "번은 결과 없이 끝났어요 — 까닭은 위 안내와 '최근 정찰' 칸에 있어요.",
+    "No AI scout result yet — on the next turn that changes code or config files, the harness runs the scout again (scout: "
+   ],
+   [
+    "AI 정찰 결과가 아직 없어요 — 코드·설정 파일이 바뀌는 다음 턴에 하네스가 정찰을 스스로 돌려요(담당: ",
+    null
+   ],
+   [
+    "). 하실 일은 없어요 — 끝나면 몇 초 뒤 여기에 떠요.",
+    "No AI scout result yet — on the next turn that changes code or config files, the harness runs the scout by itself (scout: "
+   ],
+   [
+    "Codex 에게 아직 물어보는 중이에요",
+    "still asking Codex"
+   ],
+   [
+    "Codex 프로그램을 실행하지 못했거나 오류로 끝나 Codex 에게 물어보지 못했어요",
+    "Codex could not be started or ended with an error, so it could not be asked"
+   ],
+   [
+    "Codex 가 30초 안에 답하지 않았어요",
+    "Codex did not answer within 30 seconds"
+   ],
+   [
+    "Codex 의 답에 저장 위치가 없었어요",
+    "Codex's answer did not include a storage location"
+   ],
+   [
+    "Codex 가 알려 준 폴더가 없었어요",
+    "the folder Codex reported does not exist"
+   ],
+   [
+    "Codex 가 알려 준 위치를 기록하지 못했어요",
+    "the location Codex reported could not be saved"
+   ],
+   [
+    "환경 변수 CODEX_HOME 에 적힌 곳",
+    "the place set in the CODEX_HOME environment variable"
+   ],
+   [
+    "Codex 에게 직접 물어본 저장 위치",
+    null
+   ],
+   [
+    " 확인)",
+    null
+   ],
+   [
+    "지난번에 Codex 에게 물어본 저장 위치(Codex 에게 아직 물어보는 중이에요)",
+    "the location Codex reported last time (still asking Codex)"
+   ],
+   [
+    "지난번에 Codex 에게 물어본 저장 위치",
+    null
+   ],
+   [
+    "(이번에는 물어보지 못함 — ",
+    null
+   ],
+   [
+    "기본 위치(사용자 폴더의 .codex)",
+    "the default location (.codex in your user folder)"
+   ],
+   [
+    "⚠ Codex 대화 기록을 찾지 못했어요 — 하네스가 찾아본 곳:",
+    "⚠ No Codex conversations found — where the harness looked:"
+   ],
+   [
+    "Codex 프로그램: ",
+    "Codex program: "
+   ],
+   [
+    "대화 기록 폴더: ",
+    "Conversation folder: "
+   ],
+   [
+    "(폴더는 있지만 대화 기록이 없어요)",
+    "(the folder exists but holds no conversations)"
+   ],
+   [
+    "(이 폴더가 없어요)",
+    "(this folder does not exist)"
+   ],
+   [
+    "이 폴더를 본 까닭: ",
+    "Why this folder: "
+   ],
+   [
+    "하네스가 이 PC 에서 Codex 프로그램을 찾거나 실행하지 못해 Codex 에게 아무것도 물을 수 없었어요. Claude 대화에 「Codex 를 쓸 수 있게 준비해 줘」라고 적어 주세요 — 준비되면 '다시 찾기'를 눌러 주세요.",
+    "The harness could not find or start the Codex program on this PC, so it could not ask Codex anything. Type “Get Codex ready to use” in the Claude chat — once it is ready, press 'Find again'."
+   ],
+   [
+    "지난번에 하네스가 새 Codex 대화를 만들었지만 연결하지 못해, 새 대화를 자동으로 만드는 것을 멈춰 두었어요. '다시 찾기'를 눌러 주세요 — 하네스가 Codex 에게 저장 위치를 다시 물어보고 그곳을 찾아봐요. 대화가 보이면 그 줄의 단추로 연결하면 돼요.",
+    "Last time the harness created a new Codex conversation but could not link it, so it paused creating new ones automatically. Press 'Find again' — the harness asks Codex where it saves conversations and looks there. If the conversation shows up, link it with the button on its row."
+   ],
+   [
+    "Codex 와 대화한 적이 아직 없다면 Codex 에서 대화를 시작하세요 — 하네스가 그 대화를 구현 담당으로 고정해요. 대화한 적이 있는데 여기에 안 보이면 '다시 찾기'를 눌러 주세요 — 하네스가 Codex 에게 저장 위치를 다시 물어보고 그곳을 찾아봐요.",
+    "If you have not talked with Codex yet, start a conversation in Codex — the harness pins it as the implementer. If you have, but it does not show here, press 'Find again' — the harness asks Codex where it saves conversations and looks there."
+   ],
+   [
+    "Codex 와 대화한 적이 아직 없다면 하실 일은 없어요 — 검증을 처음 맡길 때 하네스가 새 Codex 대화를 만들어 연결해요. 대화한 적이 있는데 여기에 안 보이면 '다시 찾기'를 눌러 주세요 — 하네스가 Codex 에게 저장 위치를 다시 물어보고 그곳을 찾아봐요.",
+    "If you have not talked with Codex yet, there is nothing to do — the harness creates and links a new Codex conversation the first time it hands off a verification. If you have, but it does not show here, press 'Find again' — the harness asks Codex where it saves conversations and looks there."
+   ],
+   [
+    "찾는 중…",
+    "Searching…"
+   ],
+   [
+    "다시 찾기",
+    "Find again"
+   ],
+   [
+    "하네스가 Codex 에게 대화 저장 위치를 다시 물어보고 그곳을 찾아봐요",
+    "The harness asks Codex again where it saves conversations and looks there"
+   ],
+   [
+    "다시 찾아봤지만",
+    null
+   ],
+   [
+    " 이번에도 없어요. Codex 와 대화한 적이 있다면 Claude 대화에 「Codex 대화 기록을 찾아 줘」라고 적어 주세요 — Claude 가 Codex 의 대화 저장 위치를 확인해 하네스가 그곳을 보게 맞춰요.",
+    "Searched again"
+   ],
+   [
+    "찾는 중…",
+    "Searching…"
+   ],
+   [
+    "지금 설치된 하네스가 이 글을 아직 몰라요 — Claude 대화에 「하네스 설치를 다시 해 줘」라고 적어 주세요.",
+    "The installed harness does not know this text yet — type “Reinstall the harness” in the Claude chat."
+   ],
+   [
+    "🚧 플랜 게이트: 켜짐(직접 설정) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과) · 끄려면 Claude 대화에 「플랜 게이트를 꺼 줘」라고 적어 주세요",
+    "🚧 Plan gate: on (set by you) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes) · to turn it off, type “Turn off the plan gate” in the Claude chat"
+   ],
+   [
+    "🚧 플랜 게이트: 켜짐(3트랙 기본) — 정찰 결과가 없거나 낡으면 플랜 확정 전에 먼저 정찰을 요청해요(세션당 2회까지·이후 통과 · 안내에는 이 프로젝트의 관찰 신호가 함께 실림) · 끄려면 Claude 대화에 「플랜 게이트를 꺼 줘」라고 적어 주세요",
+    "🚧 Plan gate: on (3-track default) — if the scout result is missing/stale, a scout run is requested before plan confirmation (up to 2×/session, then passes · the notice carries this project's observation signal) · to turn it off, type “Turn off the plan gate” in the Claude chat"
+   ],
+   [
+    "플랜 게이트: 꺼짐(직접 끄심) — 켜려면 Claude 대화에 「플랜 게이트를 켜 줘」라고 적어 주세요",
+    "Plan gate: off (turned off by you) — to turn it on, type “Turn on the plan gate” in the Claude chat"
+   ],
+   [
+    "정찰 담당 설정 열기",
+    "Open scout settings"
+   ],
+   [
+    "아직 없음 — 이 폴더는 변경 기록(git)이 없어 자동 정찰이 돌지 않아요",
+    "none yet — this folder has no change history (git), so the automatic scout does not run"
+   ],
+   [
+    "찾는 중…",
+    "Searching…"
+   ],
+   [
+    "다시 찾기",
+    "Find again"
+   ],
+   [
+    "하네스가 Codex 에게 대화 저장 위치를 다시 물어보고 그곳을 찾아봐요",
+    "The harness asks Codex again where it saves conversations and looks there"
    ]
   ]
  }
