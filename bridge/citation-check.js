@@ -39,7 +39,25 @@ function fileVerOf(st) { return String(st.size) + ":" + String(st.mtimeNs) + ":"
 // 읽는 동안 파일이 바뀌면(읽기 전과 뒤의 판이 다르면) 앞뒤가 섞인 내용일 수 있어 그대로 쓰지 않고 다시 읽는다(READ_RETRY 번까지).
 // 그래도 계속 바뀌면 unstable(파일은 있으나 한 판을 얻지 못함)로 둔다 — 쓰는 중인 파일의 줄을 맞다·틀리다 하지 않고, '파일 없음'이라고도 하지 않는다.
 // 반환 { st:"ok", text, size, id, ver } | { st:"too-large", size, id } | { st:"unstable" } | { st:"missing" }  (id·ver=실제로 연 그 파일의 신원과 판 — 경로가 아니라 손잡이 기준)
+// [2026-12-19 · Windows CI 실패 tests/cite-large-file.test.js [3i]] 판(크기·두 시각) 비교만으로는 모자란다 — Windows 는 두 시각을 짧은 계단으로만 적어
+// (이 PC 실측 약 0.5ms · 서로 다른 쓰기가 같은 시각을 받음) 같은 길이로 그 계단 안에 다시 저장되면 판이 그대로다. 그래서 다 읽은 뒤 같은 손잡이로
+// 처음부터 한 번 더 읽어 바이트까지 같을 때만 그 판으로 쓴다(sameBytesAgain — 저장 시각과 무관 · 새로 열지 않아 '여는 횟수'는 그대로).
+// 남는 한계: 읽기를 마친 바로 뒤 같은 계단 안에 같은 길이로 다시 저장되면, 그 실행이 끝날 때까지 기억(fileView)이 앞 내용을 줄 수 있다.
 const READ_RETRY = 3;
+function sameBytesAgain(fd, data) {
+  const total = data.length;
+  const buf = Buffer.allocUnsafe(Math.min(total + 1, 1024 * 1024));
+  let off = 0;
+  for (;;) {
+    const want = Math.min(buf.length, total + 1 - off);
+    if (want <= 0) return false;
+    const n = fs.readSync(fd, buf, 0, want, off);
+    if (!n) break;
+    if (off + n > total || !buf.subarray(0, n).equals(data.subarray(off, off + n))) return false; // 길어졌거나 내용이 다름
+    off += n;
+  }
+  return off === total; // 짧아졌으면 다름
+}
 function readFileCappedOnce(file, max) {
   let fd;
   try {
@@ -60,10 +78,12 @@ function readFileCappedOnce(file, max) {
       total += n;
     }
     if (total > max) { let now = total; try { now = Math.max(total, Number(fs.fstatSync(fd, { bigint: true }).size)); } catch { /* 읽은 만큼만 안다 */ } return { st: "too-large", size: now, id: fileIdOf(st) }; } // 읽는 사이 커짐
+    const data = Buffer.concat(chunks, total);
+    if (!sameBytesAgain(fd, data)) return { st: "changed" }; // 같은 길이로 같은 시각 계단 안에 다시 저장돼도 내용으로 알아본다
     let after = null;
     try { after = fs.fstatSync(fd, { bigint: true }); } catch { after = null; }
     if (!after || fileVerOf(after) !== fileVerOf(st)) return { st: "changed" }; // 읽는 동안 바뀜 — 섞인 내용일 수 있다
-    return { st: "ok", text: Buffer.concat(chunks, total).toString("utf8"), size: total, id: fileIdOf(st), ver: fileVerOf(st) };
+    return { st: "ok", text: data.toString("utf8"), size: total, id: fileIdOf(st), ver: fileVerOf(st) };
   } catch { return { st: "missing" }; }
   finally { if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* best-effort */ } } }
 }

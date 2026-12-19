@@ -348,6 +348,51 @@ console.log("[3i] 읽는 도중 내용이 바뀐 파일 — 앞뒤 판이 섞인
   ck("그런 파일의 인용은 불일치로도 유효 인용으로도 세지 않는다", (() => { onRead.set("churn.txt", churnOnce); try { return CB.checkCitedEvidence("(churn.txt:9)", ws).length === 0 && CB.citedScan("(churn.txt:1)", ws).detail.size === 0; } finally { onRead.delete("churn.txt"); } })());
 }
 
+// [2026-12-19] Windows 는 저장 시각을 짧은 계단으로만 적어 같은 길이로 그 안에 다시 저장되면 크기·시각이 그대로다(Windows CI 의 [3i] 실패 원인).
+// 아래는 시각을 일부러 똑같이 보이게 만들어, 판(크기·시각)이 아니라 내용으로 바뀜을 알아보는지를 어느 OS 에서든 같은 결과로 본다.
+console.log("[3i-2] 같은 길이로 같은 시각 안에 다시 저장된 파일 — 크기·시각이 그대로여도 내용으로 알아본다");
+{
+  const T2 = 1800000000000000000n;
+  const sameTick = (name, ino) => fakeMeta.set(name, { ino, mtimeNs: T2, ctimeNs: T2 });
+  {
+    const f = path.join(ws, "tick-once.txt");
+    fs.writeFileSync(f, "t0", "utf8"); sameTick("tick-once.txt", 30000000000000001n);
+    let once = false;
+    onRead.set("tick-once.txt", () => { if (!once) { once = true; fs.writeFileSync(f, "t1", "utf8"); } }); // 첫 읽기 직후 같은 길이로 한 번 다시 저장
+    let r;
+    try { r = CC.readFileCapped(f); } finally { onRead.delete("tick-once.txt"); fakeMeta.delete("tick-once.txt"); }
+    ck("시각이 같아 보여도 읽는 사이 바뀐 것을 알아보고 다시 읽어 새 판('t1')을 돌려준다", once && r.st === "ok" && r.text === "t1", JSON.stringify(r));
+  }
+  {
+    const f = path.join(ws, "tick-churn.txt");
+    fs.writeFileSync(f, "c0", "utf8"); sameTick("tick-churn.txt", 30000000000000002n);
+    let k = 0;
+    resetReads();
+    onRead.set("tick-churn.txt", () => { if (k >= readsOf("tick-churn.txt")) return; k++; fs.writeFileSync(f, "c" + (k % 10), "utf8"); }); // 열 때마다 한 번 같은 길이로 다시 저장
+    let r;
+    try { r = CC.readFileCapped(f); } finally { onRead.delete("tick-churn.txt"); fakeMeta.delete("tick-churn.txt"); }
+    ck("열 때마다 같은 길이로 바뀌면(시각은 같아 보임) 세 번 모두 알아보고 unstable", r.st === "unstable" && k >= 3, JSON.stringify({ st: r.st, k }));
+  }
+  {
+    const f = path.join(ws, "tick-memo.txt");
+    fs.writeFileSync(f, "m0", "utf8"); sameTick("tick-memo.txt", 30000000000000003n);
+    let once = false;
+    onRead.set("tick-memo.txt", () => { if (!once) { once = true; fs.writeFileSync(f, "m1", "utf8"); } });
+    let a, b, n1, n2;
+    try { a = CC.fileView(f); n1 = readsOf("tick-memo.txt"); b = CC.fileView(f); n2 = readsOf("tick-memo.txt"); } finally { onRead.delete("tick-memo.txt"); fakeMeta.delete("tick-memo.txt"); }
+    ck("기억에는 바뀐 뒤의 판('m1')이 들어가고, 그 뒤로는 다시 열지 않는다(파일마다 한 번만 읽기 유지)", once && a.st === "ok" && a.lines[0] === "m1" && b === a && n2 === n1, JSON.stringify({ a: a && a.lines, n1, n2 }));
+  }
+  {
+    const f = path.join(ws, "same-len.js");
+    fs.writeFileSync(f, "const oldName = 1;" + NL, "utf8"); sameTick("same-len.js", 30000000000000004n);
+    let once = false;
+    onRead.set("same-len.js", () => { if (!once) { once = true; fs.writeFileSync(f, "const newName = 1;" + NL, "utf8"); } }); // 같은 길이의 다른 내용
+    let r;
+    try { r = CC.citationCheck({ findings: [{ file: fwd(f), line: 1, detail: "`newName` 정의", id: "f-sl" }], parsedOk: true, bodyText: "", roots: [ws], resolvePath: (raw) => raw }); } finally { onRead.delete("same-len.js"); fakeMeta.delete("same-len.js"); }
+    ck("지적 행 대조: 바뀐 뒤 내용으로 맞춰 보아 거짓 경보가 없다(같은 길이 다시 저장)", once && r.items[0].kind === "ok" && r.alerts.length === 0, JSON.stringify(r.items.map((i) => i.kind)));
+  }
+}
+
 console.log("[3j] 이름이 결과 키로 접히면 같아지는 서로 다른 두 파일(작은 파일 · 큰 파일) — 큰 파일이 작은 파일의 유효 인용을 지우지 않는다");
 {
   const smallK = path.join(ws, "kelvin-k.txt");
