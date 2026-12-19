@@ -101,7 +101,9 @@ export function sCard(d: any): void {
 export function sRules(d: any): void {
   const put = (id: string, s: string) => { const e = $(id); if (e) e.textContent = s; };
   const n1 = sLines("cClaude"), ck1 = !!($("ckClaude") && $("ckClaude").checked), im = sOn("segInject", "data-im");
+  const vb1 = !!($("ckVibe") && $("ckVibe").checked); // [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙을 함께 넣는가(승인 시안: 줄 수 바로 뒤)
   put("vsImplSum", (n1 ? T(n1 + "줄", n1 + " line" + (n1 > 1 ? "s" : "")) : T("비어 있음", "empty"))
+    + (vb1 ? T(" + 바이브코딩 추천", " + vibe-coding recommended") : "")
     + " · " + (ck1 ? T("답마다 준수 표시", "per-reply compliance check") : T("준수 표시 안 함", "no compliance check"))
     + " · " + (im === "always" ? T("항상 넣음", "always injected") : im === "plan" ? T("플랜 모드 때만", "plan mode only") : im === "off" ? T("안 넣음", "not injected") : "–"));
   const n2 = sLines("cCodex"), ck2 = !!($("ckCodex") && $("ckCodex").checked);

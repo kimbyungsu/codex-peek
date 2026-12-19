@@ -497,4 +497,44 @@ t("대시보드 — 규칙 자가점검 카드(관찰 자료·개요 미합산·
   assert.ok(!/ruleCheck/.test(ext.slice(dBeg, dEnd)), "not summed into '지금 정할 것' (observation, not a decision)");
 });
 
+// ── [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙 — 그 칸의 체크가 켜져 있을 때만 그 칸 규칙 뒤에 한 줄 · 넣는 시점과 점검 줄은 그 칸의 설정 · 같은 줄은 한 번만 ──
+const VIBE = CL.vibeRuleText("ko");
+t("바이브코딩 추천 규칙 — 기본 꺼짐 · 켜면 그 칸 규칙 바로 뒤(핵심 지침 앞) · 체크리스트 강제를 끄면 점검 없이 · 칸에 같은 줄이 있으면 한 번만 · 넣는 시점을 따름 · Codex↔Codex 칸은 따로", () => {
+  const base = { claude: RULES, claudeChecklist: true, claudeInjectMode: "always", verifyMode: "off" };
+  const list = (p, host, kind) => CL.implementerRuleSets({ ...base, ...p }, host || "claude", kind || "normal");
+  assert.deepStrictEqual([list({}).checked, list({}).vibe, list({ claudeVibe: "true" }).vibe], [RULES, 0, 0], "off unless explicitly true");
+  assert.deepStrictEqual(list({ claudeVibe: true, verifyMode: "always", verifyProfile: "core" }).checked, RULES.concat([VIBE], CORE), "right after the box's rules, before the core guidelines");
+  const off = list({ claudeVibe: true, claudeChecklist: false });
+  assert.deepStrictEqual([off.plain, off.checked], [RULES.concat([VIBE]), []], "checklist off → injected as a constant, no check line");
+  assert.deepStrictEqual([list({ claudeVibe: true, claude: [VIBE] }).checked, list({ claudeVibe: true, claude: [VIBE], claudeChecklist: false }).plain], [[VIBE], [VIBE]], "same line already in the box → once, checklist on or off");
+  assert.deepStrictEqual([list({ claudeVibe: true, claudeInjectMode: "off" }).checked, list({ claudeVibe: true, claudeInjectMode: "plan" }).checked, list({ claudeVibe: true, claudeInjectMode: "plan" }, "claude", "plan").checked], [[], [], RULES.concat([VIBE])], "follows the box's injection timing");
+  const cx = { codexImplementer: ["c1"], codexInjectMode: "always" };
+  assert.deepStrictEqual([list({ ...cx, claudeVibe: true }, "codex").checked, list({ ...cx, codexImplementerVibe: true }, "codex").checked, list({ codexImplementerVibe: true }).checked], [["c1"], ["c1", VIBE], RULES], "each mode's box has its own checkbox");
+});
+
+t("바이브코딩 추천 규칙 — 계약 파일의 체크가 주입 훅까지 간다(지침 전문 · 점검 줄 하나 더) · 종료 훅은 그 줄까지 적어야 끝낸다 · 영문 언어 설정이면 영문 지침", () => {
+  const a = setup("vibe", { claudeVibe: true });
+  const ctx = ctxOf(runInject(a, "고쳐줘"));
+  assert.ok(ctx.includes(JSON.stringify(VIBE).slice(1, -1)) && ctx.includes('"n":4'), ctx.slice(0, 300));
+  const fp8 = anchorOf(a).ruleCheck.rulesFp.slice(0, 8);
+  putTx(a, [human(a), say(a, "고쳤습니다." + NL + block(fp8, ["준수", "준수", "준수"]))]);
+  assert.ok(reasonOf(runGuard(a)).startsWith("[규칙 자가점검]"), "line 4 (the vibe rule) is required");
+  putTx(a, [human(a), say(a, "고쳤습니다." + NL + block(fp8, ["준수", "준수", "준수", "준수"]))]);
+  assert.strictEqual(reasonOf(runGuard(a)), "");
+  const e = setup("vibeen", {});
+  fs.writeFileSync(path.join(e.bridgeDir, "language.json"), JSON.stringify({ lang: "en" }));
+  fs.writeFileSync(e.cf.replace(/\.json$/, ".en.json"), JSON.stringify({ verifyMode: "off", claude: ["Run tests"], claudeChecklist: true, claudeInjectMode: "always", claudeVibe: true }));
+  assert.ok(ctxOf(runInject(e, "fix it")).includes(CL.vibeRuleText("en").slice(0, 60)), "English harness language → English guideline");
+});
+
+t("바이브코딩 추천 규칙 — 대시보드 배선(소스 계약): 체크는 체크리스트와 같은 즉시 저장 길 · 운용 방식마다 다른 칸 · 같은 상태기 · 넣는 글은 브릿지 정본 · 요약 줄과 흐름 지도 표시", () => {
+  const ext = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
+  assert.ok(ext.includes('const field = box === "vibe" ? (modeCk === "codex-codex" ? "codexImplementerVibe" : "claudeVibe")') && ext.includes('if (box === "vibe") return cm === "codex-codex" ? "codexImplementerVibe" : "claudeVibe";'), "host and webview map the same fields per mode");
+  assert.ok(ext.includes('[["ckClaude","claude"],["ckCodex","codex"],["ckVibe","vibe"]].forEach') && ext.includes("vibe: ckMachine()") && /id="ckVibe" disabled/.test(ext) && ext.includes('if (ckM.vibe.state().act === "fill" && $("ckVibe")) { $("ckVibe").checked = ccMode ? d.contract.codexImplementerVibe === true : d.contract.claudeVibe === true;'), "same instant-save state machine, filled from the saved contract");
+  assert.ok(ext.includes('typeof lib9.vibeRuleText === "function"') && ext.includes('vt.textContent = d.vibeText ? T(d.vibeText.ko, d.vibeText.en)') && ext.includes('(ccCard ? d.contract.codexImplementerVibe : d.contract.claudeVibe) === true'), "guideline text from the bridge, flow-map label from the saved setting");
+  assert.ok(ext.includes('cv.addEventListener("change", function(){ if(!cv.checked){ var vf=$("vibeFold"); if(vf) vf.open=false; } });'), "turning it off folds the opened text back (the mockup's off state) — it can still be opened again");
+  const US = fs.readFileSync(path.join(__dirname, "..", "src", "ui-setup.ts"), "utf8");
+  assert.ok(US.includes('(vb1 ? T(" + 바이브코딩 추천", " + vibe-coding recommended") : "")'), "summary line");
+});
+
 console.log(`\n결과: ${n} 통과 / 0 실패`);

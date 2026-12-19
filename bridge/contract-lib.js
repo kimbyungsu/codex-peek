@@ -1947,6 +1947,9 @@ function loadContract(ws, lang) {
     codexChecklist: o.codexChecklist !== false,
     codexImplementerChecklist: o.codexImplementerChecklist !== false,
     codexVerifierChecklist: o.codexVerifierChecklist !== false,
+    // [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙 체크 — 기본 꺼짐(명시 true 만 켜짐). 운용 방식마다 따로: Claude↔Codex=claudeVibe · Codex↔Codex=codexImplementerVibe.
+    claudeVibe: o.claudeVibe === true,
+    codexImplementerVibe: o.codexImplementerVibe === true,
     // 검증 모드: off=꺼짐 / code=코드변경 시 / plancode=플랜확정(ExitPlanMode)+코드변경 시 / always=모든 턴.
     // 기본 off(opt-in). 구버전 verify:true는 code로 마이그레이션.
     verifyMode: normVerifyMode(o),
@@ -3926,7 +3929,7 @@ const BASE_DEFAULTS = {
     "- 근거는 논리 추정이 아니라 코드/파일에서 직접 확인 가능한 사실(경로·라인·실제 출력/동작)로. 검증모델과 의견이 갈리면 이유를 명시하라.",
     "- 완료 보고는 Codex 판정이 '통과' 또는 '통과(보완)'인 검증 결과를 반영한 뒤에만 하라. 예시 하나·분기 하나·테스트 몇 개·구체어 덧붙임을 '전체 해결'로 포장하지 마라 — 그 자체는 완료가 아니다.",
     "- 검증 후 추가로 수정했으면(검증모델 권고를 적용한 수정 포함) 보고·커밋 전에 그 최종본을 다시 검증하라. 검증받은 상태가 곧 배포 상태다.",
-    "- 사용자에게 올리는 것은 정말 방향이 필요한 것(범위표·제품 방향·위험 감수·외부 결정)뿐이다 — 산문으로 '보류/선택해 주세요'를 쓰지 마라(관문이 받지 않는다). 교착·분쟁도 먼저 구현자가 정한다(수용·반박·보관함·수칙 후보·재검증). 절차: `decisions raise`(질문·이유·선택지는 기술용어 없이 일상 상황예시로 · --no-default에 '구현자가 못 정하는 이유')로 항목을 만들고 그 id로 `finding-judge <지적 id> escalate --decision <id>` 또는 `round-judge <askId> escalate --decision <id>` — 인자는 명령이 안내한다. 사용자는 `decisions list`로 보고 `choose`/`delegate`로 답한다.",
+    "- 사용자에게 올리는 것은 정말 방향이 필요한 것(범위표·제품 방향·위험 감수·외부 결정)뿐이다 — 산문으로 '보류/선택해 주세요'를 쓰지 마라(관문이 받지 않는다). 교착·분쟁도 먼저 구현자가 정한다(수용·반박·보관함·수칙 후보·재검증). 절차: `decisions raise`(--no-default에 '구현자가 못 정하는 이유')로 항목을 만들고 그 id로 `finding-judge <지적 id> escalate --decision <id>` 또는 `round-judge <askId> escalate --decision <id>` — 인자는 명령이 안내한다. 사용자는 `decisions list`로 보고 `choose`/`delegate`로 답한다.",
   ].join("\n"),
 };
 
@@ -3955,6 +3958,14 @@ const CORE_RULES = {
     ],
   },
 };
+// [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙 — 사용자가 정한 설명 지침 한 줄(한글=사용자 문장 그대로 · 영문=승인한 시안의 판). 줄여 쓰거나 바꿔 쓰지 않는다.
+// 규칙 칸 왼쪽(Claude 규칙 / Codex↔Codex 의 Codex 구현 규칙)의 체크가 켜져 있을 때만 그 칸 규칙 뒤에 붙는다(implementerRuleSets) — 칸에 글을 써 넣지 않으므로
+// 끄면 다음 차례부터 빠지고, 사용자가 칸에 직접 적은 같은 줄은 사용자 글이라 남는다. 언어는 하네스 언어 설정을 따른다.
+const VIBE_RULES = {
+  ko: "보여지는 모든 답변의 사고의 순서는 \"개발자의 내용에서 단어만 바꿔 만든 말\"로 동작하지 말고 \"사용자의 입장\"에서 이해가 가능하도록 자연스러운 말투로 전환하여 전달한다 — 개발 과정에서는 얼마든지 전문적이고 정밀하게 사고하되, 사용자에게 전달할 때는 설명의 출발점부터 사용자 관점으로 전환한다(코드가 어떻게 동작하는가 → 사용자가 지금 무엇을 궁금해하는가 · 어떤 알고리즘을 적용했는가 → 그 기능이 사용자에게 어떤 결과를 제공하는가 · 어떤 예외 처리가 존재하는가 → 사용자가 알아야 할 예외는 무엇인가 · 무엇을 수정해야 하는가 → 사용자가 현재 무엇을 이해해야 하는가 · 기술적으로 어떤 선택지가 있는가 → 사용자가 직접 결정해야 하는 사항은 무엇인가) · 사용자가 궁금해하는 핵심에 먼저 답하고 그 답을 이해하는 데 필요한 주어·대상·전제·인과관계를 생략하지 않고 자연스러운 순서로 설명한다.",
+  en: "In every answer the user sees, let the order of thinking start from the user: do not just reword developer content — rework it so the user can understand it from their own standpoint, and say it in natural language. Think as expertly and precisely as you like while developing, but when explaining to the user, switch to the user perspective from the starting point of the explanation (how the code works → what the user wants to know right now · which algorithm was applied → what result the feature gives the user · what exception handling exists → which exceptions the user needs to know about · what needs to be fixed → what the user needs to understand right now · what technical options exist → what the user needs to decide themselves). Answer the core of what the user wants to know first, then explain the subject, target, premises and cause-and-effect needed to understand that answer in a natural order, without leaving any of them out.",
+};
+function vibeRuleText(lang) { return VIBE_RULES[LANGS.includes(lang) ? lang : loadLang()]; }
 function verifyOnFor(c, host) { const m = c && (host === "codex" ? c.codexVerifyMode : c.verifyMode); return !!m && m !== "off"; } // '언제 검증할까요'가 꺼짐이 아닌가
 // 이 설정에서 그 담당에게 붙을 핵심 지침. 구현 담당='언제 검증할까요'가 꺼짐이면 없음 · 검증 담당=핵심의 판정 글이므로 맡긴 검증에는 늘(꺼 둔 채 직접 맡긴 검증이면 점검표 없이 — verifierRuleText 의 off). profile=검증 시작 때 얼린 방식(있으면 그것이 우선).
 function coreRulesFor(c, host, role, lang, profile) {
@@ -3988,7 +3999,7 @@ const BASE_CORE = {
     "- '[주의]'는 심각성을 스스로 재판단하라: 실질 위험이면 blocker 수정과 같은 루프에서 함께 고치고, 아니면 그 근거를 달아 사용자 보고로 승격하라 — 조용한 이관 금지.",
     "- 수용한 '[보완]'은 이번 루프에서 일괄 반영하고 확인 검증 1회로 마감하라(범위=그 변경+직접 회귀·대상은 첫 판정 수용분뿐 — 확인 단계의 새 비차단은 미반영 보고). 추가 왕복은 새 blocker에만 허용한다. 첫 판정의 [보완]을 보관함으로 미루지 마라.",
     "- '[백로그]'(범위 밖 제안)는 이 루프에서 수정하지 마라 — 하네스가 보관함에 자동 등록하니 '[장부 자동 등록]' 영수증 id를 보고에 인용하고, '거부/실패' 경고 항목만 제목을 일반화해 수동 등록하라. 보관함=범위 밖 제안+승격 [주의] 두 종류뿐, 갚을 의무가 없다 — 채택할 때만 작업이 된다. 승격 '[주의]'는 직접 \`node \"" + BRIDGE + "\" backlog add --tag 백로그|주의 --title \"<지적 1줄 — 비밀값·개인정보 원문 금지>\" [--file <경로>]\`로 기록해 출력된 id를 보고에 인용하라.",
-    "- 사용자 판단이 정말 필요한 것(범위표·제품 방향·위험 감수·외부 결정)만 사용자에게 올려라 — 산문으로 '보류/선택해 주세요'를 쓰지 마라(관문이 받지 않는다). 교착·분쟁·미해결도 먼저 구현자가 정한다(수용·반박·보관함·수칙 후보·재검증). 절차: `decisions raise`(질문·이유·선택지는 기술용어 없이 일상 상황예시로 · --no-default에 '구현자가 못 정하는 이유')로 항목을 만들고 그 id로 `finding-judge <지적 id> escalate --decision <id>` 또는 `round-judge <askId> escalate --decision <id>`. 사용자는 `decisions list`로 보고 `choose`/`delegate`로 답한다.",
+    "- 사용자 판단이 정말 필요한 것(범위표·제품 방향·위험 감수·외부 결정)만 사용자에게 올려라 — 산문으로 '보류/선택해 주세요'를 쓰지 마라(관문이 받지 않는다). 교착·분쟁·미해결도 먼저 구현자가 정한다(수용·반박·보관함·수칙 후보·재검증). 절차: `decisions raise`(--no-default에 '구현자가 못 정하는 이유')로 항목을 만들고 그 id로 `finding-judge <지적 id> escalate --decision <id>` 또는 `round-judge <askId> escalate --decision <id>`. 사용자는 `decisions list`로 보고 `choose`/`delegate`로 답한다.",
     "- 마감 검증 요청에는 처리표를 첨부하라(①즉시 수정 ②보관+제외 근거 ③계획 승격 ④수용 위험) — 검증자는 직접 영향이 있는 항목의 '보관' 분류를 기각할 수 있다. push·배포 전 무결성 프로필로 승격 검증 1회 권장.",
   ].join("\n"),
 };
@@ -4017,7 +4028,7 @@ const BASE_CORE_EN = {
     "- Re-judge '[caution]' yourself: real risk → fix in the same loop as the blockers; otherwise escalate to the user's report with your reasoning — never silently deferred.",
     "- Apply accepted '[notes]' in this loop as one batch closed by a single confirmation verification (scoped to the change + direct regressions; only first-verdict acceptances — new non-blocking findings during confirmation are reported as unapplied). Extra round-trips only for new blockers. Never defer first-verdict '[notes]' to the parking lot.",
     "- Do NOT fix '[backlog]' (out-of-scope proposals) in this loop — the harness auto-records them; cite the '[ledger auto-record]' receipt ids, and on a 'refused/failed' warning register just that item manually with a generalized title. The parking lot holds exactly two kinds ('[backlog]' and user-escalated '[caution]') and carries no repayment duty — items become work only when adopted. Record user-escalated '[caution]' yourself with \`node \"" + BRIDGE + "\" backlog add --tag 백로그|주의 --title \"<one line — never secret/PII originals>\" [--file <path>]\` and cite the printed id.",
-    "- Escalate to the user only what truly needs their direction (boundary, product direction, risk acceptance, external decision) — never as prose 'hold/please choose' (the gate rejects it). Stalemates and disputes are judged by the implementer first (accept, rebut, park, rule candidate, re-verify). Procedure: create the item with `decisions raise` (question, reasons and options in plain everyday scenarios, no jargon; --no-default = why the implementer cannot decide), then record its id with `finding-judge <finding id> escalate --decision <id>` or `round-judge <askId> escalate --decision <id>`. The user reads `decisions list` and answers with `choose`/`delegate`.",
+    "- Escalate to the user only what truly needs their direction (boundary, product direction, risk acceptance, external decision) — never as prose 'hold/please choose' (the gate rejects it). Stalemates and disputes are judged by the implementer first (accept, rebut, park, rule candidate, re-verify). Procedure: create the item with `decisions raise` (--no-default = why the implementer cannot decide), then record its id with `finding-judge <finding id> escalate --decision <id>` or `round-judge <askId> escalate --decision <id>`. The user reads `decisions list` and answers with `choose`/`delegate`.",
     "- Attach a disposition table to the closing request ((1) fixed now (2) parked + exclusion reason (3) promoted to the formal plan (4) user-accepted risks) — the verifier may reject a 'parked' classification where direct impact exists. One integrity-profile escalation verification before push/deploy is recommended.",
   ].join("\n"),
 };
@@ -4046,7 +4057,7 @@ const BASE_DEFAULTS_EN = {
     "- Evidence must be facts directly verifiable in code/files (paths, lines, actual output/behavior), not logical conjecture. If you disagree with the verifier, state why.",
     "- Report completion only after reflecting a verification whose verdict is 'pass' or 'pass (notes)'. Never package one example, one branch, a few tests, or an added specific as a 'full resolution' — that alone is not completion.",
     "- If you modified anything after verification (including applying the verifier's advice), re-verify the final state before reporting/committing. The verified state is the shipped state.",
-    "- Escalate to the user only what truly needs their direction (boundary, product direction, risk acceptance, external decision) — never as prose 'hold/please choose' (the gate rejects it). Stalemates and disputes are judged by the implementer first (accept, rebut, park, rule candidate, re-verify). Procedure: create the item with `decisions raise` (question, reasons and options in plain everyday scenarios, no jargon; --no-default = why the implementer cannot decide), then record its id with `finding-judge <finding id> escalate --decision <id>` or `round-judge <askId> escalate --decision <id>` — the command explains its arguments. The user reads `decisions list` and answers with `choose`/`delegate`.",
+    "- Escalate to the user only what truly needs their direction (boundary, product direction, risk acceptance, external decision) — never as prose 'hold/please choose' (the gate rejects it). Stalemates and disputes are judged by the implementer first (accept, rebut, park, rule candidate, re-verify). Procedure: create the item with `decisions raise` (--no-default = why the implementer cannot decide), then record its id with `finding-judge <finding id> escalate --decision <id>` or `round-judge <askId> escalate --decision <id>` — the command explains its arguments. The user reads `decisions list` and answers with `choose`/`delegate`.",
   ].join("\n"),
 };
 
@@ -7865,15 +7876,21 @@ const RULE_CHECK_REASON_MIN = 8, RULE_CHECK_REASON_MAX = 200;
 function normRules(rules) { return (Array.isArray(rules) ? rules : []).map((s) => String(s).trim()).filter(Boolean); }
 function rulesFpOf(rules) { return sha1Of(JSON.stringify(normRules(rules))); }
 // [D-2026-12-17-core-rules-forced] 이 차례에 구현 담당에게 싣는 규칙. plain=점검표 없이 상수로만(사용자가 '체크리스트 강제'를 끈 규칙 칸) · checked=점검표에 적게 할 것(사용자 규칙 뒤에 핵심 지침) · core=그중 핵심 지침 수.
+// [D-2026-12-19-vibe-rules] 그 칸의 바이브코딩 추천 체크가 켜져 있으면 지침 한 줄이 그 칸 규칙 바로 뒤에 붙는다 — 넣는 때(넣는 시점)와 점검 줄(체크리스트 강제)은 그 칸의 설정을 따르고,
+// 칸에 똑같은 줄이 있으면 체크리스트 강제와 상관없이 한 번만 넣는다. vibe=붙은 줄 수(0 또는 1).
 function implementerRuleSets(c, host, turnKind) {
   const codex = host === "codex";
   const user = normRules(codex ? (c && c.codexImplementer) : (c && c.claude));
   const checklist = codex ? !(c && c.codexImplementerChecklist === false) : !(c && c.claudeChecklist === false);
   const injectMode = String((codex ? (c && c.codexInjectMode) : (c && c.claudeInjectMode)) || "");
-  const own = injectMode === "always" || (injectMode === "plan" && turnKind !== "normal") ? user : [];
-  const listed = checklist ? own : [];
+  const gate = injectMode === "always" || (injectMode === "plan" && turnKind !== "normal"); // 그 칸의 넣는 시점
+  const own = gate ? user : [];
+  const vibeOn = !!c && (codex ? c.codexImplementerVibe : c.claudeVibe) === true;
+  const vibe = vibeOn && gate ? [vibeRuleText()].filter((x) => x && !own.includes(x)) : [];
+  const mine = own.concat(vibe);
+  const listed = checklist ? mine : [];
   const core = coreRulesFor(c, host, "implementer").filter((x) => !listed.includes(x)); // 규칙 칸에 같은 문장이 있으면 한 번만
-  return { plain: checklist ? [] : own, checked: listed.concat(core), core: core.length };
+  return { plain: checklist ? [] : mine, checked: listed.concat(core), core: core.length, vibe: vibe.length };
 }
 // 핵심 지침 줄을 언제 적는지 — 모든 턴이면 늘(덧붙임 없음). 차례가 시작될 때는 코드를 바꿀지 모르므로 매 차례 싣고, 적을지는 '언제 검증할까요'와 같은 조건으로 가른다(종료 훅의 needed 와 짝).
 function coreCheckNote(mode, sets, lang) {
@@ -8013,6 +8030,7 @@ module.exports.normRules = normRules;
 module.exports.rulesFpOf = rulesFpOf;
 module.exports.effectiveRuleCheck = effectiveRuleCheck;
 module.exports.transcriptTailLines = transcriptTailLines; module.exports.CORE_RULES = CORE_RULES; module.exports.verifyOnFor = verifyOnFor; module.exports.coreRulesFor = coreRulesFor; module.exports.implementerRuleSets = implementerRuleSets; module.exports.implementerRuleBlocks = implementerRuleBlocks; module.exports.verifierRuleText = verifierRuleText; // [D-2026-12-17-core-rules-forced]
+module.exports.VIBE_RULES = VIBE_RULES; module.exports.vibeRuleText = vibeRuleText; // [D-2026-12-19-vibe-rules] 확장 화면의 '넣는 글 보기'가 같은 글을 읽는다(두 곳에서 글을 짓지 않음)
 module.exports.ruleCheckSame = ruleCheckSame;
 module.exports.ruleCheckRecord = ruleCheckRecord;
 module.exports.ruleCheckFp8 = ruleCheckFp8;

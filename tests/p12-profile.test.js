@@ -67,8 +67,8 @@ ok(CL.loadBaseDirective("ko").verifyBaseline === CL.baseDefaultsFor("ko").verify
 ok(CL.loadBaseDirective("ko", "integrity").verifyBaseline === CL.loadBaseDirective("ko").verifyBaseline, "명시 integrity=미지정과 동일");
 // integrity 프리셋 1글자 불변(스냅샷 대조 — 5항 실질 영향 원칙 문구 앵커)
 const sha16 = (t) => require("crypto").createHash("sha256").update(t, "utf8").digest("hex").slice(0, 16);
-ok(sha16(CL.BASE_DEFAULTS.verifyBaseline) === "461511a18371d19a" && sha16(CL.BASE_DEFAULTS.transmit) === "10938882fe841e0d" && sha16(CL.BASE_DEFAULTS.rejudge) === "63d94f5c8b982b8f" /* 2026-08-30 장치화 */, "integrity ko 캐논 3축 전문 해시 불변(스냅샷 갱신 2026-08-14: 기억 권위 B-1 — ab 직접 충돌 판정 규칙 추가(MEMORY-AUTHORITY-DESIGN §3))");
-ok(sha16(CL.BASE_DEFAULTS_EN.verifyBaseline) === "813dbad1d5a5eba1" && sha16(CL.BASE_DEFAULTS_EN.transmit) === "9175bd8183f9bee2" && sha16(CL.BASE_DEFAULTS_EN.rejudge) === "cb911a9cdec71752" /* 2026-08-30 장치화: 보류 산문→decisions raise/escalate 절차 */, "integrity en 캐논 3축 전문 해시 불변(스냅샷 갱신 2026-08-14 — 동일 B-1 추가)");
+ok(sha16(CL.BASE_DEFAULTS.verifyBaseline) === "461511a18371d19a" && sha16(CL.BASE_DEFAULTS.transmit) === "10938882fe841e0d" && sha16(CL.BASE_DEFAULTS.rejudge) === "c9c8d46811b8d707" /* 2026-08-30 장치화 · 2026-12-19 decisions raise 줄의 기술용어 없이 … 삭제(옛 값 63d94f5c8b982b8f = 그 문구를 되돌린 글의 지문) */, "integrity ko 캐논 3축 전문 해시 불변(스냅샷 갱신 2026-08-14: 기억 권위 B-1 — ab 직접 충돌 판정 규칙 추가(MEMORY-AUTHORITY-DESIGN §3) · 2026-12-19: 사용자 결정으로 decisions raise 줄의 문구 삭제 — D-2026-12-19-vibe-rules)");
+ok(sha16(CL.BASE_DEFAULTS_EN.verifyBaseline) === "813dbad1d5a5eba1" && sha16(CL.BASE_DEFAULTS_EN.transmit) === "9175bd8183f9bee2" && sha16(CL.BASE_DEFAULTS_EN.rejudge) === "7e344e4450ce03db" /* 2026-08-30 장치화: 보류 산문→decisions raise/escalate 절차 · 2026-12-19 plain everyday … no jargon 삭제(옛 값 cb911a9cdec71752 = 그 문구를 되돌린 글의 지문) */, "integrity en 캐논 3축 전문 해시 불변(스냅샷 갱신 2026-08-14 — 동일 B-1 추가 · 2026-12-19 같은 문구 삭제)");
 // 오버라이드는 integrity에만 적용, core 전환이 오버라이드 파일 바이트를 건드리지 않음(ⓑ 불변 조건)
 CL.saveBaseDirective({ verifyBaseline: "사용자 커스텀 원칙", transmit: "", rejudge: "" }, "ko");
 const ovFile = CL.baseDirectiveFileFor("ko");
@@ -89,7 +89,10 @@ console.log("[2b] v2.6 프롬프트 축소(2026-07-19 사용자 승인) — 기�
   ok(eLen <= 6200, "핵심 캐논 en 총량 상한 6,200자(v2.5 7,414→현재 " + eLen + ")");
   ok(CL.formatForClaude(ans2b(), "ko", "core").includes("상세 절차는 아래 [재판단 규약]을 따르라"), "footer 축소 — 행동 요약+재판단 규약 위임(중복 재서술 제거)");
   // v2.6 1차 blocker 봉합 잠금: ①보류 3분류의 고유 첨부 의무(왕복 이력·잔여 위험)는 압축에도 보존
-  ok(/일상 상황예시로/.test(coreKo.rejudge) && /decisions list/.test(coreKo.rejudge) && /plain everyday scenarios/.test(coreEn.rejudge) && /decisions list/.test(coreEn.rejudge), "보류 3분류 고유 첨부(왕복 이력·잔여 위험) 보존 — 사용자 결정 정보 삭제 금지(ko/en)");
+  // [D-2026-12-19-vibe-rules] decisions raise 줄의 '기술용어 없이 일상 상황예시로 / plain everyday scenarios, no jargon'은 사용자 결정으로 지웠다(사용자가 Claude 규칙 칸의
+  // 같은 규칙을 지웠고 설명 방식은 바이브코딩 추천 규칙으로 정함) — 그래서 이 확인은 그 문구 대신 결정 장부 절차 명령(decisions raise · list)이 남았는지로 본다(뜻은 그대로).
+  ok(/decisions raise/.test(coreKo.rejudge) && /decisions list/.test(coreKo.rejudge) && /decisions raise/.test(coreEn.rejudge) && /decisions list/.test(coreEn.rejudge), "보류 3분류 고유 첨부(왕복 이력·잔여 위험) 보존 — 사용자 결정 정보 삭제 금지(ko/en)");
+  ok(["ko", "en"].every((l) => ["core", "integrity"].every((p) => !/기술용어 없이|plain everyday|no jargon/.test(CL.loadBaseDirective(l, p).rejudge))), "지운 문구가 재판단 규약 네 판(핵심 · 무결성 × 한 · 영) 어디에도 남지 않음(2026-12-19 사용자 결정)");
   // ②footer는 재판단 규약 미주입 경로(검증 모드 off의 직접 ask)에서도 최소 규약으로 자립
   const fkoB = CL.formatForClaude(ans2b(), "ko", "core"), fenB = CL.formatForClaude("x\nVerdict: pass (notes)", "en", "core");
   ok(/수정하지 말고 보관함 기록·목록 전달/.test(fkoB) && /자동 등록 거부\/실패=수동 등록/.test(fkoB) && /붙어 있지 않으면 이 문장들이 최소 규약/.test(fkoB), "footer 자립 fallback ko — [백로그] 수정 금지·수동 등록·미첨부 최소 규약 명시");

@@ -131,6 +131,11 @@ console.log("[2] 규칙과 수칙 줄 요약 — 접힌 채로 보이는 한 줄
   ok(txt(s.byId.vsImplSum) === "비어 있음 · 준수 표시 안 함 · 플랜 모드 때만" && txt(s.byId.vsCodexSum) === "2줄 · 검증 답에 준수 표시 · 검증 때마다 붙어요" && txt(s.byId.vsRbSum) === "승인된 수칙서 없음 · 제안 대기 2" && txt(s.byId.vsMapSum) === "3트랙일 때만 써요", "빈 규칙 · Codex 2줄 · 수칙서 없음 · 2트랙");
   s = stage("ko"); SU.renderSetupV2(D({ rulesFlow: null }));
   ok(txt(s.byId.vsRbSum) === "–", "수칙서 자료가 없으면 지어내지 않음");
+  // [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙 체크를 켜면 줄 수 바로 뒤에 붙는다(승인 시안) — 꺼져 있으면 위 줄들 그대로
+  s = stage("ko"); s.byId.ckVibe = { checked: true }; SU.renderSetupV2(D());
+  ok(txt(s.byId.vsImplSum) === "4줄 + 바이브코딩 추천 · 답마다 준수 표시 · 항상 넣음", "바이브코딩 추천 켬 — " + txt(s.byId.vsImplSum));
+  s = stage("en"); s.byId.ckVibe = { checked: true }; SU.renderSetupV2(D());
+  ok(txt(s.byId.vsImplSum) === "4 lines + vibe-coding recommended · per-reply compliance check · always injected", "영문 — " + txt(s.byId.vsImplSum));
 }
 
 console.log("[3] 저장 띠 — 바꾼 내용·저장 중일 때만 주황 띠와 버튼");

@@ -289,6 +289,7 @@ interface BridgeState {
   bridgeStale: { stale: boolean; changed: string[] } | null; // 이 창이 캐시한 브릿지 모듈이 디스크 판보다 오래됐는가(D-2026-09-19-bridge-stale-banner) — stale 이면 화면 판독은 재로드 전까지 불확실
   ownCodeStale: { stale: boolean; key: string; soloKo: string; soloEn: string; bothKo: string; bothEn: string } | null; // 이 창이 켜질 때 읽은 확장 자신의 코드가 설치로 바뀌었는가(D-2026-12-14-own-code-stale) — 띠 글(브릿지도 바뀌었으면 both)
   scoutNames: ScoutNames; // 정찰 담당 표시명 묶음(배포 브릿지 scoutArmNames 정본 · 한/영 동시) — 화면은 이름을 짓지 않고 여기서 고른다(문구 감사 2026-09-21)
+  vibeText: { ko: string; en: string } | null; // [D-2026-12-19-vibe-rules] '넣는 글 보기'에 보일 바이브코딩 추천 지침 전문(배포 브릿지 vibeRuleText 정본 — 화면은 글을 짓지 않음 · 구 설치본=null)
   scoutArm: { raw: string | null; eff: "self" | "deepseek" | "codex"; hasKey: boolean; slot?: string; defaultArm?: "self" | "codex"; ready?: boolean; reason?: string | null; noKeyArm?: "self" | "codex"; noKeyReady?: boolean } | null; // noKeyArm/noKeyReady=키 없을 때 실행될 담당과 그 담당의 준비 상태(5판 blocker — 키 있는 DeepSeek 의 ready 로 키 없는 담당을 보장하지 않게) // defaultArm/ready/reason=묶음 (다) 모드 기본·정찰 준비 // 정찰 담당(2026-07-20·P6 codex 추가) — raw=명시 선택(반대 언어 슬롯 상속·null=미지정), eff=실효(deepseek는 키 없으면 self 강등·codex는 강등 없음), slot=계산 언어. null=2트랙/ws 없음
   mapLedger: MapLedgerView | null; // MAP 장부(stable 2층) — 대기 제안·승인/기각 이력·확정층 요약(3트랙에서만). null=2트랙
   // 두뇌설정(Claude settings.json·Codex pref) drift는 state로 노출하지 않는다 — syncBrainDriftFor가 integrity로 직접 동기화(상태바/배너).
@@ -442,6 +443,8 @@ interface Contract {
   codexChecklist: boolean;
   codexImplementerChecklist: boolean;
   codexVerifierChecklist: boolean;
+  claudeVibe: boolean; // [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙 체크(Claude↔Codex 의 Claude 규칙 칸) — 기본 꺼짐 · 즉시 저장(saveChecklist box=vibe)
+  codexImplementerVibe: boolean; // 같은 체크의 Codex↔Codex 칸(Codex 구현 규칙)
   verifyMode: VerifyMode; // CL-C 슬롯 검증 스위치(레거시 필드명 유지 — 무회귀)
   codexVerifyMode: VerifyMode; // C-C 슬롯 검증 스위치(모드별 분리 2026-07-15 — 부재 시 verifyMode 상속)
   verifyProfile: VerifyProfile; // P-12: CL-C 슬롯 검증 강도(부재=core)
@@ -545,6 +548,8 @@ function loadContract(ws?: string | null, lang?: Lang): Contract {
     codexChecklist: o.codexChecklist !== false,
     codexImplementerChecklist: o.codexImplementerChecklist !== false,
     codexVerifierChecklist: o.codexVerifierChecklist !== false,
+    claudeVibe: o.claudeVibe === true, // [D-2026-12-19-vibe-rules] 브릿지 loadContract 와 같은 규칙(명시 true 만 켜짐)
+    codexImplementerVibe: o.codexImplementerVibe === true,
     verifyMode: normVerifyMode(o),
     codexVerifyMode: normCodexVerifyMode(o),
     verifyProfile: normVerifyProfile(o),
@@ -4371,6 +4376,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     bridgeStale: bridgeStaleView(), // 브릿지 판 어긋남(창 미로드) — 매 렌더 관측·최초 감지 시 1회 알림
     ownCodeStale: up.ownCode || null, // 자기 코드 판 어긋남 — 같은 차례 정기 처리의 결과를 싣기만 한다(다시 계산하지 않음)
     scoutNames: scoutNamesExt(ws), // 담당 표시명(정찰 on/off 무관 — 고급설정 키 안내 등 상시 표면이 쓴다)
+    vibeText: (() => { try { const lib9: any = bridgeLib(); return lib9 && typeof lib9.vibeRuleText === "function" ? { ko: String(lib9.vibeRuleText("ko") || ""), en: String(lib9.vibeRuleText("en") || "") } : null; } catch { return null; } })(), // [D-2026-12-19-vibe-rules]
     scoutArm: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; return scoutArmViewExt(ws); } catch { return null; } })(), // slot은 뷰가 계산과 원자 결속해 반환(3차 blocker — 사후 재판독 금지)
     mapMode: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const CLx: any = bridgeLib(); return CLx && CLx.mapModeView ? CLx.mapModeView(ws) : null; } catch { return null; } })(), // P7 — 3트랙에서만
     mapExcerpt: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const EX9: any = require(path.join(BRIDGE_DIR, "enrich-excerpt-cfg.js")); const v9 = EX9.mapExcerptView(ws, loadLangExt(), contractFileFor); return { ws, raw: v9.raw, eff: v9.eff, source: v9.source, slot: v9.slot, presetKey: v9.presetKey, presets: EX9.MAP_EXCERPT_PRESETS, bounds: { filesMin: EX9.EXCERPT_FILES_MIN, filesMax: EX9.EXCERPT_FILES_MAX, charsMin: EX9.EXCERPT_CHARS_MIN, charsMax: EX9.EXCERPT_CHARS_MAX }, text: EX9.excerptCfgText(v9.eff, loadLangExt()) }; } catch { return null; } })(), // 묶음 3 — 발췌 범위 옵션(3트랙에서만 · 설치본 모듈이 없으면 null=줄 숨김)
@@ -7109,7 +7115,7 @@ class Dashboard {
           // 서로 다른 필드끼리도 유실될 수 있다'던 1단 한계는 해소(2단 잠금 축 선반영). 필드는 '저장된 운용모드' 기준.
           const slotLang: Lang | undefined = m.lang === "ko" || m.lang === "en" ? m.lang : undefined;
           const wsCk = dashboardWorkspace();
-          const box = m.box === "codex" ? "codex" : "claude";
+          const box = m.box === "codex" ? "codex" : m.box === "vibe" ? "vibe" : "claude"; // [D-2026-12-19-vibe-rules] box=vibe — 규칙 칸 왼쪽의 '바이브코딩 추천 규칙 함께 넣기' 체크도 같은 즉시 저장 길(모드 결속 · 언어 칸 · 잠금 복구)을 쓴다
           const modeCk = normHarnessMode(loadContract(wsCk, slotLang));
           // 모드 결속(Codex 반례 2026-07-15): 모드는 클릭 즉시 저장되지만 웹뷰 화면은 다음 state까지 옛 모드
           // 체크박스를 보여준다 — 그 사이 토글되면 '보던 모드'와 '저장된 모드'가 달라 잘못된 필드에 기록될 수
@@ -7121,7 +7127,7 @@ class Dashboard {
             this.panel?.webview.postMessage({ type: "saveResult", target: "checklist", box, field: null, lang: slotLang || null, mode: modeCk, ok: false, staleMode: true, reqId }); // v10 ⑸: mode 결속 — 웹뷰는 렌더 모드 일치 시에만 인라인 표시
             return;
           }
-          const field = modeCk === "codex-codex"
+          const field = box === "vibe" ? (modeCk === "codex-codex" ? "codexImplementerVibe" : "claudeVibe") : modeCk === "codex-codex"
             ? (box === "codex" ? "codexVerifierChecklist" : "codexImplementerChecklist")
             : (box === "codex" ? "codexChecklist" : "claudeChecklist");
           // P-8 2단 v10(1차 B4): 체크박스도 관문 경유 — 비동기 재시도(호스트 비블록)+무폴더 창 CONTRACT_FILE 폴백
@@ -7130,7 +7136,9 @@ class Dashboard {
             try {
               const res = await patchContractRetryExt(wsCk, slotLang, { [field]: !!m.value });
               if (!res.ok) {
-                vscode.window.showErrorMessage(tE("체크리스트 설정 저장 실패 — 파일이 잠겨 있거나 손상됐어요(기존 계약은 보존됨).","Failed to save the checklist setting — file locked or corrupted (existing contract preserved)."));
+                vscode.window.showErrorMessage(box === "vibe"
+                  ? tE("바이브코딩 추천 규칙 설정 저장 실패 — 파일이 잠겨 있거나 손상됐어요(기존 계약은 보존됨).","Failed to save the vibe-coding recommended rules setting — file locked or corrupted (existing contract preserved).")
+                  : tE("체크리스트 설정 저장 실패 — 파일이 잠겨 있거나 손상됐어요(기존 계약은 보존됨).","Failed to save the checklist setting — file locked or corrupted (existing contract preserved)."));
                 void offerLockRecoveryExt(res, () => { void patchContractRetryExt(wsCk, slotLang, { [field]: !!m.value }).then(() => this.post()); });
               }
               this.post();
@@ -8482,6 +8490,11 @@ class Dashboard {
       <div class="chead">${t("규칙", "Rules")} <span class="muted" style="font-weight:400">${t("· 기본 원칙 말고, 이 프로젝트에만 필요한 것", "· not the baseline — only what this project needs")}</span></div>
       <textarea id="cClaude" rows="3" placeholder="${t("예) 이 레포에선 ○○ 라이브러리·패턴 쓰지 마라&#10;예) 보고는 기술용어 빼고 예시로 정리해라&#10;예) 플랜 모드로 쓸 때: 영향받는 호출부·마이그레이션 순서를 플랜에 포함해라", "e.g.) Do not use the ○○ library/pattern in this repo&#10;e.g.) Report with examples, not jargon&#10;e.g.) In plan mode: include affected call sites & migration order in the plan")}"></textarea>
       <div class="rulemeta"><span class="rchip opt">${t("선택", "optional")}</span><span class="rchip">${t("⏎ 한 줄 = 규칙 1개", "⏎ one line = one rule")}</span><span class="rchip">${t("∅ 비우면 이 칸의 규칙만 안 붙음", "∅ empty = this box injects nothing")}</span></div>
+      <div id="vibeBox" style="margin:10px 0 8px"><!-- [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙(승인 시안) — 체크는 즉시 저장(saveChecklist box=vibe) · 넣는 글은 배포 브릿지 vibeRuleText 정본(d.vibeText) -->
+      <label class="ck"><input type="checkbox" id="ckVibe" disabled> ${t("바이브코딩 추천 규칙 함께 넣기", "Also add vibe-coding recommended rules")} <span class="muted" style="font-weight:400">${t("· 하네스가 준비한 지침 1줄을 이 칸의 규칙 뒤에 붙여요 — 이 칸에 적은 글은 그대로", "· appends one harness-provided guideline after this box's rules — your text stays as is")}</span></label>
+      <details class="hintfold" id="vibeFold"><summary>${t("넣는 글 보기", "Show the text that is added")}</summary><div class="hint" id="vibeText" style="white-space:normal"></div></details>
+      <div class="hint">${t("넣는 때와 점검은 이 칸의 설정(체크리스트 강제 · 넣는 시점)을 따라요 · 이 칸에 똑같은 줄이 있으면 한 번만 넣어요", "Timing and checks follow this box's settings (Enforce checklist · Injection timing) · if this box already has the same line, it is added only once")}</div>
+      </div>
       <div id="ckLive" role="status" aria-live="polite" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"></div>
       <label class="ck"><input type="checkbox" id="ckClaude" disabled> ${t("체크리스트 강제 — 각 규칙마다 [준수/위반+근거] 달게 함", "Enforce checklist — require [complies/violated + reason] per rule")}</label>
       <div class="hint">${t("☑ 켜짐 → 답변 끝에 <code>[계약점검] 1) 준수 — &lt;근거&gt; / 2) 위반 — &lt;근거&gt;</code> 형식으로 규칙별 자가보고를 강제 · ☐ 꺼짐 → 규칙 텍스트만 주입", "☑ on → forces a per-rule self-report block <code>[Contract Check] 1) complies — &lt;reason&gt;</code> at the end of each answer · ☐ off → injects rule text only")}</div>
@@ -9214,6 +9227,7 @@ class Dashboard {
   function noKeyReady9(av){ if(av && typeof av.noKeyReady==="boolean") return av.noKeyReady; if(scoutNames9 && typeof scoutNames9.noKeyReady==="boolean") return scoutNames9.noKeyReady; return true; } // 그 담당의 준비 상태(5판 blocker: 키 있는 DeepSeek 의 ready 를 빌리지 않음 · 정찰 off 면 상시 상태 · 둘 다 없으면(구 판) 준비로 간주)
   var mxDraft = null; // 묶음 3: 발췌 범위 미저장 초안 {files, chars, slot} — 15초 상태 갱신이 줄을 다시 그려도 입력을 지키고, 저장이 확인되거나(정본=초안) 기본값을 누를 때만 비운다(검증 1판 blocker)
   let appCkC = null, appCkX = null; // 체크박스 '마지막 적용값'(hold 판정용 — 미저장 체크 변경이 언어 전환에 덮이지 않게)
+  let appCkV = null; // [D-2026-12-19-vibe-rules] 바이브코딩 추천 체크의 마지막 적용값(같은 용도)
   let curPerm = "";   // 지금 Claude Code 권한 모드(active.json) — plan 게이트 표시용
   let curRS = "";     // 두뇌 설정 폼에서 고른 생각강도("" = 기본). 모델은 입력칸 값 직접 사용.
   let appRS = null, appModel = null;  // 저장돼 적용 중인 두뇌 설정(미저장 편집 보존용 dirty 비교 기준)
@@ -9384,7 +9398,7 @@ class Dashboard {
     };
   }
   // [P8-CKM-END]
-  var ckM = { claude: ckMachine(), codex: ckMachine() };
+  var ckM = { claude: ckMachine(), codex: ckMachine(), vibe: ckMachine() }; // vibe=[D-2026-12-19-vibe-rules] 바이브코딩 추천 체크(같은 즉시 저장 상태기)
   // [P9V-CARD-BEGIN] 계약 카드 슬롯·저장 수명 상태기 — 순수(DOM·타이머·전역 참조 없음). tests/verify-split.test.js가
   // 이 블록을 추출·실행해 반례(미저장 초안 전환 잠금, 저장 대기 전환 잠금, 외부 전환 hold, 되돌리기, 불일치 응답
   // ignore, 만료)를 검증한다. 규약(모드별 검증 스위치 분리·P-10 공통 계약 2026-07-15): 카드의 값·라벨·저장 대상은
@@ -9458,7 +9472,7 @@ class Dashboard {
   var ckDoc = "${nonce}";
   var ckSeq = 0;
   // 좌표는 '화면에 렌더된 슬롯'(cardM.renderedMode) 기준 — 외부 모드 전환 hold 중 런타임 harnessMode와 갈릴 수 있다.
-  function ckExpectedField(box){ var cm = cardM.renderedMode() || harnessMode; return cm === "codex-codex" ? (box === "codex" ? "codexVerifierChecklist" : "codexImplementerChecklist") : (box === "codex" ? "codexChecklist" : "claudeChecklist"); }
+  function ckExpectedField(box){ var cm = cardM.renderedMode() || harnessMode; if (box === "vibe") return cm === "codex-codex" ? "codexImplementerVibe" : "claudeVibe"; return cm === "codex-codex" ? (box === "codex" ? "codexVerifierChecklist" : "codexImplementerChecklist") : (box === "codex" ? "codexChecklist" : "claudeChecklist"); }
   // 응답 유실 liveness(Codex 4차→5차 보수): postMessage는 drop될 수 있다(호스트 data push도 drop 로그를 남김).
   // 만료는 pending만 해제(hold) — 여기서 재활성·옛 기준선 되돌림을 하면 그 사이 모드가 바뀐 화면에 옛 모드 값이
   // 노출된다(Codex 5차 반례). disabled 유지+ready로 정본 state를 요청, 값·활성화는 state 채움만 담당(자기 회복:
@@ -9467,7 +9481,7 @@ class Dashboard {
     if (ckM[box].expire(rid).act !== "hold") return;
     try { vscode.postMessage({ type: "ready" }); } catch(e){}
   }
-  [["ckClaude","claude"],["ckCodex","codex"]].forEach(function(pr){
+  [["ckClaude","claude"],["ckCodex","codex"],["ckVibe","vibe"]].forEach(function(pr){
     var el = $(pr[0]); if(!el) return;
     el.addEventListener("change", function(){
       if (!ckM[pr[1]].idle() || ckModeLock) return;
@@ -9478,6 +9492,8 @@ class Dashboard {
       vscode.postMessage({ type: "saveChecklist", box: pr[1], value: el.checked, lang: renderedLangC || undefined, mode: cardM.renderedMode() || harnessMode, reqId: rid });
     });
   });
+  // [D-2026-12-19-vibe-rules] 바이브코딩 추천을 끄면 펼쳐 둔 '넣는 글 보기'를 접는다(시안의 꺼진 상태 · 구현 확인 1회차 지적) — 꺼진 뒤에도 다시 누르면 펼쳐 읽을 수 있다
+  (function(){ var cv=$("ckVibe"); if(cv) cv.addEventListener("change", function(){ if(!cv.checked){ var vf=$("vibeFold"); if(vf) vf.open=false; } }); })(); // 여기는 메시지 처리 함수 밖이라 그 안의 safe() 를 쓰지 않는다
   $("saveC").addEventListener("click", () => {
     if (cardM.saving()) return;   // single-flight — 응답 전 중복 저장 금지(잠금 권위=cardM)
     clearTimeout(pendingScroll);  // 직전 저장의 대기 스크롤 취소
@@ -9874,7 +9890,7 @@ class Dashboard {
         return;
       }
       // P-8: 모드 전환~다음 state 사이 화면 체크박스는 옛 모드 의미 — 입력 잠금(잘못된 필드 기록 방지, state 도착 시 해제)
-      ckModeLock = true; if($("ckClaude")) $("ckClaude").disabled = true; if($("ckCodex")) $("ckCodex").disabled = true;
+      ckModeLock = true; if($("ckClaude")) $("ckClaude").disabled = true; if($("ckCodex")) $("ckCodex").disabled = true; if($("ckVibe")) $("ckVibe").disabled = true;
       vscode.postMessage({type:"setHarnessMode", mode:m, lang:renderedLangC||undefined}); });
   });
   // 탭2 통계 렌더 — 빈 기록이면 안내, 아니면 KPI 카드 + 도넛(28일 분포) + 추이 막대(14일·24h 슬롯) + 히트맵(4주 요일×시간)
@@ -10346,8 +10362,8 @@ class Dashboard {
     }
     if (ev.data?.type === "saveResult") {
       if (ev.data.target === "checklist") { // P-8 1단 — 상태기 소비(순서 반례는 테스트가 ckMachine을 실행 검증)
-        var ckKey = ev.data.box === "codex" ? "codex" : "claude";
-        var ckEl = ev.data.box === "codex" ? $("ckCodex") : $("ckClaude");
+        var ckKey = ev.data.box === "codex" ? "codex" : ev.data.box === "vibe" ? "vibe" : "claude";
+        var ckEl = ev.data.box === "codex" ? $("ckCodex") : ev.data.box === "vibe" ? $("ckVibe") : $("ckClaude");
         // 소비 시점의 화면 좌표를 상태기에 전달 — 성공이라도 그 사이 모드·언어가 바뀌었으면 commit이 아닌 hold.
         var ckR = ckM[ckKey].result(ev.data, ckExpectedField(ckKey), renderedLangC || null);
         if (ckR.act === "ignore") return; // 불일치 응답(낡은 요청·타 언어·이전 문서) — 완전 no-op
@@ -10358,9 +10374,14 @@ class Dashboard {
         var ckModeOk = !ev.data.mode || ev.data.mode === (cardM.renderedMode() || harnessMode);
         if (ckR.act === "commit" && ckModeOk) {
           // commit=상태기가 '요청 좌표=현재 화면 좌표'까지 보장 — 즉시 재활성·기준선·표시 안전.
-          if (ckEl) { if (!ckModeLock) ckEl.disabled = false; if (ckKey === "codex") appCkX = ckEl.checked; else appCkC = ckEl.checked; }
+          if (ckEl) { if (!ckModeLock) ckEl.disabled = false; if (ckKey === "codex") appCkX = ckEl.checked; else if (ckKey === "vibe") appCkV = ckEl.checked; else appCkC = ckEl.checked; }
+          if (ckKey === "vibe") {
+            flashSaved($("savedAt"), T("바이브코딩 추천 규칙 설정 저장됨 ✓ (다음 지시부터 적용)","Vibe-coding recommended rules setting saved ✓ (applies from your next instruction)"));
+            safe(function(){ var lv=$("ckLive"); if(lv) lv.textContent = T("바이브코딩 추천 규칙 설정 저장됨 — 다음 지시부터 적용","Vibe-coding recommended rules setting saved — applies from your next instruction"); });
+          } else {
           flashSaved($("savedAt"), T("체크리스트 설정 저장됨 ✓ (즉시 적용)","Checklist setting saved ✓ (applies immediately)"));
           safe(function(){ var lv=$("ckLive"); if(lv) lv.textContent = T("체크리스트 설정 저장됨 — 즉시 적용","Checklist setting saved — applies immediately"); }); // v10 ⑸ aria-live(스크린리더 즉시 고지)
+          }
         } else {
           safe(function(){ var lv=$("ckLive"); if(lv) lv.textContent = T("체크리스트 저장이 반영되지 않아 정본 상태를 다시 불러옵니다","Checklist save not applied — reloading canonical state"); }); // v10 ⑸ aria-live
           // hold(실패·거부·화면이 바뀐 성공): 여기서 재활성·기준선을 만지면 옛 좌표 값이 새 화면에 노출된다
@@ -10452,14 +10473,14 @@ class Dashboard {
       }
       // 모드 전환 hold 판정(푸시당 1회 — 확정 계약 ⑴): 외부(파일 편집·자동 전환)로 런타임 모드가 바뀌어도
       // 미저장 초안·계약 저장 대기(dirty||pending)면 카드는 renderedMode(옛 슬롯) 화면·라벨 그대로 동결.
-      var ckDirtyM = (appCkC!==null && $("ckClaude") && $("ckClaude").checked!==appCkC) || (appCkX!==null && $("ckCodex") && $("ckCodex").checked!==appCkX);
+      var ckDirtyM = (appCkC!==null && $("ckClaude") && $("ckClaude").checked!==appCkC) || (appCkX!==null && $("ckCodex") && $("ckCodex").checked!==appCkX) || (appCkV!==null && $("ckVibe") && $("ckVibe").checked!==appCkV);
       var draftM = cardDirtyNow() || ckDirtyM || document.activeElement === $("cClaude") || document.activeElement === $("cCodex");
       cardStLast = d.contract ? cardM.state(cc ? "codex-codex" : "claude-codex", !!draftM) : { act: "skip" };
       var holdMode = cardStLast.act === "hold";
       // 표시 계약: hold 중 카드 제목·라벨은 renderedMode(옛 슬롯) 기준 고정 — 새 모드 라벨 아래 옛 값이 보이는 오도 차단.
       var ccCard = holdMode ? cardStLast.renderedMode === "codex-codex" : cc;
       if (holdMode) {
-        if($("ckClaude")) $("ckClaude").disabled = true; if($("ckCodex")) $("ckCodex").disabled = true; // 옛 슬롯 값이 새 모드 필드로 저장되는 경로 차단
+        if($("ckClaude")) $("ckClaude").disabled = true; if($("ckCodex")) $("ckCodex").disabled = true; if($("ckVibe")) $("ckVibe").disabled = true; // 옛 슬롯 값이 새 모드 필드로 저장되는 경로 차단
         var rmL = ccCard ? "Codex-Codex" : "Claude-Codex", cmL = cc ? "Codex-Codex" : "Claude-Codex";
         cardNotice(T("운용 모드가 "+cmL+"로 바뀌었지만, 이 카드는 저장 안 된 "+rmL+" 초안을 편집 중이라 그대로 두었어요. '저장'은 "+rmL+" 슬롯에 저장되고, '되돌리기'는 초안을 버리고 "+cmL+" 값을 불러옵니다.","Harness mode changed to "+cmL+", but this card keeps your unsaved "+rmL+" draft. Save writes to the "+rmL+" slot; Revert discards the draft and loads "+cmL+" values."), "hold");
       } else if (cardNoticeKind === "hold") hideCardNotice(); // 동결 해소(저장·되돌리기·모드 복귀) — hold 안내만 자동 숨김
@@ -10485,6 +10506,7 @@ class Dashboard {
       // 흐름도(도안)는 저장된 카드 값(appVM/appIM)을 그리므로 라벨도 카드 슬롯(ccCard) 권위로 통일 —
       // hold 중 '새 모드 라벨+옛 슬롯 값' 혼합 차단(구현검증 1차 지적 4).
       $("flowImplRules").innerHTML=ccCard?T("Codex 구현<br>규칙","Codex implementer<br>rules"):T("Claude<br>규칙","Claude<br>rules");
+      if (d.contract && (ccCard ? d.contract.codexImplementerVibe : d.contract.claudeVibe) === true) { var fv9=document.createElement("small"); fv9.style.display="block"; fv9.style.marginTop="3px"; fv9.textContent=T("+ 바이브코딩 추천","+ vibe-coding recommended"); $("flowImplRules").appendChild(fv9); } // [D-2026-12-19-vibe-rules] 저장된 체크 기준(이 지도는 저장된 설정을 그린다)
       $("flowImplMono").textContent=ccCard?"Cx":"C";$("flowImplName").textContent=ccCard?"Codex":"Claude";$("scoutImplName").textContent=ccCard?"Codex":"Claude";
       $("workTokenTitle").textContent=cc?T("코덱스 구현작업 토큰","Codex implementation work tokens"):T("클로드 작업 토큰","Claude work tokens");
       var ph=$("planModeHelp");if(ph)ph.title=ccCard?T("Codex 플랜 모드(permission mode=plan). '플랜 모드'를 고르면 그 모드의 구현 턴에만 규칙을 넣습니다.","Codex plan mode (permission mode=plan). Choosing Plan mode injects these rules only during implementer turns in that mode."):T("플랜 모드 = Claude Code에서 shift+Tab으로 켜는 '계획 먼저 세우기' 모드. '플랜 모드'를 고르면 그 모드로 일할 때만 이 규칙이 들어갑니다.","Plan mode = Claude Code's plan-first mode (shift+Tab). Choosing Plan mode injects these rules only while working in that mode.");
@@ -10582,7 +10604,7 @@ class Dashboard {
     // '카드에 저장 안 한 변경'은 textarea(dirty·포커스)만이 아니라 세그(curVM/curIM≠app*)·체크박스(appCk*와 다름)도 포함
     // — 세그만 바꾸고 언어 전환→저장 시 en 슬롯에 ko 화면의 모드가 저장되는 잔여 오염 차단(Codex 검증 반례 반영).
     const segDirtyC = (appVM!==null && curVM!==appVM) || (appIM!==null && curIM!==appIM) || (appSM!==null && curSM!==appSM) || (appVP!==null && curVP!==appVP) || (appVB!==null && curVB!==appVB);
-    const ckDirtyC = (appCkC!==null && $("ckClaude").checked!==appCkC) || (appCkX!==null && $("ckCodex").checked!==appCkX);
+    const ckDirtyC = (appCkC!==null && $("ckClaude").checked!==appCkC) || (appCkX!==null && $("ckCodex").checked!==appCkX) || (appCkV!==null && !!$("ckVibe") && $("ckVibe").checked!==appCkV);
     // 모드 hold(cardStLast — 라벨 블록에서 푸시당 1회 판정)는 언어 hold와 같은 동결 계약: 외부 전환+dirty/저장대기.
     const holdC = (langChangedC && (contractDirty.claude || contractDirty.codex || segDirtyC || ckDirtyC ||
       document.activeElement === $("cClaude") || document.activeElement === $("cCodex"))) || cardStLast.act === "hold";
@@ -10602,6 +10624,8 @@ class Dashboard {
       ckModeLock = false;
       if (ckM.claude.state().act === "fill") { $("ckClaude").checked = ccMode ? d.contract.codexImplementerChecklist !== false : d.contract.claudeChecklist !== false; appCkC = $("ckClaude").checked; $("ckClaude").disabled = false; }
       if (ckM.codex.state().act === "fill") { $("ckCodex").checked = ccMode ? d.contract.codexVerifierChecklist !== false : d.contract.codexChecklist !== false; appCkX = $("ckCodex").checked; $("ckCodex").disabled = false; }
+      if (ckM.vibe.state().act === "fill" && $("ckVibe")) { $("ckVibe").checked = ccMode ? d.contract.codexImplementerVibe === true : d.contract.claudeVibe === true; appCkV = $("ckVibe").checked; $("ckVibe").disabled = false; } // [D-2026-12-19-vibe-rules] 같은 채움 규칙(대기 중 skip)
+      safe(function(){ var vt=$("vibeText"); if(vt) vt.textContent = d.vibeText ? T(d.vibeText.ko, d.vibeText.en) : T("(하네스를 다시 설치하면 보여요)","(shown after the harness is reinstalled)"); });
       const first = (appVM===null);
       // 되돌리기 직후(cardM.revert가 renderedMode를 리셋 → 이번 state가 first)는 초안 폐기 확정 — 저장값으로 강제 동기화.
       const forceSync = cardStLast.first === true && !first;

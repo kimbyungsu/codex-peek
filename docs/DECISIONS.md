@@ -78,6 +78,7 @@
   유지되나" ④권장+근거 한 줄을 갖춘다.
 - 왜: 2026-07-24 첫 실사고(같은 날 쉬운 말로 다시 물어 재확인).
 - 결과: 선택지 도구·마감 보고·수칙서 후보·대시보드 카드 문구가 이 계약을 따른다.
+- → 후속 결정 있음(2026-12-19): 하네스 지시문(재판단 규약의 결정 올리기 줄 · 한글과 영문)에 실리던 ①②('기술용어 없이 일상 상황예시로')는 D-2026-12-19-vibe-rules 로 지웠다 — 사용자가 같은 규칙을 Claude 규칙 칸에서 지우고 설명 방식을 바이브코딩 추천 규칙으로 정했다. ③ 고르면/안 고르면 · ④ 권장+근거와 정본 §8 본문은 그대로다.
 - 정본: docs/VERIFY-GOVERNANCE.md `## 8. 사용자 대면 선택 출력의 표현 계약`.
 - 찾는말: 기술용어 금지, 상황예시, 고르면 안 고르면, 권장 근거, 사용자 선택 출력, 왜 쉬운 말로 묻나, 표현 계약
 
@@ -518,6 +519,15 @@
 - 남는 것(정직): 10분 간격이라 그 사이에 생긴 낡은 기록은 다음 확인까지(또는 창을 다시 열 때까지) 남을 수 있다. 같은 번호를 다시 받은 프로그램이 공교롭게 2초 안의 시각에 시작했으면 가려내지 못한다(옮기지 않는 쪽 — 안전). Claude Code 가 기록의 꼴을 바꾸면 판단이 모두 '모름'이 되어 아무것도 옮기지 않는다. Windows 가 아닌 곳은 하지 않는다(그곳의 Claude Code 는 시작 시각을 스스로 견준다).
 - 정본: src/claude-ghost.ts(`parseSessionRecord` · `ownPidDomain` · `ghostVerdict` · `procQueryScript` · `encodedPsCommand` · `parseProcQuery` · `backupName` · `pruneGhostBackups` · `removeGhostBackups` · `holderGone` · `withHolderLock` · `recoverTakes` · `sweepClaudeGhosts`) · src/extension.ts `function pidRunning` · `function queryProcStarts` · `function sweepClaudeGhostsNow` · src/uninstall.ts `doUninstall` · install.js `function sameVersionOverlayEntries` · tests/claude-ghost.test.js · PRIVACY.md · .vscodeignore · .gitignore
 - 찾는말: 다른 곳에서 열려 있음, 여기서 열기, Open here anyway, 낡은 대화 기록, 번호 재사용, 대화 잡음 기록 치우기, Claude 대화가 안 열림, 창을 닫아도 안 사라짐
+
+## D-2026-12-19-vibe-rules — 규칙 칸 왼쪽에 '바이브코딩 추천 규칙 함께 넣기' 체크를 두고, 켜면 사용자가 정한 설명 지침 한 줄이 그 칸의 규칙 뒤에 붙는다(칸에 적은 글은 건드리지 않는다)
+- 날짜: 2026-12-19 · 종류: 사용자 결정(07:54 '이 하네스를 운용함에 있어 계속되어야 할 기능으로써 동작하길 바라는거지. 그게 "Claude 규칙"이지 않을까?' · 08:35 '이건 클로드 규칙의 바이브코딩 옵션으로 자동 추가되도록 할건데 … 코덱스-코덱스 모드에서도 구현쪽에 이 옵션을 같이 만들어야겠지. 한글, 영문 포함해서' · 10:23 화면 시안을 보고 '시안대로 진행해') · 상태: 유효
+- 상황: 구현 담당의 설명이 개발자 쪽 내용을 단어만 바꿔 옮긴 말이라 사용자가 거듭 되물었다(12-18 설치 안내 · 12-19 아침). 사용자는 '설명을 줄이는 것이 아니라 잘하는 것'을 원했고, 개발은 얼마든지 전문적으로 하되 사용자에게 전할 때는 설명의 출발점부터 사용자 쪽으로 바꾸는 지침(다섯 짝의 전환)을 직접 다듬었다. 같은 날 Claude 규칙 칸의 '기술용어를 제외하고 상황예시로 정리하라'를 지웠다.
+- 결정: ① 규칙 카드 왼쪽 칸(Claude↔Codex 의 'Claude 규칙' · Codex↔Codex 의 'Codex 구현 규칙')에 체크 하나를 둔다 — 처음 꺼짐 · 운용 방식마다 따로 저장 · 누르면 바로 저장. ② 켜면 그 지침 한 줄이 그 칸 규칙 바로 뒤에 붙는다 — 넣는 때는 그 칸의 '넣는 시점', 답 끝 점검 줄은 그 칸의 '체크리스트 강제'를 따르고, 칸에 똑같은 줄이 있으면 체크리스트와 상관없이 한 번만 넣는다. ③ 칸에 글을 써 넣지 않는다 — 끄면 다음 지시부터 빠지고, 칸에 직접 적은 같은 줄은 사용자 글이라 남는다. ④ 글은 하네스 언어 설정을 따른다(한글은 사용자 문장 그대로 · 영문은 승인한 시안 ⑥의 판). '넣는 글 보기'로 전문을 보이고, 접힌 줄 요약과 '한눈에 보기' 흐름 지도의 규칙 칸에 '+ 바이브코딩 추천'을 보인다. ⑤ 하네스 지시문(재판단 규약의 결정 올리기 줄 — 한글 · 영문, 핵심 · 무결성 네 판)에 남아 있던 '기술용어 없이 일상 상황예시로 / plain everyday scenarios, no jargon'을 지운다 — 사용자가 칸에서 지운 규칙을 하네스가 따로 계속 시키지 않게(D-2026-07-24-plain-language-choices 의 ①②가 지시문에 실리던 자리 · 사용자 승인 12-19 08:19 진행 순서 1번).
+- 택하지 않은 것: ① 지침을 칸에 글로 써 넣기(끄면 사라지지 않고 사용자 글과 섞인다) ② 핵심 지침처럼 늘 싣기(사용자가 켜고 끄는 옵션이어야 하고, 프로젝트마다 다를 수 있다).
+- 남는 것(정직): 점검 줄은 구현 담당이 스스로 적는 것이라 어기고도 '준수'라고 적을 수 있다 — 다른 쪽이 확인하는 장치는 11-20 에 정하신 일(보관함 0297d8a69669a7b6)이다. 영문 지침은 시안의 판으로 넣었다(바꾸면 글만 고치면 된다). VERIFY-GOVERNANCE §8 본문(7월 지시)은 고치지 않고 갱신 줄만 붙였다. 화면 글 '보고는 기술용어 빼고 예시로 정리해라'(빈 칸에 보이는 예시)와 수칙 정리 담당의 설명 칸 형식('plain-language situations (no jargon)')은 이번 범위가 아니라 그대로다.
+- 정본: bridge/contract-lib.js `VIBE_RULES` · `function vibeRuleText` · `function implementerRuleSets` · `function loadContract` · `BASE_DEFAULTS` · `BASE_CORE` · `BASE_DEFAULTS_EN` · `BASE_CORE_EN` · src/extension.ts `saveChecklist` · `function ckExpectedField` · `vibeBox` · `vibeText` · `flowImplRules` · src/ui-setup.ts `function sRules` · tests/rule-check.test.js · tests/ui-setup.test.js · tests/p12-profile.test.js
+- 찾는말: 바이브코딩, 추천 규칙, 설명 지침, 하이브리드 지침, 사용자 관점으로 전환, 기술용어 없이, 상황예시, 규칙 칸 옵션, 끄면 사라지나, 넣는 글 보기
 
 ## D-2026-12-18-dashboard-weight — 대시보드가 차례마다 하던 일 가운데 바뀌지 않는 것은 다시 하지 않는다(VS Code 가 약 48초마다 1~2초씩 멈추던 일)
 - 날짜: 2026-12-18 · 종류: 사용자 결정(2026-12-15 질문 창 '지금 계획대로 계속'의 순서 첫 칸 · 2026-12-18 기준 '하네스 정상 동작에 기인한 계획이었다면 바로 진행' · 같은 날 질문 창 '이어서 마무리') · 상태: 유효 · 앞 결정: D-2026-12-12-exthost-freeze('하지 않은 것(이어서)'의 기본 계산의 무게) · D-2026-12-13-rollout-resume
