@@ -179,6 +179,130 @@ function reclaimDeadMapLock(lockPath, repo, what) {
   return { ok: false, why: "reclaim-busy" };
 }
 
+// ── 남은 '설치 작업 중' 표시(배포 잠금 .deploy.lock) 판정 · 회수 [조각 다 · D-2026-12-19-interrupted-install] ──────────────────────────────
+// 설치기(install.js) · 지도 전환 점검(map-cutover.js) · 확장(src/extension.ts)이 같은 꼴의 표를 쓴다: {"v":1,"pid":…,"rnd":…,"ts":…,"by":…}(by 는 이 판부터).
+// 표를 남긴 프로그램이 끝난 것이 확인되면 위의 회수 권리 사슬(createClaim · cleanupClaims · moveAsideIfSame)을 그대로 써서, 지우지 않고 옆 이름(.quarantined.<무작위>)으로 옮긴다.
+// 안전한 까닭: 한 표의 회수자는 하나다(권리 파일의 이름이 그 표의 글로 정해지고 연결로만 생긴다) · 권리를 쥔 뒤 다시 읽은 글이 판정한 글과 바이트까지 같을 때만 옮긴다 ·
+// 표에 무작위 글자가 있어 같은 표가 다시 생기지 않는다 · 세 사본 모두 잡은 뒤 다시 읽어 자기 표인지 확인한다(옮긴 직후 들어온 새 주인과 겹치지 않는다) ·
+// 이 판 이전의 프로그램도 남의 표를 지우지 않는다(자기 표일 때만 지운다).
+// 꼴을 알 수 없는 표(빈 파일 · 조각 · 다른 꼴)와 읽지 못한 표는 어떤 까닭으로도 옮기지 않는다 — 쓰는 도중 멈춘 살아 있는 프로그램일 수 있다(4판 f-85a1c9d2 와 같은 판단).
+// 옮긴 이름은 7일 청소(contract-lib 의 '.lock.stale-<숫자>')에 걸리지 않는다 — 무엇이 남아 있었는지 돌아볼 재료라 남긴다(완전 삭제 uninstall --purge 가 지운다).
+const DEPLOY_LOCK_BY = new Set(["installer", "extension", "map-cutover"]);
+// 누가 남겼나(표의 by) — 정보 기록 · 설치기 글에 쓰는 이름(뒤의 글자는 '이/가'). 세 이름은 src/deploy-lock-view.ts 의 같은 표와 같아야 한다(tests/deploy-lock.test.js 가 견준다).
+// by 가 없는 표(이 판 이전의 프로그램이 만든 것)는 '프로그램'으로 부른다.
+const DEPLOY_LOCK_WHO = { installer: ["설치기", "가", "the installer"], extension: ["VS Code 창의 브릿지 확장", "이", "a VS Code window's bridge extension"], "map-cutover": ["프로젝트 지도 전환 점검", "이", "the project map switch check"] };
+const DEPLOY_LOCK_WHO_OTHER = ["프로그램", "이", "a program"];
+const deployLockWho = (by) => (by && DEPLOY_LOCK_WHO[by]) || DEPLOY_LOCK_WHO_OTHER;
+const DEPLOY_LOCK_START_SLACK_MS = 5000; // 번호 재사용 판정의 여유 — 그 번호의 프로그램이 표를 만든 때보다 이만큼 넘게 늦게 시작했으면 다른 프로그램이다
+const DEPLOY_MOVE_TRIES = 5;             // 옆으로 옮기기가 막히면(백신 · 색인기가 잠깐 열고 있음 등) 짧게 다시 해 보는 횟수
+const napSync = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch { /* 기다리지 못함 — 바로 다시 */ } };
+// 표 판독 — 엄격한 꼴일 때만 표로 본다(v 1 · 양의 정수 번호 · 비지 않은 무작위 글자 · 날짜로 읽히는 만든 때). 다른 칸이 더 있어도 받는다. 아니면 null.
+function parseDeployLockToken(raw) {
+  if (typeof raw !== "string" || !raw) return null;
+  let o;
+  try { o = JSON.parse(raw); } catch { return null; }
+  if (!o || typeof o !== "object" || Array.isArray(o) || o.v !== 1) return null;
+  if (!Number.isSafeInteger(o.pid) || o.pid <= 0) return null;
+  if (typeof o.rnd !== "string" || !o.rnd || typeof o.ts !== "string") return null;
+  const tsMs = Date.parse(o.ts);
+  if (!Number.isFinite(tsMs)) return null;
+  return { pid: o.pid, rnd: o.rnd, ts: o.ts, tsMs, by: typeof o.by === "string" && DEPLOY_LOCK_BY.has(o.by) ? o.by : null };
+}
+function pidStateOf(pid) { // ESRCH 만 끝남으로 확정 · EPERM(있지만 물을 권한 없음)과 성공은 살아 있음 · 그 밖의 오류는 모름
+  try { process.kill(pid, 0); return "alive"; } catch (e) { return e && e.code === "ESRCH" ? "dead" : e && e.code === "EPERM" ? "alive" : "unverified"; }
+}
+// 지금 표의 주인 — gone(없음) · unreadable(있는데 다섯 번 읽어도 못 읽음) · formless(꼴을 알 수 없음) · mine(ownToken 그대로) · same-pid(이 프로그램 번호인데 지금 표가 아님)
+// · dead(ESRCH) · alive(성공 · EPERM) · unverified(그 밖의 오류). since = 표를 만든 때(꼴을 모르거나 못 읽으면 파일 고친 때 · ms) · ageMs = 지금까지 지난 시간.
+function deployLockHolder(lockPath, ownToken) {
+  let raw = null;
+  for (let i = 0; i < 5; i++) {
+    try { raw = fs.readFileSync(lockPath, "utf8"); break; }
+    catch (e) { if (e && e.code === "ENOENT") return { st: "gone" }; if (i < 4) napSync(50); }
+  }
+  let mtMs = null;
+  try { mtMs = fs.statSync(lockPath).mtimeMs; } catch { mtMs = null; }
+  const now = Date.now();
+  const ageOf = (t) => (Number.isFinite(t) ? Math.max(0, now - t) : null);
+  if (raw === null) return { st: "unreadable", raw: null, tok: null, pid: null, by: null, since: mtMs, ageMs: ageOf(mtMs) };
+  const tok = parseDeployLockToken(raw);
+  if (!tok) return { st: "formless", raw, tok: null, pid: null, by: null, since: mtMs, ageMs: ageOf(mtMs) };
+  const base = { raw, tok, pid: tok.pid, by: tok.by, since: tok.tsMs, ageMs: ageOf(tok.tsMs) };
+  if (typeof ownToken === "string" && raw === ownToken) return Object.assign({ st: "mine" }, base);
+  if (tok.pid === process.pid) return Object.assign({ st: "same-pid" }, base);
+  return Object.assign({ st: pidStateOf(tok.pid) }, base);
+}
+// 번호 재사용 판정 — 그 번호의 프로그램이 표를 만든 때 + 5초보다 늦게 시작했으면 true(표의 주인은 끝났다) · 같거나 이르면 false · 시작 시각이나 만든 때를 모르면 null.
+// startFt = Windows 가 알려 주는 그 프로그램의 생성 시각(FILETIME — 100나노초 단위 글자 · src/claude-ghost.ts procQueryScript 의 답).
+function deployLockReused(tsMs, startFt) {
+  if (!Number.isFinite(tsMs) || typeof startFt !== "string" || !/^\d{6,20}$/.test(startFt)) return null;
+  const startMs = Number(BigInt(startFt) / 10000n) - 11644473600000;
+  return Number.isFinite(startMs) ? startMs > tsMs + DEPLOY_LOCK_START_SLACK_MS : null;
+}
+// 치운 사실의 정보 기록 글(경보 수에 들지 않음 · 배너에 뜨지 않음) — 설치기의 한 줄도 같은 이름표를 쓴다
+function deployLockReclaimedText(tok, why, movedName) {
+  const w = deployLockWho(tok && tok.by), pid = tok ? tok.pid : 0;
+  return {
+    ko: `앞서 일하던 ${w[0]}(프로그램 번호 ${pid})${w[1]} 남기고 간 '설치 작업 중' 표시를 하네스가 치우고 이어서 진행했어요 — 그 일은 이미 끝나 있었고, 표시는 지우지 않고 옆에 보관했어요(${movedName}).` + (why === "reused" ? " 그 번호는 지금 다른 프로그램이 쓰고 있어요." : ""),
+    en: `The harness cleared an 'install in progress' mark left behind by ${w[2]} (process ${pid}) and carried on — that work had already ended, and the mark was kept aside, not deleted (${movedName}).` + (why === "reused" ? " That process number now belongs to a different program." : ""),
+  };
+}
+function moveDeployUnderClaim(lockPath, expectRaw, tok, why, clearedBy) {
+  let raw2 = null;
+  for (let i = 0; i < 5; i++) {
+    try { raw2 = fs.readFileSync(lockPath, "utf8"); break; }
+    catch (e) { if (e && e.code === "ENOENT") return { ok: true, why: "gone" }; if (i < 4) napSync(50); }
+  }
+  if (raw2 === null) return { ok: false, why: "unreadable" };
+  if (raw2 !== expectRaw) return { ok: true, why: "changed" }; // 이미 다른 회수자가 치웠고 새 주인이 있다 — 손대지 않는다(평소 잡기로 돌아감)
+  if (why === "exited" && pidStateOf(tok.pid) !== "dead") return { ok: false, why: "not-dead" }; // 권리 안에서 한 번 더 — 끝났다고 본 판정이 그새 바뀌었으면 물러남
+  let mv = null;
+  for (let i = 0; i < DEPLOY_MOVE_TRIES; i++) { // 이름 바꾸기가 막히면(EBUSY · EPERM 등) 짧게 다시 — 다섯 번 모두 안 되면 '옮기지 못함'으로 알린다(다음 차례가 다시)
+    mv = moveAsideIfSame(lockPath, expectRaw);
+    if (mv.ok || mv.why !== "move-failed") break;
+    if (i < DEPLOY_MOVE_TRIES - 1) napSync(50);
+  }
+  if (!mv.ok || !mv.to) return mv;
+  const t = deployLockReclaimedText(tok, why, path.basename(mv.to));
+  try {
+    require(path.join(__dirname, "contract-lib.js")).appendIntegrityEvent({
+      ts: new Date().toISOString(), kind: "deploy-lock-reclaimed", severity: "info",
+      detailKo: t.ko, detailEn: t.en, detail: t.ko, pid: tok.pid, by: tok.by || null, clearedBy: clearedBy || null, why, movedTo: path.basename(mv.to),
+    });
+  } catch { /* 기록 실패가 일을 막지 않는다 */ }
+  return { ok: true, to: mv.to, pid: tok.pid, by: tok.by, why };
+}
+// 끝난 주인의 표를 옮긴다 — expectRaw = 판정한 그 표의 글(바이트까지 같을 때만 옮김) · why = exited(ESRCH — 권리 안에서 한 번 더 확인) · reused(시작 시각으로 번호 재사용 판정)
+// · same-pid(이 프로그램 번호인데 지금 표가 아님 — 잠금 함수 밖에서만 부른다) · by = 치우는 쪽(정보 기록에 남김). 돌려줌 {ok, why, to?} — to 가 있으면 옮겼다.
+// ok 인데 to 가 없으면 이미 없거나(gone · raced) 다른 표로 바뀌었다(changed) — 부른 쪽은 다시 잡아 보면 된다.
+function reclaimDeadDeployLock(lockPath, o) {
+  const opt = o || {};
+  const why = opt.why === "reused" || opt.why === "same-pid" ? opt.why : "exited";
+  const expectRaw = typeof opt.expectRaw === "string" ? opt.expectRaw : null;
+  const tok = parseDeployLockToken(expectRaw);
+  if (!tok) return { ok: false, why: "formless" }; // 꼴을 모르는 표는 어떤 까닭으로도 옮기지 않는다
+  if (why === "same-pid" && tok.pid !== process.pid) return { ok: false, why: "not-same-pid" };
+  if (why === "exited" && pidStateOf(tok.pid) !== "dead") return { ok: false, why: "not-dead" };
+  const base = lockPath + ".rc-" + idOf(expectRaw);
+  let cp = base;
+  for (let gone = 0; gone < GONE_RETRY_MAX;) { // 권리 사슬 — reclaimDeadMapLock 과 같은 걸음(주인 판독만 배포 표의 꼴)
+    let h = holderStateOf(cp);
+    if (h.st === "gone") {
+      const c = createClaim(cp);
+      if (c.ok) {
+        const r = moveDeployUnderClaim(lockPath, expectRaw, tok, why, opt.by);
+        if (lockLeft(r)) cleanupClaims(base); else releaseOwnClaim(cp, c.token);
+        return r;
+      }
+      if (c.why !== "exists") return { ok: false, why: c.why };
+      h = holderStateOf(cp);
+    }
+    if (h.st === "gone") { gone++; continue; }
+    if (h.st !== "dead") return { ok: false, why: "reclaim-busy" };
+    cp = base + "-" + idOf(cp + "|" + identOf(h));
+  }
+  return { ok: false, why: "reclaim-busy" };
+}
+
 // ── 결정론 인벤토리(설계검증: collectPackage[변경 꾸러미] 재사용 불가 — 전체 구조용 전용 수집기) ──
 const POLICY_EXCLUDE = new Set(["node_modules", ".git", "dist", "build", "out", "vendor", "__pycache__", ".venv", "venv", "coverage", ".idea", ".vscode-test"]);
 const CODE_EXT = new Set([".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".py"]);
@@ -616,4 +740,4 @@ function initTopologyForBootstrap(repo, opts) {
   return { st: "created", mapId: topo.mapId, topoFp: crypto.createHash("sha1").update(PM.canonicalSerialize(topo)).digest("hex"), mapMdFp: crypto.createHash("sha1").update(PM.renderMapMd(topo)).digest("hex") }; // 생성 지문(P1 5차: finish 시점 지문과 대조해야 사이 편집분을 자동물로 오귀속하지 않음
 }
 
-module.exports = { reclaimDeadMapLock, withReclaimableLock, holderStateOf, RECLAIM_STALE_MS, runCli, collectInventory, buildDraft, readTopoEx, readTopoExFor, renderFor, initTopologyForBootstrap, ctxFor, withMapLock, pipelineBarrier, physKeyOf, legacyLockKeysFor, MAX_ENTRIES, MAX_DEPTH, PM }; // physKeyOf·legacyLockKeysFor: P3b C-6 패리티·잠금 테스트용 노출
+module.exports = { reclaimDeadMapLock, withReclaimableLock, holderStateOf, RECLAIM_STALE_MS, parseDeployLockToken, deployLockHolder, deployLockReused, reclaimDeadDeployLock, deployLockReclaimedText, deployLockWho, DEPLOY_LOCK_WHO, DEPLOY_LOCK_WHO_OTHER, DEPLOY_LOCK_START_SLACK_MS, runCli, collectInventory, buildDraft, readTopoEx, readTopoExFor, renderFor, initTopologyForBootstrap, ctxFor, withMapLock, pipelineBarrier, physKeyOf, legacyLockKeysFor, MAX_ENTRIES, MAX_DEPTH, PM }; // physKeyOf·legacyLockKeysFor: P3b C-6 패리티·잠금 테스트용 노출

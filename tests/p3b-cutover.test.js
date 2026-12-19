@@ -559,13 +559,27 @@ console.log("[6] C-7 자동화 계층 — auto 모드·deployed-self·배선 계
       fs.unlinkSync(lockF);
       ok(runCut(wsLk9, ["--auto"]).code === 0, "(대조) 잠금 해제 후=자동 전환 성공");
     }
-    { // 사망 보유자=자동 삭제 '없음'(확인-후-삭제 TOCTOU 폐기) — stale 검출 실패+복구 안내
-      fs.writeFileSync(lockF, JSON.stringify({ v: 1, pid: 999999999, rnd: "d", ts: "2026-01-01T00:00:00.000Z" }));
+    { // 사망 보유자 — [조각 다 · D-2026-12-19-interrupted-install] 종전 '자동 삭제 없음 · 검출 실패+수동 복구 안내'에서 '회수 권리 사슬로 옆으로 옮긴 뒤 잡음'으로 바뀜(삭제는 여전히 없음)
+      const deadTok = JSON.stringify({ v: 1, pid: 999999999, rnd: "d", ts: "2026-01-01T00:00:00.000Z" });
+      fs.writeFileSync(lockF, deadTok);
       process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS = "300";
       const rD = CO.withDeployLock(() => "never");
       delete process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS;
-      ok(rD.ok === false && rD.key === "deploy-lock-stale" && fs.existsSync(lockF), "사망 pid 잔존=자동 탈환 없이 검출 실패(이중 진입 벡터 원천 소멸·fail-closed)");
-      ok(String(rD.detail || "").includes("999999999"), "stale 안내에 pid·경로 동봉(수동 복구 판단 재료)");
+      const qD = fs.readdirSync(process.env.CODEX_BRIDGE_HOME).filter((n) => n.startsWith(".deploy.lock.quarantined."));
+      ok(rD.ok === true && rD.result === "never" && !fs.existsSync(lockF) && qD.length === 1 && fs.readFileSync(path.join(process.env.CODEX_BRIDGE_HOME, qD[0]), "utf8") === deadTok, "사망 pid 잔존=삭제 없이 옆으로 옮기고(바이트 그대로) 잡아 일을 끝냄(이중 진입 없음 — 한 표에 회수자 하나)"); // 기대값 바뀜(조각 다 · 2026-12-19): 종전 '자동 탈환 없이 검출 실패' → 끝난 주인의 표는 회수 권리 사슬로 바이트 그대로 옆에 옮기고 잡는다. 삭제가 아니라 옮김이라 표는 남고, 무작위 글자로 같은 표가 다시 생기지 않아 이중 진입이 없다
+      let recD = null; try { recD = JSON.parse(fs.readFileSync(path.join(process.env.CODEX_BRIDGE_HOME, "integrity.json"), "utf8")).events.filter((e) => e.kind === "deploy-lock-reclaimed").pop(); } catch { recD = null; }
+      ok(!!recD && String(recD.detailKo || "").includes("999999999") && recD.movedTo === qD[0], "치운 사실의 정보 기록에 pid·옮긴 이름 동봉(무엇을 치웠는지 돌아볼 재료)"); // 기대값 바뀜(조각 다 · 2026-12-19): 종전 'stale 안내에 pid·경로 동봉(수동 복구 판단 재료)' → 사람이 지울 일이 없어져, pid 와 옮긴 이름은 실패 글 대신 정보 기록(deploy-lock-reclaimed — 경보 수에 들지 않음)에 남는다
+      for (const n of qD) fs.unlinkSync(path.join(process.env.CODEX_BRIDGE_HOME, n)); // 옮겨 둔 표 정리(잠금 파일은 일을 마치며 이미 풀렸다 — 종전의 unlink 는 남은 잠금을 지우던 것)
+    }
+    { // [조각 다] 표에 누가(by:"map-cutover")가 실리고 · 살아 있는 남의 표는 옮기지 않고 시간 초과 글에 누가 · 번호를 싣는다
+      const rBy = CO.withDeployLock(() => fs.readFileSync(lockF, "utf8"));
+      let byTok = null; try { byTok = JSON.parse(rBy.result); } catch { byTok = null; }
+      const liveTok = JSON.stringify({ v: 1, pid: process.ppid, rnd: "live", ts: new Date().toISOString(), by: "installer" });
+      fs.writeFileSync(lockF, liveTok);
+      process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS = "300";
+      const rL = CO.withDeployLock(() => "never");
+      delete process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS;
+      ok(rBy.ok === true && !!byTok && byTok.by === "map-cutover" && byTok.pid === process.pid && rL.ok === false && rL.key === "deploy-lock-timeout" && String(rL.detail).includes("installer") && String(rL.detail).includes("pid " + process.ppid) && fs.readFileSync(lockF, "utf8") === liveTok && !fs.readdirSync(process.env.CODEX_BRIDGE_HOME).some((n) => n.startsWith(".deploy.lock.quarantined.") || n.startsWith(".deploy.lock.tmp-")), "★표에 by:map-cutover · 살아 있는 남의 표는 그대로 두고 시간 초과 글에 누가(installer) · 번호 · 경로를 실음(임시 파일도 남지 않음)");
       fs.unlinkSync(lockF);
     }
     { // 임계구역 중 외부 개입(내용 교체)=상실 검출+타인 내용 비삭제(조건부 해제)
@@ -577,7 +591,7 @@ console.log("[6] C-7 자동화 계층 — auto 모드·deployed-self·배선 계
     const ext9 = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
     const co9 = fs.readFileSync(path.join(ROOT, "bridge", "map-cutover.js"), "utf8");
     ok([ins9, ext9, co9].every((t9) => t9.includes('".deploy.lock"') && t9.includes('flag: "wx"')), "wx 원자 획득(생성=신원 한 시스템콜) 3카피 패리티");
-    ok([ins9, ext9, co9].every((t9) => !t9.includes(".deploy-lock.d") && !t9.includes('".steal-"') && !t9.includes("renameSync(lockDir")), "디렉터리 잠금·자동 탈환 경로 전면 제거 3카피(원복 공백·null 세대 동치 소멸)");
+    ok([ins9, ext9, co9].every((t9) => !t9.includes(".deploy-lock.d") && !t9.includes('".steal-"') && !t9.includes("renameSync(lockDir")), "옛 디렉터리 잠금·디렉터리 탈환 방식 제거 3카피(원복 공백·null 세대 동치 소멸)"); // 설명만 바뀜(조각 다 · 2026-12-19): 끝난 주인의 표를 옮기는 일은 이제 회수 권리 사슬이 한다 — 이 단언이 막는 것은 6~8차의 디렉터리 탈환 방식이다(검사 글자는 그대로)
     ok([ins9, ext9, co9].every((t9) => /for \(;;\) \{\s*\n\s*if \(Date\.now\(\) - t0 > timeoutMs\)/.test(t9)), "루프 머리 타임아웃 3카피(무한 busy-loop 봉합 유지)");
     ok([ins9, co9].every((t9) => t9.includes('ke.code === "ESRCH"')), "사망 보유자 분류(ESRCH만 사망 단정) — 검사기·installer 카피");
   }

@@ -264,31 +264,125 @@ function readSettingsSafe() {
   } catch (e) { return { ok: false, settings: null, raw, existed: true, kind: "corrupt", err: e.message }; }
 }
 
-function withDeployLock(fn) { // C-7 9차: wx 파일 잠금 — 검사기(map-cutover)·확장과 동일 프로토콜(".deploy.lock"·wx 원자 생성=신원 동시·read-back fence·자동 탈환 없음[contract-lock v10 결론]). 반환 {ok, why}
+// ── 남은 '설치 작업 중' 표시(배포 잠금 .deploy.lock) [조각 다 · D-2026-12-19-interrupted-install] ─────────────────────────────
+// 표의 주인 판정과 옮기기는 bridge/map-runtime.js(deployLockHolder · reclaimDeadDeployLock — 지도 · 확장과 같은 회수 권리 사슬)가 한다. 표가 있을 때만 불러온다.
+// Windows 는 끝난 프로그램의 번호를 다른 프로그램에 다시 준다 — 살아 있어 보이는 번호는 시간 초과 때 한 번 그 번호의 시작 시각을 묻는다(아래 글은
+// src/claude-ghost.ts procQueryScript 와 같다 — tests/deploy-lock.test.js 가 견준다). 표를 만든 때 + 5초보다 늦게 시작했으면 번호 재사용이라 그 표의 주인은 끝났다.
+const DEPLOY_RECLAIM_MAX = 5; // 한 번 잡으려 할 때 남은 표를 옮겨 보는 횟수의 상한
+function procStartQueryScript(pids) {
+  const ids = pids.filter((p) => Number.isSafeInteger(p) && p > 1).join(",");
+  return `$ErrorActionPreference='SilentlyContinue';$ProgressPreference='SilentlyContinue';foreach($i in @(${ids})){$p=Get-Process -Id $i -ErrorAction SilentlyContinue;if($p){$t='?';try{$t=$p.StartTime.ToFileTimeUtc()}catch{};"$i $t"}else{"$i -"}}`;
+}
+// 그 번호의 시작 시각(FILETIME 글자) · 그 번호의 프로그램이 없으면 "-" · 묻지 못했으면 null · Windows 가 아니면 undefined(묻지 않음 — 번호 재사용을 가리지 않는다)
+function queryProcStartFt(pid) {
+  if (process.platform !== "win32") return undefined;
+  try {
+    const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const r = cp.spawnSync(ps, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(procStartQueryScript([pid]), "utf16le").toString("base64")], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+    const m = new RegExp("^" + pid + " (\\S+)$", "m").exec(String((r && r.stdout) || "").replace(/\r/g, ""));
+    if (!m) return null;
+    return m[1] === "-" ? "-" : /^\d{6,20}$/.test(m[1]) ? m[1] : null;
+  } catch { return null; }
+}
+const p2i = (n) => (n < 10 ? "0" : "") + n;
+const lockWhen = (ms) => { const d = new Date(ms); return Number.isFinite(d.getTime()) ? `${d.getMonth() + 1}월 ${d.getDate()}일 ${p2i(d.getHours())}:${p2i(d.getMinutes())}` : "알 수 없는 때"; };
+// 치우고 이어 간 한 줄(설치기 출력 · 끝줄에도 같은 줄) — 설치기는 한국어만 찍는다(읽는 쪽은 설치를 돌리는 Claude)
+function deployReclaimLine(MR, h, rc) {
+  const w = MR.deployLockWho(h.by);
+  return `ℹ️  앞서 일하던 ${w[0]}(프로그램 번호 ${h.pid})${w[1]} 남기고 간 '설치 작업 중' 표시(배포 잠금)를 하네스가 치우고 설치를 이어 갔습니다 — 그 일은 이미 끝나 있었고, 지우지 않고 옆에 보관했습니다: ${rc.to}`
+    + (rc.why === "reused" ? " (그 번호는 지금 다른 프로그램이 쓰고 있습니다)" : "");
+}
+// 남은 표 때문에 시작하지 못했을 때의 한 줄(종료 코드 1 — 종전과 같음). held = 마지막으로 본 남의 표 판정(MR.deployLockHolder 의 답 + blocked · startUnknown)
+function deployHeldLine(MR, lockPath, h) {
+  const head = "❌ 설치를 시작하지 못했습니다 — ";
+  const tail = " 아무 파일도 바꾸지 않았습니다.";
+  if (h.blocked || h.st === "dead" || h.st === "same-pid") {
+    const why = !h.blocked ? "치우고 다시 잡는 일을 다섯 번 해 봐도 잡지 못했습니다"
+      : h.blocked === "move-failed" ? "다른 프로그램이 그 파일을 열고 있어 다섯 번 해 봐도 옮기지 못했습니다"
+        : h.blocked === "reclaim-busy" ? "다른 프로그램이 그 표시를 치우는 중이라 차례를 얻지 못했습니다"
+          : h.blocked === "claim-failed" || h.blocked === "claim-tmp" ? "치울 차례를 적는 파일을 만들지 못했습니다(그 폴더의 저장 장치가 파일 연결을 지원하지 않으면 늘 그렇습니다)"
+            : h.blocked === "not-dead" ? "그 번호를 그사이 다른 프로그램이 받았습니다"
+              : "옮긴 내용을 다시 확인하지 못했습니다(" + h.blocked + ")";
+    return head + `끝난 프로그램(프로그램 번호 ${h.pid})이 남긴 '설치 작업 중' 표시(배포 잠금 ${lockPath})를 치우려 했지만 ${why}.` + tail + " 잠시 뒤 설치를 다시 돌려 주세요.";
+  }
+  if (h.st === "alive" && !h.startUnknown) {
+    const w = MR.deployLockWho(h.by);
+    return head + `'설치 작업 중' 표시(배포 잠금 ${lockPath})를 ${w[0]}(프로그램 번호 ${h.pid} · ${lockWhen(h.since)}부터)${w[1]} 아직 잡고 있습니다.` + tail
+      + " 그 프로그램이 끝나면 하네스가 표시를 스스로 치웁니다 — 그 뒤에 설치를 다시 돌려 주세요."
+      + (h.by === "extension" ? " 그 VS Code 창이 멈춘 것이면 VS Code 를 완전히 닫았다가 다시 연 뒤 돌려 주세요." : "");
+  }
+  const why = h.st === "unreadable" ? "표시를 읽지 못했습니다"
+    : h.st === "formless" ? "내용이 비어 있거나 알아볼 수 없는 꼴입니다 — 이 판보다 앞선 판이 만들다 멈춘 표시일 수 있습니다"
+      : h.st === "unverified" ? `프로그램 번호 ${h.pid} 가 도는지 확인하지 못했습니다`
+        : `프로그램 번호 ${h.pid} 가 돌고 있는데, 그 번호의 프로그램이 언제 시작됐는지 알 수 없어 번호를 다른 프로그램이 다시 받은 것인지 가리지 못했습니다`;
+  return head + `'설치 작업 중' 표시(배포 잠금 ${lockPath})를 남긴 프로그램이 끝났는지 확인하지 못했습니다(${why}).` + tail
+    + " 하네스는 확인하지 못한 표시를 치우지 않습니다 — 그 파일에 적힌 프로그램이 끝났는지 확인한 뒤(내용이 비어 있으면 그 파일을 고친 때 뒤로 설치나 VS Code 창이 일하는 중이 아닌지 확인한 뒤), 파일을 지우지 말고 옆 이름으로 옮기고 설치를 다시 돌려 주세요.";
+}
+// C-7 9차 → 조각 다: wx 파일 잠금 — 검사기(map-cutover)·확장과 같은 표(".deploy.lock" · 표를 다 쓴 임시 파일을 wx 로 만들어 그 이름에 연결 = 만드는 순간부터 표가 들어 있음 ·
+// read-back fence). 남은 표: 끝난 주인(ESRCH) · 이 프로그램 번호의 남은 표는 회수 권리 사슬로 옆으로 옮기고 이어 간다 · 살아 있는 주인은 기다리다 시간 초과 때 Windows 에서
+// 시작 시각을 한 번 물어 번호 재사용이면 옮긴다 · 꼴을 모르는 표와 읽지 못한 표는 치우지 않고 무엇이 막는지 알린다. map-runtime 을 불러오지 못하면 종전 판정 그대로.
+// opts.queryStartFt = 시작 시각 묻기(시험이 바꿔 끼운다 — 없으면 queryProcStartFt). 반환 {ok, why, line?(남은 표 때문에 못 잡았을 때 찍을 한 줄), notes(치우고 이어 간 줄)}
+function withDeployLock(fn, opts) {
   const crypto = require("crypto");
+  const o = opts || {};
   const lockPath = path.join(BRIDGE_DIR, ".deploy.lock");
-  const token = JSON.stringify({ v: 1, pid: process.pid, rnd: crypto.randomBytes(8).toString("hex"), ts: new Date().toISOString() });
+  const token = JSON.stringify({ v: 1, pid: process.pid, rnd: crypto.randomBytes(8).toString("hex"), ts: new Date().toISOString(), by: "installer" });
   const timeoutMs = Math.max(200, Number(process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS || 5000) || 5000);
-  const t0 = Date.now();
+  let t0 = Date.now();
   let staleWhy = null;
+  let MR; // bridge/map-runtime.js — 남은 표를 처음 만났을 때만 불러온다(못 불러오면 null)
+  let held = null, tries = 0;
+  const notes = [], asked = new Set();
   for (;;) {
-    if (Date.now() - t0 > timeoutMs) return { ok: false, why: staleWhy || ("타임아웃(다른 배포/검사 진행 중): " + lockPath + " — 잠시 후 재실행") };
+    if (Date.now() - t0 > timeoutMs) {
+      // 살아 있어 보이는 번호 — 그 번호의 시작 시각을 한 번 묻는다(같은 표에 한 번 · Windows 에서만)
+      if (MR && held && held.st === "alive" && held.tok && !asked.has(held.raw) && tries < DEPLOY_RECLAIM_MAX) {
+        asked.add(held.raw);
+        let ft;
+        try { ft = (o.queryStartFt || queryProcStartFt)(held.pid); } catch { ft = null; }
+        const re = ft === "-" ? true : MR.deployLockReused(held.tok.tsMs, ft);
+        if (re === true) {
+          tries++;
+          const rc = MR.reclaimDeadDeployLock(lockPath, { expectRaw: held.raw, why: ft === "-" ? "exited" : "reused", by: "installer" });
+          if (rc.ok) { if (rc.to) { const line = deployReclaimLine(MR, held, rc); notes.push(line); } held = null; t0 = Date.now(); continue; }
+          held = Object.assign({}, held, { blocked: rc.why });
+        } else if (re === null && ft !== undefined) held = Object.assign({}, held, { startUnknown: true });
+      }
+      if (MR && held) return { ok: false, why: "남은 표시", line: deployHeldLine(MR, lockPath, held), notes };
+      return { ok: false, why: staleWhy || ("타임아웃(다른 배포/검사 진행 중): " + lockPath + " — 잠시 후 재실행"), notes };
+    }
     let locked = false;
-    try { fs.writeFileSync(lockPath, token, { flag: "wx" }); locked = true; }
-    catch (e) { if (!e || (e.code !== "EEXIST" && e.code !== "EPERM")) return { ok: false, why: "잠금 오류: " + String((e && e.code) || e) }; }
+    const tmp = lockPath + ".tmp-" + process.pid + "-" + crypto.randomBytes(4).toString("hex");
+    try {
+      fs.writeFileSync(tmp, token, { flag: "wx" }); // 표를 다 쓴 임시 파일 → 그 이름에 연결(이미 있으면 EEXIST — 빈 잠금이 생기지 않는다 · 보관함 5364ebe0fed01b87)
+      try { fs.linkSync(tmp, lockPath); locked = true; } finally { try { fs.unlinkSync(tmp); } catch { /* 무해 — 불러 쓰이지 않는 이름 */ } }
+    } catch (e) { if (!e || (e.code !== "EEXIST" && e.code !== "EPERM")) return { ok: false, why: "잠금 오류: " + String((e && e.code) || e), notes }; }
     if (locked) {
       let back = null;
       try { back = fs.readFileSync(lockPath, "utf8"); } catch { back = null; }
       if (back === token) break; // read-back fence — 실패=삭제 없이 재시도(확인-후-삭제 TOCTOU 폐기)
     } else {
-      try {
-        const cur = JSON.parse(fs.readFileSync(lockPath, "utf8"));
-        const pid = Number(cur && cur.pid);
-        if (Number.isInteger(pid) && pid > 0) {
-          try { process.kill(pid, 0); staleWhy = null; }
-          catch (ke) { if (ke && ke.code === "ESRCH") staleWhy = "잔존 잠금(" + lockPath + " · pid " + pid + " 사망) — pid 사망을 확인했다면 이 파일을 삭제 후 재실행"; }
+      if (MR === undefined) { try { MR = require(path.join(__dirname, "bridge", "map-runtime.js")); } catch { MR = null; } }
+      if (MR) {
+        const h = MR.deployLockHolder(lockPath, token);
+        if (h.st === "mine") break; // 만든 직후의 확인 읽기만 실패했던 자기 표 — 이제 읽혀 내 표임이 확인됐다(그대로 두면 제 표를 남긴 채 시간 초과로 끝난다)
+        held = h.st === "gone" ? held : h;
+        if ((h.st === "dead" || h.st === "same-pid") && tries < DEPLOY_RECLAIM_MAX) { // 끝난 주인 · 이 프로그램 번호의 남은 표(이 설치기는 아직 잡지 않았다 — 같은 번호를 쓰던 앞선 프로그램)
+          tries++;
+          const rc = MR.reclaimDeadDeployLock(lockPath, { expectRaw: h.raw, why: h.st === "dead" ? "exited" : "same-pid", by: "installer" });
+          if (rc.ok) { if (rc.to) notes.push(deployReclaimLine(MR, h, rc)); held = null; t0 = Date.now(); continue; }
+          held = Object.assign({}, h, { blocked: rc.why });
         }
-      } catch { /* 판독 불가/경합 소멸 — 재시도 */ }
+      } else {
+        try { // 판정 도구를 불러오지 못함 — 종전 판정(ESRCH 만 끝남 · 치우지 않음)
+          const cur = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+          const pid = Number(cur && cur.pid);
+          if (Number.isInteger(pid) && pid > 0) {
+            try { process.kill(pid, 0); staleWhy = null; }
+            catch (ke) { if (ke && ke.code === "ESRCH") staleWhy = "잔존 잠금(" + lockPath + " · pid " + pid + " 사망) — pid 사망을 확인했다면 이 파일을 지우지 말고 옆 이름으로 옮긴 뒤 재실행"; }
+          }
+        } catch { /* 판독 불가/경합 소멸 — 재시도 */ }
+      }
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
@@ -298,9 +392,9 @@ function withDeployLock(fn) { // C-7 9차: wx 파일 잠금 — 검사기(map-cu
     let cur = null;
     try { cur = fs.readFileSync(lockPath, "utf8"); } catch { cur = null; }
     lockLost = cur !== token;
-    if (!lockLost) { try { fs.unlinkSync(lockPath); } catch { /* 드묾 — 다음 획득자에게 stale 안내 */ } }
+    if (!lockLost) { try { fs.unlinkSync(lockPath); } catch { /* 드묾 — 다음 획득자가 이 표를 '끝난 주인의 표'로 옮긴다 */ } }
   }
-  return lockLost ? { ok: false, why: "임계구역 중 잠금 파일이 외부에서 변경됨 — 설치 상태 재확인 후 재실행 권장" } : { ok: true, why: null };
+  return lockLost ? { ok: false, why: "임계구역 중 잠금 파일이 외부에서 변경됨 — 설치 상태 재확인 후 재실행 권장", notes } : { ok: true, why: null, notes };
 }
 
 // ── 명령들 ────────────────────────────────────────────
@@ -313,6 +407,7 @@ function copyBridge(dryRun) {
       process.exit(1);
     }
   }
+  const notes = []; // [조각 다] 남은 '설치 작업 중' 표시를 치우고 이어 갔으면 그 한 줄 — 끝줄에도 같은 줄을 붙인다(cmdInstall)
   if (!dryRun) {
     fs.mkdirSync(BRIDGE_DIR, { recursive: true });
     let stampStuck = false;
@@ -341,10 +436,12 @@ function copyBridge(dryRun) {
       if (!atomicWrite(path.join(BRIDGE_DIR, INSTALL_RESULT_FILE), JSON.stringify(provisional, null, 1) + "\n")) { try { fs.unlinkSync(path.join(BRIDGE_DIR, INSTALL_RESULT_FILE)); } catch { /* 없으면 무시 */ } }
     }
     });
-    if (!locked.ok) { log("❌ 배포 잠금 실패: " + locked.why); process.exit(1); }
+    for (const n of locked.notes || []) { log(n); notes.push(n); }
+    if (!locked.ok) { log(locked.line || ("❌ 배포 잠금 실패: " + locked.why)); process.exit(1); }
     if (stampStuck) { log("❌ 확장이 관리한다는 표식 파일(.bridge-deployed-by.json)을 지우지 못해 실행 파일을 바꾸지 않았습니다 — 그 파일의 권한·잠금을 확인한 뒤 다시 실행하세요."); process.exit(1); }
   }
   log(`✅ 브릿지 파일 ${BRIDGE_SCRIPTS.length}개 → ${BRIDGE_DIR}${dryRun ? "  (미리보기 — 복사 안 함)" : ""}`);
+  return notes;
 }
 
 // .vsix 후보 중 '우리 확장(codex-bridge-*)'만 골라 최신 버전을 고른다(순수함수 = 테스트 가능).
@@ -899,11 +996,20 @@ const SELF_COMPLETE_NOTE = `   남은 일은 하네스가 스스로 합니다: �
 // 맡긴 설치의 단추 주의에는 '이번 설치를 마치려면 설치를 다시 돌려 주세요'를 붙이지 않는다 — 마치는 일은 하네스가 스스로 한다(위 한 줄과 어긋나지 않게).
 const dontPressFor = (ext, base) => (ext && ext.staged ? DONT_PRESS_NO_RERUN : base);
 // '설치 미완료'로 끝날 때 덧붙일 줄(순수) — 일하는 쪽은 이미 새 판으로 바뀌었으므로, 화면 쪽이 그 판이 아니면 같은 주의가 필요하다(구현 검증 2회차: 미완료 길에는 그 줄이 없었다).
-function installIncompleteLines(ext, verify) { return screenBehind(ext, verify) ? (ext && ext.staged ? [SELF_COMPLETE_NOTE, DONT_PRESS_NO_RERUN] : [DONT_PRESS]) : []; }
+// reclaimed = 남은 '설치 작업 중' 표시를 치우고 이어 간 줄(copyBridge 가 돌려준 것 · 조각 다) — 있으면 맨 앞에 붙는다. 없으면 종전과 같은 줄이다.
+function installIncompleteLines(ext, verify, reclaimed) {
+  const lines = screenBehind(ext, verify) ? (ext && ext.staged ? [SELF_COMPLETE_NOTE, DONT_PRESS_NO_RERUN] : [DONT_PRESS]) : [];
+  return Array.isArray(reclaimed) && reclaimed.length ? [...reclaimed, ...lines] : lines;
+}
 // 설치 끝줄(순수 — 시험이 직접 부른다). 확장 단계와 점검이 모두 성공으로 돌아온 뒤에만 불린다(실패는 '설치 미완료' 줄이 따로 맡는다).
 //  · 화면 쪽을 바꿨고 견준 결과가 같음(또는 견주지 못함) → '설치 완료'
 //  · 화면 쪽을 바꿨는데 견주니 다름 · 화면 쪽을 이번에 바꾸지 못함 → '부분 설치'(무엇이 안 됐는지 · 이유 · 할 일)
-function installEndLines(ext, verify, claudeNote) {
+// reclaimed = 남은 '설치 작업 중' 표시를 치우고 이어 간 줄(조각 다) — 있으면 끝줄 묶음의 첫 줄(맨 앞 빈 줄 바로 뒤)에 붙는다. 없으면 종전과 같은 줄이다.
+function installEndLines(ext, verify, claudeNote, reclaimed) {
+  const lines = installEndLinesCore(ext, verify, claudeNote);
+  return Array.isArray(reclaimed) && reclaimed.length ? [lines[0], ...reclaimed, ...lines.slice(1)] : lines;
+}
+function installEndLinesCore(ext, verify, claudeNote) {
   const done = `설치 완료. VS Code에서 'Developer: Reload Window'를 한 번 실행해야 새 확장·Codex 훅 상태가 현재 창에 적용됩니다. ${claudeNote}`;
   // 확장 만들기(빌드)가 실패한 채 진행한 경우 — 무엇을 넣었는지는 길에 따라 다르다: 같은 버전 덮어 넣기는 지금 폴더에 있던 파일을 그대로, 설치 명령은 전에 만들어 둔 설치 파일(VSIX)을 넣는다.
   // 어느 쪽이든 방금 고친 소스로 만든 것이라는 보장이 없다 — 그 사실을 끝줄에 적는다.
@@ -1814,8 +1920,8 @@ function cmdInstall(dryRun) {
     process.exit(1);
   }
 
-  // 3) (검증 통과) 브릿지 파일 복사
-  copyBridge(dryRun);
+  // 3) (검증 통과) 브릿지 파일 복사 — 남은 '설치 작업 중' 표시를 치우고 이어 갔으면 그 줄을 끝줄에도 붙인다(조각 다)
+  const reclaimNote = copyBridge(dryRun) || [];
 
   // 4) 설정 백업 + 훅 병합
   // mergeHooks는 넘긴 설정을 '그 자리에서' 고쳐 돌려준다 — 비교하려면 부르기 전에 원본을 떠 둬야 한다.
@@ -1877,7 +1983,7 @@ function cmdInstall(dryRun) {
   const doctorOk = dryRun ? true : runDoctor();
   if (!extensionOk || !doctorOk) {
     log("\n❌ 설치 미완료 — 브릿지·훅의 반영 여부와 위 오류를 확인한 뒤 다시 실행하세요.");
-    for (const line of installIncompleteLines(extension, extVerify)) log(line);
+    for (const line of installIncompleteLines(extension, extVerify, reclaimNote)) log(line);
     return false;
   }
 
@@ -1886,7 +1992,7 @@ function cmdInstall(dryRun) {
   // 패리티 테스트로 잠근다. 한쪽만 고치면 테스트가 깨진다.
   const claudeNote = claudeHookApplyNote(hooksRegistrationChanged, !!s.existed);
   if (dryRun) log("\n미리보기 끝(쓰기 없음).");
-  else for (const line of installEndLines(extension, extVerify, claudeNote)) log(line);
+  else for (const line of installEndLines(extension, extVerify, claudeNote, reclaimNote)) log(line);
   return true;
 }
 
@@ -1963,4 +2069,4 @@ if (require.main === module) {
   else if (!cmdInstall(has("--dry-run") || has("-n"))) process.exitCode = 1;
 }
 
-module.exports = { readVscodeHost, recordedCodeClis, resolveCodeCliDetail, isFullPath, codeCall, codeSpawnOptions, codeCliWorks, CODE_CLI_ENV, VSIX_ENV, probeSync, dataFolderNameFor, sameDirLoose, siblingHasThisBuild, lastActiveCopy, alsoUpdateLastActiveCopy, previewAlsoLine, checkoutState, DONT_PRESS_NO_RERUN, alsoGuide, guideLines, installIntoCopyDir, otherCopiesIn, registeredCopiesIn, validRegistryEntry, newestCopy, targetTakenIn, versionOrder, sameBuildConfirmed, BRIDGE_EXT, LAST_USED, VSCODE_HOST_FILE, copyBridge, pickVsix, currentVsix, buildInstallCmd, installedExtensionVersionFromList, installVsixWithCli, extensionRootCandidates, findInstalledExtensionDir, sameVersionOverlayEntries, overlaySameVersionExtension, hasLocalPackageToolchain, resolveCommandOnPath, resolveCodeCli, candidateCodeClis, findRootUpwards, vscodeSignalClis, standardCodeClis, codeCliPriority, bridgeRuntimeParity, screenFileSet, bridgeGenerationFp, compareInstalledExtension, verifyInstalledExtension, buildInstallResult, stageWanted, stageScreenPayload, clearScreenStage, stageForRecord, EXT_STAGE_DIR, SELF_COMPLETE_NOTE, installEndLines, installIncompleteLines, screenBehind, DONT_PRESS, EXT_WHY_TEXT, INSTALL_RESULT_FILE, OUR_HOOKS, BRIDGE_SCRIPTS, isOurHookCmd, claudeHookApplyNote }; // 뒤 3개: hook-setup.ts와의 규칙 패리티 테스트용
+module.exports = { withDeployLock, procStartQueryScript, readVscodeHost, recordedCodeClis, resolveCodeCliDetail, isFullPath, codeCall, codeSpawnOptions, codeCliWorks, CODE_CLI_ENV, VSIX_ENV, probeSync, dataFolderNameFor, sameDirLoose, siblingHasThisBuild, lastActiveCopy, alsoUpdateLastActiveCopy, previewAlsoLine, checkoutState, DONT_PRESS_NO_RERUN, alsoGuide, guideLines, installIntoCopyDir, otherCopiesIn, registeredCopiesIn, validRegistryEntry, newestCopy, targetTakenIn, versionOrder, sameBuildConfirmed, BRIDGE_EXT, LAST_USED, VSCODE_HOST_FILE, copyBridge, pickVsix, currentVsix, buildInstallCmd, installedExtensionVersionFromList, installVsixWithCli, extensionRootCandidates, findInstalledExtensionDir, sameVersionOverlayEntries, overlaySameVersionExtension, hasLocalPackageToolchain, resolveCommandOnPath, resolveCodeCli, candidateCodeClis, findRootUpwards, vscodeSignalClis, standardCodeClis, codeCliPriority, bridgeRuntimeParity, screenFileSet, bridgeGenerationFp, compareInstalledExtension, verifyInstalledExtension, buildInstallResult, stageWanted, stageScreenPayload, clearScreenStage, stageForRecord, EXT_STAGE_DIR, SELF_COMPLETE_NOTE, installEndLines, installIncompleteLines, screenBehind, DONT_PRESS, EXT_WHY_TEXT, INSTALL_RESULT_FILE, OUR_HOOKS, BRIDGE_SCRIPTS, isOurHookCmd, claudeHookApplyNote }; // 뒤 3개: hook-setup.ts와의 규칙 패리티 테스트용

@@ -803,5 +803,55 @@ console.log("[10] 설치 끝줄과 설치 결과 기록은 사실대로");
   cleanup(sb); cleanup(dry);
 })();
 
+// 끊긴 설치가 남긴 '설치 작업 중' 표시(배포 잠금) — 끝난 주인의 것은 치우고 이어 가고, 치울 수 없으면 누가 막는지 알린다(D-2026-12-19-interrupted-install · 조각 다).
+// 종전에는 '잔존 잠금 — 이 파일을 삭제 후 재실행'으로 멈췄고 사람이 손으로 옮겨야 풀렸다(실사고 2026-11-18 · 보관함 4e321a9be93d13c5).
+console.log("[11] 남은 '설치 작업 중' 표시(배포 잠금) — 끝난 주인의 것은 치우고 이어 가고, 치울 수 없으면 누가 막는지 알린다");
+(() => {
+  const I = require(INSTALL);
+  const lockOf = (sb) => path.join(sb.bridgeDir, ".deploy.lock");
+  const tokOf = (o) => JSON.stringify(Object.assign({ v: 1, pid: 999999999, rnd: "r" + Math.random().toString(36).slice(2, 10), ts: new Date(Date.now() - 3600000).toISOString(), by: "extension" }, o || {}));
+  const ftOf = (ms) => String((BigInt(Math.floor(ms)) + 11644473600000n) * 10000n);
+  const child = (sb, code) => cp.spawnSync(process.execPath, ["-e", code, INSTALL], { encoding: "utf8", timeout: 120000, env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: sb.claudeDir, CODEX_BRIDGE_HOME: sb.bridgeDir, CODEX_DEPLOY_LOCK_TIMEOUT_MS: "300" }) });
+  const outOf = (r) => String(r.stdout || "") + String(r.stderr || "");
+  const box = (name, lockBody) => { const sb = freshSandbox(name); fs.mkdirSync(sb.bridgeDir, { recursive: true }); if (lockBody !== undefined) fs.writeFileSync(lockOf(sb), lockBody); return sb; };
+  const aside = (sb) => fs.readdirSync(sb.bridgeDir).filter((n) => n.startsWith(".deploy.lock.quarantined."));
+  // ① 끝난 주인(번호가 없음)의 표시 — 실제 copyBridge: ℹ️ 한 줄 · 옆에 보관(바이트 그대로) · 브릿지 복사 · 종료 0
+  const dead = tokOf({});
+  const sb1 = box("dlock_dead", dead);
+  const r1 = child(sb1, "require(process.argv[1]).copyBridge(false);");
+  const q1 = aside(sb1);
+  ok(r1.status === 0 && /ℹ️  앞서 일하던 VS Code 창의 브릿지 확장\(프로그램 번호 999999999\)이 남기고 간 '설치 작업 중' 표시\(배포 잠금\)를 하네스가 치우고 설치를 이어 갔습니다 — 그 일은 이미 끝나 있었고, 지우지 않고 옆에 보관했습니다: /.test(outOf(r1)) && q1.length === 1 && fs.readFileSync(path.join(sb1.bridgeDir, q1[0]), "utf8") === dead && !fs.existsSync(lockOf(sb1)) && fs.existsSync(path.join(sb1.bridgeDir, "codex-bridge.js")) && !fs.readdirSync(sb1.bridgeDir).some((n) => n.includes(".deploy.lock.rc-") || n.includes(".deploy.lock.tmp-")), "★★(실행) 끝난 주인의 표시는 지우지 않고 옆에 옮기고(바이트 그대로) 설치를 이어 감 — 누가 · 번호 · 옮긴 자리를 한 줄로 알림 · 권리 파일 · 임시 파일이 남지 않음");
+  // ② 살아 있는 남(이 시험 프로그램 · 갓 만든 표) — 실제 copyBridge: 종료 1 · 누가 · 번호가 든 글 · 표시와 실행 파일은 그대로
+  const live = tokOf({ pid: process.pid, ts: new Date().toISOString(), by: "extension" });
+  const sb2 = box("dlock_live", live);
+  const r2 = child(sb2, "require(process.argv[1]).copyBridge(false);");
+  ok(r2.status === 1 && outOf(r2).includes("❌ 설치를 시작하지 못했습니다 — ") && outOf(r2).includes("프로그램 번호 " + process.pid) && outOf(r2).includes("아무 파일도 바꾸지 않았습니다") && fs.readFileSync(lockOf(sb2), "utf8") === live && aside(sb2).length === 0 && !fs.existsSync(path.join(sb2.bridgeDir, "codex-bridge.js")), "★(실행) 살아 있는 남이 잡고 있으면 종료 1 — 누가 막는지(번호) 알리고 표시와 실행 파일은 건드리지 않음");
+  // ③ 살아 있는 번호지만 그 번호의 프로그램이 표를 만든 뒤에 시작(시작 시각 물음을 바꿔 끼움) → 번호 재사용으로 치우고 이어 감 · 같은 프로그램이면 누가 · 번호 · 언제부터를 알림
+  const code3 = (ftExpr) => "const I=require(process.argv[1]);const r=I.withDeployLock(()=>{console.log('RAN');},{queryStartFt:()=>" + ftExpr + "});console.log(JSON.stringify(r));process.exit(r.ok?0:1);";
+  const sb3 = box("dlock_reuse", tokOf({ pid: process.pid }));
+  const r3 = child(sb3, code3("'" + ftOf(Date.now() + 60000) + "'"));
+  const sb3b = box("dlock_same", tokOf({ pid: process.pid, by: "installer" }));
+  const r3b = child(sb3b, code3("'" + ftOf(Date.now() - 7200000) + "'"));
+  let j3b = null; try { j3b = JSON.parse(String(r3b.stdout || "").trim().split("\n").pop()); } catch { j3b = null; }
+  ok(r3.status === 0 && /RAN/.test(String(r3.stdout)) && /그 번호는 지금 다른 프로그램이 쓰고 있습니다/.test(String(r3.stdout)) && aside(sb3).length === 1 && r3b.status === 1 && !!j3b && /설치기\(프로그램 번호 \d+ · \d+월 \d+일 \d\d:\d\d부터\)가 아직 잡고 있습니다/.test(j3b.line) && fs.existsSync(lockOf(sb3b)), "★살아 있는 번호도 표를 만든 뒤에 시작한 프로그램이면(번호 재사용) 치우고 이어 감 · 같은 프로그램이면 누가 · 번호 · 언제부터 잡고 있는지 알림");
+  // ④ 꼴을 모르는 표시(빈 파일) — 옮기지 않고 '확인하지 못했다' + 경로를 알림(종료 1)
+  const sb4 = box("dlock_formless", "");
+  const r4 = child(sb4, "require(process.argv[1]).copyBridge(false);");
+  ok(r4.status === 1 && outOf(r4).includes("남긴 프로그램이 끝났는지 확인하지 못했습니다(내용이 비어 있거나 알아볼 수 없는 꼴입니다") && outOf(r4).includes(lockOf(sb4)) && outOf(r4).includes("파일을 지우지 말고 옆 이름으로 옮기고") && fs.readFileSync(lockOf(sb4), "utf8") === "" && aside(sb4).length === 0, "★(실행) 꼴을 모르는 표시(빈 파일)는 치우지 않고 '확인하지 못했다' · 경로 · 지우지 말고 옮기라는 순서를 알림");
+  // ⑤ 설치기가 잡는 표에 누가(by:installer)가 실림 · 만들 때 임시 파일을 남기지 않음
+  const sb5 = box("dlock_by");
+  const r5 = child(sb5, "const I=require(process.argv[1]);I.withDeployLock(()=>{console.log('TOKEN '+require('fs').readFileSync(require('path').join(process.env.CODEX_BRIDGE_HOME,'.deploy.lock'),'utf8'));});");
+  let t5 = null; try { t5 = JSON.parse(String(r5.stdout).split("TOKEN ")[1]); } catch { t5 = null; }
+  ok(r5.status === 0 && !!t5 && t5.v === 1 && t5.by === "installer" && Number.isInteger(t5.pid) && !fs.existsSync(lockOf(sb5)) && fs.readdirSync(sb5.bridgeDir).length === 0, "설치기의 표에 누가(installer)가 실리고 · 일을 마치면 표시와 임시 파일이 남지 않음");
+  // ⑥ ⑦ 끝줄 — 치운 줄을 주면 끝줄 묶음의 첫 줄(빈 줄 바로 뒤)에 붙고, 주지 않으면 종전과 같은 줄
+  const un = { state: "unchecked", checked: 0, differ: [] }, same = { state: "same", checked: 3, differ: [] };
+  const line = "ℹ️  (치운 줄)";
+  const exts = [[{ state: "updated" }, same], [{ state: "not-updated", why: "cli-not-found" }, un], [{ state: "not-updated", why: "cli-not-found", staged: true }, un]];
+  const withNote = exts.map(([e, v]) => [I.installEndLines(e, v, "참고"), I.installEndLines(e, v, "참고", [line])]);
+  ok(withNote.every(([a, b]) => b.length === a.length + 1 && b[0] === a[0] && b[1] === line && JSON.stringify(b.slice(2)) === JSON.stringify(a.slice(1))) && I.installIncompleteLines({ state: "not-updated", why: "overlay-failed" }, un, [line])[0] === line && I.installIncompleteLines({ state: "updated" }, same, [line]).join("|") === line, "★끝줄: 치운 줄을 주면 끝줄 묶음의 첫 줄(맨 앞 빈 줄 바로 뒤) · '설치 미완료' 줄에도 맨 앞에 붙음");
+  ok(exts.every(([e, v]) => JSON.stringify(I.installEndLines(e, v, "참고")) === JSON.stringify(I.installEndLines(e, v, "참고", undefined)) && JSON.stringify(I.installEndLines(e, v, "참고")) === JSON.stringify(I.installEndLines(e, v, "참고", []))) && JSON.stringify(I.installIncompleteLines({ state: "not-updated", why: "overlay-failed" }, un)) === JSON.stringify(I.installIncompleteLines({ state: "not-updated", why: "overlay-failed" }, un, [])), "치운 줄이 없으면 끝줄과 '설치 미완료' 줄은 종전과 줄 수 · 내용이 똑같음");
+  for (const sb of [sb1, sb2, sb3, sb3b, sb4, sb5]) cleanup(sb);
+})();
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

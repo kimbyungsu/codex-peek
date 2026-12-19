@@ -77,6 +77,8 @@
 //   바꿈 — 사라진 것은 이 19짝뿐임을 이 시험이 확인. 같이 빈 게시판 다섯 갈래 · 플랜 게이트 세 줄 · 비-git '최근 정찰 턴' 줄 · 세션 상자(찾아본 곳 · 까닭 · 운용 방식별 안내 · 단추 ·
 //   맡기는 말) · 대화 파일 없는 연결 줄의 '다시 찾기' · 바이브코딩 추천 글을 모르는 옛 설치본 안내(75a3059 의 '(하네스를 다시 설치하면 보여요)' — 목록에 없던 글을 사용자가 할 수 있는
 //   말로)의 새 글자 66짝을 붙임(1,882→1,929 · 마크업 345 그대로).
+// - 2026-12-19 끊긴 설치가 남긴 '설치 작업 중' 표시(D-2026-12-19-interrupted-install · 조각 다 — 그 표시가 남아 화면 쪽과 일하는 쪽을 맞추는 일이 멈췄는데 화면은 까닭을 말하지 않았다):
+//   사라진 글자 없음. 경고 띠 이름표 '설치 작업 중 표시 남음 N건'의 새 글자 2짝을 붙임(하네스가 10분 넘게 거두지 못한 표시를 '근거 의심'과 따로 셈 · 1,929→1,931 — 같은 날 두 화면 고침 뒤에 붙음 · 마크업 345 그대로).
 const fs = require("fs");
 const path = require("path");
 const L = require("./_ui-info-lib.js");
@@ -137,7 +139,7 @@ console.log("[3] 목록 자체가 망가지지 않았다");
 {
   const markupAll = Object.values(fixed.markup).flatMap((v) => v.texts);
   ok(markupAll.length === 345, `마크업 목록은 345개(지금 ${markupAll.length})`);
-  ok(fixed.code.texts.length === 1929, `화면 코드 목록은 1929개(지금 ${fixed.code.texts.length})`); // 2026-12-19 1882→1929: 터미널 명령을 시키던 두 화면을 고쳐 19짝이 사라지고 66짝이 새로 붙음(머리 이력 참조)
+  ok(fixed.code.texts.length === 1931, `화면 코드 목록은 1931개(지금 ${fixed.code.texts.length})`); // 2026-12-19 1882→1929→1931: 터미널 명령을 시키던 두 화면을 고쳐 19짝이 사라지고 66짝이 붙음 · 끊긴 설치 경고 띠 이름표 2짝이 붙음(머리 이력 참조)
   ok(Object.keys(fixed.markup).join(",") === L.SCREENS.map((x) => x[0]).join(","), "여섯 화면 모두 목록에 있음(정찰 탭 포함)");
   ok([...markupAll, ...fixed.code.texts].every((p) => Array.isArray(p) && p.length === 2 && L.HANGUL.test(p[0]) && (p[1] === null || typeof p[1] === "string")), "항목 모양이 [한글, 영문|null]");
   const en = [...markupAll, ...fixed.code.texts].filter((p) => p[1] !== null).length;

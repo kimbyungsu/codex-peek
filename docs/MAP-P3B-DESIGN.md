@@ -359,6 +359,24 @@ P0 §0 '사용자는 승인자가 아니라 의도 선택자'의 관철. CLI는 
   경로가 50ms 대기+상한을 지남). **수용 위험(명시)**: 크래시 잔존 잠금은 수동 복구까지 auto 전환·배포를
   차단한다(fail-closed 방향·임계구역 초 미만이라 희귀·복구 사다리는 후속 후보). 확장 카피는 사망 pid
   분류 없이 침묵 보류(실패 모드가 '다음 활성화 재시도'라 안내 표면이 없음 — 프로토콜 나머지는 3카피 동일).
+- **[후속 2026-12-19 · 조각 다 — docs/DECISIONS.md D-2026-12-19-interrupted-install] 위 ①③④와 수용 위험을 고쳐 씀**
+  (②read-back fence · ⑤내 토큰일 때만 해제 · ⑥루프 머리 타임아웃은 그대로): ①획득=토큰을 다 쓴 임시 파일을 wx 로
+  만든 뒤 `.deploy.lock` 이름에 링크(만드는 순간부터 토큰이 들어 있음 — wx 직접 생성과 토큰 기록 사이의 끊김이
+  남기던 빈 잠금이 새로 생기지 않음 · 3카피 모두) · 토큰에 by(installer/extension/map-cutover) 추가. ③④ 사망
+  보유자의 잠금은 이제 '검출된 실패+수동 삭제 안내'가 아니라 map-runtime 회수 권리 사슬(D-6 — createClaim ·
+  cleanupClaims · moveAsideIfSame)로 `.deploy.lock.quarantined.<8hex>` 에 옮긴 뒤 다시 잡는다(삭제 아님). 9차가
+  폐기한 '확인-후-삭제 TOCTOU'에 대한 답: 토큰마다 회수자 하나(권리 파일 이름=토큰 글의 지문 · 링크로만 생성) ·
+  권리 안에서 다시 읽은 글이 판정한 토큰과 바이트까지 같을 때만 옮김(옮긴 글도 재확인 · 어긋나면 덮지 않고 되돌림) ·
+  토큰의 rnd 로 같은 토큰이 다시 생기지 않아 늦은 회수자는 새 주인의 토큰을 보고 물러남 · 3카피 모두 read-back
+  fence 로 옮긴 직후의 새 주인과 겹치지 않음 · 이 판 이전 카피도 남의 토큰을 지우지 않음. 사망 판정: 검사기
+  (map-cutover)=ESRCH 만(PowerShell 없음 · 자기 pid 토큰은 건드리지 않음) · install.js=ESRCH · 자기 pid 인데 자기
+  토큰이 아님 · 타임아웃 시 Windows 시작 시각이 토큰 ts+5초보다 늦음(번호 재사용) · 확장=잠금 함수 밖
+  (deployLockCheck — 활성화 · 정기 처리 · 맞추기 단추 앞)에서 같은 셋(시작 시각은 정기 처리에서 뒤에서 질의).
+  꼴 불명(빈 파일·조각)·판독 불가 토큰은 어느 경로도 옮기지 않는다. 실패 키의 뜻: deploy-lock-stale=끝난
+  보유자인데 옮기지 못함 · deploy-lock-timeout=살아 있는 보유자(둘 다 detail 에 by·pid·ts). 확장 카피의 '침묵
+  보류'는 끝났다 — 10분 넘게 치우지 못하면 전역 경고(deploy-lock-held) 하나가 무엇이 막는지 알린다. 잔여: 링크가
+  안 되는 저장소(oos-4)는 이제 배포 잠금 획득 자체가 잠금 오류로 실패한다(엄격 잠금과 같은 범위 밖 — 빈 잠금을 만드는
+  wx 직접 생성으로 내려가는 대체 길은 두지 않음) · 5초 안의 번호 재사용은 살아 있는 것으로 봄(안전 쪽).
 - **자동 전환 리로드 고지의 전달 계약(4차 정정 — bootstrap 침묵 경로 포함)**: marker는 정확 키 집합+receipt
   지문 결속이라 provenance를 담을 수 없음 → auto 성공 시 `project-map/cutover-notice.json`
   (map-cutover-notice-v1·pending:true·decisionRef) 기록. 확장은 **v2 관측 시** pending이면 ws당 1회

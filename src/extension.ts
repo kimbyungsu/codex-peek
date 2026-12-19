@@ -47,6 +47,7 @@ import { sweepClaudeGhosts, ownPidDomain, procQueryScript, encodedPsCommand, par
 import { pickTimeOf, newTail, readNewLines, planPickNotice, gitGuardReadOnly, stillNoticeAfterGit, keepPickNotice, pickNoticeText, PICK_SETTLE_MS, PICK_MAX_AGE_MS, PICK_NOTICE_SHOW_MS, type TailIo, type GitRun, type PickNoticePlan } from "./cc-pick-notice";
 import { ownCodeFiles, takeOwnCodeSnapshot, initOwnCodeWatch, stepOwnCodeWatch, newerInstallView, ownCodeTexts, probeSig, bridgePromptPlan, OWN_CODE_ENTRY_REL, type Probe, type OwnCodeIo, type OwnCodeSnapshot, type OwnCodeWatch } from "./own-code-stale";
 import { EXT_STAGE_DIR, EXT_STAGE_FILES, EXT_STAGE_MANIFEST, parseStageManifest, planScreenComplete, overlayFromStage, stageDiffers, TRANSIENT_WHY, VSIX_SAME_REL, type OverlayIo, type CompletePlan, type StageManifest } from "./ext-complete";
+import { deployLockTexts, type DeployLockCase, type DeployLockView } from "./deploy-lock-view";
 
 const HOME = os.homedir();
 // 자체 namespace 폴더. CODEX_BRIDGE_HOME으로 override(확장 호스트≠훅 home 환경 대비 — 브릿지·훅과 동일 규칙).
@@ -4105,6 +4106,8 @@ type StateUpkeep = { ws: string | null; intentBase: { repo: string; recovery: an
 function runStateUpkeep(): StateUpkeep {
   const ws = dashboardWorkspace();
   try { maybePruneRolloutCache(); } catch { /* 저장본 정리(켜진 뒤 한 번 · 그 뒤 10분마다) — 실패=다음 차례 */ }
+  // [D-2026-12-19-interrupted-install] 끊긴 설치가 남긴 '설치 작업 중' 표시 — 주인이 끝났으면 거두고 미뤄 둔 일을 이어서 하게 한다(마저 넣기 앞 · 평소 = 파일 정보 하나)
+  try { deployLockCheck("upkeep"); } catch (e) { console.warn("codex-bridge: deploy lock check failed", e); }
   // [D-2026-12-18-install-self-complete] 덜 된 설치를 스스로 마저 넣기 — 자기 코드 판 어긋남 관측보다 먼저(마저 넣었으면 같은 차례에 그 관측이 바뀐 것을 본다). 평소 = 지문 넷
   try { maybeCompleteScreenSide("upkeep"); } catch (e) { console.warn("codex-bridge: screen-side completion failed", e); }
   // 마저 넣기의 처지가 바뀐 차례 뒤에만 그 설치의 경보 글을 맞춘다(마저 바꾸는 중 → 못 함 · 넣어서 한쪽만 설치가 풀림 · 다시 한 설치가 화면 쪽까지 들어감). 평소 = 값 하나 보기
@@ -7695,11 +7698,16 @@ class Dashboard {
         if (m?.type === "syncBridge") {
           // 경고 띠의 덮는 단추 — 사용자가 직접 눌러 일하는 쪽을 화면 쪽이 가진 판으로 맞춤(지금 파일은 보관 · 관리 모드 전환 — 혼합 설치 드리프트 봉합)
           // 누른 순간에 켜질 때와 같은 판정을 한 번 더 돌리고, 그 판정이 여전히 이 단추를 낼 때에만 덮는다(pressSyncBridge — 실패한 켜짐에 남은 옛 단추가 지금 상태와 맞지 않는 일을 하지 않게)
+          // [D-2026-12-19-interrupted-install] 그 앞에서 남은 '설치 작업 중' 표시를 먼저 살핀다(주인이 끝났으면 거둔다 — 거두지 못하면 실패 글이 누가 잡고 있는지 말한다)
+          try { deployLockCheck("press"); } catch { /* 살피지 못해도 단추는 종전대로 */ }
           const r9 = pressSyncBridge(this.uri.fsPath);
           // 누른 뒤의 글 — 있던 실행 파일이 바뀌었으면(단추가 스스로 덮었든 · 누른 순간의 판정이 확장이 관리하는 길로 다시 넣었든) 바꾸기 전 파일을 보관한 곳을 언제나 알린다(r9.backup).
           // 바뀐 것이 없을 때의 두 글은 '아무 파일도 바뀌지 않았다'고는 말하지 않는다 — 누른 순간의 판정이 없던 자리를 채웠을 수 있다. 말하는 것은 이 단추가 할 일이 없다는 것뿐이다.
           if (r9.kind === "failed") {
-            vscode.window.showErrorMessage(tE("맞추지 못했어요 — 파일이 잠겨 있을 수 있어요. 잠시 뒤 다시 눌러 주세요.", "Could not align — files may be locked. Try again shortly."));
+            // [D-2026-12-19-interrupted-install] '설치 작업 중' 표시가 아직 잡혀 있으면 일반 글 대신 누가 · 왜 잡고 있는지와 할 일을 알린다(2026-12-10 사용자 지적 ① — 까닭 없는 '잠시 뒤 다시')
+            let held9: { ko: string; en: string } | null = null;
+            try { held9 = deployLockPressText(); } catch { held9 = null; }
+            vscode.window.showErrorMessage(held9 ? tE(held9.ko, held9.en) : tE("맞추지 못했어요 — 파일이 잠겨 있을 수 있어요. 잠시 뒤 다시 눌러 주세요.", "Could not align — files may be locked. Try again shortly."));
           } else if (r9.kind === "replaced") {
             // 파일은 끝까지 맞춰졌는데 마무리 확인(설치가 끝까지 됐는지 가리기 · 잠금을 풀 때의 확인)을 이번에 하지 못했다 — 맞추지 못했다고 하지 않는다. 보관한 것이 있으면 그곳을 알린다
             // (없던 자리에 처음 넣은 경우에는 보관한 것이 없다). '다시 불러오면 다시 살펴본다'고 약속하지 않는다 — 잠금을 풀 때의 확인을 끝내 하지 못한 경우에는 잠금이 남아 다시 불러와도 살펴보지 못한다.
@@ -12373,7 +12381,8 @@ class Dashboard {
         const nClsUnd = warnEvs.filter(function(e){return e.kind==="classify-undecided";}).length; // [⑤ 3단계] 넘겨받은 분류 결과를 판단하지 않은 채 끝난 차례 — 근거 의심과 구분
         const nHelper = warnEvs.filter(function(e){return e.kind==="claude-helper-old";}).length; // [AFTER-0.1.104-FIXES 설계 A-1] 도우미가 쓰는 Claude Code 가 오래됨 — 근거 의심과 구분
         const nInst = warnEvs.filter(function(e){return e.kind==="bridge-drift";}).length; // [D-2026-12-05-install-truth] 두 곳(화면 쪽 · 일하는 쪽)의 설치가 어긋남 — 근거 의심과 구분(종전에는 근거 의심으로 세어졌다)
-        const nEvid = warnEvs.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nInst - nHelper; // 근거(evidence-*) 계열
+        const nLock = warnEvs.filter(function(e){return e.kind==="deploy-lock-held";}).length; // [D-2026-12-19-interrupted-install] 끊긴 설치가 남긴 '설치 작업 중' 표시를 10분 넘게 거두지 못함 — 근거 의심과 구분
+        const nEvid = warnEvs.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nLock - nInst - nHelper; // 근거(evidence-*) 계열
         const errParts = [];
         if (nFail) errParts.push(T("검증 실패 "+nFail+"건","verify failed "+nFail)); // 빨강 — Codex 결론이 통과 아님(실패)
         var nSessImpl = errEvs.filter(function(e){return e.kind==="session-missing" && e.sig==="session-missing:implementer";}).length; // [2026-10-09] 구현 세션 고정 전(검증 세션은 있음)을 '세션 없음'으로 뭉뚱그리지 않음
@@ -12389,6 +12398,7 @@ class Dashboard {
         if (nMachine) warnParts.push(T("기계 판독 강등·정정 "+nMachine+"건","machine reading demoted/corrected "+nMachine)); // 지적 블록↔판정 불일치(근거 의심 아님 — 2차 [주의])
         if (nEvid) warnParts.push(T("근거 의심 "+nEvid+"건","evidence doubt "+nEvid)); // 인용 근거가 파일/라인과 안 맞음
         if (nInst) warnParts.push(T("설치 어긋남 "+nInst+"건","install mismatch "+nInst)); // 노랑 — 설치를 다시 하거나 맞추면 사라짐
+        if (nLock) warnParts.push(T("설치 작업 중 표시 남음 "+nLock+"건","install-in-progress mark left "+nLock)); // 노랑 — 그 표시가 사라지면 하네스가 거둠(확인함 대상 아님)
         if (nEnrich) warnParts.push(T("자동 보강 알림 "+nEnrich+"건","auto-enrich notices "+nEnrich)); // 멈춤·장부 격리 등(대시보드 '자동 보강' 줄 참조)
         if (nDrift) warnParts.push(T("두뇌 설정 어긋남 "+nDrift+"건","brain setting drift "+nDrift)); // 모델/추론 계열 불일치(설정 미적용 가능 — 검증과 무관)
         const errStr = errParts.join(" · ");
@@ -12398,7 +12408,7 @@ class Dashboard {
         const ih = el("div","ih");
         const head = T("검증 무결성 경보 — ","Verification integrity alert — ") + [errStr, warnStr].filter(Boolean).join(" · "); // 빨강·노랑 라벨을 순서대로(빨강 먼저)
         ih.appendChild(el("span", null, head));
-        const ackable = iev.filter(function(e){return e.kind!=="session-missing"&&e.kind!=="codex-hook-missing";}); // 상태형 경보는 실제 복구로만 해소
+        const ackable = iev.filter(function(e){return e.kind!=="session-missing"&&e.kind!=="codex-hook-missing"&&e.kind!=="deploy-lock-held";}); // 상태형 경보는 실제 복구로만 해소('설치 작업 중' 표시 경고는 그 표시가 사라지면 거둠)
         if (ackable.length) {
           const ack = el("button","secondary",T("확인함 ✓","Acknowledged ✓"));
           ack.addEventListener("click", function(){ vscode.postMessage({type:"ackIntegrity", ids: ackable.map(function(e){return e.id;})}); }); // 보이는(이 창) ack 가능 경보만 확인 — 다른 창 것 안 지움
@@ -12748,15 +12758,170 @@ function notifyAutoCutover(ledger: string): void {
   const reload = tE("지금 리로드", "Reload now");
   void vscode.window.showInformationMessage(msg, reload).then((pick) => { if (pick === reload) void vscode.commands.executeCommand("workbench.action.reloadWindow"); });
 }
-function withDeployLockSync<T>(fn: () => T): T | null { // C-7 9차: wx 파일 잠금 — 검사기(map-cutover)·install.js와 동일 프로토콜(".deploy.lock"·wx 원자 생성=신원 동시·read-back fence·자동 탈환 없음[contract-lock v10 결론]). null=획득 실패/소유권 상실/풀기를 끝맺지 못함(다음 활성화 재시도 — 소비 측은 검사기 fail-closed가 방어)
+// ── 끊긴 설치가 남긴 '설치 작업 중' 표시 거두기(D-2026-12-19-interrupted-install · 조각 다) ───────────────────────────────────────────────
+// 설치기 · 다른 창 · 지도 전환 점검이 일하다 끝나면 배포 잠금 파일(.deploy.lock — 화면 글로는 '설치 작업 중' 표시)이 남고, 그동안 이 창의 배치 · 덜 된 설치 마저 넣기 ·
+// '화면 쪽 것으로 맞추기' 단추가 모두 멈춘다(종전에는 아무도 거두지 않았고 화면은 까닭을 말하지 않았다 · 보관함 4e321a9be93d13c5 · c36eac3f0f0775c6).
+// 잠금 함수(withDeployLockSync)는 그대로 두고 그 바깥에서 먼저 살핀다: 켜질 때(덜 된 설치 마저 넣기 앞) · 정기 처리마다(같은 자리) · 맞추기 단추 앞. 평소 비용은 파일 정보 하나다(표시가 없음).
+// 표시가 있을 때만 이 확장이 품은 ../bridge/map-runtime.js 를 불러 판정한다 — 일하는 쪽의 사본은 옛 판이거나 배치 도중일 수 있다(옛 판은 이 표를 읽지 못해 영영 거두지 못한다).
+// 거두는 것: 주인이 끝남(ESRCH) · 이 창의 프로그램 번호인데 지금 잡은 것이 아님(이 확인은 어느 잠금 안에서도 부르지 않으므로 이 번호의 표는 끝난 일의 것이다).
+// Windows 는 끝난 번호를 다른 프로그램에 다시 준다 — 정기 처리에서 살아 있어 보이는 번호가 2분 넘게 잡고 있으면 그 번호의 시작 시각을 뒤에서 묻고(같은 표에 10분에 한 번),
+// 표를 만든 때 + 5초보다 늦게 시작했으면 다음 차례에 번호 재사용으로 거둔다. 꼴을 모르는 표와 읽지 못한 표는 거두지 않는다(이 판 이전의 프로그램이 만들다 멈춘 것일 수 있다).
+// 표시가 사라지면(거뒀거나 주인이 풀었거나): 켜질 때 그 표시 때문에 못 한 배치를 한 번 더 하고, 덜 된 설치 마저 넣기를 곧바로 다시 해 보게 하고(그동안 세 번을 다 썼으면 한 번 더),
+// 그 설치의 경보 글을 맞추게 한다. 10분 넘게 거두지 못하면 모든 창에 보이는 경고 하나(deploy-lock-held)로 무엇이 막는지 알린다 — 표시가 사라지거나 바뀌면 거둔다.
+const DEPLOY_LOCK_PATH = path.join(BRIDGE_DIR, ".deploy.lock");
+const DEPLOY_LOCK_HELD_MS = 10 * 60 * 1000;      // 이보다 오래 남았는데 거두지 못하면 경고
+const DEPLOY_LOCK_ASK_AGE_MS = 2 * 60 * 1000;    // 살아 있어 보이는 번호의 시작 시각을 묻기 시작하는 나이
+const DEPLOY_LOCK_ASK_EVERY_MS = 10 * 60 * 1000; // 같은 표에 다시 묻는 간격
+type DeployLockWhere = "activate" | "upkeep" | "press";
+let deployLockRt: any = null;                      // 이 확장이 품은 map-runtime(표시를 처음 만났을 때 불러온다)
+let deployLockSeen = false;                        // 이 창이 표시를 본 뒤 아직 사라진 것을 보지 못했다
+let deployLockHeldDirty = true;                    // 경고 장부를 맞춰야 한다(켜진 뒤 첫 확인은 앞서 남은 경고를 거두려고 한 번 읽는다)
+let deployLockHeldId = "";                         // 장부에 있는 것을 확인한 경고의 표 구분 값
+let deployDeferred: DeployCtx | null = null;       // 켜질 때 남은 표시 때문에 못 한 배치의 재료
+let deployLockAsking = false;                      // 시작 시각 묻기가 뒤에서 도는 중
+let deployLockBlocked: { raw: string; why: string } | null = null; // 마지막으로 거두지 못한 표와 까닭(맞추기 단추의 글)
+const deployLockAsked = new Map<string, number>();     // 표(글) → 시작 시각을 마지막으로 물은 때
+const deployLockReusedRaw = new Set<string>();         // 번호 재사용으로 판정된 표(같은 표가 다시 생길 수 없어 지우지 않는다 — 표시가 사라지면 비운다)
+const deployLockStartUnknown = new Set<string>();      // 시작 시각을 묻지 못했거나 알 수 없었던 표
+const deployLockFirstSeen = new Map<string, number>(); // 표 구분 값 → 이 창이 처음 본 때(만든 때를 모를 때의 나이)
+function deployLockPresent(): boolean {
+  try { fs.statSync(DEPLOY_LOCK_PATH); return true; } catch (e: any) { return !(e && (e.code === "ENOENT" || e.code === "ENOTDIR")); }
+}
+function deployLockLib(): any | null {
+  if (deployLockRt) return deployLockRt;
+  try { deployLockRt = require(path.join(__dirname, "..", "bridge", "map-runtime.js")); } catch (e: any) { console.warn("codex-bridge: could not load the bundled map runtime for the deploy lock — " + String((e && e.message) || e)); }
+  return deployLockRt;
+}
+function deployLockIdOf(h: any): string { // 경고 구분 값의 표 부분 — 무작위 글자 · 없으면 내용 지문 · 읽지 못하면 고친 때
+  if (h && h.tok && typeof h.tok.rnd === "string") return h.tok.rnd.replace(/[^0-9A-Za-z]/g, "").slice(0, 32) || "x";
+  if (h && typeof h.raw === "string") return "c" + crypto.createHash("sha1").update(h.raw).digest("hex").slice(0, 16);
+  return "u" + String(Math.floor(Number(h && h.since) || 0));
+}
+function deployLockCaseOf(h: any, blocked: string): DeployLockCase | null { // 거두지 못한 까닭의 갈래 — null = 알릴 것이 아님(거두는 중 · 그새 번호가 다시 살아남)
+  if (blocked) return blocked === "not-dead" ? null : blocked === "move-failed" || blocked === "unverified-move" || blocked === "restore-blocked" ? "move-blocked" : "claim-blocked";
+  if (h.st === "formless" || h.st === "unreadable" || h.st === "unverified") return h.st;
+  if (h.st !== "alive") return null;
+  if (h.raw && deployLockStartUnknown.has(h.raw)) return "start-unknown";
+  return h.by === "installer" ? "installer" : h.by === "extension" ? "extension" : "other";
+}
+function deployLockViewOf(h: any, c: DeployLockCase): DeployLockView {
+  return { case: c, pid: Number.isSafeInteger(h.pid) ? h.pid : null, by: typeof h.by === "string" ? h.by : null, since: Number.isFinite(h.since) ? new Date(h.since).toISOString() : null };
+}
+// 경고 장부 맞추기 — v 가 있으면 그 표의 경고가 하나 있게(이미 있으면 그대로 · 다른 표의 경고는 거둠), v 가 없으면 id 표의 경고만 남기고 거둠(id 도 없으면 모두 거둠).
+// 장부는 통째로 다시 쓰므로 읽지 못한 차례에는 쓰지 않는다(readIntegrityStrict — 다른 기능의 경보를 지우지 않게 · D-2026-12-18 고침의 교훈). 돌려줌 = 끝까지 맞췄다.
+// 경고는 workspace 가 없어 모든 창에 보인다. 같은 표의 경고는 먼저 쓴 창의 것을 그대로 둔다(창마다 갈래가 잠깐 달라도 경고가 번갈아 바뀌지 않게).
+function syncDeployLockHeld(v: DeployLockView | null, id: string | null): boolean {
+  return withIntegrityLockExt(() => {
+    const events = readIntegrityStrict() as any[] | null;
+    if (!events) return false;
+    const idIn = (e: any): string => { const m = /^deploy-lock-held:([^:]+):/.exec(String((e && e.sig) || "")); return m ? m[1] : ""; };
+    const held = events.filter((e) => !!e && e.kind === "deploy-lock-held");
+    const keep = id ? held.filter((e) => idIn(e) === id) : [];
+    const drop = held.filter((e) => !keep.includes(e));
+    const add = !!v && !!id && keep.length === 0;
+    if (!drop.length && !add) return true;
+    const next = events.filter((e) => !drop.includes(e));
+    if (add && v && id) {
+      const t = deployLockTexts(v);
+      next.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ack: false, ts: new Date().toISOString(), session: "", kind: "deploy-lock-held", severity: "warning", detail: tE(t.alertKo, t.alertEn), detailKo: t.alertKo, detailEn: t.alertEn, sig: `deploy-lock-held:${id}:${v.case}` });
+    }
+    return atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: next.slice(-50) }));
+  });
+}
+// 표시가 사라졌다(거뒀거나 · 주인이 풀었거나 · 사람이 옮겼거나) — 경고를 거두고, 이 창이 그 표시를 봤으면 미뤄 둔 일을 이어서 한다
+function deployLockGone(where: DeployLockWhere): void {
+  if (deployLockHeldDirty || deployLockHeldId || deployLockSeen) { if (syncDeployLockHeld(null, null)) { deployLockHeldId = ""; deployLockHeldDirty = false; } else deployLockHeldDirty = true; }
+  if (!deployLockSeen) return;
+  deployLockSeen = false; deployLockBlocked = null;
+  deployLockAsked.clear(); deployLockReusedRaw.clear(); deployLockStartUnknown.clear(); deployLockFirstSeen.clear();
+  // 켜질 때 그 표시 때문에 못 한 배치를 한 번 더(켜질 때와 같은 일 — 경보도 그 판정으로 맞춰진다). 단추 앞이면 하지 않는다 — 단추가 같은 판정을 보관과 함께 바로 한다(보관 없이 바꾸지 않게).
+  const ctx = deployDeferred; deployDeferred = null;
+  if (ctx && where !== "press") { try { deployBridgeRuntime(ctx); } catch (e: any) { console.warn("codex-bridge: deferred bridge deploy failed — " + String((e && e.message) || e)); } }
+  // 덜 된 설치 마저 넣기 — 미뤄져 있었으면 곧바로 다시 해 보게(10분을 기다리지 않음), 그동안 세 번을 다 썼으면 한 번 더 기회를 준다. 그 설치의 경보 글도 맞추게 한다.
+  if (screenCompleteRetry) { screenCompleteAt = 0; if (screenCompleteTries >= SCREEN_COMPLETE_MAX_TRIES) screenCompleteTries = SCREEN_COMPLETE_MAX_TRIES - 1; }
+  screenAlertDirty = true; screenAlertRetryAt = 0;
+}
+// 살피고 거두기 — 돌려줌 = 거두지 못한 표시가 남아 있다
+function deployLockCheck(where: DeployLockWhere): boolean {
+  if (!deployLockPresent()) { deployLockGone(where); return false; }
+  deployLockSeen = true;
+  const MR = deployLockLib();
+  if (!MR) return true;
+  const h = MR.deployLockHolder(DEPLOY_LOCK_PATH, null);
+  if (h.st === "gone") { deployLockGone(where); return false; }
+  let blocked = "";
+  const why = h.st === "dead" ? "exited" : h.st === "same-pid" ? "same-pid" : h.st === "alive" && h.raw && deployLockReusedRaw.has(h.raw) ? "reused" : "";
+  if (why) {
+    const rc = MR.reclaimDeadDeployLock(DEPLOY_LOCK_PATH, { expectRaw: h.raw, why, by: "extension" });
+    if (rc.ok) {
+      if (rc.to) console.log(`codex-bridge: cleared a leftover deploy lock (pid ${h.pid}, ${why}) — kept aside as ${path.basename(rc.to)} (${where})`);
+      if (!deployLockPresent()) { deployLockGone(where); return false; }
+      return true; // 그새 다른 프로그램이 새로 잡았다 — 다음 차례가 다시 본다
+    }
+    blocked = String(rc.why || "move-failed");
+    deployLockBlocked = { raw: h.raw, why: blocked };
+  }
+  // 살아 있어 보이는 번호 — Windows 에서 2분 넘게 잡고 있으면 그 번호의 시작 시각을 뒤에서 묻는다(정기 처리에서만 · 같은 표에 10분에 한 번 · 한 번에 하나)
+  if (h.st === "alive" && where === "upkeep" && process.platform === "win32" && h.raw && h.tok && (h.ageMs || 0) >= DEPLOY_LOCK_ASK_AGE_MS && !deployLockAsking) {
+    const last = deployLockAsked.get(h.raw);
+    if (last === undefined || Date.now() - last >= DEPLOY_LOCK_ASK_EVERY_MS) {
+      deployLockAsked.set(h.raw, Date.now());
+      deployLockAsking = true;
+      const raw: string = h.raw, pid: number = h.pid, tsMs: number = h.tok.tsMs;
+      void queryProcStarts([pid]).then((m) => {
+        const info = m ? m.get(pid) : undefined;
+        if (!info || info.running === "unknown") { deployLockStartUnknown.add(raw); return; }
+        if (info.running === false) return; // 그새 끝났다 — 다음 차례가 ESRCH 로 거둔다
+        const re = MR.deployLockReused(tsMs, info.startFt);
+        if (re === true) deployLockReusedRaw.add(raw);
+        else if (re === null) deployLockStartUnknown.add(raw);
+        else deployLockStartUnknown.delete(raw);
+      }, () => { deployLockStartUnknown.add(raw); }).then(() => { deployLockAsking = false; }, () => { deployLockAsking = false; });
+    }
+  }
+  // 10분 넘게 거두지 못했으면 무엇이 막는지 경고(단추 앞은 단추의 글이 말한다)
+  const id = deployLockIdOf(h);
+  const now = Date.now();
+  if (!deployLockFirstSeen.has(id)) deployLockFirstSeen.set(id, now);
+  const seenFor = now - (deployLockFirstSeen.get(id) as number);
+  const age = Number.isFinite(h.ageMs) ? Math.max(h.ageMs, seenFor) : seenFor;
+  const c = deployLockCaseOf(h, blocked);
+  if (where !== "press" && c && age >= DEPLOY_LOCK_HELD_MS) {
+    if (deployLockHeldId !== id || deployLockHeldDirty) { if (syncDeployLockHeld(deployLockViewOf(h, c), id)) { deployLockHeldId = id; deployLockHeldDirty = false; } }
+  } else if (deployLockHeldDirty || (deployLockHeldId && deployLockHeldId !== id)) {
+    if (syncDeployLockHeld(null, id)) { deployLockHeldId = ""; deployLockHeldDirty = false; }
+  }
+  return true;
+}
+// 켜질 때 배치가 남은 표시에 막혔으면(배치 뒤에도 표시가 있음) 그 재료를 적어 둔다 — 표시가 사라지는 차례에 한 번 더 한다(deployLockGone)
+function noteDeployDeferred(context: vscode.ExtensionContext): void {
+  if (!deployLockPresent()) return;
+  deployDeferred = { extensionPath: context.extensionPath, extension: { packageJSON: { version: String((context.extension.packageJSON as any)?.version || "") } } };
+  deployLockSeen = true;
+}
+// '화면 쪽 것으로 맞추기'가 실패했을 때 — 표시가 아직 잡혀 있으면 누가 왜 잡고 있는지 알리는 글(없으면 null — 단추 처리가 종전의 일반 글을 쓴다)
+function deployLockPressText(): { ko: string; en: string } | null {
+  if (!deployLockPresent()) return null;
+  const MR = deployLockLib();
+  if (!MR) return null;
+  const h = MR.deployLockHolder(DEPLOY_LOCK_PATH, null);
+  if (h.st === "gone") return null;
+  const blocked = h.st === "dead" || h.st === "same-pid" ? (deployLockBlocked && deployLockBlocked.raw === h.raw ? deployLockBlocked.why : "claim-failed") : "";
+  const c = deployLockCaseOf(h, blocked);
+  if (!c) return null;
+  const t = deployLockTexts(deployLockViewOf(h, c));
+  return { ko: t.pressKo, en: t.pressEn };
+}
+function withDeployLockSync<T>(fn: () => T): T | null { // C-7 9차: wx 파일 잠금 — 검사기(map-cutover)·install.js와 동일 프로토콜(".deploy.lock"·표를 다 쓴 임시 파일을 그 이름에 연결=만드는 순간부터 신원·read-back fence). 남의 표를 이 함수 안에서 거두지 않는다 — 끝난 주인의 표는 바깥의 deployLockCheck 가 먼저 거둔다(조각 다 · D-2026-12-19-interrupted-install). null=획득 실패/소유권 상실/풀기를 끝맺지 못함(다음 활성화 재시도 — 소비 측은 검사기 fail-closed가 방어)
   const lockPath = path.join(BRIDGE_DIR, ".deploy.lock");
-  const token = JSON.stringify({ v: 1, pid: process.pid, rnd: crypto.randomBytes(8).toString("hex"), ts: new Date().toISOString() });
+  const token = JSON.stringify({ v: 1, pid: process.pid, rnd: crypto.randomBytes(8).toString("hex"), ts: new Date().toISOString(), by: "extension" });
   try { fs.mkdirSync(BRIDGE_DIR, { recursive: true }); } catch { /* 부모 생성 실패는 아래 wx가 판정 */ }
   const timeoutMs = Math.max(200, Number(process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS || 5000) || 5000);
   const nap = (): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); };
   // 잠금 파일을 읽거나 지우는 일이 한 번 실패한 것(잠겨 있음 등)은 잠금을 잃은 것이 아니다 — 잠깐 뒤 다시 한다(짧게 다섯 번까지). 읽혔는데 내 표식이 아니거나 파일이 없으면 그 자리에서 판정한다(다시 하지 않는다).
   // 다시 하지 않던 때에는(구현 검증 14회차): 풀기 전의 소유 확인 읽기가 한 번 실패하면 잃은 것으로 보아 한 일의 결과를 버리고 잠금 파일을 남겼다 — 남은 잠금은 스스로 거두지 않으므로 그 뒤의 켜짐과 누름이 모두 막힌다.
-  // 만든 직후의 확인 읽기가 한 번 실패하면 제한시간까지 기다리다 자기 잠금을 남긴 채 포기했고, 지우기가 한 번 실패해도 잠금이 남았다. 끝내 되지 않으면 잠금은 종전대로 남고(스스로 거두지 않는다), 부른 쪽에는 null 로 알린다(읽지 못함 = 확인하지 못함 · 지우지 못함 = 풀지 못함 — 아래 풀기의 주석).
+  // 만든 직후의 확인 읽기가 한 번 실패하면 제한시간까지 기다리다 자기 잠금을 남긴 채 포기했고, 지우기가 한 번 실패해도 잠금이 남았다. 끝내 되지 않으면 잠금은 종전대로 남고(이 함수 안에서는 거두지 않는다 —
+  // 남은 것은 이 창의 다음 deployLockCheck 가 '이 번호의 남은 표'로 거둔다 · 조각 다), 부른 쪽에는 null 로 알린다(읽지 못함 = 확인하지 못함 · 지우지 못함 = 풀지 못함 — 아래 풀기의 주석).
   const readLock = (): string | null => { // 내용 · 파일이 없으면 "" · 끝내 읽지 못하면 null
     for (let i = 0; i < 5; i++) {
       try { return fs.readFileSync(lockPath, "utf8"); } catch (e: any) { if (e && e.code === "ENOENT") return ""; if (i < 4) nap(); }
@@ -12767,8 +12932,12 @@ function withDeployLockSync<T>(fn: () => T): T | null { // C-7 9차: wx 파일 �
   for (;;) {
     if (Date.now() - t0 > timeoutMs) return null;
     let locked = false;
-    try { fs.writeFileSync(lockPath, token, { flag: "wx" }); locked = true; }
-    catch (e: any) { if (!e || (e.code !== "EEXIST" && e.code !== "EPERM")) return null; }
+    // 표를 다 쓴 임시 파일을 wx 로 만들고 그 이름에 연결한다(이미 있으면 EEXIST) — 만드는 순간부터 표가 들어 있어 빈 잠금이 생기지 않는다(보관함 5364ebe0fed01b87 · 조각 다)
+    const tmp = lockPath + ".tmp-" + process.pid + "-" + crypto.randomBytes(4).toString("hex");
+    try {
+      fs.writeFileSync(tmp, token, { flag: "wx" });
+      try { fs.linkSync(tmp, lockPath); locked = true; } finally { try { fs.unlinkSync(tmp); } catch { /* 무해 — 불러 쓰이지 않는 이름 */ } }
+    } catch (e: any) { if (!e || (e.code !== "EEXIST" && e.code !== "EPERM")) return null; }
     if (locked) {
       if (readLock() === token) break; // read-back fence — 실패=삭제 없이 재시도(확인-후-삭제 TOCTOU 폐기)
     }
@@ -12785,7 +12954,7 @@ function withDeployLockSync<T>(fn: () => T): T | null { // C-7 9차: wx 파일 �
     lockLost = readLock() !== token;
     if (!lockLost) {
       let freed = false;
-      for (let i = 0; i < 5; i++) { // 지우기도 한 번의 실패로 잠금을 남기지 않는다(끝내 지우지 못하면 종전대로 남는다 — 다음 획득자에게 stale 안내)
+      for (let i = 0; i < 5; i++) { // 지우기도 한 번의 실패로 잠금을 남기지 않는다(끝내 지우지 못하면 남는다 — 이 창의 다음 deployLockCheck 가 거둔다)
         try { fs.unlinkSync(lockPath); freed = true; break; } catch (e: any) { if (e && e.code === "ENOENT") { freed = true; break; } if (i < 4) nap(); }
       }
       if (!freed) lockLost = true; // 끝내 지우지 못했다 — 잠금이 남는다(풀기를 끝맺지 못함)
@@ -13780,6 +13949,8 @@ export function activate(context: vscode.ExtensionContext): void {
   // [D-2026-12-14-own-code-stale] 맨 먼저 — 이 창이 읽어 둔 확장 자신의 코드의 내용 지문을 뜬다(아래 배치 · 다른 단계가 이 창의 폴더에 무엇을 쓰기 전). 실패=감지기 꺼짐
   // 정식으로 설치돼 켜진 경우에만 — 개발 모드(작업 사본을 띄운 창) · 시험 모드의 확장 폴더는 설치된 자리가 아니라 작업 사본이라 '새로 설치됐다'는 글이 사실이 아니다(아래 syncVscodeHost 와 같은 규칙 · 독립 검토 host-2)
   try { if (context.extensionMode === vscode.ExtensionMode.Production) captureOwnCodeAtLoad(context); } catch { /* 감지기 꺼짐 — 확장의 다른 일은 그대로 */ }
+  // [D-2026-12-19-interrupted-install] 지문을 뜬 다음 · 마저 넣기와 배치 앞 — 끊긴 설치가 남긴 '설치 작업 중' 표시의 주인이 끝났으면 거둔다(평소 = 파일 정보 하나 · 표시가 있을 때만 판정 도구를 불러온다)
+  try { deployLockCheck("activate"); } catch (e: any) { console.warn("codex-bridge: deploy lock check skipped at activation — " + String((e && e.message) || e)); }
   // [D-2026-12-18-install-self-complete] 지문을 뜬 다음 · 배치 앞 — 설치기가 화면 쪽에 다 넣지 못하고 맡겨 둔 꾸러미가 이 창의 폴더 것이면 마저 넣는다(같은 판은 이 자리에서 끝난다 ·
   // 그러면 아래 배치가 '같음'으로 보고 그 설치의 경보를 만들지 않는다). 정식으로 설치돼 켜진 창만 — 개발 모드 · 시험 모드의 확장 폴더는 작업 사본이다(위와 같은 규칙).
   // 자기 코드 판 어긋남 장치가 꺼진 창(지문을 뜨지 못함)도 하지 않는다 — 넣은 뒤 '창 다시 불러오기'를 띄울 장치가 없다.
@@ -13790,7 +13961,9 @@ export function activate(context: vscode.ExtensionContext): void {
   let markCodexHomeReady: (()=>void)|null=null;
   codexHomeIsReady=false;
   codexHomeReady=new Promise<void>((resolve)=>{markCodexHomeReady=resolve;});
-  deployBridgeRuntime(context); // 마켓 설치: 번들 브릿지를 ~/.codex-bridge에 자동 배치(레포 수동 설치는 stamp 없음 → 존중)
+  const deployedAtActivate = deployBridgeRuntime(context); // 마켓 설치: 번들 브릿지를 ~/.codex-bridge에 자동 배치(레포 수동 설치는 stamp 없음 → 존중)
+  // [D-2026-12-19-interrupted-install] 배치가 남은 '설치 작업 중' 표시에 막혔으면(배치 뒤에도 표시가 있음) 그 표시가 사라지는 차례에 한 번 더 한다
+  if (!deployedAtActivate) { try { noteDeployDeferred(context); } catch { /* 다음 켜짐이 다시 한다 */ } }
   syncCodexBin(); // 브릿지가 쓸 codex 경로를 최신 확장 기준으로 기록
   syncClaudeBin(context.extension.id); // 도우미가 쓸 Claude Code 위치를 이 창에 올라온 확장 기준으로 기록
   // 설치기가 쓸 이 VS Code 의 위치와 이 확장의 폴더를 기록(설치기가 VS Code 를 스스로 찾고, 마지막으로 켜졌던 설치본도 같은 판으로 맞추게). 정식으로 설치돼 켜진 경우에만 적는다 —
@@ -14096,10 +14269,12 @@ export function activate(context: vscode.ExtensionContext): void {
       const nClsUnd = warns.filter((e) => e.kind === "classify-undecided").length; // [⑤ 3단계] 분류 결과 판단 없이 끝난 차례 — 근거 의심과 구분(배너와 동일 분리)
       const nHelper = warns.filter((e) => e.kind === "claude-helper-old").length; // [설계 A-1] 도우미 Claude Code 오래됨 — 근거 의심과 구분(배너와 동일 분리)
       const nInst = warns.filter((e) => e.kind === "bridge-drift").length; // [D-2026-12-05-install-truth] 두 곳(화면 쪽 · 일하는 쪽)의 설치가 어긋남 — 근거 의심과 구분(배너와 동일 분리 · 종전에는 근거 의심으로 세어졌다)
-      const nEvid = warns.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nInst - nHelper;
-      const kinds = [nVerdict > 0, nMissing > 0, nEvid > 0, nDrift > 0, nMachine > 0, nEnrich > 0, nHookChk > 0, nClsUnd > 0, nInst > 0, nHelper > 0].filter(Boolean).length;
+      const nLock = warns.filter((e) => e.kind === "deploy-lock-held").length; // [D-2026-12-19-interrupted-install] 남은 '설치 작업 중' 표시를 거두지 못함 — 근거 의심과 구분(배너와 동일 분리)
+      const nEvid = warns.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nLock - nInst - nHelper;
+      const kinds = [nVerdict > 0, nMissing > 0, nEvid > 0, nDrift > 0, nMachine > 0, nEnrich > 0, nHookChk > 0, nLock > 0, nClsUnd > 0, nInst > 0, nHelper > 0].filter(Boolean).length;
       const label = kinds > 1 ? tE("Codex 주의","Codex warnings")
                   : nInst ? tE("설치 어긋남","Install mismatch")
+                  : nLock ? tE("설치 작업 중 표시 남음","Install-in-progress mark left")
                   : nHookChk ? tE("Codex 훅 확인 중","Checking Codex hooks")
                   : nClsUnd ? tE("분류 결과 판단 누락","User-words results undecided")
                   : nHelper ? tE("도우미 Claude Code 오래됨","Helper Claude Code outdated")
@@ -14114,6 +14289,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (nClsUnd) parts.push(tE(`분류 결과 판단 없이 끝난 차례 ${nClsUnd}건`,`turns ended without deciding results ${nClsUnd}`));
       if (nHelper) parts.push(tE(`도우미가 쓰는 Claude Code 오래됨 ${nHelper}건`,`helper Claude Code outdated ${nHelper}`));
       if (nInst) parts.push(tE(`설치 어긋남 ${nInst}건`,`install mismatch ${nInst}`));
+      if (nLock) parts.push(tE(`설치 작업 중 표시 남음 ${nLock}건`,`install-in-progress mark left ${nLock}`));
       if (nVerdict) parts.push(tE(`보류·불가 ${nVerdict}건`,`hold/unable ${nVerdict}`));
       if (nMissing) parts.push(tE(`판정 표지 없음 ${nMissing}건`,`no verdict line ${nMissing}`));
       if (nMachine) parts.push(tE(`기계 판독 강등·정정 ${nMachine}건`,`machine demoted/corrected ${nMachine}`));
@@ -14263,7 +14439,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // ★ 호출 '시점'에 경보 재읽기(렌더 시점 값 재사용 금지) ★ 이 창 id만(다른 창 보존) ★ 실패 정직 보고 ★ 직후 즉시 갱신.
     vscode.commands.registerCommand("codexBridge.ackHere", () => {
       const unacked = readVisibleIntegrity(dashboardWorkspace()).filter(
-        (e) => !e.ack && (e.severity === "error" || e.severity === "warning") && e.kind !== "session-missing" && e.kind !== "codex-hook-missing", // 상태형 경보는 실제 복구로만 해소
+        (e) => !e.ack && (e.severity === "error" || e.severity === "warning") && e.kind !== "session-missing" && e.kind !== "codex-hook-missing" && e.kind !== "deploy-lock-held", // 상태형 경보는 실제 복구로만 해소('설치 작업 중' 표시 경고 포함)
       );
       if (!unacked.length) return; // 이미 확인됨/없음(다른 데서 ack) → 무동작
       const ok = ackIntegrity(unacked.map((e) => e.id));

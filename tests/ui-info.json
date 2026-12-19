@@ -9122,6 +9122,14 @@
    [
     "하네스가 Codex 에게 대화 저장 위치를 다시 물어보고 그곳을 찾아봐요",
     "The harness asks Codex again where it saves conversations and looks there"
+   ],
+   [
+    "설치 작업 중 표시 남음 ",
+    null
+   ],
+   [
+    "건",
+    "install-in-progress mark left "
    ]
   ]
  }

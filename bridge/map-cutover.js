@@ -48,41 +48,58 @@ function atomicWriteBuf(file, buf) { return CL.atomicWrite(file, buf); }
 // 이 검사기가 같은 wx 파일 잠금(.deploy.lock — 9차 프로토콜)을 공유 — 잠금 실패/타임아웃=검사기 fail-closed.
 // 잔여 수용 위험(정본 명문): ①구세대 writer(잠금 프로토콜 이전 배포본)는 잠금을 모름 — 업그레이드 전까지
 // 한정이며 원본 지문 manifest가 사후 소비를 거부 방향으로 유지 ②잠금 해제 후 교체=새 배포 사건(검사의
-// 의미는 검사 시점의 원자 세대 증명). stale 60s 탈환=크래시 잔재가 영구 차단하지 않게.
+// 의미는 검사 시점의 원자 세대 증명). 크래시 잔재(끝난 주인의 표)는 아래 ③(조각 다)이 옆으로 옮겨 영구 차단하지 않게 한다(6차의 'stale 60s 탈환'은 9차에 폐기).
 const DEPLOY_LOCK_FILE = ".deploy.lock";
 // 9차(8차 검증 blocker 2건) 프로토콜 전면 교체 — 6~8차의 '디렉터리+자동 stale 탈환'은 ①원복 구간 정본 경로
 // 공백에 제3자 진입 ②null 세대 동치+비배타 owner 기록의 이중 진입이 확인되어 폐기. 본 저장소
 // contract-lock v10이 4왕복 끝에 도달한 동일 결론을 재사용한다(contract-lib.js withContractLockV10):
-// ①획득=wx 원자 생성(파일 '내용'=신원 토큰 — 생성과 신원이 한 시스템콜, 무주 창 없음) ②read-back fence
-// (실패=자동 삭제 없이 재시도·타임아웃 — 확인-후-삭제 자체가 TOCTOU라 전면 폐기) ③자동 탈환/삭제 없음 —
-// 사망 보유자(ESRCH)는 deploy-lock-stale '검출된 실패'로 수동 복구 안내(pid 사망 확인 후 파일 삭제).
-// 크래시 잔존이 수동 복구까지 auto를 차단하는 것은 수용(fail-closed 방향·임계구역 초 미만이라 희귀).
+// ①획득=표(신원 토큰)를 다 쓴 임시 파일을 wx 로 만들고 그 이름에 연결 — 만드는 순간부터 표가 들어 있다(조각 다: 종전의 wx 직접 생성은
+// 만들기와 표 쓰기 사이에 끊기면 빈 잠금이 남았다 · 보관함 5364ebe0fed01b87) ②read-back fence(실패=자동 삭제 없이 재시도·타임아웃 —
+// 확인-후-삭제 자체가 TOCTOU라 전면 폐기) ③[조각 다 · D-2026-12-19-interrupted-install — 9차의 '자동 탈환 없음 · 사망 보유자는 수동 복구'를 고쳐 씀]
+// 주인이 끝난(ESRCH) 표는 map-runtime 의 회수 권리 사슬로 지우지 않고 옆으로 옮긴 뒤 다시 잡는다(한 표에 회수자 하나 · 바이트까지 같은 글만 옮김 ·
+// 무작위 글자로 같은 표가 다시 생기지 않음 · 잡은 뒤 다시 읽어 확인). 이 검사기는 ESRCH 만 본다 — 시작 시각은 묻지 않는다(훅 · 확장 실행 쪽 안에서도 도는
+// 동기 길이라 PowerShell 을 부르지 않는다). 자기 번호의 표는 옮기지 않는다(같은 번호의 남은 표는 그 번호의 확장 · 설치기가 거둔다). 옮기지 못하면
+// deploy-lock-stale(끝난 주인 · 옮기지 못함) · 살아 있는 주인은 deploy-lock-timeout — 둘 다 누가 · 번호 · 만든 때를 싣는다. 꼴을 알 수 없는 표는 치우지 않는다.
 // 해제=내 토큰일 때만 unlink·임계구역 종료 시 소유권 재확인(외부 개입=deploy-lock-lost 검출).
 function withDeployLock(fn) {
   const lockPath = path.join(CL.BRIDGE_DIR, DEPLOY_LOCK_FILE);
-  const token = JSON.stringify({ v: 1, pid: process.pid, rnd: crypto.randomBytes(8).toString("hex"), ts: new Date().toISOString() });
+  const token = JSON.stringify({ v: 1, pid: process.pid, rnd: crypto.randomBytes(8).toString("hex"), ts: new Date().toISOString(), by: "map-cutover" });
   try { fs.mkdirSync(CL.BRIDGE_DIR, { recursive: true }); } catch { /* 부모 생성 실패는 아래 wx가 판정 */ }
   const timeoutMs = Math.max(200, Number(process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS || 5000) || 5000);
-  const t0 = Date.now();
-  let staleDetail = null;
+  let t0 = Date.now();
+  let staleDetail = null, heldDetail = null, reclaims = 0;
   for (;;) {
-    if (Date.now() - t0 > timeoutMs) return staleDetail ? { ok: false, key: "deploy-lock-stale", detail: staleDetail } : { ok: false, key: "deploy-lock-timeout", detail: lockPath };
+    if (Date.now() - t0 > timeoutMs) return staleDetail ? { ok: false, key: "deploy-lock-stale", detail: staleDetail } : { ok: false, key: "deploy-lock-timeout", detail: heldDetail || lockPath };
     let locked = false;
-    try { fs.writeFileSync(lockPath, token, { flag: "wx" }); locked = true; }
-    catch (e) { if (!e || (e.code !== "EEXIST" && e.code !== "EPERM")) return { ok: false, key: "deploy-lock-error", detail: String((e && e.code) || e) }; }
+    const tmp = lockPath + ".tmp-" + process.pid + "-" + crypto.randomBytes(4).toString("hex");
+    try {
+      fs.writeFileSync(tmp, token, { flag: "wx" }); // 표를 다 쓴 임시 파일 → 그 이름에 연결(이미 있으면 EEXIST — 만들기와 신원이 한 동작)
+      try { fs.linkSync(tmp, lockPath); locked = true; } finally { try { fs.unlinkSync(tmp); } catch { /* 무해 — 불러 쓰이지 않는 이름 */ } }
+    } catch (e) { if (!e || (e.code !== "EEXIST" && e.code !== "EPERM")) return { ok: false, key: "deploy-lock-error", detail: String((e && e.code) || e) }; }
     if (locked) {
       let back = null;
       try { back = fs.readFileSync(lockPath, "utf8"); } catch { back = null; }
-      if (back === token) break; // read-back fence — 불일치/판독 실패=삭제 없이 재시도(내 잔존은 stale 안내가 사후 회수 경로)
+      if (back === token) break; // read-back fence — 불일치/판독 실패=삭제 없이 재시도
     } else {
-      try {
-        const cur = JSON.parse(fs.readFileSync(lockPath, "utf8"));
-        const pid = Number(cur && cur.pid);
-        if (Number.isInteger(pid) && pid > 0) {
-          try { process.kill(pid, 0); staleDetail = null; } // 생존 — 정상 대기
-          catch (ke) { if (ke && ke.code === "ESRCH") staleDetail = lockPath + " (pid " + pid + " 사망 — 잔존 잠금: pid 사망을 확인했다면 이 파일을 삭제해 복구)"; }
+      let raw = null;
+      try { raw = fs.readFileSync(lockPath, "utf8"); } catch { raw = null; } // 판독 불가/경합 소멸 — 재시도
+      if (raw === token) break; // 만든 직후의 확인 읽기만 실패했던 자기 표 — 이제 읽혀 내 표임이 확인됐다(그대로 두면 제 표를 남긴 채 시간 초과로 끝난다)
+      const tok = raw === null ? null : MR.parseDeployLockToken(raw);
+      if (tok) {
+        const who = (tok.by || "?") + " · pid " + tok.pid + " · " + tok.ts;
+        if (tok.pid === process.pid) { staleDetail = null; heldDetail = lockPath + " (" + t("이 프로그램 번호의 표 — 옮기지 않음: ", "mark with this process number — not moved: ") + who + ")"; }
+        else {
+          try { process.kill(tok.pid, 0); staleDetail = null; heldDetail = lockPath + " (" + t("아직 잡고 있음: ", "still held by: ") + who + ")"; } // 생존 — 정상 대기(EPERM 등 ESRCH 가 아닌 오류는 아래에서 '확인하지 못함'으로 기다림)
+          catch (ke) {
+            if (ke && ke.code === "ESRCH") { // 끝난 주인 — 회수 권리 사슬로 옆으로 옮기고 다시 잡는다(한 번 부를 때 다섯 번까지)
+              const rc = reclaims < 5 ? MR.reclaimDeadDeployLock(lockPath, { expectRaw: raw, why: "exited", by: "map-cutover" }) : { ok: false, why: "reclaim-limit" };
+              reclaims++;
+              if (rc.ok) { staleDetail = null; heldDetail = null; t0 = Date.now(); continue; }
+              staleDetail = lockPath + " (" + t("끝난 주인의 표를 옮기지 못함(", "could not move aside the mark of an ended holder (") + rc.why + "): " + who + ")";
+            } else { staleDetail = null; heldDetail = lockPath + " (" + t("주인이 도는지 확인하지 못함: ", "could not check the holder: ") + who + ")"; }
+          }
         }
-      } catch { /* 판독 불가/경합 소멸 — 재시도 */ }
+      } else if (raw !== null) { staleDetail = null; heldDetail = lockPath + " (" + t("꼴을 알 수 없는 표 — 치우지 않음", "unrecognized mark — not cleared") + ")"; }
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
