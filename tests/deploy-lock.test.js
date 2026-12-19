@@ -310,6 +310,27 @@ async function main() {
           && hd.indexOf('deployLockCheck("press")') > 0 && hd.indexOf('deployLockCheck("press")') < hd.indexOf("pressSyncBridge(this.uri.fsPath)") && /held9 = deployLockPressText\(\);[^\n]*\n\s*vscode\.window\.showErrorMessage\(held9 \? tE\(held9\.ko, held9\.en\) : tE\("맞추지 못했어요 — 파일이 잠겨 있을 수 있어요/.test(hd), "★맞추기 단추가 실패했는데 표시가 잡혀 있으면 누가(설치기 · 번호) 잡고 있는지 알림(까닭 없는 '잠시 뒤 다시' 대신) — 단추 앞에서 먼저 살피고, 표시가 없을 때만 종전 글");
         rm(w.d);
       }
+      { // ⑨ [묶음 검토 막음] 켜질 때 첫 확인은 경고를 쓰지 않음 · Windows 에서 '아직 돌고 있다'는 시작 시각 답 뒤에만(그 전에는 번호를 다른 프로그램이 받은 것일 수 있다)
+        //   — 답이 '알 수 없음'이면 주인 모름 경고 · 뒤에 같은 프로그램임이 확인되면 같은 표의 경고를 그 갈래로 바꿔 씀(종전: 켜질 때 '확장이 아직 돈다'가 그대로 굳었다)
+        off = 0; const w = world("firstlook");
+        const live = tokOf({ pid: process.ppid, by: "extension" });
+        fs.writeFileSync(w.lock, live);
+        off += 11 * 60 * 1000; // 표를 만든 지 11분 — 켜질 때 이미 10분을 넘었다
+        w.starts = () => ({ running: "unknown" });
+        w.fns.check("activate");
+        const atActivate = w.held().length;
+        w.fns.check("upkeep"); // 시작 시각 묻기가 뒤에서 시작 — 답 전이라 갈래를 아직 모른다
+        const beforeAnswer = w.held().length;
+        await tick();
+        w.fns.check("upkeep");
+        const h1 = w.held().map((e) => e.sig);
+        w.starts = () => ({ running: true, startFt: ftOf(realNow() - 60000) }); // 10분 뒤 다시 물으니 표보다 먼저 시작한 같은 프로그램
+        off += 10 * 60 * 1000; w.fns.check("upkeep"); await tick(); w.fns.check("upkeep");
+        const h2 = w.held(), rnd = JSON.parse(live).rnd;
+        ok(atActivate === 0 && beforeAnswer === 0 && h1.length === 1 && h1[0] === "deploy-lock-held:" + rnd + ":start-unknown" && h2.length === 1 && h2[0].sig === "deploy-lock-held:" + rnd + ":extension" && h2[0].detailKo.includes("VS Code 를 완전히 닫았다가 다시 열어 주세요") && fs.readFileSync(w.lock, "utf8") === live,
+          "★켜질 때 첫 확인은 경고를 쓰지 않고, 시작 시각 답 전에는 '아직 돌고 있다'를 쓰지 않음 — 답이 '알 수 없음'이면 주인 모름 경고, 뒤에 같은 프로그램으로 확인되면 같은 표의 경고를 그 갈래로 바꿔 씀(늘 하나 · 표시는 그대로)");
+        rm(w.d);
+      }
     } finally { if (prevT === undefined) delete process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS; else process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS = prevT; off = 0; }
   }
 

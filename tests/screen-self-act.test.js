@@ -260,5 +260,35 @@ console.log("[8] 시험 사슬 등록");
   ok(/screen-self-act\.test\.js/.test(require("./npm-test-chain.js").npmTestChain(pk.scripts)), "전체 시험 사슬(test 가 부르는 줄)에 이 시험이 들어 있음");
 }
 
+console.log("[9] [묶음 검토] 정찰 탭 '최근 정찰' 칸 — 변경 기록 없는 폴더에서는 하네스가 스스로 돌리지 않는다고 말하고, 결과가 있으면 같은 '지금 정찰 돌리기' 단추를 둠(실제 웹뷰 스크립트의 칸 블록을 가짜 문서로)");
+{
+  // 웹뷰 스크립트는 바깥 템플릿 문자열 안에 있다 — 그 평가를 재현한 산출물에서 칸 블록을 꺼낸다(tests/webview-syntax.test.js 와 같은 방법)
+  const i0 = src.indexOf("<script"), o0 = src.indexOf(">", i0) + 1, e0 = src.indexOf("</" + "script>", o0);
+  const ev = eval("`" + src.slice(o0, e0).replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, "1") + "`");
+  const at = ev.indexOf("const sa=d.scoutAuto; if(!sa) return;");
+  const blk = at > 0 ? pick(ev, "safe(function(){", ev.lastIndexOf("safe(function(){", at)) : "";
+  const draw = (d, en) => {
+    const posted = [], recent = mkEl("div");
+    new Function("d", "T", "armName", "document", "recent9", "sec", "warnSlot9", "scoutHead9", "$", "gotoEl", "flashNode", "vscode", "UI_EN", "const safe=(f)=>f();\n" + blk + ");")(
+      d, T9(en), (a) => NAMES[a][en ? 1 : 0], { createElement: (t) => mkEl(t), createTextNode: (s) => Object.assign(mkEl("#text"), { textContent: s }) }, recent, mkEl("div"), null, mkEl("div"), () => null, () => {}, () => {}, { postMessage: (m) => posted.push(m) }, !!en);
+    return { text: walk(recent), buttons: all(recent, (x) => x.tag === "button"), posted };
+  };
+  const base = (o) => Object.assign({ workspace: "D:/w", scoutTarget: { repo: "D:/w/repo" }, scoutArm: ARM(true), scope: { note: "no-git" }, scoutAuto: { consecutiveMiss: 0, recent: [] },
+    scoutMaps: { count: 2, latest: { ts: iso(-30), arm: "self" } }, scoutMapStale: 3, scoutMapStaleParts: { total: 3, seed: 0, commits: 0, files: 3 } }, o || {});
+  const A = draw(base(), false), B = draw(base({ scope: { note: "" } }), false), D = draw(base({ scoutArm: ARM(false, "cli-not-found") }), false), E = draw(base({ scoutMaps: { count: 0 } }), false), F = draw(base(), true);
+  const runs = (r) => r.buttons.filter((x) => x.textContent === "지금 정찰 돌리기" || x.textContent === "Run the scout now").length;
+  ok(!!blk && A.text.includes("이 폴더는 변경 기록(git)이 없어 하네스가 스스로 돌리지 않아요 — 「지금 정찰 돌리기」 단추로 돌려요 · 담당: 기본 정찰(Claude)") && A.text.includes("작업 중인 파일 3 — 이 폴더는 하네스가 스스로 다시 돌리지 않아요")
+    && !A.text.includes("하네스가 돌려요(검증 요청 직전 또는 턴 끝)") && !A.text.includes("다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요") && runs(A) === 1
+    && B.text.includes("하네스가 돌려요(검증 요청 직전 또는 턴 끝)") && B.text.includes("다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요") && runs(B) === 0
+    && D.text.includes("정찰 담당이 준비되면 「지금 정찰 돌리기」 단추가 나와요") && runs(D) === 0 && runs(E) === 0
+    && F.text.includes("so the harness does not run it by itself — run it with the “Run the scout now” button") && F.text.includes("the harness does not re-run it by itself in this folder") && !/[가-힣]/.test(F.text) && runs(F) === 1,
+    "★변경 기록 없는 폴더: '자동 정찰' 줄 · '그 뒤 바뀐 것' 꼬리가 '하네스가 스스로 돌리지 않아요'로 말하고 결과가 있으면 단추 하나(git 폴더는 종전 글 · 단추 없음 · 담당 준비 안 됨이면 '준비되면 나와요' · 빈 게시판이면 칸에 두지 않음 · 영문 화면에 한글 없음)");
+  const rb = A.buttons.find((x) => x.textContent === "지금 정찰 돌리기"); if (rb) rb.click();
+  const C = draw(base({ scoutRunNow: { busy: true, at: iso(-1), code: null, arm: "self" } }), false), cb = C.buttons[0];
+  ok(!!rb && rb.disabled === true && rb.textContent === "정찰 시작 중…" && JSON.stringify(A.posted) === JSON.stringify([{ type: "runScoutNow", ws: "D:/w", lang: "ko", repo: "D:/w/repo" }])
+    && C.buttons.length === 1 && !!cb && cb.disabled === true && cb.textContent === "정찰 도는 중…",
+    "칸의 단추를 누르면 그 자리에서 꺼지고 빈 게시판의 단추와 같은 {runScoutNow · 보이던 폴더 · 언어 칸 · 대상 저장소}를 보냄 · 정찰이 도는 중이면 '정찰 도는 중…'으로 꺼져 있음");
+}
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

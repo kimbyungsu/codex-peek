@@ -366,7 +366,8 @@ function withDeployLock(fn, opts) {
       if (MR) {
         const h = MR.deployLockHolder(lockPath, token);
         if (h.st === "mine") break; // 만든 직후의 확인 읽기만 실패했던 자기 표 — 이제 읽혀 내 표임이 확인됐다(그대로 두면 제 표를 남긴 채 시간 초과로 끝난다)
-        held = h.st === "gone" ? held : h;
+        // 같은 표를 다시 보면 앞서 옮기지 못한 까닭을 이어 간다 — 다섯 번을 다 쓴 뒤 시간 초과까지 기다려도 실패 줄이 그 까닭을 말하게(그 표의 주인이 끝난 것은 이미 봤다)
+        held = h.st === "gone" ? held : held && held.blocked && held.raw === h.raw ? Object.assign({}, h, { blocked: held.blocked }) : h;
         if ((h.st === "dead" || h.st === "same-pid") && tries < DEPLOY_RECLAIM_MAX) { // 끝난 주인 · 이 프로그램 번호의 남은 표(이 설치기는 아직 잡지 않았다 — 같은 번호를 쓰던 앞선 프로그램)
           tries++;
           const rc = MR.reclaimDeadDeployLock(lockPath, { expectRaw: h.raw, why: h.st === "dead" ? "exited" : "same-pid", by: "installer" });

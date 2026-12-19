@@ -571,6 +571,19 @@ console.log("[6] C-7 자동화 계층 — auto 모드·deployed-self·배선 계
       ok(!!recD && String(recD.detailKo || "").includes("999999999") && recD.movedTo === qD[0], "치운 사실의 정보 기록에 pid·옮긴 이름 동봉(무엇을 치웠는지 돌아볼 재료)"); // 기대값 바뀜(조각 다 · 2026-12-19): 종전 'stale 안내에 pid·경로 동봉(수동 복구 판단 재료)' → 사람이 지울 일이 없어져, pid 와 옮긴 이름은 실패 글 대신 정보 기록(deploy-lock-reclaimed — 경보 수에 들지 않음)에 남는다
       for (const n of qD) fs.unlinkSync(path.join(process.env.CODEX_BRIDGE_HOME, n)); // 옮겨 둔 표 정리(잠금 파일은 일을 마치며 이미 풀렸다 — 종전의 unlink 는 남은 잠금을 지우던 것)
     }
+    { // [묶음 검토] 끝난 주인의 표를 다른 프로그램이 열고 있어 옮기지 못함(이 프로그램 안에서 그 파일 옮기기를 막아 끼움) — 치우기 다섯 번을 다 쓴 뒤
+      //   시간 초과(2.5초)까지 가도 기록 글이 그 까닭(move-failed)을 실음(종전: 다섯 번 뒤의 돌기가 'reclaim-limit' 로 덮었다)
+      const busyTok = JSON.stringify({ v: 1, pid: 999999999, rnd: "busy", ts: "2026-01-01T00:00:00.000Z", by: "installer" });
+      fs.writeFileSync(lockF, busyTok);
+      const rn9 = fs.renameSync;
+      fs.renameSync = function (a) { if (path.resolve(String(a)) === path.resolve(lockF)) { const e = new Error("EBUSY: resource busy or locked"); e.code = "EBUSY"; throw e; } return rn9.apply(fs, arguments); };
+      process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS = "2500";
+      let rS = null;
+      try { rS = CO.withDeployLock(() => "never"); } finally { fs.renameSync = rn9; delete process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS; }
+      ok(!!rS && rS.ok === false && rS.key === "deploy-lock-stale" && String(rS.detail).includes("(move-failed)") && !String(rS.detail).includes("reclaim-limit") && fs.readFileSync(lockF, "utf8") === busyTok,
+        "★끝난 주인의 표를 옮기지 못하면(다른 프로그램이 열고 있음) 다섯 번을 다 쓴 뒤 시간 초과까지 가도 기록 글이 그 까닭(move-failed)을 실음 — '횟수를 다 씀'으로 덮지 않음 · 표는 그대로");
+      fs.unlinkSync(lockF);
+    }
     { // [조각 다] 표에 누가(by:"map-cutover")가 실리고 · 살아 있는 남의 표는 옮기지 않고 시간 초과 글에 누가 · 번호를 싣는다
       const rBy = CO.withDeployLock(() => fs.readFileSync(lockF, "utf8"));
       let byTok = null; try { byTok = JSON.parse(rBy.result); } catch { byTok = null; }

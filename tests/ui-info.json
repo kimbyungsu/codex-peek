@@ -9130,6 +9130,30 @@
    [
     "건",
     "install-in-progress mark left "
+   ],
+   [
+    "지금 정찰 돌리기",
+    "Run the scout now"
+   ],
+   [
+    "정찰 시작 중…",
+    "Starting the scout…"
+   ],
+   [
+    "이 폴더는 변경 기록(git)이 없어 하네스가 스스로 돌리지 않아요 — 「지금 정찰 돌리기」 단추로 돌려요 · 담당: ",
+    "this folder has no change history (git), so the harness does not run it by itself — run it with the “Run the scout now” button · scout: "
+   ],
+   [
+    "이 폴더는 변경 기록(git)이 없어 하네스가 스스로 돌리지 않아요 — 정찰 담당이 준비되면 「지금 정찰 돌리기」 단추가 나와요 · 담당: ",
+    "this folder has no change history (git), so the harness does not run it by itself — the “Run the scout now” button appears once the scout is ready · scout: "
+   ],
+   [
+    " — 이 폴더는 하네스가 스스로 다시 돌리지 않아요",
+    " — the harness does not re-run it by itself in this folder"
+   ],
+   [
+    "정찰 도는 중…",
+    "Scout running…"
    ]
   ]
  }

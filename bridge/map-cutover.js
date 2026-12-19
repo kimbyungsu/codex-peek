@@ -68,6 +68,7 @@ function withDeployLock(fn) {
   const timeoutMs = Math.max(200, Number(process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS || 5000) || 5000);
   let t0 = Date.now();
   let staleDetail = null, heldDetail = null, reclaims = 0;
+  let lastFail = null; // 마지막으로 옮기지 못한 표와 까닭 — 다섯 번을 다 쓴 뒤에도 같은 표면 그 까닭을 싣는다('횟수를 다 씀'으로 덮지 않게)
   for (;;) {
     if (Date.now() - t0 > timeoutMs) return staleDetail ? { ok: false, key: "deploy-lock-stale", detail: staleDetail } : { ok: false, key: "deploy-lock-timeout", detail: heldDetail || lockPath };
     let locked = false;
@@ -92,9 +93,10 @@ function withDeployLock(fn) {
           try { process.kill(tok.pid, 0); staleDetail = null; heldDetail = lockPath + " (" + t("아직 잡고 있음: ", "still held by: ") + who + ")"; } // 생존 — 정상 대기(EPERM 등 ESRCH 가 아닌 오류는 아래에서 '확인하지 못함'으로 기다림)
           catch (ke) {
             if (ke && ke.code === "ESRCH") { // 끝난 주인 — 회수 권리 사슬로 옆으로 옮기고 다시 잡는다(한 번 부를 때 다섯 번까지)
-              const rc = reclaims < 5 ? MR.reclaimDeadDeployLock(lockPath, { expectRaw: raw, why: "exited", by: "map-cutover" }) : { ok: false, why: "reclaim-limit" };
+              const rc = reclaims < 5 ? MR.reclaimDeadDeployLock(lockPath, { expectRaw: raw, why: "exited", by: "map-cutover" }) : { ok: false, why: lastFail && lastFail.raw === raw ? lastFail.why : "reclaim-limit" };
               reclaims++;
-              if (rc.ok) { staleDetail = null; heldDetail = null; t0 = Date.now(); continue; }
+              if (rc.ok) { staleDetail = null; heldDetail = null; lastFail = null; t0 = Date.now(); continue; }
+              lastFail = { raw, why: rc.why };
               staleDetail = lockPath + " (" + t("끝난 주인의 표를 옮기지 못함(", "could not move aside the mark of an ended holder (") + rc.why + "): " + who + ")";
             } else { staleDetail = null; heldDetail = lockPath + " (" + t("주인이 도는지 확인하지 못함: ", "could not check the holder: ") + who + ")"; }
           }

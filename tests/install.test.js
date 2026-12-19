@@ -843,6 +843,13 @@ console.log("[11] 남은 '설치 작업 중' 표시(배포 잠금) — 끝난 �
   const r5 = child(sb5, "const I=require(process.argv[1]);I.withDeployLock(()=>{console.log('TOKEN '+require('fs').readFileSync(require('path').join(process.env.CODEX_BRIDGE_HOME,'.deploy.lock'),'utf8'));});");
   let t5 = null; try { t5 = JSON.parse(String(r5.stdout).split("TOKEN ")[1]); } catch { t5 = null; }
   ok(r5.status === 0 && !!t5 && t5.v === 1 && t5.by === "installer" && Number.isInteger(t5.pid) && !fs.existsSync(lockOf(sb5)) && fs.readdirSync(sb5.bridgeDir).length === 0, "설치기의 표에 누가(installer)가 실리고 · 일을 마치면 표시와 임시 파일이 남지 않음");
+  // ⑧ [묶음 검토] 끝난 주인의 표시를 다른 프로그램이 열고 있어 옮기지 못함(자식 프로그램 안에서 그 파일 옮기기를 막아 끼움) — 치우기 다섯 번을 다 쓴 뒤
+  //    시간 초과(2.5초)까지 기다려도 실패 줄이 그 까닭을 말함(종전: 다섯 번 뒤의 돌기가 까닭을 지워 '다섯 번 해 봐도 잡지 못했습니다'만 남았다)
+  const sb8 = box("dlock_busy", tokOf({}));
+  const r8 = child(sb8, "process.env.CODEX_DEPLOY_LOCK_TIMEOUT_MS='2500';const fs=require('fs');const rn=fs.renameSync;fs.renameSync=function(a,b){if(/\\.deploy\\.lock$/.test(String(a))){const e=new Error('busy');e.code='EBUSY';throw e;}return rn.apply(fs,arguments);};const I=require(process.argv[1]);const r=I.withDeployLock(()=>{console.log('RAN');});console.log(JSON.stringify(r));process.exit(r.ok?0:1);");
+  let j8 = null; try { j8 = JSON.parse(String(r8.stdout || "").trim().split("\n").pop()); } catch { j8 = null; }
+  ok(r8.status === 1 && !!j8 && typeof j8.line === "string" && j8.line.includes("다른 프로그램이 그 파일을 열고 있어 다섯 번 해 봐도 옮기지 못했습니다") && !/RAN/.test(String(r8.stdout)) && fs.existsSync(lockOf(sb8)) && aside(sb8).length === 0,
+    "★끝난 주인의 표시를 다른 프로그램이 열고 있어 옮기지 못하면, 다섯 번을 다 쓴 뒤 시간 초과까지 기다려도 실패 줄이 그 까닭('열고 있어 옮기지 못함')을 말함 · 표시는 그대로");
   // ⑥ ⑦ 끝줄 — 치운 줄을 주면 끝줄 묶음의 첫 줄(빈 줄 바로 뒤)에 붙고, 주지 않으면 종전과 같은 줄
   const un = { state: "unchecked", checked: 0, differ: [] }, same = { state: "same", checked: 3, differ: [] };
   const line = "ℹ️  (치운 줄)";
@@ -850,7 +857,7 @@ console.log("[11] 남은 '설치 작업 중' 표시(배포 잠금) — 끝난 �
   const withNote = exts.map(([e, v]) => [I.installEndLines(e, v, "참고"), I.installEndLines(e, v, "참고", [line])]);
   ok(withNote.every(([a, b]) => b.length === a.length + 1 && b[0] === a[0] && b[1] === line && JSON.stringify(b.slice(2)) === JSON.stringify(a.slice(1))) && I.installIncompleteLines({ state: "not-updated", why: "overlay-failed" }, un, [line])[0] === line && I.installIncompleteLines({ state: "updated" }, same, [line]).join("|") === line, "★끝줄: 치운 줄을 주면 끝줄 묶음의 첫 줄(맨 앞 빈 줄 바로 뒤) · '설치 미완료' 줄에도 맨 앞에 붙음");
   ok(exts.every(([e, v]) => JSON.stringify(I.installEndLines(e, v, "참고")) === JSON.stringify(I.installEndLines(e, v, "참고", undefined)) && JSON.stringify(I.installEndLines(e, v, "참고")) === JSON.stringify(I.installEndLines(e, v, "참고", []))) && JSON.stringify(I.installIncompleteLines({ state: "not-updated", why: "overlay-failed" }, un)) === JSON.stringify(I.installIncompleteLines({ state: "not-updated", why: "overlay-failed" }, un, [])), "치운 줄이 없으면 끝줄과 '설치 미완료' 줄은 종전과 줄 수 · 내용이 똑같음");
-  for (const sb of [sb1, sb2, sb3, sb3b, sb4, sb5]) cleanup(sb);
+  for (const sb of [sb1, sb2, sb3, sb3b, sb4, sb5, sb8]) cleanup(sb);
 })();
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

@@ -11866,7 +11866,13 @@ class Dashboard {
           if(warnSlot9) warnSlot9.appendChild(w); else sec.insertBefore(w, scoutHead9.nextSibling); // [정찰 탭] 경고는 탭 맨 위(머리 바로 아래 — 목업 1판 3쇄 ② · 메뉴 점·개요 '정할 것'도 여기로)
         }
         const eff9=(d.scoutArm&&d.scoutArm.eff)||"self";
-        row(T("자동 정찰","Auto scout"), T("코드·설정 파일이 바뀌었는데 정찰 결과가 최신이 아니면 하네스가 돌려요(검증 요청 직전 또는 턴 끝) · 담당: ","When code/config files change and the scout result is not current, the harness runs it (right before verification or at turn end) · scout: ")+armName(eff9));
+        const noGit9=!!(d.scope&&d.scope.note==="no-git"); // [D-2026-12-19-screens-self-act 검토 보완] 변경 기록(git)이 없는 폴더는 하네스가 스스로 돌리지 않는다 — 이 칸의 줄들도 그렇게 말하고 단추를 둔다
+        const ready9=!(d.scoutArm&&d.scoutArm.ready===false); // 정찰 담당이 준비 안 됐으면 단추가 없다(빈 게시판 · 이 칸 모두) — 글도 그때는 단추로 돌리라고 말하지 않는다
+        row(T("자동 정찰","Auto scout"), (noGit9
+          ? (ready9
+            ? T("이 폴더는 변경 기록(git)이 없어 하네스가 스스로 돌리지 않아요 — 「지금 정찰 돌리기」 단추로 돌려요 · 담당: ","this folder has no change history (git), so the harness does not run it by itself — run it with the “Run the scout now” button · scout: ")
+            : T("이 폴더는 변경 기록(git)이 없어 하네스가 스스로 돌리지 않아요 — 정찰 담당이 준비되면 「지금 정찰 돌리기」 단추가 나와요 · 담당: ","this folder has no change history (git), so the harness does not run it by itself — the “Run the scout now” button appears once the scout is ready · scout: "))
+          : T("코드·설정 파일이 바뀌었는데 정찰 결과가 최신이 아니면 하네스가 돌려요(검증 요청 직전 또는 턴 끝) · 담당: ","When code/config files change and the scout result is not current, the harness runs it (right before verification or at turn end) · scout: "))+armName(eff9));
         const smA=d.scoutMaps, lt=smA&&smA.latest&&smA.latest.ts?smA.latest:null;
         const fb9=(sa.recent||[])[0], fbT9=fb9?Date.parse(fb9.ts):NaN, fbNew9=!!(fb9&&fb9.kind!=="delivered"&&fb9.fallback&&Number.isFinite(fbT9)&&(!lt||fbT9>Date.parse(lt.ts))); // [§13-9] 대신 전달이 가장 최근 일인가(시각이 깨진 기록은 아님 — 구현 검증 3회차)
         if(lt){
@@ -11896,12 +11902,26 @@ class Dashboard {
           ? [[sp9.seed,"지도가 본 파일 ","map basis files "],[sp9.commits,"새 커밋 ","new commits "],[sp9.files,"작업 중인 파일 ","files in progress "]].filter(x=>x[0]>0).map(x=>T(x[1]+x[0],x[2]+x[0])).join(" · ")
           : "";
         if(typeof d.scoutMapStale==="number") row(T("그 뒤 바뀐 것","Changed since"), d.scoutMapStale>0
-          ? (spTxt||T("바뀐 것 "+d.scoutMapStale+"건",d.scoutMapStale+" change(s)"))+T(" — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요"," — runs again on the next turn that changes code/config files")
+          ? (spTxt||T("바뀐 것 "+d.scoutMapStale+"건",d.scoutMapStale+" change(s)"))+(noGit9
+            ? T(" — 이 폴더는 하네스가 스스로 다시 돌리지 않아요"," — the harness does not re-run it by itself in this folder")
+            : T(" — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요"," — runs again on the next turn that changes code/config files"))
           : T("없음 — 지금 상태에 맞아요","nothing — it matches the current state"));
         row(T("최근 정찰 턴","Recent scout turns"), (sa.recent||[]).length ? sa.recent.slice(0,3).map(r=>fmt(r.ts)+" "+kindTxt(r)).join(" / ")
           : (d.scope&&d.scope.note==="no-git") ? T("아직 없음 — 이 폴더는 변경 기록(git)이 없어 자동 정찰이 돌지 않아요","none yet — this folder has no change history (git), so the automatic scout does not run") // [D-2026-12-19-screens-self-act] 비-git 은 자동 정찰이 돌지 않는다(쌓인다고 말하지 않음)
           : T("아직 없음 — 코드·설정 파일이 바뀐 다음 턴부터 여기에 쌓여요","none yet — they appear from the next turn that changes code/config files"));
         row(T("결과 없음","No result"), T("연속 "+sa.consecutiveMiss+"번",sa.consecutiveMiss+" in a row"));
+        // [검토 보완] 변경 기록이 없는 폴더에 결과가 이미 있으면 빈 게시판(그 단추가 있는 곳)이 그려지지 않는다 — 같은 단추를 이 칸에 둔다.
+        // 정찰이 도는 중이면 누를 수 없게 · 정찰 담당이 준비 안 됐으면 두지 않는다(확장 쪽도 거절 — 그때는 위 안내가 담당 설정을 말한다). 보내는 말은 빈 게시판의 단추와 같다.
+        const smN9=d.scoutMaps;
+        if(noGit9 && ready9 && smN9 && smN9.count){
+          const run9=!!(d.scoutLive||(d.scoutRunNow&&d.scoutRunNow.busy));
+          const bw9=document.createElement("div"); bw9.style.margin="4px 0 2px";
+          const rb9=document.createElement("button"); rb9.type="button";
+          rb9.textContent=run9?T("정찰 도는 중…","Scout running…"):T("지금 정찰 돌리기","Run the scout now");
+          rb9.disabled=run9;
+          rb9.addEventListener("click",function(){ rb9.disabled=true; rb9.textContent=T("정찰 시작 중…","Starting the scout…"); vscode.postMessage({type:"runScoutNow", ws:d.workspace||"", lang:UI_EN?"en":"ko", repo:(d.scoutTarget&&d.scoutTarget.repo)||""}); });
+          bw9.appendChild(rb9); wrap.appendChild(bw9);
+        }
       });
       const sm=d.scoutMaps;
       if(!sm || !sm.count){ scoutEmptyBoard9(d, sec); return; } // [D-2026-12-19-screens-self-act] 빈 게시판 — 터미널 명령 대신 다섯 갈래(돌리는 중 · 담당 준비 안 됨 · 변경 기록 없는 폴더의 '지금 정찰 돌리기' · 담당 잠시 거절 · 다음 코드 변경 턴에 하네스가 스스로)
@@ -12768,6 +12788,8 @@ function notifyAutoCutover(ledger: string): void {
 // 표를 만든 때 + 5초보다 늦게 시작했으면 다음 차례에 번호 재사용으로 거둔다. 꼴을 모르는 표와 읽지 못한 표는 거두지 않는다(이 판 이전의 프로그램이 만들다 멈춘 것일 수 있다).
 // 표시가 사라지면(거뒀거나 주인이 풀었거나): 켜질 때 그 표시 때문에 못 한 배치를 한 번 더 하고, 덜 된 설치 마저 넣기를 곧바로 다시 해 보게 하고(그동안 세 번을 다 썼으면 한 번 더),
 // 그 설치의 경보 글을 맞추게 한다. 10분 넘게 거두지 못하면 모든 창에 보이는 경고 하나(deploy-lock-held)로 무엇이 막는지 알린다 — 표시가 사라지거나 바뀌면 거둔다.
+// 경고는 정기 처리에서만 쓴다 — 켜질 때 첫 확인은 함께 켜진 다른 창이 같은 표시를 치우는 중일 수 있고, Windows 는 번호 재사용을 가릴 시작 시각 답도 아직 없다.
+// Windows 에서 '아직 돌고 있다'(설치기 · 확장 · 그 밖) 갈래는 이 창이 시작 시각으로 같은 프로그램임을 확인한 뒤에만 알린다(그 전에는 다른 프로그램이 번호를 받은 것일 수 있다).
 const DEPLOY_LOCK_PATH = path.join(BRIDGE_DIR, ".deploy.lock");
 const DEPLOY_LOCK_HELD_MS = 10 * 60 * 1000;      // 이보다 오래 남았는데 거두지 못하면 경고
 const DEPLOY_LOCK_ASK_AGE_MS = 2 * 60 * 1000;    // 살아 있어 보이는 번호의 시작 시각을 묻기 시작하는 나이
@@ -12777,12 +12799,14 @@ let deployLockRt: any = null;                      // 이 확장이 품은 map-r
 let deployLockSeen = false;                        // 이 창이 표시를 본 뒤 아직 사라진 것을 보지 못했다
 let deployLockHeldDirty = true;                    // 경고 장부를 맞춰야 한다(켜진 뒤 첫 확인은 앞서 남은 경고를 거두려고 한 번 읽는다)
 let deployLockHeldId = "";                         // 장부에 있는 것을 확인한 경고의 표 구분 값
+let deployLockHeldCase = "";                       // 그 경고를 이 창이 쓰거나 맞춘 때의 갈래(갈래가 바뀌면 다시 맞춘다)
 let deployDeferred: DeployCtx | null = null;       // 켜질 때 남은 표시 때문에 못 한 배치의 재료
 let deployLockAsking = false;                      // 시작 시각 묻기가 뒤에서 도는 중
 let deployLockBlocked: { raw: string; why: string } | null = null; // 마지막으로 거두지 못한 표와 까닭(맞추기 단추의 글)
 const deployLockAsked = new Map<string, number>();     // 표(글) → 시작 시각을 마지막으로 물은 때
 const deployLockReusedRaw = new Set<string>();         // 번호 재사용으로 판정된 표(같은 표가 다시 생길 수 없어 지우지 않는다 — 표시가 사라지면 비운다)
 const deployLockStartUnknown = new Set<string>();      // 시작 시각을 묻지 못했거나 알 수 없었던 표
+const deployLockStartKnown = new Set<string>();        // 시작 시각으로 표를 만든 그 프로그램임을 확인한 표(한 번 확인하면 뒤의 '알 수 없음'이 덮지 않는다)
 const deployLockFirstSeen = new Map<string, number>(); // 표 구분 값 → 이 창이 처음 본 때(만든 때를 모를 때의 나이)
 function deployLockPresent(): boolean {
   try { fs.statSync(DEPLOY_LOCK_PATH); return true; } catch (e: any) { return !(e && (e.code === "ENOENT" || e.code === "ENOTDIR")); }
@@ -12797,26 +12821,30 @@ function deployLockIdOf(h: any): string { // 경고 구분 값의 표 부분 —
   if (h && typeof h.raw === "string") return "c" + crypto.createHash("sha1").update(h.raw).digest("hex").slice(0, 16);
   return "u" + String(Math.floor(Number(h && h.since) || 0));
 }
-function deployLockCaseOf(h: any, blocked: string): DeployLockCase | null { // 거두지 못한 까닭의 갈래 — null = 알릴 것이 아님(거두는 중 · 그새 번호가 다시 살아남)
+// forAlert = 모든 창에 남는 경고의 갈래인가(단추 실패 글은 누른 그 순간의 답이라 표에 적힌 주인을 바로 말한다 — 설치기의 실패 줄과 같은 수준)
+function deployLockCaseOf(h: any, blocked: string, forAlert: boolean): DeployLockCase | null { // 거두지 못한 까닭의 갈래 — null = 알릴 것이 아님(거두는 중 · 그새 번호가 다시 살아남)
   if (blocked) return blocked === "not-dead" ? null : blocked === "move-failed" || blocked === "unverified-move" || blocked === "restore-blocked" ? "move-blocked" : "claim-blocked";
   if (h.st === "formless" || h.st === "unreadable" || h.st === "unverified") return h.st;
   if (h.st !== "alive") return null;
   if (h.raw && deployLockStartUnknown.has(h.raw)) return "start-unknown";
+  if (forAlert && process.platform === "win32" && !(h.raw && deployLockStartKnown.has(h.raw))) return null; // 경고는 시작 시각 답 뒤에만 — 번호를 다른 프로그램이 받은 것일 수 있어 그 전에는 '아직 돌고 있다'고 남기지 않는다
   return h.by === "installer" ? "installer" : h.by === "extension" ? "extension" : "other";
 }
 function deployLockViewOf(h: any, c: DeployLockCase): DeployLockView {
   return { case: c, pid: Number.isSafeInteger(h.pid) ? h.pid : null, by: typeof h.by === "string" ? h.by : null, since: Number.isFinite(h.since) ? new Date(h.since).toISOString() : null };
 }
-// 경고 장부 맞추기 — v 가 있으면 그 표의 경고가 하나 있게(이미 있으면 그대로 · 다른 표의 경고는 거둠), v 가 없으면 id 표의 경고만 남기고 거둠(id 도 없으면 모두 거둠).
+// 경고 장부 맞추기 — v 가 있으면 그 표 · 그 갈래의 경고가 하나 있게(이미 있으면 그대로 · 다른 표나 다른 갈래의 경고는 거둠), v 가 없으면 id 표의 경고만 남기고 거둠(id 도 없으면 모두 거둠).
 // 장부는 통째로 다시 쓰므로 읽지 못한 차례에는 쓰지 않는다(readIntegrityStrict — 다른 기능의 경보를 지우지 않게 · D-2026-12-18 고침의 교훈). 돌려줌 = 끝까지 맞췄다.
-// 경고는 workspace 가 없어 모든 창에 보인다. 같은 표의 경고는 먼저 쓴 창의 것을 그대로 둔다(창마다 갈래가 잠깐 달라도 경고가 번갈아 바뀌지 않게).
+// 경고는 workspace 가 없어 모든 창에 보인다. 같은 표 · 같은 갈래의 경고는 그대로 두고, 갈래가 다르면 바꿔 쓴다(늘 하나). 창마다 자기 갈래가 바뀔 때만 부르므로
+// (deployLockHeldCase) 두 창의 갈래가 달라도 경고가 번갈아 바뀌지 않는다 — 나중에 쓴 창의 것이 남는다. v 가 없으면 갈래와 상관없이 그 표의 경고를 둔다.
 function syncDeployLockHeld(v: DeployLockView | null, id: string | null): boolean {
   return withIntegrityLockExt(() => {
     const events = readIntegrityStrict() as any[] | null;
     if (!events) return false;
     const idIn = (e: any): string => { const m = /^deploy-lock-held:([^:]+):/.exec(String((e && e.sig) || "")); return m ? m[1] : ""; };
+    const caseIn = (e: any): string => { const m = /^deploy-lock-held:[^:]+:(.+)$/.exec(String((e && e.sig) || "")); return m ? m[1] : ""; };
     const held = events.filter((e) => !!e && e.kind === "deploy-lock-held");
-    const keep = id ? held.filter((e) => idIn(e) === id) : [];
+    const keep = id ? held.filter((e) => idIn(e) === id && (!v || caseIn(e) === v.case)) : [];
     const drop = held.filter((e) => !keep.includes(e));
     const add = !!v && !!id && keep.length === 0;
     if (!drop.length && !add) return true;
@@ -12830,10 +12858,10 @@ function syncDeployLockHeld(v: DeployLockView | null, id: string | null): boolea
 }
 // 표시가 사라졌다(거뒀거나 · 주인이 풀었거나 · 사람이 옮겼거나) — 경고를 거두고, 이 창이 그 표시를 봤으면 미뤄 둔 일을 이어서 한다
 function deployLockGone(where: DeployLockWhere): void {
-  if (deployLockHeldDirty || deployLockHeldId || deployLockSeen) { if (syncDeployLockHeld(null, null)) { deployLockHeldId = ""; deployLockHeldDirty = false; } else deployLockHeldDirty = true; }
+  if (deployLockHeldDirty || deployLockHeldId || deployLockSeen) { if (syncDeployLockHeld(null, null)) { deployLockHeldId = ""; deployLockHeldCase = ""; deployLockHeldDirty = false; } else deployLockHeldDirty = true; }
   if (!deployLockSeen) return;
   deployLockSeen = false; deployLockBlocked = null;
-  deployLockAsked.clear(); deployLockReusedRaw.clear(); deployLockStartUnknown.clear(); deployLockFirstSeen.clear();
+  deployLockAsked.clear(); deployLockReusedRaw.clear(); deployLockStartUnknown.clear(); deployLockStartKnown.clear(); deployLockFirstSeen.clear();
   // 켜질 때 그 표시 때문에 못 한 배치를 한 번 더(켜질 때와 같은 일 — 경보도 그 판정으로 맞춰진다). 단추 앞이면 하지 않는다 — 단추가 같은 판정을 보관과 함께 바로 한다(보관 없이 바꾸지 않게).
   const ctx = deployDeferred; deployDeferred = null;
   if (ctx && where !== "press") { try { deployBridgeRuntime(ctx); } catch (e: any) { console.warn("codex-bridge: deferred bridge deploy failed — " + String((e && e.message) || e)); } }
@@ -12861,35 +12889,36 @@ function deployLockCheck(where: DeployLockWhere): boolean {
     blocked = String(rc.why || "move-failed");
     deployLockBlocked = { raw: h.raw, why: blocked };
   }
-  // 살아 있어 보이는 번호 — Windows 에서 2분 넘게 잡고 있으면 그 번호의 시작 시각을 뒤에서 묻는다(정기 처리에서만 · 같은 표에 10분에 한 번 · 한 번에 하나)
-  if (h.st === "alive" && where === "upkeep" && process.platform === "win32" && h.raw && h.tok && (h.ageMs || 0) >= DEPLOY_LOCK_ASK_AGE_MS && !deployLockAsking) {
-    const last = deployLockAsked.get(h.raw);
-    if (last === undefined || Date.now() - last >= DEPLOY_LOCK_ASK_EVERY_MS) {
-      deployLockAsked.set(h.raw, Date.now());
-      deployLockAsking = true;
-      const raw: string = h.raw, pid: number = h.pid, tsMs: number = h.tok.tsMs;
-      void queryProcStarts([pid]).then((m) => {
-        const info = m ? m.get(pid) : undefined;
-        if (!info || info.running === "unknown") { deployLockStartUnknown.add(raw); return; }
-        if (info.running === false) return; // 그새 끝났다 — 다음 차례가 ESRCH 로 거둔다
-        const re = MR.deployLockReused(tsMs, info.startFt);
-        if (re === true) deployLockReusedRaw.add(raw);
-        else if (re === null) deployLockStartUnknown.add(raw);
-        else deployLockStartUnknown.delete(raw);
-      }, () => { deployLockStartUnknown.add(raw); }).then(() => { deployLockAsking = false; }, () => { deployLockAsking = false; });
-    }
-  }
-  // 10분 넘게 거두지 못했으면 무엇이 막는지 경고(단추 앞은 단추의 글이 말한다)
   const id = deployLockIdOf(h);
   const now = Date.now();
   if (!deployLockFirstSeen.has(id)) deployLockFirstSeen.set(id, now);
   const seenFor = now - (deployLockFirstSeen.get(id) as number);
   const age = Number.isFinite(h.ageMs) ? Math.max(h.ageMs, seenFor) : seenFor;
-  const c = deployLockCaseOf(h, blocked);
-  if (where !== "press" && c && age >= DEPLOY_LOCK_HELD_MS) {
-    if (deployLockHeldId !== id || deployLockHeldDirty) { if (syncDeployLockHeld(deployLockViewOf(h, c), id)) { deployLockHeldId = id; deployLockHeldDirty = false; } }
+  // 살아 있어 보이는 번호 — Windows 에서 2분 넘게 잡고 있으면 그 번호의 시작 시각을 뒤에서 묻는다(정기 처리에서만 · 같은 표에 10분에 한 번 · 한 번에 하나)
+  if (h.st === "alive" && where === "upkeep" && process.platform === "win32" && h.raw && h.tok && age >= DEPLOY_LOCK_ASK_AGE_MS && !deployLockAsking) {
+    const last = deployLockAsked.get(h.raw);
+    if (last === undefined || now - last >= DEPLOY_LOCK_ASK_EVERY_MS) {
+      deployLockAsked.set(h.raw, now);
+      deployLockAsking = true;
+      const raw: string = h.raw, pid: number = h.pid, tsMs: number = h.tok.tsMs;
+      const unknown = (): void => { if (!deployLockStartKnown.has(raw)) deployLockStartUnknown.add(raw); };
+      void queryProcStarts([pid]).then((m) => {
+        const info = m ? m.get(pid) : undefined;
+        if (!info || info.running === "unknown") { unknown(); return; }
+        if (info.running === false) return; // 그새 끝났다 — 다음 차례가 ESRCH 로 거둔다
+        const re = MR.deployLockReused(tsMs, info.startFt);
+        if (re === true) deployLockReusedRaw.add(raw);
+        else if (re === null) unknown();
+        else { deployLockStartUnknown.delete(raw); deployLockStartKnown.add(raw); }
+      }, unknown).then(() => { deployLockAsking = false; }, () => { deployLockAsking = false; });
+    }
+  }
+  // 10분 넘게 거두지 못했으면 무엇이 막는지 경고 — 정기 처리에서만 쓴다(켜질 때 첫 확인은 쓰지 않음 · 단추 앞은 단추의 글이 말한다). 이 창의 갈래가 바뀌면 다시 맞춘다.
+  const c = deployLockCaseOf(h, blocked, true);
+  if (where === "upkeep" && c && age >= DEPLOY_LOCK_HELD_MS) {
+    if (deployLockHeldId !== id || deployLockHeldCase !== c || deployLockHeldDirty) { if (syncDeployLockHeld(deployLockViewOf(h, c), id)) { deployLockHeldId = id; deployLockHeldCase = c; deployLockHeldDirty = false; } }
   } else if (deployLockHeldDirty || (deployLockHeldId && deployLockHeldId !== id)) {
-    if (syncDeployLockHeld(null, id)) { deployLockHeldId = ""; deployLockHeldDirty = false; }
+    if (syncDeployLockHeld(null, id)) { deployLockHeldId = ""; deployLockHeldCase = ""; deployLockHeldDirty = false; }
   }
   return true;
 }
@@ -12907,7 +12936,7 @@ function deployLockPressText(): { ko: string; en: string } | null {
   const h = MR.deployLockHolder(DEPLOY_LOCK_PATH, null);
   if (h.st === "gone") return null;
   const blocked = h.st === "dead" || h.st === "same-pid" ? (deployLockBlocked && deployLockBlocked.raw === h.raw ? deployLockBlocked.why : "claim-failed") : "";
-  const c = deployLockCaseOf(h, blocked);
+  const c = deployLockCaseOf(h, blocked, false);
   if (!c) return null;
   const t = deployLockTexts(deployLockViewOf(h, c));
   return { ko: t.pressKo, en: t.pressEn };
