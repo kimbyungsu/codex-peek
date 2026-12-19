@@ -136,6 +136,21 @@ console.log("[2] 규칙과 수칙 줄 요약 — 접힌 채로 보이는 한 줄
   ok(txt(s.byId.vsImplSum) === "4줄 + 바이브코딩 추천 · 답마다 준수 표시 · 항상 넣음", "바이브코딩 추천 켬 — " + txt(s.byId.vsImplSum));
   s = stage("en"); s.byId.ckVibe = { checked: true }; SU.renderSetupV2(D());
   ok(txt(s.byId.vsImplSum) === "4 lines + vibe-coding recommended · per-reply compliance check · always injected", "영문 — " + txt(s.byId.vsImplSum));
+  // [D-2026-12-19-vibe-rules 후속] 핵심 지침 줄 — '얼마나 넓게 볼까요'가 핵심이고 '언제 검증할까요'가 꺼짐이 아니면 접힌 요약과 펼친 칸의 '매 차례 점검표' 줄에 보인다(승인 시안 · 줄 수는 브릿지가 준 수)
+  s = stage("ko", { c1: "가\n나\n다" }); s.byId.ckVibe = { checked: true }; s.byId.ckCompose = mkEl("div"); SU.renderSetupV2(D({ coreImplN: 2 }));
+  ok(txt(s.byId.vsImplSum) === "3줄 + 바이브코딩 추천 + 핵심 지침 2줄 · 답마다 준수 표시 · 항상 넣음" && txt(s.byId.ckCompose) === "매 차례 점검표 6줄 = 이 칸 3줄 + 바이브코딩 추천 1줄 + 핵심 지침 2줄(검증 설정 '얼마나 넓게 볼까요'에서 핵심을 고르면 자동으로 붙음)", "핵심 켬 — 승인 시안 그대로: " + txt(s.byId.vsImplSum) + " / " + txt(s.byId.ckCompose));
+  s = stage("en", { c1: "a\nb\nc" }); s.byId.ckVibe = { checked: true }; s.byId.ckCompose = mkEl("div"); SU.renderSetupV2(D({ coreImplN: 2 }));
+  ok(txt(s.byId.vsImplSum) === "3 lines + vibe-coding recommended + 2 core guideline lines · per-reply compliance check · always injected" && txt(s.byId.ckCompose) === "Checklist each turn: 6 lines = 3 from this box + 1 vibe-coding recommended + 2 core guidelines (added automatically when 'Core' is chosen in How widely to look)", "영문 승인 시안 — " + txt(s.byId.ckCompose));
+  s = stage("ko", { vp: "integrity" }); s.byId.ckCompose = mkEl("div"); SU.renderSetupV2(D({ coreImplN: 2 }));
+  ok(txt(s.byId.vsImplSum) === "4줄 · 답마다 준수 표시 · 항상 넣음" && txt(s.byId.ckCompose) === "매 차례 점검표 4줄 = 이 칸 4줄", "무결성이면 핵심 지침 없음 — " + txt(s.byId.ckCompose));
+  s = stage("ko", { vm: "off" }); s.byId.ckCompose = mkEl("div"); SU.renderSetupV2(D({ coreImplN: 2 }));
+  ok(!txt(s.byId.vsImplSum).includes("핵심 지침") && !txt(s.byId.ckCompose).includes("핵심 지침"), "언제 검증할까요가 꺼짐이면 핵심 지침 없음");
+  s = stage("ko", { im: "plan" }); s.byId.ckVibe = { checked: true }; s.byId.ckCompose = mkEl("div"); SU.renderSetupV2(D({ coreImplN: 2 }));
+  ok(txt(s.byId.ckCompose) === "매 차례 점검표 2줄 = 핵심 지침 2줄(검증 설정 '얼마나 넓게 볼까요'에서 핵심을 고르면 자동으로 붙음) · 플랜 모드 때는 이 칸 4줄 + 바이브코딩 추천 1줄도 함께", "플랜 모드 — 매 차례는 핵심 지침만 · " + txt(s.byId.ckCompose));
+  s = stage("ko", { k1: false }); s.byId.ckCompose = mkEl("div"); SU.renderSetupV2(D({ coreImplN: 2 }));
+  ok(txt(s.byId.ckCompose) === "매 차례 점검표 2줄 = 핵심 지침 2줄(검증 설정 '얼마나 넓게 볼까요'에서 핵심을 고르면 자동으로 붙음) · 이 칸 규칙은 점검 줄 없이 넣기만 해요", "체크리스트 강제 끔 — 칸 규칙은 점검 없이 · " + txt(s.byId.ckCompose));
+  s = stage("ko", { c1: "", vm: "off" }); s.byId.ckCompose = mkEl("div"); SU.renderSetupV2(D({ coreImplN: 2 }));
+  ok(txt(s.byId.ckCompose) === "매 차례 점검표 없음", "줄이 하나도 없으면 — " + txt(s.byId.ckCompose));
 }
 
 console.log("[3] 저장 띠 — 바꾼 내용·저장 중일 때만 주황 띠와 버튼");

@@ -230,7 +230,7 @@ interface BridgeState {
   userWords: { wsKey: string; repoKey: string; summary: any; results?: { boundary: any[]; emphasis: any[]; style: any[] } | null; held: Array<{ id: string; source: string; reason: string; ts: string; text: string; canRequeue: boolean }> | null } | null;
   // [HARNESS-STRUCTURE §B3 · D4] 수칙 흐름 4칸(개요 패널 카드) — bridge/rules-flow.js rulesFlowFor(ws) 그대로(판독 실패=null → 카드가 '자료 없음'으로)
   rulesFlow: { core: { st: string; count: { supportedEnv: number; alwaysBlocker: number; outOfScope: number; judgingMethod?: number; total: number }; injectedChars: number }; archive: { state: string; count: number; max: number; selectCap: { items: number; bytes: number }; lastSelection: { ts: string; selectedCount: number; askId: string } | null }; proposals: { pending: number; max: number; nextCheck: { tickK: number; tickCount: number; unusedDays: number; lastTickTs: string } }; curator: { lastTs: string; lastOutcome: string; lastReason: string; lastTrigger: string; running: boolean; metrics: { adoptRate: number; proposedTotal: number; adopted: number; declined: number; archiveSize: number; selOverCount: number; unusedCount: number }; lastItems: Array<{ id: string; title: string; op: string; status: string }> } } | null;
-  ruleCheck: { host: "claude" | "codex"; checklist: boolean; rules: string[]; rulesFp: string; summary: { turns: number; older: number; counts: Array<{ n: number; complies: number; violated: number; na: number; missing: number }>; lastTs: string } } | null; // [RULE-COMPLIANCE §3 D] 규칙 자가점검 장부 요약(관찰 자료 — 판정·합산 아님). null=무폴더/구 런타임 // [UI 개편 2차] 직전 검증에 실린 지도 동봉 스냅샷(브릿지 stats/attach.jsonl 최신 1건). null=기록 없음/구 브릿지
+  ruleCheck: { host: "claude" | "codex"; checklist: boolean; rules: string[]; rulesFp: string; summary: { turns: number; older: number; counts: Array<{ n: number; complies: number; violated: number; na: number; missing: number }>; lastTs: string }; src?: Array<"box" | "vibe" | "core"> | null } | null; // [RULE-COMPLIANCE §3 D] 규칙 자가점검 장부 요약(관찰 자료 — 판정·합산 아님). null=무폴더/구 런타임 // [UI 개편 2차] 직전 검증에 실린 지도 동봉 스냅샷(브릿지 stats/attach.jsonl 최신 1건). null=기록 없음/구 브릿지
   baseAvailable: boolean;
   permissionMode: string;
   codexReady: boolean;
@@ -297,6 +297,7 @@ interface BridgeState {
   ownCodeStale: { stale: boolean; key: string; soloKo: string; soloEn: string; bothKo: string; bothEn: string } | null; // 이 창이 켜질 때 읽은 확장 자신의 코드가 설치로 바뀌었는가(D-2026-12-14-own-code-stale) — 띠 글(브릿지도 바뀌었으면 both)
   scoutNames: ScoutNames; // 정찰 담당 표시명 묶음(배포 브릿지 scoutArmNames 정본 · 한/영 동시) — 화면은 이름을 짓지 않고 여기서 고른다(문구 감사 2026-09-21)
   vibeText: { ko: string; en: string } | null; // [D-2026-12-19-vibe-rules] '넣는 글 보기'에 보일 바이브코딩 추천 지침 전문(배포 브릿지 vibeRuleText 정본 — 화면은 글을 짓지 않음 · 구 설치본=null)
+  coreImplN: number; // [D-2026-12-19-vibe-rules 후속] 검증 설정 '얼마나 넓게 볼까요'가 핵심일 때 구현 담당 점검표에 붙는 핵심 지침 줄 수(배포 브릿지 CORE_RULES 정본 · 모르면 0 — 화면은 수를 짓지 않음)
   scoutArm: { raw: string | null; eff: "self" | "deepseek" | "codex"; hasKey: boolean; slot?: string; defaultArm?: "self" | "codex"; ready?: boolean; reason?: string | null; noKeyArm?: "self" | "codex"; noKeyReady?: boolean } | null; // noKeyArm/noKeyReady=키 없을 때 실행될 담당과 그 담당의 준비 상태(5판 blocker — 키 있는 DeepSeek 의 ready 로 키 없는 담당을 보장하지 않게) // defaultArm/ready/reason=묶음 (다) 모드 기본·정찰 준비 // 정찰 담당(2026-07-20·P6 codex 추가) — raw=명시 선택(반대 언어 슬롯 상속·null=미지정), eff=실효(deepseek는 키 없으면 self 강등·codex는 강등 없음), slot=계산 언어. null=2트랙/ws 없음
   mapLedger: MapLedgerView | null; // MAP 장부(stable 2층) — 대기 제안·승인/기각 이력·확정층 요약(3트랙에서만). null=2트랙
   // 두뇌설정(Claude settings.json·Codex pref) drift는 state로 노출하지 않는다 — syncBrainDriftFor가 integrity로 직접 동기화(상태바/배너).
@@ -4435,7 +4436,9 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
         const rules: string[] = sets9 && sets9.checked.length ? sets9.checked : lib.normRules(host === "codex" ? c9.codexImplementer : c9.claude);
         const checklist = !!(sets9 && sets9.checked.length) || (host === "codex" ? c9.codexImplementerChecklist !== false : c9.claudeChecklist !== false);
         const rulesFp = String(lib.rulesFpOf(rules));
-        return { host, checklist, rules, rulesFp, summary: lib.ruleCheckSummary(ws, host, rulesFp, rules.length, 30) };
+        // [D-2026-12-19-vibe-rules 후속] 점검 줄마다 어디서 왔는지(규칙 칸 · 바이브코딩 추천 · 핵심 지침) — 브릿지 implementerRuleSources 정본(옛 브릿지=null → 표시 없음)
+        const src: Array<"box" | "vibe" | "core"> | null = sets9 && typeof lib.implementerRuleSources === "function" ? lib.implementerRuleSources(c9, host, sets9) : null;
+        return { host, checklist, rules, rulesFp, src, summary: lib.ruleCheckSummary(ws, host, rulesFp, rules.length, 30) };
       } catch { return null; }
     })(),
     uiPrefs: loadUiPrefs(),
@@ -4485,6 +4488,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     ownCodeStale: up.ownCode || null, // 자기 코드 판 어긋남 — 같은 차례 정기 처리의 결과를 싣기만 한다(다시 계산하지 않음)
     scoutNames: scoutNamesExt(ws), // 담당 표시명(정찰 on/off 무관 — 고급설정 키 안내 등 상시 표면이 쓴다)
     vibeText: (() => { try { const lib9: any = bridgeLib(); return lib9 && typeof lib9.vibeRuleText === "function" ? { ko: String(lib9.vibeRuleText("ko") || ""), en: String(lib9.vibeRuleText("en") || "") } : null; } catch { return null; } })(), // [D-2026-12-19-vibe-rules]
+    coreImplN: (() => { try { const lib9: any = bridgeLib(); const im9 = lib9 && lib9.CORE_RULES && lib9.CORE_RULES.ko && lib9.CORE_RULES.ko.implementer; return Array.isArray(im9) ? im9.length : 0; } catch { return 0; } })(), // [D-2026-12-19-vibe-rules 후속] 핵심이 구현 담당에게 붙이는 지침 줄 수(구 설치본=0 → 화면은 그 줄을 안 보임)
     scoutArm: scoutArmNow, // slot은 뷰가 계산과 원자 결속해 반환(3차 blocker — 사후 재판독 금지) · 계산은 위 scoutArmNow 한 번
     mapMode: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const CLx: any = bridgeLib(); return CLx && CLx.mapModeView ? CLx.mapModeView(ws) : null; } catch { return null; } })(), // P7 — 3트랙에서만
     mapExcerpt: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const EX9: any = require(path.join(BRIDGE_DIR, "enrich-excerpt-cfg.js")); const v9 = EX9.mapExcerptView(ws, loadLangExt(), contractFileFor); return { ws, raw: v9.raw, eff: v9.eff, source: v9.source, slot: v9.slot, presetKey: v9.presetKey, presets: EX9.MAP_EXCERPT_PRESETS, bounds: { filesMin: EX9.EXCERPT_FILES_MIN, filesMax: EX9.EXCERPT_FILES_MAX, charsMin: EX9.EXCERPT_CHARS_MIN, charsMax: EX9.EXCERPT_CHARS_MAX }, text: EX9.excerptCfgText(v9.eff, loadLangExt()) }; } catch { return null; } })(), // 묶음 3 — 발췌 범위 옵션(3트랙에서만 · 설치본 모듈이 없으면 null=줄 숨김)
@@ -8625,6 +8629,7 @@ class Dashboard {
       <label class="ck"><input type="checkbox" id="ckVibe" disabled> ${t("바이브코딩 추천 규칙 함께 넣기", "Also add vibe-coding recommended rules")} <span class="muted" style="font-weight:400">${t("· 하네스가 준비한 지침 1줄을 이 칸의 규칙 뒤에 붙여요 — 이 칸에 적은 글은 그대로", "· appends one harness-provided guideline after this box's rules — your text stays as is")}</span></label>
       <details class="hintfold" id="vibeFold"><summary>${t("넣는 글 보기", "Show the text that is added")}</summary><div class="hint" id="vibeText" style="white-space:normal"></div></details>
       <div class="hint">${t("넣는 때와 점검은 이 칸의 설정(체크리스트 강제 · 넣는 시점)을 따라요 · 이 칸에 똑같은 줄이 있으면 한 번만 넣어요", "Timing and checks follow this box's settings (Enforce checklist · Injection timing) · if this box already has the same line, it is added only once")}</div>
+      <div class="hint" id="ckCompose"></div><!-- [D-2026-12-19-vibe-rules 후속] 매 차례 점검표가 어떤 줄로 이뤄지는지(이 칸 · 바이브코딩 추천 · 핵심 지침) — 글은 sRules 가 접힌 요약과 같은 화면 값으로 쓴다 -->
       </div>
       <div id="ckLive" role="status" aria-live="polite" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"></div>
       <label class="ck"><input type="checkbox" id="ckClaude" disabled> ${t("체크리스트 강제 — 각 규칙마다 [준수/위반+근거] 달게 함", "Enforce checklist — require [complies/violated + reason] per rule")}</label>
@@ -10745,6 +10750,7 @@ class Dashboard {
       // hold 중 '새 모드 라벨+옛 슬롯 값' 혼합 차단(구현검증 1차 지적 4).
       $("flowImplRules").innerHTML=ccCard?T("Codex 구현<br>규칙","Codex implementer<br>rules"):T("Claude<br>규칙","Claude<br>rules");
       if (d.contract && (ccCard ? d.contract.codexImplementerVibe : d.contract.claudeVibe) === true) { var fv9=document.createElement("small"); fv9.style.display="block"; fv9.style.marginTop="3px"; fv9.textContent=T("+ 바이브코딩 추천","+ vibe-coding recommended"); $("flowImplRules").appendChild(fv9); } // [D-2026-12-19-vibe-rules] 저장된 체크 기준(이 지도는 저장된 설정을 그린다)
+      if (d.contract) { var fvp9=(ccCard ? d.contract.codexVerifyProfile : d.contract.verifyProfile) || "core", fvm9=(ccCard ? d.contract.codexVerifyMode : d.contract.verifyMode) || "off", fcn9=Number(d.coreImplN) || 0; if (fvp9 === "core" && fvm9 !== "off" && fcn9 > 0) { var fc9=document.createElement("small"); fc9.style.display="block"; fc9.style.marginTop="3px"; fc9.textContent=T("+ 핵심 지침 "+fcn9+"줄","+ "+fcn9+" core guideline line"+(fcn9>1?"s":"")); $("flowImplRules").appendChild(fc9); } } // [D-2026-12-19-vibe-rules 후속] 저장된 검증 설정 기준 — 핵심이 붙이는 구현 지침 줄(부재 기본값은 appVP=core · appVM=off 와 같음)
       $("flowImplMono").textContent=ccCard?"Cx":"C";$("flowImplName").textContent=ccCard?"Codex":"Claude";$("scoutImplName").textContent=ccCard?"Codex":"Claude";
       $("workTokenTitle").textContent=cc?T("코덱스 구현작업 토큰","Codex implementation work tokens"):T("클로드 작업 토큰","Claude work tokens");
       var ph=$("planModeHelp");if(ph)ph.title=ccCard?T("Codex 플랜 모드(permission mode=plan). '플랜 모드'를 고르면 그 모드의 구현 턴에만 규칙을 넣습니다.","Codex plan mode (permission mode=plan). Choosing Plan mode injects these rules only during implementer turns in that mode."):T("플랜 모드 = Claude Code에서 shift+Tab으로 켜는 '계획 먼저 세우기' 모드. '플랜 모드'를 고르면 그 모드로 일할 때만 이 규칙이 들어갑니다.","Plan mode = Claude Code's plan-first mode (shift+Tab). Choosing Plan mode injects these rules only while working in that mode.");
@@ -11095,6 +11101,8 @@ class Dashboard {
       rc.summary.counts.forEach(function(c9,i){
         var row=el("div",""); row.style.margin="5px 0"; row.style.fontSize = "12px"; row.style.lineHeight="1.5";
         row.appendChild(el("span","badge b-always", String(c9.n)));
+        var sk9 = rc.src && rc.src[i], sl9 = sk9==="box" ? T("규칙 칸","rules box") : sk9==="vibe" ? T("바이브 추천","vibe") : sk9==="core" ? T("핵심 지침","core") : ""; // [D-2026-12-19-vibe-rules 후속] 이 줄이 어디서 왔는지(점검 줄이 없어 칸 글로 대신 보일 때는 표시 없음)
+        if (sl9) { var sc9=el("span","rchip", sl9); sc9.style.marginLeft="6px"; row.appendChild(sc9); }
         row.appendChild(el("span",""," "+(rc.rules[i]||"")));
         var meta=el("div","muted", T("준수 ","complies ")+c9.complies+T(" · 위반 "," · violated ")+c9.violated+T(" · 해당없음 "," · n/a ")+c9.na+T(" · 미기재 "," · missing ")+c9.missing); meta.style.fontSize = "12px"; row.appendChild(meta);
         list.appendChild(row);

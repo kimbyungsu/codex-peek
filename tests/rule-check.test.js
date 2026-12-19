@@ -537,4 +537,15 @@ t("바이브코딩 추천 규칙 — 대시보드 배선(소스 계약): 체크�
   assert.ok(US.includes('(vb1 ? T(" + 바이브코딩 추천", " + vibe-coding recommended") : "")'), "summary line");
 });
 
+t("바이브코딩 추천 후속(12-19 저녁) — 승인한 네 단계 글(한 줄) · 점검 줄마다 출처(칸 → 바이브 → 핵심) · 화면이 핵심 지침 줄까지 보임(대시보드 배선)", () => {
+  for (const lang of ["ko", "en"]) { const v = CL.vibeRuleText(lang); assert.ok(!/\n/.test(v) && ["①", "②", "③", "④"].every((m) => v.includes(m)), lang + " — 한 줄 · 네 단계"); }
+  assert.ok(CL.vibeRuleText("ko").startsWith("사용자 관점은 다 쓴 답에 입히는 말투가 아니라") && CL.vibeRuleText("en").startsWith("The user's perspective is not a tone put on a finished answer"), "승인한 글의 머리");
+  const base = { claude: RULES, claudeChecklist: true, claudeInjectMode: "always", verifyMode: "always", verifyProfile: "core", claudeVibe: true };
+  const src = (p, host) => CL.implementerRuleSources({ ...base, ...p }, host || "claude");
+  assert.deepStrictEqual(src({}), ["box", "box", "box", "vibe", "core", "core"], "칸 → 바이브 → 핵심 순서");
+  assert.deepStrictEqual([src({ claudeChecklist: false }), src({ verifyProfile: "integrity" }), src({ claudeVibe: false, verifyMode: "off" }), src({ claude: [], claudeVibe: false, verifyMode: "off" })], [["core", "core"], ["box", "box", "box", "vibe"], ["box", "box", "box"], null], "체크리스트 끔=핵심만(바이브는 점검 없이) · 무결성=핵심 없음 · 점검 줄이 없으면 null");
+  const ext = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
+  assert.ok(ext.includes('<div class="hint" id="ckCompose"></div>') && ext.includes('typeof lib.implementerRuleSources === "function" ? lib.implementerRuleSources(c9, host, sets9) : null') && ext.includes("lib9.CORE_RULES.ko.implementer") && ext.includes('T("+ 핵심 지침 "+fcn9+"줄"') && ext.includes('sk9==="core" ? T("핵심 지침","core")'), "펼친 칸 줄 · 자가점검 출처 · 핵심 줄 수 · 한눈에 보기 그림");
+});
+
 console.log(`\n결과: ${n} 통과 / 0 실패`);

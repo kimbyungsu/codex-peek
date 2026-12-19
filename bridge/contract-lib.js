@@ -3958,12 +3958,13 @@ const CORE_RULES = {
     ],
   },
 };
-// [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙 — 사용자가 정한 설명 지침 한 줄(한글=사용자 문장 그대로 · 영문=승인한 시안의 판). 줄여 쓰거나 바꿔 쓰지 않는다.
+// [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙 — 사용자가 정한 설명 지침 한 줄(12-19 저녁 개정: 한글 · 영문 모두 사용자가 '진행해'로 승인한 글 그대로 — 처음 글은 사용자 문장이었고,
+// 사용자 분석(전환 시점이 '전달할 때'뿐)에 따른 검토 뒤 질문 읽기 · 설계 · 구현 · 검토 · 답의 네 단계 글로 바꿨다). 줄여 쓰거나 바꿔 쓰지 않는다. 표현 · 설명 방식이라 통과 조건이 아니다 — 매 차례 점검표의 자가 표시만 받는다(사용자 정리 12-19).
 // 규칙 칸 왼쪽(Claude 규칙 / Codex↔Codex 의 Codex 구현 규칙)의 체크가 켜져 있을 때만 그 칸 규칙 뒤에 붙는다(implementerRuleSets) — 칸에 글을 써 넣지 않으므로
 // 끄면 다음 차례부터 빠지고, 사용자가 칸에 직접 적은 같은 줄은 사용자 글이라 남는다. 언어는 하네스 언어 설정을 따른다.
 const VIBE_RULES = {
-  ko: "보여지는 모든 답변의 사고의 순서는 \"개발자의 내용에서 단어만 바꿔 만든 말\"로 동작하지 말고 \"사용자의 입장\"에서 이해가 가능하도록 자연스러운 말투로 전환하여 전달한다 — 개발 과정에서는 얼마든지 전문적이고 정밀하게 사고하되, 사용자에게 전달할 때는 설명의 출발점부터 사용자 관점으로 전환한다(코드가 어떻게 동작하는가 → 사용자가 지금 무엇을 궁금해하는가 · 어떤 알고리즘을 적용했는가 → 그 기능이 사용자에게 어떤 결과를 제공하는가 · 어떤 예외 처리가 존재하는가 → 사용자가 알아야 할 예외는 무엇인가 · 무엇을 수정해야 하는가 → 사용자가 현재 무엇을 이해해야 하는가 · 기술적으로 어떤 선택지가 있는가 → 사용자가 직접 결정해야 하는 사항은 무엇인가) · 사용자가 궁금해하는 핵심에 먼저 답하고 그 답을 이해하는 데 필요한 주어·대상·전제·인과관계를 생략하지 않고 자연스러운 순서로 설명한다.",
-  en: "In every answer the user sees, let the order of thinking start from the user: do not just reword developer content — rework it so the user can understand it from their own standpoint, and say it in natural language. Think as expertly and precisely as you like while developing, but when explaining to the user, switch to the user perspective from the starting point of the explanation (how the code works → what the user wants to know right now · which algorithm was applied → what result the feature gives the user · what exception handling exists → which exceptions the user needs to know about · what needs to be fixed → what the user needs to understand right now · what technical options exist → what the user needs to decide themselves). Answer the core of what the user wants to know first, then explain the subject, target, premises and cause-and-effect needed to understand that answer in a natural order, without leaving any of them out.",
+  ko: "사용자 관점은 다 쓴 답에 입히는 말투가 아니라, 질문을 읽을 때부터 모든 단계에서 하는 생각이다. 기술 판단은 끝까지 전문적이고 정밀하게 하되 단계마다 이렇게 묻는다 — ① 질문을 읽을 때: 사용자가 지금 무엇을 보고 알며 기대하는지, 그래서 무엇을 왜 묻는지부터 파악한다. 내가 아는 것을 사용자도 안다고 전제하지 않는다 ② 설계·구현할 때: 사용자는 이 결과를 어떻게 겪는가, 화면·안내만 보고도 동작을 맞게 예상할 수 있는가 ③ 검토할 때: 내부가 설계대로 동작하는지와 별개로, 사용자의 예상과 실제 동작이 같은가 — '맞다·일치한다'는 무엇과 무엇을 비교했는지 밝혀서 쓴다 ④ 답할 때: 궁금해하는 핵심부터 답하고, 개발 설명의 단어만 바꾸지 말고 사용자 쪽에서 다시 구성해 자연스러운 말로 전한다. 이해에 필요한 주어·대상·전제·인과와 사용자가 알아야 할 예외·직접 정할 일은 빠뜨리지 않되, 묻지 않은 내부 사정은 앞세우지 않는다.",
+  en: "The user's perspective is not a tone put on a finished answer; it is a way of thinking at every stage, starting from reading the question. Keep technical judgment expert and precise throughout, and at each stage ask: ① Reading the question: first work out what the user is seeing, knows and expects right now, and so what they are asking and why; do not assume the user knows what you know. ② Designing and building: how will the user experience this result, and can they correctly predict the behavior from the screen and guidance alone? ③ Reviewing: apart from whether the internals work as designed, does the actual behavior match what the user expects? When you say something is right or matches, say what you compared with what. ④ Answering: answer the core of what they want to know first; do not just reword the developer explanation — rebuild it from the user's side and say it in natural language. Include the subject, target, premises and cause-and-effect needed to understand it, and the exceptions they need to know and the decisions that are theirs, but do not lead with internal details they did not ask about.",
 };
 function vibeRuleText(lang) { return VIBE_RULES[LANGS.includes(lang) ? lang : loadLang()]; }
 function verifyOnFor(c, host) { const m = c && (host === "codex" ? c.codexVerifyMode : c.verifyMode); return !!m && m !== "off"; } // '언제 검증할까요'가 꺼짐이 아닌가
@@ -7892,6 +7893,15 @@ function implementerRuleSets(c, host, turnKind) {
   const core = coreRulesFor(c, host, "implementer").filter((x) => !listed.includes(x)); // 규칙 칸에 같은 문장이 있으면 한 번만
   return { plain: checklist ? [] : mine, checked: listed.concat(core), core: core.length, vibe: vibe.length };
 }
+// [D-2026-12-19-vibe-rules 후속] 점검 줄마다 어디서 왔는지 — implementerRuleSets 가 싣는 순서 그대로(규칙 칸 'box' → 바이브코딩 추천 'vibe' → 핵심 지침 'core').
+// 바이브 줄은 그 칸의 '체크리스트 강제'가 켜졌을 때만 점검 줄이 된다(꺼지면 plain). 점검 줄이 없으면 null — 화면(실시간 검증 › 규칙 자가점검)은 출처를 짓지 않는다.
+function implementerRuleSources(c, host, sets) {
+  const s = sets || implementerRuleSets(c, host, "unknown");
+  if (!s || !Array.isArray(s.checked) || !s.checked.length) return null;
+  const boxCk = host === "codex" ? !(c && c.codexImplementerChecklist === false) : !(c && c.claudeChecklist === false);
+  const coreN = Number(s.core) || 0, vibeN = boxCk ? (Number(s.vibe) || 0) : 0, ownN = Math.max(0, s.checked.length - coreN - vibeN);
+  return [].concat(Array(ownN).fill("box"), Array(vibeN).fill("vibe"), Array(coreN).fill("core"));
+}
 // 핵심 지침 줄을 언제 적는지 — 모든 턴이면 늘(덧붙임 없음). 차례가 시작될 때는 코드를 바꿀지 모르므로 매 차례 싣고, 적을지는 '언제 검증할까요'와 같은 조건으로 가른다(종료 훅의 needed 와 짝).
 function coreCheckNote(mode, sets, lang) {
   if (!sets.core || (mode !== "code" && mode !== "plancode")) return "";
@@ -8030,6 +8040,7 @@ module.exports.normRules = normRules;
 module.exports.rulesFpOf = rulesFpOf;
 module.exports.effectiveRuleCheck = effectiveRuleCheck;
 module.exports.transcriptTailLines = transcriptTailLines; module.exports.CORE_RULES = CORE_RULES; module.exports.verifyOnFor = verifyOnFor; module.exports.coreRulesFor = coreRulesFor; module.exports.implementerRuleSets = implementerRuleSets; module.exports.implementerRuleBlocks = implementerRuleBlocks; module.exports.verifierRuleText = verifierRuleText; // [D-2026-12-17-core-rules-forced]
+module.exports.implementerRuleSources = implementerRuleSources; // [D-2026-12-19-vibe-rules 후속] 규칙 자가점검 줄마다 출처
 module.exports.VIBE_RULES = VIBE_RULES; module.exports.vibeRuleText = vibeRuleText; // [D-2026-12-19-vibe-rules] 확장 화면의 '넣는 글 보기'가 같은 글을 읽는다(두 곳에서 글을 짓지 않음)
 module.exports.ruleCheckSame = ruleCheckSame;
 module.exports.ruleCheckRecord = ruleCheckRecord;
