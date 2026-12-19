@@ -97,20 +97,29 @@ export function sCard(d: any): void {
     : T("횟수로 멈추지 않아요. 다음 지시가 오면 회차를 처음부터 다시 세요.", "It never stops on a count. The count restarts with the next instruction.");
 }
 
-// [D-2026-12-19-vibe-rules 후속] 펼친 규칙 칸의 '매 차례 점검표' 줄(승인 시안) — 접힌 요약과 같은 화면 값으로 쓴다.
-// 이 칸 줄과 바이브 줄은 '체크리스트 강제'가 켜지고 넣는 시점이 '항상'일 때 매 차례 점검 줄이 되고('플랜 모드'면 플랜 때만 · '꺼짐'이면 안 넣음),
-// 핵심 지침은 넣는 시점과 상관없이 붙는다(브릿지 implementerRuleSets 와 같은 갈래). n=이 칸 줄 수 · ck=체크리스트 강제 · im=넣는 시점 · vb=바이브 체크 · coreN=핵심 지침 줄 수.
-export function sCompose(n: number, ck: boolean, im: string | null, vb: boolean, coreN: number): string {
-  const every = ck && im === "always", boxN = every ? n : 0, vibN = every && vb ? 1 : 0, total = boxN + vibN + coreN;
-  const parts: string[] = [];
-  if (boxN) parts.push(T("이 칸 " + boxN + "줄", boxN + " from this box"));
-  if (vibN) parts.push(T("바이브코딩 추천 1줄", "1 vibe-coding recommended"));
-  if (coreN) parts.push(T("핵심 지침 " + coreN + "줄(검증 설정 '얼마나 넓게 볼까요'에서 핵심을 고르면 자동으로 붙음)", coreN + " core guideline" + (coreN > 1 ? "s" : "") + " (added automatically when 'Core' is chosen in How widely to look)"));
-  let s = total ? T("매 차례 점검표 " + total + "줄 = ", "Checklist each turn: " + total + " line" + (total > 1 ? "s" : "") + " = ") + parts.join(" + ") : T("매 차례 점검표 없음", "No checklist each turn");
-  const plan: string[] = [];
-  if (ck && im === "plan") { if (n) plan.push(T("이 칸 " + n + "줄", n + " from this box")); if (vb) plan.push(T("바이브코딩 추천 1줄", "1 vibe-coding recommended")); }
-  if (plan.length) s += T(" · 플랜 모드 때는 " + plan.join(" + ") + "도 함께", " · in plan mode, also " + plan.join(" + "));
-  if (!ck && im !== "off" && (n || vb)) s += T(" · 이 칸 규칙은 점검 줄 없이 넣기만 해요", " · this box's rules are injected without a check line");
+// [D-2026-12-19-vibe-rules 후속] 한 차례의 점검표 구성 — 브릿지 implementerRuleSets 와 같은 갈래(구현 확인 1회차 지적①: 칸에 같은 줄이 있으면 바이브 · 핵심 지침을 한 번만).
+// lines=이 칸 규칙 줄(앞뒤 빈칸 뺀 원문 · normRules 와 같음) · ck=체크리스트 강제 · gate=이 차례에 칸을 넣는가(넣는 시점) · vbOn=바이브 체크 · vibeTxt=바이브 지침 글 · coreL=붙을 핵심 지침 글(안 붙으면 빈 배열).
+export function sParts(lines: string[], ck: boolean, gate: boolean, vbOn: boolean, vibeTxt: string, coreL: string[]): { box: number; vibe: number; core: number } {
+  const own = gate ? lines : [];
+  const vibe = vbOn && gate && !!vibeTxt && !own.includes(vibeTxt) ? 1 : 0;
+  const listed = ck ? own.concat(vibe ? [vibeTxt] : []) : [];
+  return { box: ck ? own.length : 0, vibe: ck ? vibe : 0, core: coreL.filter((x) => !listed.includes(x)).length };
+}
+
+// [D-2026-12-19-vibe-rules 후속] 펼친 규칙 칸의 '매 차례 점검표' 줄(승인 시안) — 접힌 요약과 같은 화면 값으로 쓴다. p=보통 차례 구성(sParts) · pp=넣는 시점이 '플랜 모드'일 때
+// 플랜 차례 구성(아니면 null) · injectOnly=체크리스트 강제를 꺼서 이 칸 규칙이 점검 줄 없이 들어가는가. 핵심 지침 설명 괄호는 처음 나올 때 한 번만 붙인다.
+export function sCompose(p: { box: number; vibe: number; core: number }, pp: { box: number; vibe: number; core: number } | null, injectOnly: boolean): string {
+  const seg = (q: { box: number; vibe: number; core: number }, note: boolean): string => {
+    const a: string[] = [];
+    if (q.box) a.push(T("이 칸 " + q.box + "줄", q.box + " from this box"));
+    if (q.vibe) a.push(T("바이브코딩 추천 1줄", "1 vibe-coding recommended"));
+    if (q.core) a.push(T("핵심 지침 " + q.core + "줄", q.core + " core guideline" + (q.core > 1 ? "s" : "")) + (note ? T("(검증 설정 '얼마나 넓게 볼까요'에서 핵심을 고르면 자동으로 붙음)", " (added automatically when 'Core' is chosen in How widely to look)") : ""));
+    return a.join(" + ");
+  };
+  const n = p.box + p.vibe + p.core;
+  let s = n ? T("매 차례 점검표 " + n + "줄 = ", "Checklist each turn: " + n + " line" + (n > 1 ? "s" : "") + " = ") + seg(p, true) : T("매 차례 점검표 없음", "No checklist each turn");
+  if (pp && (pp.box || pp.vibe)) { const m = pp.box + pp.vibe + pp.core; s += T(" · 플랜 모드 때는 " + m + "줄 = ", " · in plan mode: " + m + " line" + (m > 1 ? "s" : "") + " = ") + seg(pp, !p.core); }
+  if (injectOnly) s += T(" · 이 칸 규칙은 점검 줄 없이 넣기만 해요", " · this box's rules are injected without a check line");
   return s;
 }
 
@@ -118,17 +127,21 @@ export function sCompose(n: number, ck: boolean, im: string | null, vb: boolean,
 export function sRules(d: any): void {
   const put = (id: string, s: string) => { const e = $(id); if (e) e.textContent = s; };
   const n1 = sLines("cClaude"), ck1 = !!($("ckClaude") && $("ckClaude").checked), im = sOn("segInject", "data-im");
-  const vb1 = !!($("ckVibe") && $("ckVibe").checked); // [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙을 함께 넣는가(승인 시안: 줄 수 바로 뒤)
-  // [D-2026-12-19-vibe-rules 후속] '얼마나 넓게 볼까요'가 핵심이고 '언제 검증할까요'가 꺼짐이 아니면 핵심 지침 줄이 이 칸 점검표에 붙는다(브릿지 coreRulesFor 와 같은 조건 ·
-  // 같은 화면 값) — 화면이 실제 점검표를 다 말하지 않던 결함(사용자 지적 12-19)을 막는다. 줄 수는 브릿지가 준 수(d.coreImplN)만 쓴다.
+  // [D-2026-12-19-vibe-rules 후속] 화면이 실제 점검표를 다 말하지 않던 결함(사용자 지적 12-19)을 막는다 — 브릿지와 같은 갈래(sParts)로 센다:
+  // 핵심 지침은 '얼마나 넓게 볼까요'가 핵심이고 '언제 검증할까요'가 꺼짐이 아닐 때 붙고(coreRulesFor), 칸에 같은 줄이 있으면 바이브 · 핵심 지침은 한 번만(구현 확인 1회차 지적①).
+  // 글은 브릿지가 준 것만 쓴다(d.vibeText · d.coreImpl — 화면은 글을 짓지 않음).
+  const ta1 = $("cClaude"), lines1: string[] = String((ta1 && ta1.value) || "").split(/\r?\n/).map((x: string) => x.trim()).filter(Boolean);
+  const vibeTxt1 = d && d.vibeText ? T(d.vibeText.ko, d.vibeText.en) : "";
   const vp1 = sOn("segProfile", "data-vp"), vm1 = sOn("segVerify", "data-vm");
-  const core1 = vp1 === "core" && !!vm1 && vm1 !== "off" ? Math.max(0, Number(d && d.coreImplN) || 0) : 0;
+  const coreAll1: string[] = vp1 === "core" && !!vm1 && vm1 !== "off" && d && d.coreImpl ? ((T("ko", "en") === "en" ? d.coreImpl.en : d.coreImpl.ko) || []) : [];
+  const vb1 = !!($("ckVibe") && $("ckVibe").checked) && !(vibeTxt1 && lines1.includes(vibeTxt1)); // [D-2026-12-19-vibe-rules] 바이브코딩 추천 규칙을 함께 넣는가(승인 시안: 줄 수 바로 뒤 · 칸에 같은 줄이 있으면 더 붙지 않음)
+  const pN1 = sParts(lines1, ck1, im === "always", vb1, vibeTxt1, coreAll1), pP1 = im === "plan" ? sParts(lines1, ck1, true, vb1, vibeTxt1, coreAll1) : null;
   put("vsImplSum", (n1 ? T(n1 + "줄", n1 + " line" + (n1 > 1 ? "s" : "")) : T("비어 있음", "empty"))
     + (vb1 ? T(" + 바이브코딩 추천", " + vibe-coding recommended") : "")
-    + (core1 ? T(" + 핵심 지침 " + core1 + "줄", " + " + core1 + " core guideline line" + (core1 > 1 ? "s" : "")) : "")
+    + (pN1.core ? T(" + 핵심 지침 " + pN1.core + "줄", " + " + pN1.core + " core guideline line" + (pN1.core > 1 ? "s" : "")) : "")
     + " · " + (ck1 ? T("답마다 준수 표시", "per-reply compliance check") : T("준수 표시 안 함", "no compliance check"))
     + " · " + (im === "always" ? T("항상 넣음", "always injected") : im === "plan" ? T("플랜 모드 때만", "plan mode only") : im === "off" ? T("안 넣음", "not injected") : "–"));
-  put("ckCompose", sCompose(n1, ck1, im, vb1, core1));
+  put("ckCompose", sCompose(pN1, pP1, !ck1 && im !== "off" && (lines1.length > 0 || vb1)));
   const n2 = sLines("cCodex"), ck2 = !!($("ckCodex") && $("ckCodex").checked);
   put("vsCodexSum", n2 ? T(n2 + "줄", n2 + " line" + (n2 > 1 ? "s" : "")) + (ck2 ? T(" · 검증 답에 준수 표시", " · compliance check in answers") : "") + T(" · 검증 때마다 붙어요", " · attached to every verification")
     : T("비어 있음 · 기본 검증 원칙만 붙어요", "empty · only the baseline verification principles"));
@@ -197,7 +210,7 @@ export function bindSetupOnce(): void {
   tab.addEventListener("change", again);
 }
 
-const WEBVIEW_FNS = [sOn, sLines, sCodexCard, sCap, sCard, sCompose, sRules, sMapPrep, sSaveBar, renderSetupV2, bindSetupOnce];
+const WEBVIEW_FNS = [sOn, sLines, sCodexCard, sCap, sCard, sParts, sCompose, sRules, sMapPrep, sSaveBar, renderSetupV2, bindSetupOnce];
 export function setupScript(): string { return WEBVIEW_FNS.map((f) => f.toString()).join("\n"); }
 
 declare function cardDirtyNow(): boolean;
