@@ -280,8 +280,13 @@ async function main() {
         w.fns.note({ extensionPath: w.ext, extension: { packageJSON: { version: VER } } }); // 켜질 때 배치가 이 표시에 막힘
         off += 11 * 60 * 1000;
         for (let i = 0; i < 3; i++) { w.fns.check("upkeep"); await tick(); }
+        // [구현 검증 1회차] 경고 장부는 최근 50건만 둔다 — 다른 기록 50건이 쌓여 경고가 밀려나도(갈래는 그대로) 다음 정기 처리가 다시 씀
+        const before50 = w.held().length;
+        w.events = Array.from({ length: 50 }, (_, i) => ({ id: "o" + i, kind: "verify-info", severity: "info", sig: "other:" + i }));
+        const pushedOut = w.held().length === 0;
+        w.fns.check("upkeep"); w.fns.check("upkeep");
         const h = w.held(), rnd = JSON.parse(live).rnd;
-        ok(h.length === 1 && !h[0].workspace && h[0].severity === "warning" && h[0].ack === false && h[0].sig === "deploy-lock-held:" + rnd + ":extension" && h[0].detailKo.includes("VS Code 를 완전히 닫았다가 다시 열어 주세요") && h[0].detailEn.includes("fully close and reopen VS Code") && fs.readFileSync(w.lock, "utf8") === live && w.deploys.length === 0, "★살아 있는 확장이 10분 넘게 잡고 있으면 모든 창에 보이는 경고 하나(작업 폴더 없음 · 확장 갈래의 할 일) — 차례가 거듭돼도 하나 · 표시는 그대로");
+        ok(before50 === 1 && pushedOut && h.length === 1 && !h[0].workspace && h[0].severity === "warning" && h[0].ack === false && h[0].sig === "deploy-lock-held:" + rnd + ":extension" && h[0].detailKo.includes("VS Code 를 완전히 닫았다가 다시 열어 주세요") && h[0].detailEn.includes("fully close and reopen VS Code") && fs.readFileSync(w.lock, "utf8") === live && w.deploys.length === 0, "★살아 있는 확장이 10분 넘게 잡고 있으면 모든 창에 보이는 경고 하나(작업 폴더 없음 · 확장 갈래의 할 일) — 차례가 거듭돼도, 다른 기록에 밀려나도 다음 차례에 다시 하나 · 표시는 그대로");
         fs.unlinkSync(w.lock); // 주인이 일을 마치고 풀었다
         const g1 = w.fns.check("upkeep"), g2 = w.fns.check("upkeep");
         ok(g1 === false && g2 === false && w.held().length === 0 && w.deploys.length === 1 && w.deploys[0].extensionPath === w.ext && w.deploys[0].extension.packageJSON.version === VER, "★표시가 사라지면 그 경고를 거두고, 켜질 때 그 표시 때문에 못 한 배치를 한 번(두 번째 차례에는 다시 하지 않음) 다시 돎");

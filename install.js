@@ -296,6 +296,7 @@ function deployReclaimLine(MR, h, rc) {
 function deployHeldLine(MR, lockPath, h) {
   const head = "❌ 설치를 시작하지 못했습니다 — ";
   const tail = " 아무 파일도 바꾸지 않았습니다.";
+  const who = h.tok ? MR.deployLockWho(h.by) : null; // 표를 읽었으면 누가 · 언제 남긴 표시인지도 적는다(결정 ③ — 구현 검증 1회차 보완)
   if (h.blocked || h.st === "dead" || h.st === "same-pid") {
     const why = !h.blocked ? "치우고 다시 잡는 일을 다섯 번 해 봐도 잡지 못했습니다"
       : h.blocked === "move-failed" ? "다른 프로그램이 그 파일을 열고 있어 다섯 번 해 봐도 옮기지 못했습니다"
@@ -303,7 +304,7 @@ function deployHeldLine(MR, lockPath, h) {
           : h.blocked === "claim-failed" || h.blocked === "claim-tmp" ? "치울 차례를 적는 파일을 만들지 못했습니다(그 폴더의 저장 장치가 파일 연결을 지원하지 않으면 늘 그렇습니다)"
             : h.blocked === "not-dead" ? "그 번호를 그사이 다른 프로그램이 받았습니다"
               : "옮긴 내용을 다시 확인하지 못했습니다(" + h.blocked + ")";
-    return head + `끝난 프로그램(프로그램 번호 ${h.pid})이 남긴 '설치 작업 중' 표시(배포 잠금 ${lockPath})를 치우려 했지만 ${why}.` + tail + " 잠시 뒤 설치를 다시 돌려 주세요.";
+    return head + (who ? `끝난 ${who[0]}(프로그램 번호 ${h.pid})${who[1]} ${lockWhen(h.since)}에 남긴` : `끝난 프로그램(프로그램 번호 ${h.pid})이 남긴`) + ` '설치 작업 중' 표시(배포 잠금 ${lockPath})를 치우려 했지만 ${why}.` + tail + " 잠시 뒤 설치를 다시 돌려 주세요.";
   }
   if (h.st === "alive" && !h.startUnknown) {
     const w = MR.deployLockWho(h.by);
@@ -315,7 +316,7 @@ function deployHeldLine(MR, lockPath, h) {
     : h.st === "formless" ? "내용이 비어 있거나 알아볼 수 없는 꼴입니다 — 이 판보다 앞선 판이 만들다 멈춘 표시일 수 있습니다"
       : h.st === "unverified" ? `프로그램 번호 ${h.pid} 가 도는지 확인하지 못했습니다`
         : `프로그램 번호 ${h.pid} 가 돌고 있는데, 그 번호의 프로그램이 언제 시작됐는지 알 수 없어 번호를 다른 프로그램이 다시 받은 것인지 가리지 못했습니다`;
-  return head + `'설치 작업 중' 표시(배포 잠금 ${lockPath})를 남긴 프로그램이 끝났는지 확인하지 못했습니다(${why}).` + tail
+  return head + `'설치 작업 중' 표시(배포 잠금 ${lockPath})를 남긴 ` + (who ? `${who[0]}(${lockWhen(h.since)}에 만든 표시)${who[1]}` : "프로그램이") + ` 끝났는지 확인하지 못했습니다(${why}).` + tail
     + " 하네스는 확인하지 못한 표시를 치우지 않습니다 — 그 파일에 적힌 프로그램이 끝났는지 확인한 뒤(내용이 비어 있으면 그 파일을 고친 때 뒤로 설치나 VS Code 창이 일하는 중이 아닌지 확인한 뒤), 파일을 지우지 말고 옆 이름으로 옮기고 설치를 다시 돌려 주세요.";
 }
 // C-7 9차 → 조각 다: wx 파일 잠금 — 검사기(map-cutover)·확장과 같은 표(".deploy.lock" · 표를 다 쓴 임시 파일을 wx 로 만들어 그 이름에 연결 = 만드는 순간부터 표가 들어 있음 ·

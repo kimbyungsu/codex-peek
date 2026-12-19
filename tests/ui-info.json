@@ -9154,6 +9154,38 @@
    [
     "정찰 도는 중…",
     "Scout running…"
+   ],
+   [
+    "앞서 돌린 정찰은 결과 없이 끝났어요",
+    null
+   ],
+   [
+    " — 이번에도 같으면 Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요.",
+    "The scout you started before ended without a result"
+   ],
+   [
+    "결과 없음",
+    "No result"
+   ],
+   [
+    "단추로 돌린 정찰이 연속 ",
+    null
+   ],
+   [
+    "번 결과 없이 끝났어요(마지막 ",
+    null
+   ],
+   [
+    " — 지금 다시 돌리는 중이에요",
+    null
+   ],
+   [
+    " — 다시 누를 수 있어요",
+    null
+   ],
+   [
+    " · 계속 같으면 Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요",
+    "the scout you started ended without a result "
    ]
   ]
  }

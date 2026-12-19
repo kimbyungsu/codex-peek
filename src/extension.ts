@@ -271,7 +271,7 @@ interface BridgeState {
   scoutMapStaleParts: ScoutMapStaleParts | null; // 위 합계의 종류별 건수(정찰 카드 '그 뒤 바뀐 것')
   scoutLive: { arm: string; startedAt: string } | null; // 지도 생성중(러너 실행 동안만 — TTL로 잔존 걸러냄)
   scoutWait: { waiting: boolean; nextTryAt: string | null } | null; // [D-2026-12-19-screens-self-act] 정찰 담당이 지금 '잠시 거절 · 다음 시도 시각 전'인가(정찰 결과 0장인 3트랙에서만 · 표시 전용) · null=계산 안 함
-  scoutRunNow: { busy: boolean; at: string; code: number | null; arm: string } | null; // [D-2026-12-19-screens-self-act] 이 창에서 '지금 정찰 돌리기'로 띄운 정찰(at=도는 중이면 시작 시각 · 끝났으면 끝난 시각 · code=종료 코드) · null=이 프로젝트로 띄운 적 없음
+  scoutRunNow: { busy: boolean; at: string; code: number | null; arm: string; fails: number; failAt: string } | null; // [D-2026-12-19-screens-self-act] 이 창에서 '지금 정찰 돌리기'로 띄운 정찰(at=도는 중이면 시작 시각 · 끝났으면 끝난 시각 · code=종료 코드 · fails/failAt=게시판에 새 결과 없이 끝난 연속 횟수와 마지막 때 — 새 결과를 받을 때까지 다시 누른 동안에도 남음) · null=이 프로젝트로 띄운 적 없음
   scoutAuto: ScoutAutoView | null; // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록(결과 없음 연속 횟수·마지막 전달·최근 정찰 턴) — 3트랙에서만. null=2트랙·판독 실패
   deepseek: { hasKey: boolean; masked: string; model: string }; // 고급설정 탭 표시용 — 키 원문은 절대 웹뷰로 안 보냄(마스킹만)
   scoutCodex: { model: string; reasoning: string }; // 고급설정 탭 — Codex 정찰 두뇌 설정(P6b·전역·비밀 아님)
@@ -1085,7 +1085,9 @@ function retryMapPrepFromUi(ws: string | null, slotLang: Lang, shownRepo: unknow
 // 무이력 꾸러미). 한 번에 하나만 · 2트랙이면 · 화면이 보이던 대상 저장소와 지금 대상이 다르면(ab-1) · 정찰이 이미 돌고 있으면 · 정찰 담당이 준비 안 됐으면 · 실행기가 없으면 띄우지 않는다.
 // 끝나면 결과를 기록하고(화면이 '방금 돌린 정찰이 결과 없이 끝났어요'를 말할 재료) 게시판의 5초 기억을 비운 뒤 다시 그리며 알린다(새 결과가 늦게 뜨지 않게).
 // 실행기는 따로 떠서 돌므로 창을 다시 불러와도 정찰은 끝까지 돌고 결과는 게시판에 뜬다(이 기록만 사라짐). 실패 까닭 글은 받지 않는다(종료 코드만).
-let scoutRunNow: { ws: string; busy: boolean; at: string; code: number | null; arm: string } | null = null;
+// [구현 검증 1회차] 결과 없이 끝난 일은 연속 횟수와 마지막 때(fails · failAt)로 남겨, 다시 누른 동안에도 화면이 그 사실과 할 일을 계속 말하게 한다 — 게시판에 새 결과가 생겨야 지운다.
+// 종료 코드 0 이어도 게시판 서랍(readScoutMaps 와 같은 곳)에 새 결과가 없으면(보관 실패) 결과 없음으로 보고 그렇게 알린다(새 결과가 떴다고 말하지 않음).
+let scoutRunNow: { ws: string; busy: boolean; at: string; code: number | null; arm: string; fails: number; failAt: string } | null = null;
 function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown): void {
   const already = () => vscode.window.showInformationMessage(tE("정찰이 이미 돌고 있어요 — 끝나면 정찰 탭에 떠요.", "A scout is already running — the result appears on the Scout tab when it finishes."));
   if (scoutRunNow && scoutRunNow.busy) { already(); return; }
@@ -1108,14 +1110,22 @@ function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown): void
       vscode.window.showWarningMessage(tE("설치된 하네스에 정찰 실행 파일이 없어 정찰을 돌리지 못했어요 — " + runtimeRepairHint(false) + ".", "The installed harness lacks the scout runner, so the scout was not run — " + runtimeRepairHint(true) + "."));
       return;
     }
-    scoutRunNow = { ws, busy: true, at: new Date().toISOString(), code: null, arm };
+    const prev9 = scoutRunNow && normWs(scoutRunNow.ws) === normWs(ws) ? scoutRunNow : null; // 이 프로젝트의 앞선 '결과 없음'은 새 결과를 받을 때까지 남긴다
+    const fails0 = prev9 ? prev9.fails : 0, failAt0 = prev9 ? prev9.failAt : "";
+    const mapDir = path.join(BRIDGE_DIR, "scouts", crypto.createHash("sha1").update(normWs(repo9)).digest("hex").slice(0, 16)); // 게시판이 읽는 서랍(readScoutMaps)
+    const newestMap = (): string => { try { return fs.readdirSync(mapDir).filter((f) => f.endsWith(".md")).sort().pop() || ""; } catch { return ""; } };
+    const before = newestMap();
+    scoutRunNow = { ws, busy: true, at: new Date().toISOString(), code: null, arm, fails: fails0, failAt: failAt0 };
     let settled = false;
     const finish = (code: number) => {
       if (settled) return;
       settled = true;
-      scoutRunNow = { ws, busy: false, at: new Date().toISOString(), code, arm };
+      const after = newestMap(), saved = code === 0 && !!after && after !== before;
+      const t9 = new Date().toISOString();
+      scoutRunNow = { ws, busy: false, at: t9, code, arm, fails: saved ? 0 : fails0 + 1, failAt: saved ? "" : t9 };
       scoutMapsCache = null; // 게시판 5초 기억 — 방금 저장된 결과가 바로 보이게
-      if (code === 0) vscode.window.showInformationMessage(tE("정찰을 마쳤어요 — 정찰 탭에 결과가 떴어요.", "The scout finished — the result is on the Scout tab."));
+      if (saved) vscode.window.showInformationMessage(tE("정찰을 마쳤어요 — 정찰 탭에 결과가 떴어요.", "The scout finished — the result is on the Scout tab."));
+      else if (code === 0) vscode.window.showWarningMessage(tE("정찰은 끝났지만 결과를 게시판에 저장하지 못했어요 — 정찰 탭에서 다시 누를 수 있어요.", "The scout finished but its result could not be saved to the board — you can press it again on the Scout tab."));
       else vscode.window.showWarningMessage(tE("정찰이 결과 없이 끝났어요 — 정찰 탭에서 다시 누를 수 있어요.", "The scout ended without a result — you can press it again on the Scout tab."));
       vscode.commands.executeCommand("codexBridge.refresh");
     };
@@ -1124,13 +1134,13 @@ function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown): void
     child.on("error", () => finish(-1));
     child.unref();
   } catch {
-    if (scoutRunNow && scoutRunNow.busy && scoutRunNow.ws === ws) scoutRunNow = { ...scoutRunNow, busy: false, at: new Date().toISOString(), code: -1 }; // 띄우기 자체가 던짐 — '도는 중'으로 남기지 않음
+    if (scoutRunNow && scoutRunNow.busy && scoutRunNow.ws === ws) { const t9 = new Date().toISOString(); scoutRunNow = { ...scoutRunNow, busy: false, at: t9, code: -1, fails: scoutRunNow.fails + 1, failAt: t9 }; } // 띄우기 자체가 던짐 — '도는 중'으로 남기지 않고 결과 없음으로 셈
   }
 }
 // 화면 상태용 — 이 프로젝트로 띄운 기록만(다른 프로젝트 것은 보이지 않음)
 function scoutRunNowFor(ws: string | null): BridgeState["scoutRunNow"] {
   if (!ws || !scoutRunNow || normWs(scoutRunNow.ws) !== normWs(ws)) return null;
-  return { busy: scoutRunNow.busy, at: scoutRunNow.at, code: scoutRunNow.code, arm: scoutRunNow.arm };
+  return { busy: scoutRunNow.busy, at: scoutRunNow.at, code: scoutRunNow.code, arm: scoutRunNow.arm, fails: scoutRunNow.fails, failAt: scoutRunNow.failAt };
 }
 // [처음 설정 — 2026-11-08] 시작 안내 '프로젝트 지도' 단계의 '동의하고 만들기 / 지금 만들기' — 3트랙을 켤 때와 같은 동의 창(아직 동의가 없을 때만)과
 // 같은 지도 만들기 기동(trySpawnMapBootstrap · 동의 기록은 사용자가 창으로 동의한 저장소에만). 화면이 보이던 저장소와 지금 저장소가 다르면 아무것도 하지 않는다(ab-1).
@@ -9349,12 +9359,13 @@ class Dashboard {
   // no-git(변경 기록이 없는 폴더 — 하네스가 스스로 돌리지 않으므로 단추로) > waiting(정찰 담당이 잠시 거절 중) > auto(코드·설정 파일이 바뀌는 다음 턴에 하네스가 스스로).
   function scoutEmptyKind(d){
     var av=d&&d.scoutArm, arm=(av&&av.eff)||"self", live=d&&d.scoutLive, rn=d&&d.scoutRunNow;
-    if(live) return {kind:"running", arm:live.arm||arm, at:live.startedAt||""};
-    if(rn&&rn.busy) return {kind:"running", arm:rn.arm||arm, at:rn.at||""};
+    var lf=(rn&&rn.failAt)||""; // 단추로 돌린 정찰이 결과 없이 끝난 마지막 때 — 새 결과를 받을 때까지(다시 돌리는 동안에도) 남는다
+    if(live) return {kind:"running", arm:live.arm||arm, at:live.startedAt||"", lastFail:lf};
+    if(rn&&rn.busy) return {kind:"running", arm:rn.arm||arm, at:rn.at||"", lastFail:lf};
     var nonGit=!!(d&&d.scope&&d.scope.note==="no-git");
     var wait=d&&d.scoutWait&&d.scoutWait.waiting?(d.scoutWait.nextTryAt||""):"";
     if(av&&av.ready===false) return {kind:"not-ready", arm:arm, reason:av.reason||"", nonGit:nonGit};
-    if(nonGit) return {kind:"no-git", arm:arm, lastFail:(rn&&typeof rn.code==="number"&&rn.code!==0)?(rn.at||""):"", wait:wait};
+    if(nonGit) return {kind:"no-git", arm:arm, lastFail:lf, wait:wait};
     if(wait) return {kind:"waiting", arm:arm, nextTryAt:wait};
     return {kind:"auto", arm:arm, missed:(d&&d.scoutAuto&&Number(d.scoutAuto.consecutiveMiss))||0};
   }
@@ -9371,6 +9382,7 @@ class Dashboard {
     if(k.kind==="running"){
       var t0=mdhm9(k.at);
       say(T("AI 정찰 결과가 아직 없어요 — 지금 하네스가 정찰을 돌리는 중이에요(담당: "+nm+(t0?" · "+t0+" 시작":"")+"). 끝나면 몇 초 뒤 여기에 떠요.","No AI scout result yet — the harness is running the scout now (scout: "+nm+(t0?" · started "+t0:"")+"). The result appears here a few seconds after it finishes."));
+      if(k.lastFail){ var tf=mdhm9(k.lastFail); say(T("앞서 돌린 정찰은 결과 없이 끝났어요"+(tf?"("+tf+")":"")+" — 이번에도 같으면 Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요.","The scout you started before ended without a result"+(tf?" ("+tf+")":"")+" — if this run does too, type “Check why the scout does not run” in the Claude chat.")); } // [구현 검증 1회차] 다시 돌리는 동안에도 앞선 '결과 없음'과 할 일을 남긴다
       return k;
     }
     if(k.kind==="not-ready"){
@@ -11909,7 +11921,11 @@ class Dashboard {
         row(T("최근 정찰 턴","Recent scout turns"), (sa.recent||[]).length ? sa.recent.slice(0,3).map(r=>fmt(r.ts)+" "+kindTxt(r)).join(" / ")
           : (d.scope&&d.scope.note==="no-git") ? T("아직 없음 — 이 폴더는 변경 기록(git)이 없어 자동 정찰이 돌지 않아요","none yet — this folder has no change history (git), so the automatic scout does not run") // [D-2026-12-19-screens-self-act] 비-git 은 자동 정찰이 돌지 않는다(쌓인다고 말하지 않음)
           : T("아직 없음 — 코드·설정 파일이 바뀐 다음 턴부터 여기에 쌓여요","none yet — they appear from the next turn that changes code/config files"));
-        row(T("결과 없음","No result"), T("연속 "+sa.consecutiveMiss+"번",sa.consecutiveMiss+" in a row"));
+        // [구현 검증 1회차] 변경 기록이 없는 폴더는 자동 정찰이 돌지 않으므로, 단추로 돌린 정찰이 결과 없이 끝났으면 이 줄이 그 연속 횟수 · 마지막 때 · 할 일을 말한다
+        // (새 결과를 받을 때까지 — 다시 돌리는 동안에도 남음). 그 밖에는 종전처럼 자동 정찰의 연속 횟수.
+        const rf9=noGit9&&d.scoutRunNow&&d.scoutRunNow.failAt?d.scoutRunNow:null;
+        if(rf9){ const tf9=fmt(rf9.failAt); row(T("결과 없음","No result"), T("단추로 돌린 정찰이 연속 "+rf9.fails+"번 결과 없이 끝났어요(마지막 "+tf9+")"+(rf9.busy?" — 지금 다시 돌리는 중이에요":" — 다시 누를 수 있어요")+" · 계속 같으면 Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요","the scout you started ended without a result "+rf9.fails+" time(s) in a row (last "+tf9+")"+(rf9.busy?" — running it again now":" — you can press it again")+" · if it keeps happening, type “Check why the scout does not run” in the Claude chat")); }
+        else row(T("결과 없음","No result"), T("연속 "+sa.consecutiveMiss+"번",sa.consecutiveMiss+" in a row"));
         // [검토 보완] 변경 기록이 없는 폴더에 결과가 이미 있으면 빈 게시판(그 단추가 있는 곳)이 그려지지 않는다 — 같은 단추를 이 칸에 둔다.
         // 정찰이 도는 중이면 누를 수 없게 · 정찰 담당이 준비 안 됐으면 두지 않는다(확장 쪽도 거절 — 그때는 위 안내가 담당 설정을 말한다). 보내는 말은 빈 게시판의 단추와 같다.
         const smN9=d.scoutMaps;
@@ -12837,14 +12853,15 @@ function deployLockViewOf(h: any, c: DeployLockCase): DeployLockView {
 // 장부는 통째로 다시 쓰므로 읽지 못한 차례에는 쓰지 않는다(readIntegrityStrict — 다른 기능의 경보를 지우지 않게 · D-2026-12-18 고침의 교훈). 돌려줌 = 끝까지 맞췄다.
 // 경고는 workspace 가 없어 모든 창에 보인다. 같은 표 · 같은 갈래의 경고는 그대로 두고, 갈래가 다르면 바꿔 쓴다(늘 하나). 창마다 자기 갈래가 바뀔 때만 부르므로
 // (deployLockHeldCase) 두 창의 갈래가 달라도 경고가 번갈아 바뀌지 않는다 — 나중에 쓴 창의 것이 남는다. v 가 없으면 갈래와 상관없이 그 표의 경고를 둔다.
-function syncDeployLockHeld(v: DeployLockView | null, id: string | null): boolean {
+// ensureOnly = 갈래가 그대로인 차례의 확인 — 그 표의 경고가 (어느 갈래로든) 있으면 그대로 두고, 없을 때만(장부가 최근 50건만 두어 밀려났을 때) 다시 쓴다.
+function syncDeployLockHeld(v: DeployLockView | null, id: string | null, ensureOnly?: boolean): boolean {
   return withIntegrityLockExt(() => {
     const events = readIntegrityStrict() as any[] | null;
     if (!events) return false;
     const idIn = (e: any): string => { const m = /^deploy-lock-held:([^:]+):/.exec(String((e && e.sig) || "")); return m ? m[1] : ""; };
     const caseIn = (e: any): string => { const m = /^deploy-lock-held:[^:]+:(.+)$/.exec(String((e && e.sig) || "")); return m ? m[1] : ""; };
     const held = events.filter((e) => !!e && e.kind === "deploy-lock-held");
-    const keep = id ? held.filter((e) => idIn(e) === id && (!v || caseIn(e) === v.case)) : [];
+    const keep = id ? held.filter((e) => idIn(e) === id && (!v || !!ensureOnly || caseIn(e) === v.case)) : [];
     const drop = held.filter((e) => !keep.includes(e));
     const add = !!v && !!id && keep.length === 0;
     if (!drop.length && !add) return true;
@@ -12914,9 +12931,11 @@ function deployLockCheck(where: DeployLockWhere): boolean {
     }
   }
   // 10분 넘게 거두지 못했으면 무엇이 막는지 경고 — 정기 처리에서만 쓴다(켜질 때 첫 확인은 쓰지 않음 · 단추 앞은 단추의 글이 말한다). 이 창의 갈래가 바뀌면 다시 맞춘다.
+  // [구현 검증 1회차] 갈래가 그대로여도 표시가 남은 동안은 차례마다 장부를 확인한다 — 장부는 최근 50건만 두어 다른 기록이 쌓이면 경고가 밀려난다(그때만 다시 씀 · 다른 창이 쓴 갈래는 뒤집지 않음).
   const c = deployLockCaseOf(h, blocked, true);
   if (where === "upkeep" && c && age >= DEPLOY_LOCK_HELD_MS) {
-    if (deployLockHeldId !== id || deployLockHeldCase !== c || deployLockHeldDirty) { if (syncDeployLockHeld(deployLockViewOf(h, c), id)) { deployLockHeldId = id; deployLockHeldCase = c; deployLockHeldDirty = false; } }
+    const changed = deployLockHeldId !== id || deployLockHeldCase !== c || deployLockHeldDirty;
+    if (syncDeployLockHeld(deployLockViewOf(h, c), id, !changed)) { deployLockHeldId = id; deployLockHeldCase = c; deployLockHeldDirty = false; }
   } else if (deployLockHeldDirty || (deployLockHeldId && deployLockHeldId !== id)) {
     if (syncDeployLockHeld(null, id)) { deployLockHeldId = ""; deployLockHeldCase = ""; deployLockHeldDirty = false; }
   }

@@ -66,8 +66,9 @@ console.log("[1] 빈 정찰 게시판의 갈래(scoutEmptyKind — 산출물의 
   ok(k2.kind === "running" && k2.at === iso(-1), "'지금 정찰 돌리기'로 띄운 정찰이 도는 중이면 '돌리는 중'(그 시작 시각)");
   const k3 = scoutEmptyKind({ scoutArm: ARM(false, "cli-not-found"), scope: { note: "no-git" } });
   ok(k3.kind === "not-ready" && k3.reason === "cli-not-found" && k3.nonGit === true, "담당 준비 안 됨이 비-git 보다 먼저(까닭과 비-git 표시를 함께)");
-  const k4 = scoutEmptyKind({ scoutArm: ARM(true), scope: { note: "no-git" }, scoutRunNow: { busy: false, at: iso(-3), code: 1, arm: "self" } });
-  const k4b = scoutEmptyKind({ scoutArm: ARM(true), scope: { note: "no-git" }, scoutRunNow: { busy: false, at: iso(-3), code: 0, arm: "self" } });
+  // 입력 꼴 바뀜(구현 검증 1회차): '결과 없이 끝남'은 종료 코드가 아니라 확장이 남기는 fails · failAt(새 결과를 받을 때까지 남음)로 판정한다 — 단언은 그대로
+  const k4 = scoutEmptyKind({ scoutArm: ARM(true), scope: { note: "no-git" }, scoutRunNow: { busy: false, at: iso(-3), code: 1, arm: "self", fails: 1, failAt: iso(-3) } });
+  const k4b = scoutEmptyKind({ scoutArm: ARM(true), scope: { note: "no-git" }, scoutRunNow: { busy: false, at: iso(-3), code: 0, arm: "self", fails: 0, failAt: "" } });
   ok(k4.kind === "no-git" && k4.lastFail === iso(-3) && k4b.kind === "no-git" && k4b.lastFail === "", "비-git: 방금 띄운 정찰이 실패로 끝났을 때만 그 시각(성공이면 없음)");
   const k5 = scoutEmptyKind({ scoutArm: ARM(true), scope: { note: "no-changes" }, scoutWait: { waiting: true, nextTryAt: iso(20) } });
   ok(k5.kind === "waiting" && k5.nextTryAt === iso(20), "담당이 잠시 거절 중이면 다음 시도 시각");
@@ -102,6 +103,10 @@ console.log("[2] 빈 정찰 게시판 그리기(scoutEmptyBoard9 — 가짜 문�
     "담당 준비 안 됨: '정찰 담당 설정 열기'가 검증 설정의 담당 줄로 가서 반짝임 · 위 경고 상자(2번 연속)가 같은 단추를 보이면 생략 · 까닭을 말함");
   const m2 = board({ scoutArm: ARM(true), scope: { note: "" }, scoutAuto: { consecutiveMiss: 2 } }, false);
   ok(!m2.text.includes("하실 일은 없어요") && m2.text.includes("최근 2번은 결과 없이 끝났어요") && ko[4].text.includes("하실 일은 없어요"), "결과 없음이 2번 넘게 이어지면 '하실 일은 없어요'라고 하지 않음(위 경고 상자와 어긋나지 않게)");
+  // [구현 검증 1회차] 결과 없이 끝난 뒤 다시 누르면 '도는 중'이 되지만, 앞선 '결과 없음'과 할 일은 새 결과를 받을 때까지 남는다
+  const rr = board({ scoutRunNow: { busy: true, at: iso(-1), code: null, arm: "self", fails: 2, failAt: iso(-5) }, scoutArm: ARM(true), scope: { note: "no-git" } }, false);
+  ok(rr.k.kind === "running" && rr.k.lastFail === iso(-5) && rr.text.includes("지금 하네스가 정찰을 돌리는 중이에요") && rr.text.includes("앞서 돌린 정찰은 결과 없이 끝났어요") && rr.text.includes("「정찰이 왜 안 도는지 봐 줘」") && rr.buttons.length === 0,
+    "다시 돌리는 동안에도 앞선 '결과 없음'과 할 일(Claude 대화에 맡길 말)을 남김 — 새 결과를 받을 때까지");
 }
 
 console.log("[3] '지금 정찰 돌리기' 실행(runScoutNowFromUi — 가짜 spawn · 의존 주입)");
@@ -113,12 +118,14 @@ console.log("[3] '지금 정찰 돌리기' 실행(runScoutNowFromUi — 가짜 s
     const log = { spawned: [], info: [], warn: [], refresh: 0, child: null };
     const vs = { window: { showInformationMessage: (x) => log.info.push(x), showWarningMessage: (x) => log.warn.push(x) }, commands: { executeCommand: (c) => { if (c === "codexBridge.refresh") log.refresh++; } } };
     const cp = { spawn: (file, args, opts) => { const ch = new EventEmitter(); ch.unref = () => { ch.unrefd = true; }; log.spawned.push({ file, args, opts }); log.child = ch; return ch; } };
-    const H = new Function("vscode", "tE", "loadContract", "scoutTargetFor", "normWs", "readScoutLive", "scoutArmViewExt", "path", "fs", "BRIDGE_DIR", "runtimeRepairHint", "child_process_1",
+    const H = new Function("vscode", "tE", "loadContract", "scoutTargetFor", "normWs", "readScoutLive", "scoutArmViewExt", "path", "fs", "BRIDGE_DIR", "runtimeRepairHint", "child_process_1", "crypto",
       "let scoutRunNow = null, scoutMapsCache = { stale: true };\n" + fnSrc + "\nreturn { run: runScoutNowFromUi, st: () => ({ scoutRunNow, scoutMapsCache }) };")(
       vs, (ko) => ko, () => ({ scoutMode: o.mode || "on" }), () => ({ repo: o.repo || "D:/repo" }), (p) => String(p).toLowerCase(), () => o.live || null,
-      () => ({ eff: o.eff || "self", ready: o.ready !== false }), path, fs, o.bridge || BRIDGE, () => "다시 설치 안내", cp);
+      () => ({ eff: o.eff || "self", ready: o.ready !== false }), path, fs, o.bridge || BRIDGE, () => "다시 설치 안내", cp, require("crypto"));
     return { H, log };
   }
+  // 실행기가 게시판 서랍(readScoutMaps 와 같은 곳 — 대상 저장소 열쇠의 sha1 앞 16자)에 새 결과를 보관한 것처럼(구현 검증 1회차: 끝나면 새 결과가 실제로 생겼는지 본다)
+  const saveMap = (name) => { const dir = path.join(BRIDGE, "scouts", require("crypto").createHash("sha1").update("d:/repo").digest("hex").slice(0, 16)); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name + ".md"), "# 정찰"); };
   const a = host({});
   a.H.run("D:/ws", "ko", "D:/repo");
   const sp = a.log.spawned[0];
@@ -135,11 +142,24 @@ console.log("[3] '지금 정찰 돌리기' 실행(runScoutNowFromUi — 가짜 s
   const e = host({ mode: "off" }); e.H.run("D:/ws", "ko", "");
   const f = host({ eff: "deepseek" }); f.H.run("D:/ws", "ko", "");
   ok(e.log.spawned.length === 0 && e.log.warn.length === 0 && f.log.spawned.length === 0 && /정찰 실행 파일이 없어/.test(f.log.warn[0] || "") && /다시 설치 안내/.test(f.log.warn[0] || ""), "2트랙이면 아무것도 안 함 · 그 담당의 실행 파일이 없으면 띄우지 않고 다시 설치 안내");
+  saveMap("2026-12-19T03-00-00-000Z-00-self"); // 실행기가 새 결과를 보관하고 끝남(종전 시험은 종료 코드 0 만으로 성공이었다 — 이제 새 결과까지 본다)
   a.log.child.emit("exit", 0);
   const s1 = a.H.st();
   ok(s1.scoutRunNow.busy === false && s1.scoutRunNow.code === 0 && s1.scoutMapsCache === null && a.log.refresh === 1 && /정찰을 마쳤어요/.test(a.log.info[a.log.info.length - 1]), "끝나면(성공) 기록 · 게시판 5초 기억 비움 · 다시 그림 · 알림");
   const g = host({}); g.H.run("D:/ws", "ko", ""); g.log.child.emit("error", new Error("x")); g.log.child.emit("exit", 1);
   ok(g.H.st().scoutRunNow.code === -1 && g.log.refresh === 1 && g.log.warn.length === 1 && /결과 없이 끝났어요/.test(g.log.warn[0]), "띄우기 실패 · 실패 종료는 결과 없음으로 한 번만 기록하고 다시 그림");
+  // [구현 검증 1회차] 결과 없음은 새 결과를 받을 때까지 남는다(다시 누른 동안에도) · 종료 코드 0 이어도 게시판에 새 결과가 없으면(보관 실패) 결과 없음으로 알림
+  const r = host({});
+  r.H.run("D:/ws", "ko", ""); r.log.child.emit("exit", 1);
+  const f1 = { ...r.H.st().scoutRunNow };
+  r.H.run("D:/ws", "ko", ""); const f1b = { ...r.H.st().scoutRunNow };
+  r.log.child.emit("exit", 0); // 끝났지만 새 결과 없음
+  const f2 = { ...r.H.st().scoutRunNow }, w2 = r.log.warn[r.log.warn.length - 1] || "";
+  r.H.run("D:/ws", "ko", ""); saveMap("2026-12-19T03-30-00-000Z-00-self"); r.log.child.emit("exit", 0);
+  const f3 = r.H.st().scoutRunNow;
+  ok(f1.fails === 1 && !!f1.failAt && f1b.busy === true && f1b.fails === 1 && f1b.failAt === f1.failAt && f2.fails === 2 && f2.code === 0 && /결과를 게시판에 저장하지 못했어요/.test(w2)
+    && f3.fails === 0 && f3.failAt === "" && /정찰을 마쳤어요/.test(r.log.info[r.log.info.length - 1] || ""),
+    "결과 없음은 연속 횟수 · 마지막 때로 남고 다시 누른 동안에도 그대로 · 종료 코드 0 이어도 새 결과가 없으면 '저장하지 못했어요'로 알리고 셈 · 새 결과를 받으면 지움");
   try { fs.rmSync(BRIDGE, { recursive: true, force: true }); } catch { /* 무해 */ }
 }
 
@@ -288,6 +308,12 @@ console.log("[9] [묶음 검토] 정찰 탭 '최근 정찰' 칸 — 변경 기�
   ok(!!rb && rb.disabled === true && rb.textContent === "정찰 시작 중…" && JSON.stringify(A.posted) === JSON.stringify([{ type: "runScoutNow", ws: "D:/w", lang: "ko", repo: "D:/w/repo" }])
     && C.buttons.length === 1 && !!cb && cb.disabled === true && cb.textContent === "정찰 도는 중…",
     "칸의 단추를 누르면 그 자리에서 꺼지고 빈 게시판의 단추와 같은 {runScoutNow · 보이던 폴더 · 언어 칸 · 대상 저장소}를 보냄 · 정찰이 도는 중이면 '정찰 도는 중…'으로 꺼져 있음");
+  // [구현 검증 1회차] 결과가 있는 게시판에서도 단추로 돌린 정찰이 결과 없이 끝나면 '결과 없음' 줄이 그 사실과 할 일을 말하고, 다시 돌리는 동안에도 남음
+  const RF = (o) => Object.assign({ busy: false, at: iso(-2), code: 1, arm: "self", fails: 2, failAt: iso(-2) }, o || {});
+  const R1 = draw(base({ scoutRunNow: RF() }), false), R2 = draw(base({ scoutRunNow: RF({ busy: true, at: iso(-1), code: null }) }), false), R3 = draw(base({ scope: { note: "" }, scoutRunNow: RF() }), false);
+  ok(R1.text.includes("단추로 돌린 정찰이 연속 2번 결과 없이 끝났어요(마지막 ") && R1.text.includes(" — 다시 누를 수 있어요 · 계속 같으면 Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요") && !R1.text.includes("연속 0번")
+    && R2.text.includes("단추로 돌린 정찰이 연속 2번 결과 없이 끝났어요(마지막 ") && R2.text.includes(" — 지금 다시 돌리는 중이에요") && R3.text.includes("연속 0번") && !R3.text.includes("단추로 돌린 정찰이"),
+    "변경 기록 없는 폴더: 단추로 돌린 정찰이 결과 없이 끝나면 '결과 없음' 줄이 연속 횟수 · 마지막 때 · 할 일을 말하고 다시 돌리는 동안에도 남음(git 폴더는 종전대로 자동 정찰의 연속 횟수)");
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
