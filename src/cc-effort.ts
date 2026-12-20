@@ -140,7 +140,7 @@ export function reopenEffortState(model: string, layers: { local: SettingsLayer;
 }
 
 export type EffortPick = { model: string; effort: string; ts: number; win?: string }; // win = 고른 창의 표식 — '직접 바꿈' 안내는 그 창에만 보인다(같은 폴더를 연 다른 창의 선택이 아님 · D-2026-12-02-cc-pick-note). 경고 생략 판정은 종전대로 프로젝트 단위(win 을 보지 않음)
-export type EffortDrift = { sig: string; ko: string; en: string };
+export type EffortDrift = { sig: string; ko: string; en: string; popup?: boolean }; // popup = 창이 켜질 때 한 번 알림으로도 띄움(다시 연 직후 · 아직 이 창에서 답이 없을 때)
 // 이 창에서 마지막 답 뒤에 직접 고른 값인가(= 다음 답부터 적용될 값) — '다시 열면 바뀜' 경고의 생략과 '직접 바꿈' 안내가 이 한 판정을 함께 쓴다(둘이 어긋나지 않게)
 function pickedSinceLast(last: { model: string; effort: string; ts: number }, reopen: { level: string; source: string } | null, pick: EffortPick | null): boolean {
   return !!pick && !!reopen && normModelKey(pick.model) === normModelKey(last.model) && pick.effort === reopen.level && pick.ts >= last.ts;
@@ -194,10 +194,13 @@ export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: strin
   // max 도 여기서 말한다(D-2026-12-15-cc-warn-flow · 사용자 실보고 2026-12-15): 전에는 max 를 빼고 아래 '다시 열면 돌아갈 수 있어요'만 냈는데, 그 경고는 한 번 확인하면 max 를 쓰는
   //  동안 다시 뜨지 않아 창을 다시 열 때마다 저장된 값으로 열리는데도 아무 안내가 없었다. 이 경고는 첫 답이 나오면 사라지므로 다음에 열 때 새로 뜨고, 사라진 자리에 아래 경고도 다시 뜬다
   const atOpen = typeof inp.openedAtMs === "number" && Number.isFinite(inp.openedAtMs) && last.ts < inp.openedAtMs;
+  // [2026-12-20 사용자 판단 '한 창에서 한 번'] 다시 연 직후의 안내와 첫 답 뒤의 안내는 같은 사실(max 는 저장되지 않아 다시 열면 풀린다)이라 경고 하나(cc-effort-max)로 둔다 —
+  //  종전에는 두 단계가 다른 경고라 앞 경고를 확인해도 첫 max 답 뒤 새 경고로 다시 떴다(사용자 실보고 2026-12-20: 처음 한 번, 잠시 뒤 또 한 번). 글만 단계에 맞게 바뀌고(기록의 글을 그 자리에서 고침 ·
+  //  확인 표시는 그대로) 확인하면 그 창을 닫을 때까지 다시 뜨지 않는다. 새 창은 다시 연 직후의 알림이 같은 경고를 새로 올린다(noteCcOpenedDifferent). 모델이나 저장된 값이 바뀌면 이름이 달라져 그 값의 안내가 한 번
   if (last.effort === "max" && !justPicked && (reopen || inp.noSavedEffort)) {
     const lv = reopen ? reopen.level : "", here = !!reopen && reopen.source !== "user";
     const t = atOpen ? openedMaxText(lv, here) : reopenMaxText(lv, here);
-    out.push({ sig: `cc-effort-${atOpen ? "opened" : "reopen"}:${normModelKey(last.model)}:max!${lv || "-"}`, ko: t.ko, en: t.en });
+    out.push({ sig: `cc-effort-max:${normModelKey(last.model)}:max!${lv || "-"}`, ko: t.ko, en: t.en, ...(atOpen ? { popup: true } : {}) });
   } else if (reopen && reopen.level !== last.effort && !justPicked && atOpen) {
     const t = openedDifferentText(last.effort, reopen.level);
     out.push({ sig: `cc-effort-opened:${normModelKey(last.model)}:${last.effort}!${reopen.level}`, ko: t.ko, en: t.en });

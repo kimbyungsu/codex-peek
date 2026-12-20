@@ -2278,6 +2278,29 @@ function runEnrichLocked(repo, o, env) {
           return resumeJob(repo, o, env, wAr.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
         }
       }
+      // [2026-12-20 ⑤ · AUTO-NEED-STATE 4-나 앞부분 · 11-26 사용자 선택 '담당 호출이 실패해 멈춘 자동 보강을 담당이 회복되면 스스로 다시 열기']
+      // 담당 호출 자체가 실패해 멈춘 작업은 그 담당이 다시 받을 수 있는 상태면(담당 칸이 실패 뒤 성공으로 돌아옴 · 이 실패가 칸에 남지 않은 하네스 쪽 실패 · 기록 없음)
+      // 사람 없이 한 번 다시 연다. 칸이 아직 거절 중이면 시간이 지났다는 것만으로는 열지 않고 실제 성공을 기다린다(헛호출 없음). 설정 문제(config)는 사람 몫.
+      // 한 번 = 마지막 재개가 자동(auto-retry)이면 다시 열지 않는다 — 자동으로 다시 연 것도 같은 식으로 멈추면 사람의 '다시 시도'로(12-20 사용자 원칙:
+      // 계속 실패하는 극단에서는 끝없이 부르지 않고 사람에게 넘긴다). 재개 사건 종류는 옛 판이 읽을 수 있게 기존 'auto-retry' 를 쓴다(새 종류를 더하면
+      // 다시 불러오지 않은 창의 옛 판정이 이 작업 기록을 손상으로 읽는다).
+      const cf9 = callFailureCandidate(j);
+      if (cf9) {
+        const ps9 = enrichProviderSlotState(cf9.provider, o); // 담당 칸 판독은 잠금 밖에서 한 번(도우미 열쇠 계산이 길 수 있음)
+        if (ps9 === "ok" || ps9 === "unknown") {
+          const wPr = fencedUpdateEnrichJob(repo, env.fence, (jj) => {
+            const c9 = callFailureCandidate(jj);
+            if (!c9 || c9.attemptId !== cf9.attemptId) return null; // 경합 시 한쪽만 · 그사이 다른 시도로 바뀌었으면 손대지 않음
+            return reopenForRetry(jj, "auto-retry");
+          });
+          if (wPr.fenceLost) return { outcome: "busy", reason: "run-lock-lost" };
+          if (wPr.ok && !wPr.unchanged) {
+            log({ route: "provider-heal", reason: "provider-callable", outcome: "resumed", jobKey: j.jobKey, parkedReason: j.parkedReason || "", providerState: ps9 });
+            if (env.p10) env.p10.touch(wPr.job.jobKey, jobRunIdOf(wPr.job));
+            return resumeJob(repo, o, env, wPr.job, { topo, idx, pol, ah, corridor, changed, srcFp, srcHead, factsOk: factsOk0, sel: sel9 });
+          }
+        }
+      }
       // [묶음 4 — 설계 §5-2] '마지막 실패 뒤 입력이 바뀌었나'를 화면이 말할 수 있게 이번 실행의 입력 지문을 남긴다(표시 전용 · 시도 번호·지문이 같으면 쓰기 없음)
       // 판독 실패(지문 null)=지난 관찰을 지운다 — 남겨 두면 지금 확인할 수 없는 입력을 옛 관찰로 '달라짐'이라 말하고 다시 시도를 권한다(검증 1판 blocker f-184da6e2 · 화면은 '모름')
       if (lastAtt && Number.isInteger(lastAtt.attemptId)) {
@@ -2394,6 +2417,29 @@ function enrichProviderKey(provider) {
   return "";
 }
 const ENRICH_PROVIDER_KIND = { precision: "codex", economy: "economy", self: "claude-helper" };
+// [2026-12-20 ⑤] 담당 호출이 실패해 멈춘 작업 가운데 사람 없이 한 번 다시 열 후보 — 확장(src/extension.ts enrichCallReopen)과 같은 규칙(동형 계약).
+// 보류 사유가 담당 실패 넷 중 하나 · 마지막 시도가 호출 단계 실패 · 마지막 재개가 자동(auto-retry)이 아님 → 그 시도(담당 이름이 실림) · 아니면 null.
+// 열지 말지는 그 담당 칸의 지금 상태로 정한다(enrichProviderSlotState: ok·unknown=연다 · transient=실제 성공을 기다림 · config=사람 몫).
+const CALL_REOPEN_REASONS = ["precision-failed", "economy-failed", "both-failed", "self-failed"];
+function lastResumeKind(j) { const r = j && Array.isArray(j.resumes) && j.resumes.length ? j.resumes[j.resumes.length - 1] : null; return r && typeof r.kind === "string" ? r.kind : ""; }
+// [2026-12-20 ⑤ 검증 1회차 blocker] 사람이 '다시 시도'(지금 다시 시도 포함)로 연 작업의 첫 실행인가 — 마지막 재개가 사람(manual)이고 그 뒤 아직 시도가 없음.
+// 이 실행은 담당 대기 시각 전이어도 바로 부른다(누르면 지금 부른다는 단추의 약속 · 설계 1-나-1). 자동으로 연 실행(auto-retry · 자기치유)은 종전대로 담당 대기를 따른다.
+function manualRetryFresh(j) { const r = j && Array.isArray(j.resumes) && j.resumes.length ? j.resumes[j.resumes.length - 1] : null; return !!r && r.kind === "manual" && Number.isInteger(r.fromAttempts) && Array.isArray(j.attempts) && r.fromAttempts === j.attempts.length; }
+function callFailureCandidate(j) {
+  if (!j || j.phase !== "parked" || !CALL_REOPEN_REASONS.includes(String(j.parkedReason || ""))) return null;
+  const a = Array.isArray(j.attempts) && j.attempts.length ? j.attempts[j.attempts.length - 1] : null;
+  if (!a || a.failureStage !== "call" || !ENRICH_PROVIDER_KIND[a.provider]) return null;
+  if (lastResumeKind(j) === "auto-retry") return null; // 자동으로 이미 한 번 다시 열었음 — 다음은 사람의 '다시 시도'
+  return a;
+}
+// 그 담당 칸의 지금 상태(ok | transient | config | unknown) — 열쇠는 실제 호출 자리와 같은 해석(enrichProviderKey). o.providerView=시험 주입(provider → { state }).
+// 열쇠를 못 만들거나 기록을 못 읽으면 unknown(그 실패가 칸에 남지 않았다고 본다 — 한 번만 다시 열므로 헛호출은 많아야 한 번).
+function enrichProviderSlotState(provider, o) {
+  if (o && typeof o.providerView === "function") { try { const v = o.providerView(provider); return v && typeof v.state === "string" ? v.state : "unknown"; } catch { return "unknown"; } }
+  const key = enrichProviderKey(provider);
+  if (!key) return "unknown";
+  try { const v = CL.providerSlotView(key); return v && typeof v.state === "string" ? v.state : "unknown"; } catch { return "unknown"; }
+}
 function enrichProviderGate(o, provider) {
   if (o && typeof o.providerGate === "function") { try { return o.providerGate(provider) || { wait: false }; } catch { return { wait: false }; } }
   const kind = ENRICH_PROVIDER_KIND[provider];
@@ -2507,7 +2553,7 @@ function runAttempt(repo, o, env, st, provider) {
   if (!answerableInput(repo, st.topo, st.changed, { baseRef: baseRef9, cfg: cfg9, sel: st.sel })) return park((j) => j && { ...j, phase: "parked", parkedReason: "input-doc-only", finishedAt: nowIso() }, "input-doc-only", { provider, jobKey: st.jobKey });
   // [2단계 묶음 1-나 · 3-1] 담당이 일시 거절 중(다시 시도 시각 전)이면 부르지 않고 필요를 그대로 둔다 — 시도 기록을 만들기 전이라 작업은 '열림'인 채로 남고,
   // 다음 실행이 같은 자리(resumeJob 시도 없음 갈래)에서 다시 판단한다. 보류·실패로 세지 않음(한도 중 실패 수 쌓기 없음 · 기다림 시계·멈춤 경보 무영향).
-  const pg9 = enrichProviderGate(o, provider);
+  const pg9 = env.humanRetry ? null : enrichProviderGate(o, provider); // [2026-12-20 ⑤ 검증 1회차 blocker] 사람이 누른 다시 시도로 연 실행은 담당 대기를 기다리지 않는다(설계 1-나-1 '사람 다시 시도는 막지 않음')
   if (pg9 && pg9.wait) {
     log({ route: provider, reason: "provider-waiting", outcome: "wait", provider, jobKey: st.jobKey, nextTryAt: pg9.nextTryAt || null });
     return { outcome: "noop", reason: "provider-waiting", provider, nextTryAt: pg9.nextTryAt || null };
@@ -3188,7 +3234,7 @@ function resumeJob(repo, oIn, env, j, st2) {
     if (jobMut) { const wP = fencedUpdateEnrichJob(repo, env.fence, jobMut); if (wP.fenceLost) return { outcome: "busy", reason: "run-lock-lost" }; }
     wrappedLog({ route: "park", reason, outcome: "parked", ...(extra || {}) }); notifyEnrichParked(String(j.configWs || oIn.ws || repo), reason, repo, "job"); return { outcome: "parked", reason };
   };
-  env = { ...env, log: wrappedLog, park: wrappedPark };
+  env = { ...env, log: wrappedLog, park: wrappedPark, humanRetry: manualRetryFresh(j) }; // humanRetry: 이 실행이 사람이 누른 다시 시도의 첫 실행(같은 실행 안의 승격 포함)
   const { MP, log, park } = env;
   // 재개도 동의 재대조(확인 검증 3판 blocker — 동결 주체 기준): 동의 장부가 격리돼 비었거나 철회됐으면 저장된 결과(applying 재개 등)라도
   // 지도에 반영하지 않는다(무동의 자동 반영 금지). consent-stale 로 세워 두면 ⑥ parked 분기가 새 동의 세대에서 사람 없이 재개한다.
@@ -3312,6 +3358,6 @@ function cliMain(argv) {
   return r.outcome === "applied" || r.outcome === "settled" || r.outcome === "noop" ? 0 : r.outcome === "busy" ? 3 : 1;
 }
 
-module.exports = { slotOf, readEnrichStop, readEnrichStopEx, clearEnrichStop, recordEnrichWait, issueDueWait, autoRetryAttempt, tickEnrichAlive, stallEvOf, closeEnrichAlerts, settleEnrichStop, settleEnrichStopOff, labelKeyOf, stopFileFor, notifyEnrichParked, staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, quoteInFile, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, settleItemDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
+module.exports = { slotOf, readEnrichStop, readEnrichStopEx, clearEnrichStop, recordEnrichWait, issueDueWait, autoRetryAttempt, callFailureCandidate, enrichProviderSlotState, CALL_REOPEN_REASONS, tickEnrichAlive, stallEvOf, closeEnrichAlerts, settleEnrichStop, settleEnrichStopOff, labelKeyOf, stopFileFor, notifyEnrichParked, staleNodeIdsFor, applyProtectPaths, itemRefIds, rotationRoomForAttempt, carryFileFor, readEnrichCarry, carryViewFor, commitCarry, makeEnrichScreen, liveAnchorPathsOf, CACHEDIR_SIG, quarantineLedger, expireOrphanedVerifierPending, enrichOwnedPatchIds, consentGenFloor, ledgerLockStaleKind, reopenForRetry, RESUME_KINDS, quoteMatchAfter, quoteInExcerpt, quoteInFile, citationSummaryFor, excerptBaseRefFor, excerptCfgFor, validateJob, fillExpectFromSnapshot, DROP_STAGES, evidenceMismatchDetail, validFailureDetail, retryPauseMs, ENRICH_DIR, answerableInput, detFileNodeId, enrichTempIdMap, applyEnrichPayloadIds, fileNodePathKey, readConsumedBaseline, writeConsumedBaseline, expandChangedWithConsumedDelta, consumedFileFor, repoKeyFor, consentFileFor, jobFileFor, deferredFileFor, readEnrichConsent, grantEnrichConsent, revokeEnrichConsent, findGrant, readEnrichJob, updateEnrichJob, readDeferred, settleItemDeferred, deferredSummary, enrichOutcomeSummary, recoverDeferredCalls, beginDeferredCall, finishDeferredCall, retryDeferredResolutions, jobKeyOf, jobSeedOf, jobRunIdOf, detPatchId, validateEnrichResult, toPatchV2, evidenceKindOf, appendRouteLog, historylessChanges, computeSourceFp, runEnrich, cliMain, ROUTE_LOG, JOB_PHASES, ATTEMPT_PHASES, ENRICH_TARGET_OPS };
 
 if (require.main === module) process.exit(cliMain(process.argv));

@@ -158,7 +158,7 @@ console.log("[3-1d] 허용 단계 전수 — 답이 도착해 거부된 단계�
   } else ok(true, "(이 환경에서 응답 후 거부 경로 미도달 — 위 열거 대조가 계약을 잠금)");
 }
 
-console.log("[3-1c] 호출 자체가 실패한 건은 자동 재시도 대상이 아니다(답이 없었던 실패)");
+console.log("[3-1c] 호출 자체가 실패한 건은 '답 거부 자동 재시도'(2026-08-04) 대상이 아니다(답이 없었던 실패) — 2026-12-20 ⑤(11-26 사용자 선택)부터는 담당이 받을 수 있게 되면 한 번만 다시 연다");
 {
   const ws = setup("callfail");
   ME.grantEnrichConsent(ws, { ws, slot: "ko", selfAuto: false, paidMode: "precision" });
@@ -169,9 +169,14 @@ console.log("[3-1c] 호출 자체가 실패한 건은 자동 재시도 대상이
   ok(r1.outcome === "parked" && calls === 1, "전제: 호출 실패로 보류(1회 호출)");
   const att = ME.readEnrichJob(ws).job.attempts.slice(-1)[0];
   ok(att && att.failureStage === "call", "전제: 실패 단계=call(답이 도착하지 않음)");
-  ME.runEnrich(ws, opt);
-  ME.runEnrich(ws, opt);
-  ok(calls === 1, "호출 단계 실패는 자동 재호출 0(사용자가 정한 범위 밖·환경 문제일 공산)");
+  const optT = { ...opt, providerView: () => ({ state: "transient" }) }; // 담당이 아직 거절 중(환경 문제가 그대로)
+  ME.runEnrich(ws, optT);
+  ME.runEnrich(ws, optT);
+  ok(calls === 1, "호출 단계 실패는 답 거부 자동 재시도 대상이 아니고, 담당이 아직 거절 중이면 자동 재호출 0(환경 문제일 공산)");
+  const optO = { ...opt, providerView: () => ({ state: "ok" }) }; // [⑤] 다른 기능이 그 담당을 성공함
+  ME.runEnrich(ws, optO);
+  ME.runEnrich(ws, optO);
+  ok(calls === 2, "[⑤] 담당이 받을 수 있게 되면 한 번만 다시 부름(그것도 실패하면 사람 몫 — 끝없는 재호출 없음)");
 }
 
 console.log("[3-1b] 입력·설정 문제는 자동 재시도 대상이 아니다(다시 물어도 같은 결과)");
@@ -289,7 +294,7 @@ console.log("[6] 상시 표출(2026-08-16 사용자 결정) — '사람 조치�
   ok(state({ phase: "parked", parkedReason: "precision-failed", retryFrom: 1, attempts: att("validation") }, {}, "ok", { paidMode: "precision", gen: 5 }, { paidMode: "precision", gen: 5 }) === "action", "옵트인 사용자의 실패 보류(이 PC 상태)=표시");
   // 배선 계약: 상태 계산이 결속 함수 하나로 판정을 싣고(선게이트 삼항식 잔재 0), 개요가 순수 함수 합산을 쓴다
   const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
-  ok(/humanAction: enrichHumanActionState\(job9, rvSnap, c9\.st, g9, gJob0\)/.test(ext), "상태 계산 — 게이트+판정 결속 함수 단일 호출(같은 푸시 준비 스냅샷+현재·job 결속 grant)");
+  ok(/humanAction: enrichHumanActionState\(job9, rvSnap, c9\.st, g9, gJob0, pv9\)/.test(ext), "상태 계산 — 게이트+판정 결속 함수 단일 호출(같은 푸시 준비 스냅샷+현재·job 결속 grant · ⑤ 담당 칸 상태)");
   ok(!/optedIn0 \?/.test(ext), "선게이트 삼항식 잔재 0(판정을 가리는 경로 소멸)");
   ok(/mapReadiness: \(rvSnap = /.test(ext), "준비 스냅샷 보관(재계산 없이 같은 값 사용)");
   ok(/const acts = decideActs\(d\);/.test(fs.readFileSync(path.join(ROOT, "src", "ui-shell.ts"), "utf8")) && ext.includes("function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }"), "개요가 순수 합산 함수를 실제로 사용(개요 렌더=src/ui-shell.ts)");

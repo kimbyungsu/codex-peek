@@ -1783,5 +1783,41 @@ console.log("[1-나] 담당 일시 거절 대기 — 부르지 않고 작업은 
   ok(r2.outcome === "applied" && called === 1, "대기가 풀리면 다음 실행이 같은 작업을 이어 부름(applied · 호출 1회)");
 }
 
+console.log("[⑤ 2026-12-20] 담당 호출 실패 보류 — 담당이 받을 수 있으면 한 번 스스로 다시 열고, 그것도 실패하면 사람의 '다시 시도'로");
+{
+  const { ws } = setup("callreopen");
+  ME.grantEnrichConsent(ws, { ws, slot: "ko", selfAuto: false, paidMode: "precision" }); // 유료 담당 — 기본 담당(도우미)은 첫 실패 때 작업을 열어 둔 채 끝나고 다음 실행의 재개가 다시 실패해야 보류가 되므로, 시험을 짧게 하려 유료 담당으로
+  let calls = 0;
+  const failing = () => { calls++; return { ok: false, detail: "boom" }; }; // 호출 단계 실패(process-failed)
+  const run = (state) => ME.runEnrich(ws, base(ws, { mode: "precision", adapters: { precision: failing }, providerView: () => ({ state }) }));
+  const r0 = run("ok");
+  const j0 = ME.readEnrichJob(ws).job;
+  ok(r0.outcome === "parked" && j0.parkedReason === "precision-failed" && j0.attempts[0].failureStage === "call" && j0.attempts[0].failureCode === "process-failed" && calls === 1, "(전제) 호출 실패=보류(precision-failed · 호출 단계 · 자동 재시도 1회 대상 아님) " + JSON.stringify({ r0, calls, phase: j0 && j0.phase, pr: j0 && j0.parkedReason }));
+  run("transient");
+  run("config");
+  ok(calls === 1 && ME.readEnrichJob(ws).job.phase === "parked", "담당이 아직 거절 중(transient)·설정 문제(config)면 다시 열지 않음(호출 0 — 시간만 지났다고 부르지 않음)");
+  run("ok");
+  const j2 = ME.readEnrichJob(ws).job;
+  const lr2 = j2.resumes[j2.resumes.length - 1];
+  ok(calls === 2 && j2.phase === "parked" && lr2.kind === "auto-retry" && lr2.fromAttempts === 1, "담당이 받을 수 있으면(ok) 한 번 다시 엶 — 기존 재개 종류 auto-retry 로 남김(옛 판이 읽을 수 있게)");
+  run("ok"); run("unknown");
+  ok(calls === 2 && ME.readEnrichJob(ws).job.phase === "parked", "자동으로 다시 연 것도 실패하면 더 열지 않음(사람 몫 — 끝없는 호출 없음)");
+  ME.updateEnrichJob(ws, (jj) => jj && jj.phase === "parked" ? ME.reopenForRetry(jj, "manual") : null); // 사람이 '다시 시도'
+  run("ok"); // 사람이 연 시도도 호출 실패 → 보류
+  run("unknown"); // 기록 없음=하네스 쪽 실패로 보고 한 번 다시 엶
+  const j4 = ME.readEnrichJob(ws).job;
+  ok(calls === 4 && j4.resumes.map((r) => r.kind).join(",") === "auto-retry,manual,auto-retry", "사람이 다시 연 뒤에는 다시 한 번 자동 기회(" + j4.resumes.map((r) => r.kind).join(",") + ")");
+  ok(ME.callFailureCandidate(j4) === null && ME.callFailureCandidate({ ...j4, resumes: [{ kind: "manual", at: "2026-12-20T00:00:00.000Z", fromAttempts: 0 }] }) !== null, "후보 판정: 마지막 재개가 자동이면 후보 아님 · 사람이면 후보");
+  // [구현 검증 1회차 blocker] 사람이 누른 다시 시도(지금 다시 시도 포함)는 담당 대기 시각 전이어도 바로 부름 — 자동으로 연 실행은 종전대로 대기를 따름
+  ME.updateEnrichJob(ws, (jj) => jj && jj.phase === "parked" ? ME.reopenForRetry(jj, "manual") : null);
+  const c5 = calls;
+  const r5 = ME.runEnrich(ws, base(ws, { mode: "precision", adapters: { precision: failing }, providerView: () => ({ state: "transient" }), providerGate: () => ({ wait: true, nextTryAt: "2099-01-01T00:00:00.000Z" }) }));
+  ok(calls === c5 + 1 && r5.reason !== "provider-waiting" && ME.readEnrichJob(ws).job.phase === "parked", "★사람이 누른 다시 시도는 담당이 대기 중이어도 그 자리에서 한 번 부름(단추의 약속 그대로 · 실패하면 다시 보류로) " + JSON.stringify(r5));
+  ME.updateEnrichJob(ws, (jj) => jj && jj.phase === "parked" ? ME.reopenForRetry(jj, "auto-retry") : null); // 자동으로 연 작업(실행기가 쓰는 같은 다시 열기)
+  const c6 = calls;
+  const r6 = ME.runEnrich(ws, base(ws, { mode: "precision", adapters: { precision: failing }, providerGate: () => ({ wait: true, nextTryAt: "2099-01-01T00:00:00.000Z" }) }));
+  ok(calls === c6 && r6.reason === "provider-waiting", "대조: 자동으로 연 작업은 담당 대기를 따름(부르지 않음) " + JSON.stringify(r6));
+}
+
 console.log("\n결과: " + pass + " 통과 / " + fail + " 실패");
 process.exit(fail ? 1 : 0);

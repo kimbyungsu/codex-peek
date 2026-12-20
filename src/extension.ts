@@ -667,6 +667,32 @@ function scoutWaitViewExt(arm: string): { waiting: boolean; nextTryAt: string | 
     return g && g.wait === true ? { waiting: true, nextTryAt: typeof g.nextTryAt === "string" ? g.nextTryAt : null } : none;
   } catch { return none; }
 }
+// [2026-12-20 ⑤] 담당 호출이 실패해 멈춘 자동 보강 — 그 시도 담당 칸의 지금 상태(ok | transient | config | unknown · undefined=읽지 못함 · 표시 전용).
+// 하네스의 실제 판단은 실행기 map-enrich.js enrichProviderSlotState 가 같은 담당 상태 기록으로 한다. 후보가 아니면(보류 아님 · 호출 단계 실패 아님) 읽지 않는다(평소 비용 0).
+// Claude 담당(self)의 열쇠 계산(도우미 고르기)은 화면 계산에서 하지 않고 같은 종류 칸 가운데 가장 최근에 바뀐 칸을 본다(scoutWaitViewExt 와 같은 이유 · D-2026-12-12-exthost-freeze).
+function enrichProvStateExt(job: any): string | undefined {
+  try {
+    if (enrichCallReopen(job, "ok") === null) return undefined; // 후보가 아님(담당 상태와 무관하게 다시 열지 않음)
+    const a = job.attempts[job.attempts.length - 1];
+    const CLs: any = bridgeLib();
+    if (!CLs || typeof CLs.providerSlotView !== "function" || typeof CLs.readProviderState !== "function") return undefined; // 옛 브릿지
+    const prov = String(a.provider || "");
+    if (prov === "self") {
+      if (typeof CLs.providerKindOf !== "function") return undefined;
+      const st = CLs.readProviderState();
+      if (st === null) return "unknown"; // 기록 손상=실행기도 unknown
+      let best = "", bestAt = "";
+      for (const k of Object.keys((st && st.slots) || {})) {
+        if (CLs.providerKindOf(k) !== "claude-helper") continue;
+        const u = String(((st.slots[k] || {}) as any).updatedAt || "");
+        if (!best || u > bestAt) { best = k; bestAt = u; }
+      }
+      return best ? String(CLs.providerSlotView(best, undefined, st).state || "unknown") : "unknown";
+    }
+    const key = prov === "precision" ? CLs.codexProviderKey(codexInvForProbe()) : prov === "economy" ? (CLs.economyProviderKey() || {}).key : "";
+    return key ? String(CLs.providerSlotView(key).state || "unknown") : "unknown";
+  } catch { return undefined; }
+}
 // ── P7: MAP 의미 보강 모드(mapMode)·readiness(정본 MAP-V2-DESIGN 'P7 상세 설계' v4 — 사용자 승인 확정) ──
 const MAP_MODES_EXT = ["self", "economy", "precision", "auto"]; // ⚠ contract-lib MAP_MODES와 동일 목록
 // 묶음 3(D3): 발췌 범위 옵션 저장 — 프로젝트별 계약(현재 언어 슬롯)의 mapExcerpt 만 exact patch(다른 필드 보존·단일 관문 · ab-2).
@@ -785,6 +811,8 @@ export function shouldSpawnWhenParked(jobMapId: string, queueMapId: string, last
 //  · 자동 재시도(실행기 AUTO_RETRY_REASONS와 동형): precision/economy/both-failed 3종 한정 + 마지막 실패가
 //    '답 거부' 단계(response/validation/conversion — call 제외) + retryFrom 미정수일 때만 자동 전이(조용).
 //    self-failed·call 단계 실패는 자동 재시도 대상이 아니므로 사람 몫(R11 blocker① — 넓은 판정이 숨겼다).
+//    [2026-12-20 ⑤] 단, 담당 호출 실패(call)는 그 담당이 받을 수 있게 되면 한 번 자동으로 다시 연다(enrichCallReopen — 실행기 callFailureCandidate 와 동형) ·
+//    자동으로 한 번 연 뒤 · 설정 문제 · 담당 칸을 읽지 못하면 종전대로 사람 몫.
 //  · consent-stale(실행기 자동 재개와 동형): job 모드에 유효한 '더 새로운' 동의 세대(gen>lastGen)가 있으면
 //    다음 진입에서 자동 재개(조용), 없으면 새 동의=사람 몫(R11 blocker② — 자격 선필터가 양방향 오분류).
 //  · input-doc-only(코드 오면 자동 재개)·no-consent(자동 실행 대상 아님 — 동의 안내 행이 담당)=조용.
@@ -815,7 +843,22 @@ export function enrichAutoRetryAttempt(a: any): boolean {
   if (["response", "validation", "conversion"].includes(st)) return true;
   return st === "call" && a.failureCode === "call-timeout";
 }
-export function enrichHumanActionNeeded(job: any, readiness: any, consent: any): string | null {
+// [2026-12-20 ⑤] 담당 호출이 실패해 멈춘 작업을 하네스가 한 번 다시 여는 길 — 실행기(map-enrich.js callFailureCandidate · enrichProviderSlotState)와 같은 규칙(동형 계약).
+// 후보: 보류 사유가 담당 실패 넷 중 하나 · 마지막 시도가 호출 단계 실패 · 마지막 재개가 자동(auto-retry)이 아님. provState=그 시도 담당 칸의 지금 상태
+// (상태 계산이 enrichProvStateExt 로 읽음 · undefined=읽지 못함). 반환 "reopen-now"(ok · unknown — 다음 확인 때 한 번 다시 엶) · "wait-recovery"(transient —
+// 다른 기능이 그 담당을 성공하면 그다음 확인 때 한 번) · null(후보 아님 · config=사람 몫 · 칸을 읽지 못함=증명 불가로 사람 몫 쪽).
+const ENRICH_CALL_REOPEN_REASONS = ["precision-failed", "economy-failed", "both-failed", "self-failed"];
+export function enrichCallReopen(job: any, provState: string | undefined): "reopen-now" | "wait-recovery" | null {
+  if (!job || job.phase !== "parked" || !ENRICH_CALL_REOPEN_REASONS.includes(String(job.parkedReason || ""))) return null;
+  const a = Array.isArray(job.attempts) && job.attempts.length ? job.attempts[job.attempts.length - 1] : null;
+  if (!a || a.failureStage !== "call" || !["precision", "economy", "self"].includes(String(a.provider || ""))) return null;
+  const rs = Array.isArray(job.resumes) && job.resumes.length ? job.resumes[job.resumes.length - 1] : null;
+  if (rs && rs.kind === "auto-retry") return null; // 자동으로 이미 한 번 다시 열었음 — 다음은 사람의 '다시 시도'
+  if (provState === "ok" || provState === "unknown") return "reopen-now";
+  if (provState === "transient") return "wait-recovery";
+  return null;
+}
+export function enrichHumanActionNeeded(job: any, readiness: any, consent: any, provState?: string): string | null {
   if (!job || job.phase !== "parked") return null;
   const p = String(job.parkedReason || "");
   const m = /^(self|economy|precision|auto)-not-ready$/.exec(p);
@@ -827,9 +870,11 @@ export function enrichHumanActionNeeded(job: any, readiness: any, consent: any):
     return "probe";
   }
   const lastA = Array.isArray(job.attempts) && job.attempts.length ? job.attempts[job.attempts.length - 1] : null;
-  if (/^(economy|precision|both)-failed$/.test(p)) {
-    const answerRejected = enrichAutoRetryAttempt(lastA); // [묶음 C §8-5] 답 거부 + 시간 상한에 걸려 끊긴 호출 — 실행기 map-enrich.js autoRetryAttempt 와 같은 규칙
-    return (answerRejected && !Number.isInteger(job.retryFrom)) ? null : "action";
+  if (/^(economy|precision|both|self)-failed$/.test(p)) {
+    const answerRejected = enrichAutoRetryAttempt(lastA); // [묶음 C §8-5] 답 거부 + 시간 상한에 걸려 끊긴 호출 — 실행기 map-enrich.js autoRetryAttempt 와 같은 규칙(self-failed 는 자동 재시도 대상 아님)
+    if (p !== "self-failed" && answerRejected && !Number.isInteger(job.retryFrom)) return null;
+    if (enrichCallReopen(job, provState)) return null; // [2026-12-20 ⑤] 담당 호출 실패 — 담당이 받을 수 있게 되면 하네스가 한 번 다시 엶
+    return "action";
   }
   if (p === "consent-stale") {
     const g = consent && consent.st === "ok" ? consent.grant : null;
@@ -839,11 +884,11 @@ export function enrichHumanActionNeeded(job: any, readiness: any, consent: any):
   }
   if (p === "input-doc-only" || p === "no-consent") return null;
   if (p === "source-changed") return null; // 실행기 source-heal(2026-09-18)이 다음 실행에서 스스로 재개 — 이 판정이 그보다 먼저 쓰여 사람 몫으로 남아 있었다(묶음 4 동형 정정)
-  return "action"; // self-failed(자동 재시도 대상 아님)·adapter-missing·retry-exhausted 등+미지 사유
+  return "action"; // adapter-missing·retry-exhausted 등+미지 사유(담당 실패 넷은 위에서 — 자동으로 한 번 다시 연 뒤나 설정 문제면 사람 몫)
 }
 // [묶음 4 — 설계 §5-1 ②] 다음 자동 계기 — 실행기 자기치유 규칙(map-enrich.js 보류 처리)과 동형. 같은 입력을 쓰는 enrichHumanActionNeeded 와
-// 서로 모순 없음(자동 계기가 있으면 사람 몫 아님). 반환 키: code-change | next-check | after-reprobe | auto-retry-once | new-consent | none
-export function enrichNextAuto(job: any, readiness: any, consent: any): string {
+// 서로 모순 없음(자동 계기가 있으면 사람 몫 아님). 반환 키: code-change | next-check | after-reprobe | auto-retry-once | call-retry-once | provider-recovery | new-consent | none
+export function enrichNextAuto(job: any, readiness: any, consent: any, provState?: string): string {
   if (!job || job.phase !== "parked") return "none";
   const p = String(job.parkedReason || "");
   if (p === "input-doc-only") return "code-change";
@@ -857,9 +902,13 @@ export function enrichNextAuto(job: any, readiness: any, consent: any): string {
     return "none";
   }
   const lastA = Array.isArray(job.attempts) && job.attempts.length ? job.attempts[job.attempts.length - 1] : null;
-  if (/^(economy|precision|both)-failed$/.test(p)) {
-    const answerRejected = enrichAutoRetryAttempt(lastA); // [묶음 C §8-5] 답 거부 + 시간 상한에 걸려 끊긴 호출 — 실행기 map-enrich.js autoRetryAttempt 와 같은 규칙
-    return (answerRejected && !Number.isInteger(job.retryFrom)) ? "auto-retry-once" : "none";
+  if (/^(economy|precision|both|self)-failed$/.test(p)) {
+    const answerRejected = enrichAutoRetryAttempt(lastA); // [묶음 C §8-5] 답 거부 + 시간 상한에 걸려 끊긴 호출 — 실행기 map-enrich.js autoRetryAttempt 와 같은 규칙(self-failed 는 자동 재시도 대상 아님)
+    if (p !== "self-failed" && answerRejected && !Number.isInteger(job.retryFrom)) return "auto-retry-once";
+    const cr = enrichCallReopen(job, provState); // [2026-12-20 ⑤] 담당 호출 실패 — 받을 수 있으면 다음 확인 때 한 번 · 거절 중이면 다른 기능의 성공 뒤 한 번
+    if (cr === "reopen-now") return "call-retry-once";
+    if (cr === "wait-recovery") return "provider-recovery";
+    return "none";
   }
   if (p === "consent-stale") {
     const g = consent && consent.st === "ok" ? consent.grant : null;
@@ -909,11 +958,11 @@ export function enrichTodoKind(job: any, nextAuto: string, humanAction: string |
 //  · 그 외 사유는 옵트인(selfAuto 또는 paidMode 보유) 상태에서만 표시 — 자동 보강을 끈 사용자에게
 //    자동 실행 경고를 하지 않는다(no-consent 조용과 같은 철학).
 // gCur=현재 작업 폴더 기준 grant(옵트인 판정) / gJob=job 동결 주체(configWs·slot) 기준 grant(consent-stale 판정).
-export function enrichHumanActionState(job: any, readiness: any, consentSt: string, gCur: any, gJob: any): string | null {
+export function enrichHumanActionState(job: any, readiness: any, consentSt: string, gCur: any, gJob: any, provState?: string): string | null {
   const p = job ? String(job.parkedReason || "") : "";
   const optedIn = !!(gCur && (gCur.selfAuto || gCur.paidMode));
   if (!optedIn && p !== "consent-stale") return null;
-  return enrichHumanActionNeeded(job, readiness, { st: consentSt, grant: gJob });
+  return enrichHumanActionNeeded(job, readiness, { st: consentSt, grant: gJob }, provState);
 }
 let enrichSpawnLastAt = 0;
 // [PERF-UI-RULES-FIXES §5 검증 1판 [주의] f-40b1e8c3] 자동 보강 길이 꺼져 있거나(3트랙 꺼짐) 이 담당의 자동 실행 동의가 없어 실행기를 부르지 않는 동안,
@@ -3224,7 +3273,7 @@ function enrichJobAlertActionable(ws: string): EnrichAlertAct {
     let rv: any = null;
     try { rv = CLx.mapReadinessView ? CLx.mapReadinessView({ precisionFpNow: precisionFpNowExt(), selfFpNow: selfFpNowExt() }) : null; annotateAutoReprobe(ws, rv); } catch { rv = null; } // 대시보드 준비 보기와 같은 재료(자동 재점검 '실제로 열림' 표시 포함 · 읽기만)
     const stop9 = (() => { try { const s9 = typeof ME9.readEnrichStop === "function" ? ME9.readEnrichStop(repo9, ws) : null; return s9 && s9.reason ? { reason: s9.reason, waiting: s9.waiting === true, issued: s9.issued === true } : null; } catch { return null; } })(); // [AUTO-LIVENESS §4-2] 카드와 같은 재료
-    return enrichAlertActFromView({ consentSt: c9.st, job: { phase: job9.phase }, humanAction: enrichHumanActionState(job9, rv, c9.st, g9, gJob0), stop: stop9 });
+    return enrichAlertActFromView({ consentSt: c9.st, job: { phase: job9.phase }, humanAction: enrichHumanActionState(job9, rv, c9.st, g9, gJob0, enrichProvStateExt(job9)), stop: stop9 });
   } catch { return null; }
 }
 // 순수 함수(시험 대상): 작업 단계 멈춤 경보(미확인 경고)를 판정에 따라 '진행 중/다시 시도 예정' 안내 복사본으로(severity info · pending 칸) — 장부 원본은 그대로.
@@ -3388,11 +3437,16 @@ function syncBrainDrift(ws: string | null, drifts: { sig: string; detail: string
   // 이 ws의 brain-drift 중 '현재도 유효한 sig'만 보존(ack·id 유지) → 해소/구식 제거. 타 kind·타 ws는 보존.
   const kept = events.filter((e) => e.kind !== KIND || !wsMatch(e) || curSigs.has(e.sig));
   const present = new Set(kept.filter((e) => e.kind === KIND && wsMatch(e)).map((e) => e.sig));
+  let textChanged = false;
   for (const d of drifts) {
-    if (present.has(d.sig)) continue; // 이미 기록됨(ack 유지) → 재발행 안 함
+    if (present.has(d.sig)) { // 이미 기록됨(ack 유지) → 재발행 안 함
+      // [2026-12-20 '한 창에서 한 번'] 같은 경고의 글만 지금 단계에 맞게 고친다(확인 표시 · id 그대로) — 예: max 안내가 첫 답 뒤 '다시 열면 돌아갈 수 있어요' 글로
+      for (const e of kept) if (e.kind === KIND && wsMatch(e) && e.sig === d.sig && (e.detailKo !== d.detailKo || e.detailEn !== d.detailEn)) { e.detail = d.detail; e.detailKo = d.detailKo; e.detailEn = d.detailEn; textChanged = true; }
+      continue;
+    }
     kept.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ack: false, ts: new Date().toISOString(), session: "", workspace: ws, kind: KIND, severity: "warning", detail: d.detail, detailKo: d.detailKo, detailEn: d.detailEn, sig: d.sig });
   }
-  if (kept.length !== events.length || kept.some((e, i) => e !== events[i])) atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: kept.slice(-50) }));
+  if (textChanged || kept.length !== events.length || kept.some((e, i) => e !== events[i])) atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: kept.slice(-50) }));
   });
 }
 let lastDriftSync = 0;
@@ -3515,7 +3569,7 @@ function syncBrainDriftFor(ws: string | null): void {
     // 바뀌어야만 옛 기록이 정리돼 되살아나는 함정. 시각을 넣으면 '모델을 다시 고른' 행위마다 새 사건이 되고,
     // 같은 선택 안에서는 종전대로 확인 후 조용하다(스팸 아님 — 선택 1회당 경고 1회).
     if (cf && cfc && cf !== cfc) bothD(`cc-model:${cf}!${cfc}@${ccIntentTs}`, `Claude: 설정한 모델은 '${cf}'인데 최근 답한 모델은 '${cfc}'예요. 고른 모델이 아직 안 먹었을 수 있어요(앱에서 모델을 다시 선택).`, `Claude: configured model is '${cf}' but the latest answer used '${cfc}'. Your selection may not have taken effect yet (re-select the model in the app).`);
-    for (const d of ccEffort) { bothD(d.sig, d.ko, d.en); if (ws && d.sig.startsWith("cc-effort-opened:")) noteCcOpenedDifferent(ws, d); }
+    for (const d of ccEffort) { bothD(d.sig, d.ko, d.en); if (ws && (d.sig.startsWith("cc-effort-opened:") || d.popup)) noteCcOpenedDifferent(ws, d); } // popup=다시 연 직후의 max 안내(cc-effort-max · 2026-12-20 '한 창에서 한 번')
     if (ccOpenFixed) bothD(ccOpenFixed.sig, ccOpenFixed.ko, ccOpenFixed.en);
     // Codex: pref와 rollout이 같은 slug 어휘라 정규화 raw 비교(modelFamily는 Claude 계열 전용이라 gpt-*를 ""로 떨궈 영영 못 잡음).
     const xm = (pref.model || "").trim().toLowerCase(), xmc = (mModel || "").trim().toLowerCase();
@@ -4547,20 +4601,21 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
         // 선게이트가 consent-stale 판정을 가리던 순서 결함 봉합). 입력: 현재 폴더 grant(옵트인)+job 동결
         // 주체(configWs·slot) 기준 grant(consent-stale 세대 판정 — 실행기 ab-1 동형).
         const gJob0 = job9 ? ME9.findGrant(c9, (job9 as any).configWs || ws, (job9 as any).slot || lang9) : null;
+        const pv9 = enrichProvStateExt(job9); // [2026-12-20 ⑤] 호출 실패 보류일 때만 그 담당 칸을 읽음(평소 비용 0)
         return {
           ws, slot: lang9, // [§4 · 검증 4회차 blocker f-4c813a6d · ab-1] 카드 버튼이 '보이던 프로젝트·언어 칸'을 함께 보낸다 — 누르기 전에 활성 폴더가 바뀌어도 그 프로젝트에만 쓴다(동의는 이 칸에서 읽었다)
           consentSt: c9.st, selfAuto: !!(g9 && g9.selfAuto), paidMode: g9 ? g9.paidMode : null,
-          humanAction: enrichHumanActionState(job9, rvSnap, c9.st, g9, gJob0),
+          humanAction: enrichHumanActionState(job9, rvSnap, c9.st, g9, gJob0, pv9),
           // 마지막 시도의 실패를 '구조'로만 싣는다(자유 문자열 failReason은 내부 진단용으로 남긴다 —
           // 2026-07-29 설계 상의: 화면에 내부 표현이 새면 안 되고, 호출 실패와 결과 거부는 갈라 보여야 한다).
           job: job9 ? {
             phase: job9.phase, parkedReason: job9.parkedReason || null, provider: last9 ? last9.provider : null,
             finishedAt: job9.phase === "done" && typeof job9.finishedAt === "string" ? job9.finishedAt : null, // [AUTO-LIVENESS §3-5] '마지막 반영' 줄 재료(끝난 작업만)
             // 묶음 4(설계 §5): 보류 화면 3줄 재료 — 다음 자동 계기·지금 하실 일·같은 결과 연속 수·마지막 실패 뒤 입력 변화(실행기 규칙과 동형 판정 · 표시 전용)
-            ...(job9.phase === "parked" ? (() => { const cons9 = { st: c9.st, grant: gJob0 }; const na9 = enrichNextAuto(job9, rvSnap, cons9); const in9 = enrichInputSince(job9); return { nextAuto: na9, todo: enrichTodoKind(job9, na9, enrichHumanActionNeeded(job9, rvSnap, cons9), in9), streak: enrichSameFailureStreak(job9), inputSince: in9, inputSeenAt: (in9 !== "unknown" && job9.parkSeen && typeof job9.parkSeen.at === "string") ? job9.parkSeen.at : null }; })() : {}),
+            ...(job9.phase === "parked" ? (() => { const cons9 = { st: c9.st, grant: gJob0 }; const na9 = enrichNextAuto(job9, rvSnap, cons9, pv9); const in9 = enrichInputSince(job9); return { nextAuto: na9, todo: enrichTodoKind(job9, na9, enrichHumanActionNeeded(job9, rvSnap, cons9, pv9), in9), streak: enrichSameFailureStreak(job9), inputSince: in9, inputSeenAt: (in9 !== "unknown" && job9.parkSeen && typeof job9.parkSeen.at === "string") ? job9.parkSeen.at : null }; })() : {}),
             applied: applied9, rejected: rejected9, investigation: investigation9, dropped: (counts9 && counts9.dropped) || 0,
             // 묶음 1(관찰 전용): 호출 횟수·재시도 이력·인용 측정 — 작업 장부만 재료(순수 계산, 구 설치본이면 없음)
-            calls: (() => { try { const EC9: any = require(path.join(BRIDGE_DIR, "enrich-calls.js")); const sum9 = EC9.enrichCallSummary(job9); return { line: EC9.callSummaryText(sum9, lang9), citation: EC9.citationText(sum9, lang9) }; } catch { return null; } })(),
+            calls: (() => { try { const EC9: any = require(path.join(BRIDGE_DIR, "enrich-calls.js")); const sum9 = EC9.enrichCallSummary(job9, { callReopen: enrichCallReopen(job9, pv9) }); /* [2026-12-20 ⑤] 담당 호출 실패의 자동 한 번(카드의 다음 자동 계기와 같은 판정) */ return { line: EC9.callSummaryText(sum9, lang9), citation: EC9.citationText(sum9, lang9) }; } catch { return null; } })(),
             // 옛 기록에 위험한 파일 표기가 이미 저장돼 있을 수 있으므로, 화면으로 내보낼 때 한 번 더 거른다
             // (3차 [보완]: 판독 검증은 옛 기록 호환을 위해 느슨한데, 표시는 느슨하면 안 된다).
             lastFailure: last9 && last9.failureCode
@@ -6018,7 +6073,7 @@ function noteCcFollowed(change: ChoiceChange, from: PickFrom): void {
   clearCcPickNotice(); // 고른 순간 안내('지금 고정 모델은 …')는 고정이 바뀌면 사실이 아니다 — 이 알림이 사라진 뒤 다시 보이지 않게 먼저 거둔다(D-2026-12-14-cc-pick-notice)
   try { vscode.window.setStatusBarMessage(tE(`$(pin) 이 프로젝트에 고정했어요: ${parts.ko.join(" · ")} — 최근 답에 맞춤(다시 열어도 이 값으로 이어져요)`, `$(pin) Pinned for this project: ${parts.en.join(" · ")} — matched to the latest answer (reopening continues with it)`), 8000); } catch { /* 안내 실패 무해 */ }
 }
-// 다시 연 직후 지난 답과 다른 강도가 저장돼 있을 때 — 경고 줄(cc-effort-opened)과 같은 글을 창이 켜질 때 한 번 띄운다(첫 말을 보내기 전에 눈에 띄게 · 같은 어긋남은 이 창에서 다시 띄우지 않음)
+// 다시 연 직후 지난 답과 다른 강도가 저장돼 있을 때 — 경고 줄(cc-effort-opened · 지난 답이 max 면 cc-effort-max 의 다시 연 직후 단계)과 같은 글을 창이 켜질 때 한 번 띄운다(첫 말을 보내기 전에 눈에 띄게 · 같은 어긋남은 이 창에서 다시 띄우지 않음)
 function noteCcOpenedDifferent(ws: string, d: { sig: string; ko: string; en: string }): void {
   const k = normWs(ws) + "|" + d.sig;
   if (ccOpenNoticed.has(k)) return;
@@ -9174,6 +9229,8 @@ class Dashboard {
     "next-check": ["다음 확인 때 스스로 다시 시작해요","it restarts on its own at the next check"],
     "after-reprobe": ["설정이 바뀌어 준비 점검을 스스로 다시 하고, 통과하면 다시 시작해요","the settings changed, so the readiness check re-runs on its own and it restarts once that passes"],
     "auto-retry-once": ["다음 확인 때 한 번 스스로 다시 물어요(자동 재시도 1회)","it asks once more on its own at the next check (one automatic retry)"],
+    "call-retry-once": ["다음 확인 때 한 번 스스로 다시 물어요(담당 호출이 실패한 뒤 하네스가 하는 한 번 — 그것도 실패하면 '다시 시도'를 기다려요)","it asks once more on its own at the next check (the one try the harness makes after a failed provider call — if that also fails, it waits for Retry)"],
+    "provider-recovery": ["담당이 지금 요청을 받지 못하는 상태예요(사용 한도 · 시간 초과 등) — 다른 기능이 그 담당을 한 번 성공하면 그다음 확인 때 한 번 스스로 다시 물어요(그것도 실패하면 '다시 시도'를 기다려요)","the provider cannot take requests right now (usage limit, timeout, etc.) — once another feature succeeds with it, it asks once more on its own at the next check (if that also fails, it waits for Retry)"],
     "new-consent": ["자동 보강 동의를 다시 하면 스스로 다시 시작해요","it restarts on its own once auto-enrich consent is given again"],
     "none": ["없음 — 이 작업은 스스로 다시 하지 않아요(지도가 다른 일로 바뀌면 그때 새 작업으로 다시 봐요)","none — this job does not restart on its own (if the map changes for another reason, it is looked at again as a new job)"]
   };
@@ -11559,6 +11616,15 @@ class Dashboard {
               // 버튼 곁 한 줄 요약(버튼이 없으면 이 줄만 — '지금 하실 일은 없어요 — <다음 자동 계기>')
               const sm9=document.createElement("span"); sm9.setAttribute("data-park-summary","1"); sm9.style.cssText=pl9.steps.length?"font-size:12px;color:var(--vscode-foreground)":"font-size:12px";
               sm9.textContent=parkSummary(pl9.steps, en9.job); actLn9.appendChild(sm9);
+              // [2026-12-20 ⑤ · 11-21 승인 시안 '보류 카드 — 지금 다시 시도 · 최후 수단'] 하네스가 스스로 한 번 다시 열 예정인 담당 호출 실패 보류에도, 기다리지 않고 지금 부를 길을 남긴다(강조하지 않음)
+              if(!pl9.steps.length&&(en9.job.nextAuto==="call-retry-once"||en9.job.nextAuto==="provider-recovery")){
+                const lr9=document.createElement("button"); lr9.type="button"; lr9.className="secondary"; lr9.setAttribute("data-last-resort","1"); lr9.style.cssText="font-size:12px;padding:3px 10px";
+                lr9.textContent=T("지금 다시 시도","Retry now");
+                lr9.title=T("최후 수단 — 기다리지 않고 지금 바로 담당을 다시 불러요(사용량이 들어요)","Last resort — calls the provider again right now instead of waiting (uses quota)");
+                lr9.addEventListener("click", function(){ lr9.disabled=true; vscode.postMessage({type:"retryEnrich", ws:cardWs9, lang:cardSlot9}); });
+                actLn9.appendChild(lr9);
+                const lrN9=document.createElement("span"); lrN9.style.cssText="font-size:12px;color:var(--vscode-descriptionForeground)"; lrN9.textContent=T("최후 수단","last resort"); actLn9.appendChild(lrN9);
+              }
             } else {
             if(!consented&&modeNow==="self"&&en9.consentSt!=="damaged"){
               const cb=document.createElement("button"); cb.type="button"; cb.className="secondary"; cb.style.cssText="margin-left:8px;font-size:12px;padding:2px 8px";

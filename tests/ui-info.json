@@ -9186,6 +9186,146 @@
    [
     " · 계속 같으면 Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요",
     "the scout you started ended without a result "
+   ],
+   [
+    "지도 작업 기록을 잠깐 읽지 못해 이번 실행은 멈췄어요 — 다음 실행에서 다시 해요",
+    "the map work records could not be read for a moment, so this run stopped — the next run tries again"
+   ],
+   [
+    "git 조회가 잠깐 답하지 않아 이번 실행은 멈췄어요 — 다음 실행에서 다시 해요",
+    "a git query did not answer for a moment, so this run stopped — the next run tries again"
+   ],
+   [
+    "다음 확인 때 한 번 스스로 다시 물어요(담당 호출이 실패한 뒤 하네스가 하는 한 번 — 그것도 실패하면 '다시 시도'를 기다려요)",
+    "it asks once more on its own at the next check (the one try the harness makes after a failed provider call — if that also fails, it waits for Retry)"
+   ],
+   [
+    "담당이 지금 요청을 받지 못하는 상태예요(사용 한도 · 시간 초과 등) — 다른 기능이 그 담당을 한 번 성공하면 그다음 확인 때 한 번 스스로 다시 물어요(그것도 실패하면 '다시 시도'를 기다려요)",
+    "the provider cannot take requests right now (usage limit, timeout, etc.) — once another feature succeeds with it, it asks once more on its own at the next check (if that also fails, it waits for Retry)"
+   ],
+   [
+    "최근 28일 클로드 토큰을 세는 중이에요 — 대화 기록이 커서 뒤에서 세고 있어요(잠시 뒤 채워져요).",
+    "Counting Claude tokens for the last 28 days — the conversation log is large, so this runs in the background (it fills in shortly)."
+   ],
+   [
+    "이번에는 클로드 토큰을 세지 못했어요 — 몇 분 뒤 스스로 다시 세요.",
+    "Couldn't count Claude tokens this time — it retries by itself in a few minutes."
+   ],
+   [
+    "바이브코딩 추천 규칙 설정 저장됨 ✓ (다음 지시부터 적용)",
+    "Vibe-coding recommended rules setting saved ✓ (applies from your next instruction)"
+   ],
+   [
+    "바이브코딩 추천 규칙 설정 저장됨 — 다음 지시부터 적용",
+    "Vibe-coding recommended rules setting saved — applies from your next instruction"
+   ],
+   [
+    "+ 바이브코딩 추천",
+    "+ vibe-coding recommended"
+   ],
+   [
+    "+ 핵심 지침 ",
+    null
+   ],
+   [
+    "줄",
+    "+ "
+   ],
+   [
+    "규칙 칸",
+    "rules box"
+   ],
+   [
+    "바이브 추천",
+    "vibe"
+   ],
+   [
+    "핵심 지침",
+    "core"
+   ],
+   [
+    "담당 일시 거절 — 다시 시도 시각에 스스로 이어가요",
+    "provider briefly refusing — continues on its own at the next try time"
+   ],
+   [
+    "지금 다시 시도",
+    "Retry now"
+   ],
+   [
+    "최후 수단 — 기다리지 않고 지금 바로 담당을 다시 불러요(사용량이 들어요)",
+    "Last resort — calls the provider again right now instead of waiting (uses quota)"
+   ],
+   [
+    "최후 수단",
+    "last resort"
+   ],
+   [
+    "부르지 않음(정찰 담당이 잠시 거절 중",
+    null
+   ],
+   [
+    "창 다시 불러오기",
+    "Reload Window"
+   ],
+   [
+    "이 칸 ",
+    null
+   ],
+   [
+    "줄",
+    null
+   ],
+   [
+    "줄",
+    null
+   ],
+   [
+    "바이브코딩 추천 1줄",
+    "1 vibe-coding recommended"
+   ],
+   [
+    "핵심 지침 ",
+    null
+   ],
+   [
+    "(검증 설정 '얼마나 넓게 볼까요'에서 핵심을 고르면 자동으로 붙음)",
+    " (added automatically when 'Core' is chosen in How widely to look)"
+   ],
+   [
+    "매 차례 점검표 ",
+    null
+   ],
+   [
+    "줄 = ",
+    "Checklist each turn: "
+   ],
+   [
+    "매 차례 점검표 없음",
+    "No checklist each turn"
+   ],
+   [
+    " · 플랜 모드 때는 ",
+    null
+   ],
+   [
+    "줄 = ",
+    " · in plan mode: "
+   ],
+   [
+    " · 이 칸 규칙은 점검 줄 없이 넣기만 해요",
+    " · this box's rules are injected without a check line"
+   ],
+   [
+    " + 바이브코딩 추천",
+    " + vibe-coding recommended"
+   ],
+   [
+    " + 핵심 지침 ",
+    null
+   ],
+   [
+    "줄",
+    " + "
    ]
   ]
  }

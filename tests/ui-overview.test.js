@@ -400,5 +400,18 @@ console.log("[정찰 탭] 메뉴 점 · 개요 '정할 것' 이동 — 정찰 �
   ok(sc.length === 1 && sc[0].tab === "scout" && sc[0].elAlt === "#scWarnSlot" && /정찰 결과 2번 연속 없음/.test(sc[0].label), "개요 정할 것 → 정찰 탭 맨 위 경고 상자 " + JSON.stringify(sc));
 }
 
+console.log("[좁은 창] 지난 검증 기록 줄 — 지적 수를 숨기지 않음(2026-12-20 ⑥ 첫째 · 목업 Narrow: 칩 · 지적 수 · 시각 / 제목)");
+{
+  const css = US.uiShellCss();
+  const m = css.indexOf("@media (max-width:700px)");
+  const narrow = m >= 0 ? css.slice(m) : "";
+  ok(narrow && !/\.vrow \.vm\{display:none\}/.test(narrow), "좁은 창에서 지적 수 칸을 통째로 숨기지 않음");
+  ok(/\.vrow \.vm:empty\{display:none\}/.test(narrow) && /\.vrow \.vm:not\(:empty\)::after\{content:" ·"\}/.test(narrow), "지적이 없을 때만 그 칸을 빼고, 있으면 시각 앞에 ' ·'");
+  const ord = (sel) => { const r = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{[^}]*order:(\\d)"); const x = r.exec(narrow); return x ? Number(x[1]) : NaN; };
+  ok(ord(".vrow > :nth-child(1)") === 1 && ord(".vrow .vm") === 2 && ord(".vrow .va") === 3 && ord(".vrow .vt") === 4 && /\.vrow \.vt\{[^}]*flex-basis:100%/.test(narrow), "첫 줄 = 판정 칩 · 지적 수 · 시각, 둘째 줄 = 제목");
+  // [검증 1회차 보완] 같은 vrow 를 쓰는 검증 통계 줄(모델별 막대 · 도넛 범례)의 칸 순서는 그대로 — 새 순서 규칙은 개요 기록 줄(#ovRecent)에만
+  ok(narrow.split("\n").filter((l) => /order:/.test(l) || /flex-wrap:wrap/.test(l)).every((l) => l.trim().startsWith("#ovRecent ")) && /\n\s*\.vrow\{grid-template-columns:auto minmax\(0,1fr\);grid-template-areas:"c m" "t t"\}\n\s*\.vrow > :nth-child\(1\)\{grid-area:c\}/.test(narrow), "좁은 창의 새 줄 규칙은 개요 기록 줄에만 · 다른 vrow(통계 줄)는 종전 규칙 그대로");
+}
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

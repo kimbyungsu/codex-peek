@@ -92,7 +92,7 @@ console.log("[1-1] 마지막 답이 속한 차례가 시작된 때(프로젝트 
   ok(D({ openedAtMs: lastA.ts + 1, pick: { model: "claude-fable-5-2", effort: "medium", ts: lastA.ts + 5 } }).length === 0, "마지막 답 뒤에 직접 고른 값이면 다시 연 직후에도 경고 없음(고른 값으로 열리는 것이 맞다)");
   ok(D({ openedAtMs: lastA.ts + 1, reopen: { level: "xhigh", source: "local" } }).length === 0, "값이 같으면 없음");
   const mxo = M.ccEffortDrifts({ trail: { last: { ...lastA, effort: "max" }, change: null }, reopen: { level: "xhigh", source: "user" }, pick: null, nowMs: now, freshMs: fresh, openedAtMs: lastA.ts + 1 });
-  ok(mxo.length === 1 && mxo[0].sig === "cc-effort-opened:claude-fable-5-2:max!xhigh" && mxo[0].ko === M.openedMaxText("xhigh", false).ko && /저장되지 않는 값이라 이 창은 저장된 값인 'xhigh'로 열렸을 수 있어요/.test(mxo[0].ko) && /다시 고르세요/.test(mxo[0].ko) && /can't be saved/.test(mxo[0].en) && /이 프로젝트에 고정된 값인/.test(M.openedMaxText("xhigh", true).ko), "★지난 답이 max 였으면 '이 창은 저장된 값으로 열렸을 수 있다 · 다시 고르라'(D-2026-12-15-cc-warn-flow — 종전엔 '다시 열면 돌아갈 수 있다'만 냈고 한 번 확인하면 다시 뜨지 않았다)");
+  ok(mxo.length === 1 && mxo[0].sig === "cc-effort-max:claude-fable-5-2:max!xhigh" && mxo[0].popup === true && mxo[0].ko === M.openedMaxText("xhigh", false).ko && /저장되지 않는 값이라 이 창은 저장된 값인 'xhigh'로 열렸을 수 있어요/.test(mxo[0].ko) && /다시 고르세요/.test(mxo[0].ko) && /can't be saved/.test(mxo[0].en) && /이 프로젝트에 고정된 값인/.test(M.openedMaxText("xhigh", true).ko), "★지난 답이 max 였으면 '이 창은 저장된 값으로 열렸을 수 있다 · 다시 고르라'(D-2026-12-15-cc-warn-flow — 종전엔 '다시 열면 돌아갈 수 있다'만 냈고 한 번 확인하면 다시 뜨지 않았다)");
 }
 
 console.log("[1-3] 저장된 강도가 어디에도 없는 프로젝트도 max 안내(확인 검증 1회차 — 새 프로젝트를 처음부터 max 로 쓰면 아무 안내도 없었다)");
@@ -101,7 +101,7 @@ console.log("[1-3] 저장된 강도가 어디에도 없는 프로젝트도 max �
   ok(none.state === "none" && M.reopenEffortState("claude-opus-5-5", { local: { state: "read", json: { maxEffortLevel: "high" } }, project: { state: "absent", json: null }, user: { state: "absent", json: null } }).state === "unknown", "저장된 강도 없음(none)과 알 수 없음(상한 등 unknown)을 가른다");
   const last = { model: "claude-opus-5-5", effort: "max", ts: 1000 }; const D = (openedAtMs) => M.ccEffortDrifts({ trail: { last, change: null }, reopen: null, pick: null, nowMs: 2000, freshMs: 864e5, openedAtMs, noSavedEffort: true });
   const o = D(1500), r = D(500);
-  ok(o.length === 1 && o[0].sig === "cc-effort-opened:claude-opus-5-5:max!-" && /max 가 아닌 강도로 열렸을 수 있어요/.test(o[0].ko) && r.length === 1 && r[0].sig === "cc-effort-reopen:claude-opus-5-5:max!-" && /max 가 아닌 강도로 돌아갈 수 있어요/.test(r[0].ko) && D(1500) && M.ccEffortDrifts({ trail: { last, change: null }, reopen: null, pick: null, nowMs: 2000, freshMs: 864e5, openedAtMs: 1500 }).length === 0, "★저장된 강도가 없어도 다시 연 직후와 첫 max 답 뒤에 알림 · 알 수 없으면(표시 없음) 종전대로 침묵");
+  ok(o.length === 1 && o[0].sig === "cc-effort-max:claude-opus-5-5:max!-" && o[0].popup === true && /max 가 아닌 강도로 열렸을 수 있어요/.test(o[0].ko) && r.length === 1 && r[0].sig === "cc-effort-max:claude-opus-5-5:max!-" && !r[0].popup && /max 가 아닌 강도로 돌아갈 수 있어요/.test(r[0].ko) && D(1500) && M.ccEffortDrifts({ trail: { last, change: null }, reopen: null, pick: null, nowMs: 2000, freshMs: 864e5, openedAtMs: 1500 }).length === 0, "★저장된 강도가 없어도 다시 연 직후와 첫 max 답 뒤에 알림 · 알 수 없으면(표시 없음) 종전대로 침묵");
 }
 
 console.log("[1-2] 최신 답과 같은 기록일 때만");

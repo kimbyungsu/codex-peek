@@ -459,9 +459,14 @@ export function uiShellCss(): string {
     .shell{padding:24px 16px 40px}
     .vrow{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"c m" "t t"}
     .vrow > :nth-child(1){grid-area:c}
-    .vrow .vt{grid-area:t;white-space:normal}
-    .vrow .vm{display:none}
-    .vrow .va{grid-area:m;text-align:left}
+    /* [2026-12-20 ⑥ 첫째 · 화면 개편 목업 '좁은 창'(Narrow)] 개요 지난 검증 기록 줄만(#ovRecent — 같은 vrow 를 쓰는 통계 줄은 위 종전 규칙 그대로): 첫 줄 = 판정 칩 · 지적 수 · 시각, 둘째 줄 = 제목. 지적이 없으면 지적 수 칸을 빼고 칩 · 시각만 */
+    #ovRecent .vrow{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;row-gap:4px}
+    #ovRecent .vrow > :nth-child(1){order:1}
+    #ovRecent .vrow .vm{order:2}
+    #ovRecent .vrow .vm:empty{display:none}
+    #ovRecent .vrow .vm:not(:empty)::after{content:" ·"}
+    #ovRecent .vrow .va{order:3;text-align:left}
+    #ovRecent .vrow .vt{order:4;flex-basis:100%;white-space:normal}
     .prow{grid-template-columns:72px minmax(0,1fr) 16px}
     .prow .pbar{display:none}
     .prow .pgap{display:none}

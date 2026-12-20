@@ -63,12 +63,15 @@ console.log("[1] max 로 쓰다가 창을 다시 여는 순서(에이전트 활�
     "★창을 열자 바로 새 경고(지난 답 max → 이 창은 저장된 xhigh)가 목록과 알림으로 뜸 — 예전에 확인한 것과 무관 " + JSON.stringify(ev.map((e) => [e.sig, e.ack])));
   append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 1, "max")); // 사용자가 max 를 다시 고르고 대화
   w1.sync(ws); ev = driftEvents(ws, w1.normWs);
-  ok(ev.length === 1 && !ev[0].ack && ev[0].sig.startsWith("cc-effort-reopen:") && /저장되지 않는 값/.test(ev[0].detailKo), "★max 로 첫 답이 나오면 'max 는 저장되지 않는 값 · 다시 열면 xhigh' 안내가 다시 뜸(확인 안 한 새 경고)");
+  ok(ev.length === 1 && !ev[0].ack && ev[0].sig.startsWith("cc-effort-max:") && /창을 다시 열면/.test(ev[0].detailKo) && /xhigh/.test(ev[0].detailKo), "★max 로 첫 답이 나오면 같은 안내의 글이 'max 는 저장되지 않는 값 · 다시 열면 xhigh'로 바뀜 — 새 경고를 따로 올리지 않음(2026-12-20 '한 창에서 한 번')");
   ackAll();
   const w2 = openWindow(ws); popups.length = 0; w2.sync(ws);
   ev = driftEvents(ws, w2.normWs);
-  const again = ev.length === 1 && !ev[0].ack && ev[0].sig.startsWith("cc-effort-opened:") && popups.length === 1;
+  const again = ev.length === 1 && !ev[0].ack && ev[0].sig.startsWith("cc-effort-max:") && popups.length === 1;
   ackAll(); w2.sync(ws); const quiet = driftEvents(ws, w2.normWs).every((e) => e.ack) && popups.length === 1; // 같은 창에서는 확인한 안내가 되살아나지 않음
+  append(SID, human(ws, Date.now() + 10)); append(SID, answer(ws, Date.now() + 11, "max")); w2.sync(ws); // [2026-12-20 사용자 실보고 '처음 한 번, 잠시 뒤 또 한 번'] 확인한 뒤 max 로 첫 답이 나옴
+  ev = driftEvents(ws, w2.normWs);
+  ok(ev.length === 1 && ev[0].ack === true && /창을 다시 열면/.test(ev[0].detailKo) && popups.length === 1, "★다시 연 직후 안내를 확인한 뒤 max 로 답이 나와도 다시 뜨지 않음 — 확인 표시가 남고 글만 '다시 열면 돌아갈 수 있어요'로 바뀜(한 창에서 한 번) " + JSON.stringify(ev.map((e) => [e.sig, e.ack])));
   const w3 = openWindow(ws); popups.length = 0; w3.sync(ws); ev = driftEvents(ws, w3.normWs); // 확인만 하고 말을 보내지 않은 채 창을 닫았다가 다시 엶
   ok(again && quiet && ev.length === 1 && !ev[0].ack && popups.length === 1, "★다음에 또 다시 열어도 다시 뜸 — max 로 답한 뒤에도 · 확인만 하고 답 없이 닫았다 열어도 목록과 알림 모두(확인은 그 창의 안내만 닫음)");
 }
@@ -108,7 +111,7 @@ console.log("[3] 저장된 강도가 어디에도 없는 프로젝트(새 모델
   const ws = mkProj("fresh"), SID = "flow-max-none", NEW = "claude-opus-5-9"; // 공용 · 프로젝트 설정 어디에도 이 모델의 강도 칸이 없음
   conversation(ws, SID, [human(ws, NOW - 30 * MIN), answer(ws, NOW - 29 * MIN, "max", NEW)]);
   const w = openWindow(ws); popups.length = 0; w.sync(ws);
-  const ev = driftEvents(ws, w.normWs), maxEv = ev.find((e) => e.sig === "cc-effort-opened:" + NEW + ":max!-"); // 고정된 모델을 지난 답에 맞춰 고쳤다는 안내(cc-open-fixed)는 따로 함께 뜬다
+  const ev = driftEvents(ws, w.normWs), maxEv = ev.find((e) => e.sig === "cc-effort-max:" + NEW + ":max!-"); // 고정된 모델을 지난 답에 맞춰 고쳤다는 안내(cc-open-fixed)는 따로 함께 뜬다
   ok(maxEv && !maxEv.ack && /max 가 아닌 강도로 열렸을 수 있어요/.test(maxEv.detailKo) && popups.some((p) => /max 가 아닌 강도로 열렸을 수 있어요/.test(p)), "★저장된 강도가 없어도 창을 열면 max 안내가 목록과 알림으로 뜸 " + JSON.stringify(ev.map((e) => e.sig)));
 }
 

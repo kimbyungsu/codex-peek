@@ -1035,7 +1035,7 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   ok(!/claudeSettingsFile\(\)[^\n]*(writeFile|atomicWrite)/.test(mf) && !/writeFileSync/.test(mf), "공용 설정 파일에는 쓰지 않음");
   ok(/rec\.auto = \{ \.\.\.\(\(before && before\.auto\) \|\| \{\}\), \.\.\.\(res\.effort === "written" && want\.effort \? \{ \["e:" \+ want\.effort\.key\]: autoAt \} : \{\}\), \.\.\.\(res\.model === "written" \? \{ model: autoAt \} : \{\}\) \};/.test(ext), "★'처음 볼 때 기억'이 적은 칸에도 적은 때를 남김(지켜 적은 값을 따라가기가 곧바로 덮지 않게)");
   ok(/if \(before && before\.openFix\) rec\.openFix = before\.openFix;/.test(ext), "'처음 볼 때 기억'이 기록을 새로 만들 때도 그 기억을 넘김");
-  ok(/freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT \}\);\n    \}\n    const links = loadLinks\(\);/.test(ext) && /if \(ws && d\.sig\.startsWith\("cc-effort-opened:"\)\) noteCcOpenedDifferent\(ws, d\);/.test(ext), "★다시 연 직후의 어긋남은 경고 줄과 함께 창이 켜질 때 한 번 띄움(첫 말 전에 눈에 띄게)");
+  ok(/freshMs: DRIFT_FRESH_MS, openedAtMs: CC_OPENED_AT \}\);\n    \}\n    const links = loadLinks\(\);/.test(ext) && /if \(ws && \(d\.sig\.startsWith\("cc-effort-opened:"\) \|\| d\.popup\)\) noteCcOpenedDifferent\(ws, d\);/.test(ext), "★다시 연 직후의 어긋남(다른 값 · max — 2026-12-20 max 안내도 같은 길)은 경고 줄과 함께 창이 켜질 때 한 번 띄움(첫 말 전에 눈에 띄게)");
   const nf = pick(ext, "function noteCcFollowed(");
   ok(/최근 답에 맞춤\(다시 열어도 이 값으로 이어져요\)/.test(nf) && /pinNoticeParts\(change, from\)/.test(nf), "고친 직후 무엇을 무엇으로 고쳤는지 잠깐 알림(직접 고른 순간 알림과 같은 조각 글)");
   try { fs.rmSync(ws, { recursive: true, force: true }); } catch { /* 임시 폴더 */ }

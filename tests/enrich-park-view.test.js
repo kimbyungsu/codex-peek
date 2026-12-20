@@ -31,7 +31,7 @@ const tbl = (src, head, close) => { const s0 = src.indexOf(head); return s0 < 0 
 // ── 확장 판정 함수(모듈 상수 AUTO_REPROBE_REASONS 함께) ──
 const bA = outSrc.indexOf("const AUTO_REPROBE_REASONS");
 const eA = outSrc.indexOf("function enrichHumanActionState(", bA);
-const F = (bA > 0 && eA > bA) ? new Function("var exports={};\n" + outSrc.slice(bA, eA) + "\nreturn { enrichHumanActionNeeded, enrichNextAuto, enrichInputSince, enrichSameFailureStreak, enrichTodoKind };")() : null;
+const F = (bA > 0 && eA > bA) ? new Function("var exports={};\n" + outSrc.slice(bA, eA) + "\nreturn { enrichHumanActionNeeded, enrichNextAuto, enrichInputSince, enrichSameFailureStreak, enrichTodoKind, enrichCallReopen };")() : null;
 
 console.log("[0] 추출 전제");
 ok(!!F && typeof F.enrichNextAuto === "function" && typeof F.enrichTodoKind === "function", "컴파일 산출물에서 판정 함수 4개+사람 몫 판정을 상수와 함께 추출");
@@ -93,6 +93,23 @@ if (F) {
   ok(F.enrichTodoKind(sf, "none", "action", "same") === "retry-same", "그대로 → 고친 뒤 권함");
   ok(F.enrichTodoKind(sf, "none", "action", "unknown") === "retry-unknown", "모름 → 호출 1회 안내");
   ok(F.enrichTodoKind(P("self-failed", { attempts: att("call") }), "none", "action", "changed") === "retry-check-env", "호출 단계 실패는 입력이 바뀌었어도 환경 확인이 먼저");
+}
+
+console.log("[1-⑤ 2026-12-20] 담당 호출 실패 보류 — 그 담당 칸의 지금 상태로(실행기 callFailureCandidate · enrichProviderSlotState 와 같은 결론)");
+if (F) {
+  const jc = P("precision-failed", { attempts: att("call", 1, { provider: "precision" }) });
+  const chk = (job, ps, eNa, eHa) => { const na = F.enrichNextAuto(job, {}, null, ps); const ha = F.enrichHumanActionNeeded(job, {}, null, ps); const td = F.enrichTodoKind(job, na, ha, F.enrichInputSince(job)); return na === eNa && ha === eHa && (td === "wait") === (ha === null); };
+  ok(chk(jc, "ok", "call-retry-once", null) && chk(jc, "unknown", "call-retry-once", null), "받을 수 있음(ok · 기록 없음) → 다음 확인 때 한 번 · 사람 몫 아님 · 할 일 없음");
+  ok(chk(jc, "transient", "provider-recovery", null), "거절 중(transient) → 다른 기능이 성공한 뒤 한 번 · 사람 몫 아님");
+  ok(chk(jc, "config", "none", "action") && chk(jc, undefined, "none", "action"), "설정 문제 · 칸을 못 읽음 → 사람 몫(증명 못 하면 사람 쪽)");
+  const auto1 = { ...jc, resumes: [{ kind: "auto-retry", at: "2026-12-20T00:00:00.000Z", fromAttempts: 0 }] };
+  const man1 = { ...jc, resumes: [{ kind: "manual", at: "2026-12-20T00:00:00.000Z", fromAttempts: 0 }] };
+  ok(chk(auto1, "ok", "none", "action") && chk(man1, "ok", "call-retry-once", null), "자동으로 한 번 다시 연 뒤 → 사람 몫 · 사람이 다시 연 뒤 → 다시 한 번 자동 기회");
+  const same = [jc, auto1, man1, P("precision-failed"), P("precision-not-ready", { attempts: att("call", 1, { provider: "precision" }) })].every((job) => ["ok", "unknown", "transient", "config"].every((ps) => {
+    const c = ME.callFailureCandidate(job); const runner = c ? (ps === "ok" || ps === "unknown" ? "reopen-now" : ps === "transient" ? "wait-recovery" : null) : null;
+    return F.enrichCallReopen(job, ps) === runner;
+  }));
+  ok(same, "★동형 계약: 화면 판정(enrichCallReopen)과 실행기 후보 판정(callFailureCandidate + 담당 칸 상태)이 같은 결론");
 }
 
 console.log("[1b] 자동 재점검 '실제로 열림' 표시(enrichAnnotateAutoReprobe) — 지금 고른 방식의 점검 대상 ∧ 예약 장부가 막지 않음");
@@ -471,6 +488,14 @@ console.log("[6b] 화면 — 지도 카드 보강 상태 줄(산출물의 카드
     // [§6] 버튼이 없는 보류(스스로 다시 시작)=버튼 줄에 '지금 하실 일은 없어요 — <다음 자동 계기>' 한 줄
     const ar = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: { ...P, nextAuto: "auto-retry-once", todo: "wait" } }, "precision", {});
     ok(buttons(actOf(ar)).length === 0 && textOf(actOf(ar)) === "지금 하실 일은 없어요 — 다음 확인 때 한 번 스스로 다시 물어요(자동 재시도 1회)", "★스스로 다시 시도하는 보류=버튼 없이 한 줄로 '지금 하실 일은 없어요 — 다음 확인 때 한 번 스스로 다시 물어요': " + textOf(actOf(ar)));
+    // [2026-12-20 ⑤ · 11-21 승인 시안] 담당 호출 실패 보류에 하네스가 한 번 다시 열 예정이면 할 일 없음 + 강조하지 않은 '지금 다시 시도'(최후 수단)
+    for (const [nm, na9, head9] of [["거절 중", "provider-recovery", "지금 하실 일은 없어요 — 담당이 지금 요청을 받지 못하는 상태예요"], ["받을 수 있음", "call-retry-once", "지금 하실 일은 없어요 — 다음 확인 때 한 번 스스로 다시 물어요(담당 호출이 실패한 뒤"]]) {
+      const lr = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: { ...P, nextAuto: na9, todo: "wait", lastFailure: { code: "process-failed", stage: "call" } } }, "precision", {});
+      const al = actOf(lr), lb = buttons(al);
+      posted.length = 0; if (lb[0]) lb[0].on.click();
+      ok(lb.length === 1 && lb[0].textContent === "지금 다시 시도" && lb[0].className === "secondary" && lb[0].getAttribute("data-last-resort") === "1" && lb[0].getAttribute("data-attn") === null && textOf(al).startsWith(head9) && textOf(al).endsWith("최후 수단") && posted.length === 1 && posted[0].type === "retryEnrich",
+        "★" + nm + " — 할 일 없음 한 줄 + 강조하지 않은 '지금 다시 시도'(최후 수단 · 누르면 다시 시도와 같은 메시지): " + textOf(al).slice(0, 70) + " | " + lb.map((b) => b.textContent + ":" + b.className).join(","));
+    }
     const rs = runCard({ selfAuto: false, paidMode: "precision", consentSt: "ok", job: { ...P, todo: "retry-same" } }, "precision", { precision: { ok: true } });
     ok(textOf(actOf(rs)).includes("같은 이유로 또 버려질 수 있어요"), "'그대로'면 요약에도 '같은 이유로 또 버려질 수 있어요'(결정에 필요한 주의는 위에)");
     // 반짝임: 개요가 정한 마감 전이면 다시 그린 첫 단계 버튼에도 붙고, 마감이 지났으면 안 붙음
@@ -694,7 +719,7 @@ console.log("[6f] 경보 기준(§6 · 사용자 결정 2026-11-01 '할 일 있�
   ok(gate({ ...EV, stopScope: "start" }, "running", false).severity === "warning" && gate({ ...EV, ack: true }, "running", false).severity === "warning" && gate({ ...EV, kind: "enrich-quarantined" }, "scheduled", false).severity === "warning" && gate({ ...EV, stopScope: undefined }, "scheduled", false).severity === "warning", "시작 단계 칸·이미 확인함·다른 종류·칸 표시 없는 옛 경보는 손대지 않음");
   ok(!/[가-힣]/.test(gate(EV, "running", true).detail) && !/[가-힣]/.test(gate(EV, "scheduled", true).detail), "영어 문구에 한글 없음");
   // 판정 함수 — 실제 산출물 + 사람 몫 판정 묶음, 저장 판독만 대역
-  const hostSrc = [tbl(outSrc, "const AUTO_REPROBE_REASONS =", ";"), pick(outSrc, "function enrichReprobeAlive("), pick(outSrc, "function enrichAutoSubsReprobable("), pick(outSrc, "function enrichAutoRetryAttempt("), pick(outSrc, "function enrichHumanActionNeeded("), pick(outSrc, "function enrichHumanActionState("), pick(outSrc, "function enrichAlertActFromView("), pick(outSrc, "function enrichJobAlertActionable(")].join("\n");
+  const hostSrc = [tbl(outSrc, "const AUTO_REPROBE_REASONS =", ";"), pick(outSrc, "function enrichReprobeAlive("), pick(outSrc, "function enrichAutoSubsReprobable("), pick(outSrc, "function enrichAutoRetryAttempt("), tbl(outSrc, "const ENRICH_CALL_REOPEN_REASONS =", ";"), pick(outSrc, "function enrichCallReopen("), pick(outSrc, "function enrichProvStateExt("), pick(outSrc, "function enrichHumanActionNeeded("), pick(outSrc, "function enrichHumanActionState("), pick(outSrc, "function enrichAlertActFromView("), pick(outSrc, "function enrichJobAlertActionable(")].join("\n"); // [2026-12-20 ⑤] 사람 몫 판정이 부르는 담당 호출 실패 판정 · 담당 칸 읽기도 함께
   const mkAct = (st) => new Function("bridgeLib", "loadContract", "require", "path", "BRIDGE_DIR", "loadLangExt", "precisionFpNowExt", "selfFpNowExt", "annotateAutoReprobe", hostSrc + "\nreturn enrichJobAlertActionable;")(
     () => ({ resolveScoutRepo: () => ({ repo: "R" }), mapReadinessView: () => st.rv || {} }), () => ({ scoutMode: st.scout || "on" }),
     () => ({ readEnrichConsent: () => st.consent || { st: "ok" }, readEnrichJob: () => st.jr, findGrant: () => st.grant === undefined ? { selfAuto: false, paidMode: "precision", gen: 1 } : st.grant }), path, "/b", () => "ko", () => null, () => null, () => {});
@@ -780,8 +805,8 @@ console.log("[6f] 경보 기준(§6 · 사용자 결정 2026-11-01 '할 일 있�
 console.log("[7] 배선 — 상태 자료·지도 카드·버튼");
 {
   const jobBlk = ext.slice(ext.indexOf("job: job9 ?"), ext.indexOf("awaitingVerification", ext.indexOf("job: job9 ?")));
-  ok(/\.\.\.\(job9\.phase === "parked" \? \(\(\) => \{ const cons9 = \{ st: c9\.st, grant: gJob0 \}; const na9 = enrichNextAuto\(job9, rvSnap, cons9\);/.test(jobBlk), "보류일 때만 판정 재료를 싣고, 사람 몫 판정과 같은 준비 스냅샷·동의(job 주체)를 씀");
-  ok(/todo: enrichTodoKind\(job9, na9, enrichHumanActionNeeded\(job9, rvSnap, cons9\), in9\), streak: enrichSameFailureStreak\(job9\), inputSince: in9/.test(jobBlk), "할 일·연속 수·입력 변화가 같은 자료에서 계산됨");
+  ok(/\.\.\.\(job9\.phase === "parked" \? \(\(\) => \{ const cons9 = \{ st: c9\.st, grant: gJob0 \}; const na9 = enrichNextAuto\(job9, rvSnap, cons9, pv9\);/.test(jobBlk) && /const pv9 = enrichProvStateExt\(job9\);[^\n]*\n\s*return \{/.test(ext), "보류일 때만 판정 재료를 싣고, 사람 몫 판정과 같은 준비 스냅샷·동의(job 주체)·담당 칸 상태(⑤)를 씀");
+  ok(/todo: enrichTodoKind\(job9, na9, enrichHumanActionNeeded\(job9, rvSnap, cons9, pv9\), in9\), streak: enrichSameFailureStreak\(job9\), inputSince: in9/.test(jobBlk), "할 일·연속 수·입력 변화가 같은 자료에서 계산됨");
   ok(/pl9=enrichParkLines\(en9\.job, d\.mapReadiness, modeNow, consented\);/.test(ext), "지도 카드 보류 줄이 세 줄 함수를 실제로 사용(동의 여부까지 같은 자료)");
   ok(/\[T\("지금 상태","Now"\),pl9\.state\],\[T\("다음 자동 계기","Next automatic trigger"\),pl9\.next\],\[T\("지금 하실 일","What to do now"\),pl9\.todo\]\]/.test(ext), "세 줄 순서: 지금 상태 → 다음 자동 계기 → 지금 하실 일(머리말 한/영)");
   ok(/rl\.textContent=T\("기록: ","Records: "\)\+rec9\.replace/.test(ext) && /opacity:\.75/.test(ext), "호출 횟수·인용 측정·밀린 파일 등은 그 아래 흐린 '기록' 줄로");

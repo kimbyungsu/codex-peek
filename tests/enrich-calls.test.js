@@ -42,7 +42,11 @@ console.log("[2] 자동 재시도 상태 — 실행기 규칙과 동형(보류 �
   const rejected = [att("precision", "failed", { failureStage: "validation" })];
   ok(EC.enrichCallSummary({ phase: "parked", parkedReason: "precision-failed", attempts: rejected }).autoRetry === "available", "정밀 실패+답 거부+retryFrom 없음=남음");
   ok(EC.enrichCallSummary({ phase: "parked", parkedReason: "precision-failed", retryFrom: 1, attempts: rejected }).autoRetry === "used", "retryFrom 있음=사용됨");
-  ok(EC.enrichCallSummary({ phase: "parked", parkedReason: "precision-failed", attempts: [att("precision", "failed", { failureStage: "call" })] }).autoRetry === "n/a", "call 단계 실패=해당 없음(실행기와 동형)");
+  // [2026-12-20 ⑤] 담당 호출 실패 — 담당이 받을 수 있게 되면 하네스가 한 번 다시 엶(실행기 callFailureCandidate 와 동형) · 이미 자동으로 한 번 연 뒤면 사용됨 · 설정 문제면 해당 없음
+  const cf = [att("precision", "failed", { failureStage: "call" })];
+  ok(EC.enrichCallSummary({ phase: "parked", parkedReason: "precision-failed", attempts: cf, resumes: [] }).autoRetry === "available" && EC.enrichCallSummary({ phase: "parked", parkedReason: "precision-failed", attempts: cf, resumes: [] }, { callReopen: "wait-recovery" }).autoRetry === "available", "call 단계 실패=자동 한 번 남음(담당이 받을 수 있게 되면)");
+  ok(EC.enrichCallSummary({ phase: "parked", parkedReason: "precision-failed", attempts: [att("precision", "failed", { failureStage: "call" }), att("precision", "failed", { failureStage: "call" })], resumes: [{ kind: "auto-retry", at: "T", fromAttempts: 1 }] }).autoRetry === "used", "자동으로 한 번 연 뒤 또 호출 실패=사용됨");
+  ok(EC.enrichCallSummary({ phase: "parked", parkedReason: "precision-failed", attempts: cf, resumes: [] }, { callReopen: null }).autoRetry === "n/a", "담당 설정 문제(자동으로 열 수 없음)=해당 없음");
   ok(EC.enrichCallSummary({ phase: "parked", parkedReason: "self-failed", attempts: [att("self", "failed", { failureStage: "validation" })] }).autoRetry === "n/a", "self-failed=해당 없음(기본형은 재개 경로 — 실행기와 동형)");
   ok(EC.enrichCallSummary({ phase: "parked", parkedReason: "input-doc-only", attempts: rejected }).autoRetry === "n/a", "입력 사유 보류=해당 없음");
   ok(EC.enrichCallSummary({ phase: "done", attempts: rejected }).autoRetry === "unknown", "옛 기록(resumes 없음)=unknown");

@@ -25,6 +25,8 @@ const ANSWER_STAGES = ["response", "validation", "conversion"];
 const FAILURE_CODES_CLOSED = ["process-failed", "call-timeout", "empty-output", "parse-invalid", "schema-invalid", "evidence-mismatch", "evidence-unreadable", "evidence-outside-excerpt", "convert-invalid"]; // map-enrich FAILURE_CODES 와 동형(strict 장부가 이미 이 열거만 승인)
 // 실행기(map-enrich.js)의 자동 재시도 대상 사유와 동형이어야 한다 — tests/enrich-calls.test.js 가 소스 대조로 잠근다.
 const AUTO_RETRY_REASONS = ["precision-failed", "economy-failed", "both-failed"];
+// [2026-12-20 ⑤] 담당 호출 실패 보류의 자동 한 번(map-enrich.js callFailureCandidate 와 같은 사유 넷 — 담당이 받을 수 있게 되면 하네스가 한 번 다시 엶)
+const CALL_REOPEN_REASONS = ["precision-failed", "economy-failed", "both-failed", "self-failed"];
 // 사람 없이 이어지는 호출 규칙(소스가 그대로일 때 · 절대 상한 아님 — 호출 중 편집이 반복되면 source-changed 자기치유가 다시 부른다):
 //  기본형=첫 거부 뒤 재개 경로 1회 더 → 2 · 정밀=라우터 1+자동 재시도 1 → 2 · 경제=2(시도당 최대 2요청) · 자동형=경제→정밀 승격 2+자동 재시도 2 → 4.
 const UNATTENDED_CALL_RULE = Object.freeze({ self: 2, economy: 2, precision: 2, auto: 4, economyRequestsPerAttempt: 2 });
@@ -98,7 +100,8 @@ function priorRejectionRuleText(lang) {
 }
 
 // job(작업 장부 판독 결과의 job 객체 · null 허용) → 요약. 옛 기록(resumes 없음)은 재시도 이력을 unknown 으로 돌려준다(0과 구분).
-function enrichCallSummary(job) {
+// opts.callReopen(선택 · 확장의 enrichCallReopen 결과): 담당 호출 실패 보류에서 그 담당이 설정 문제라 자동으로 열 수 없으면(null) '해당 없음' — 주지 않으면 구조만 본다.
+function enrichCallSummary(job, opts) {
   const out = {
     known: !!job,
     answered: { ...emptyProviders(), total: 0 },
@@ -135,8 +138,14 @@ function enrichCallSummary(job) {
   }
   if (job.phase === "parked") {
     const answerRejected = !!last && last.phase === "failed" && ANSWER_STAGES.includes(last.failureStage);
+    const callFail = !!last && last.phase === "failed" && last.failureStage === "call";
+    const lastR = resumes && resumes.length ? resumes[resumes.length - 1] : null;
     if (AUTO_RETRY_REASONS.includes(String(job.parkedReason || "")) && answerRejected) out.autoRetry = Number.isInteger(job.retryFrom) ? "used" : "available";
-    else out.autoRetry = "n/a";
+    else if (CALL_REOPEN_REASONS.includes(String(job.parkedReason || "")) && callFail) { // [2026-12-20 ⑤] 실행기 규칙과 동형: 마지막 재개가 자동이면 이미 한 번 씀 · 아니면 담당이 받을 수 있게 되면 한 번
+      if (lastR && lastR.kind === "auto-retry") out.autoRetry = "used";
+      else if (opts && Object.prototype.hasOwnProperty.call(opts, "callReopen")) out.autoRetry = opts.callReopen ? "available" : "n/a";
+      else out.autoRetry = "available";
+    } else out.autoRetry = "n/a";
   } else if (resumes) {
     // 부분 이력(이전 판 구간 미상)에서 기록된 자동 재시도가 없다고 '없었음'을 확정하지 않는다(확인 검증 blocker) — 기록이 있으면 used, 없으면 unknown.
     if (resumes.some((r) => r && r.kind === "auto-retry")) out.autoRetry = "used";
