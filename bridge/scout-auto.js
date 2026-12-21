@@ -560,7 +560,7 @@ function gate(ws, ctx, where, deps) {
   }
   let job = turn.jobId ? jobView(readJob(turn.jobId)) : carry;
   if (n.started && !job) job = { id: String(turn.jobId), arm, state: "failed", error: { key: "job-record-missing" } }; // 시작한 작업 기록이 사라짐 — 새로 띄우지 않고 실패로 마감
-  if (job && job.state === "failed" && turn.carry) { endCarry(ctx, job, true); return gate(ws, ctx, where, deps); } // 넘겨받은 정찰이 결과 없이 끝남 — 센 뒤 이 턴을 처음 상태로 돌려 다시 판단한다
+  if (job && job.state === "failed" && turn.carry) return endCarry(ctx, job, true) ? gate(ws, ctx, where, deps) : { action: "pass", note: "" }; // 넘겨받은 정찰이 결과 없이 끝남 — 센 뒤 이 턴을 처음 상태로 돌려 다시 판단한다(턴 기록을 고치지 못했으면 막지 않고 다음 관문에)
   if (job && job.state === "failed") {
     const why = String((job.error && job.error.key) || "failed");
     const fb = fallbackNote(turn.target, job, "failed", why, deps); // [§13-9] 대신 전달
