@@ -95,6 +95,8 @@ console.log("── 무엇을 골랐나(judgeCcSettings)");
   const cont = J({ lines: [{ t: 9000, kind: "setting", step: true }], session: s1, now: HIGH, nowMtime: 9050 });
   ok(cont.outcome.kind === "unknown" && cont.outcome.undo["claude-opus-5-5"] === "medium" && Object.keys(cont.session.pins).length === 0, "★같은 고르기를 이어 가다 시작 전 값으로 돌아오면(max) 그사이 고정했던 도중 값을 고정하기 전 값으로 되돌리게 함");
   ok(J({ lines: [{ t: 9000, kind: "setting", step: true }], session: J({}).session, now: C({ "claude-opus-5-5": "medium" }), nowMtime: 9050 }).outcome.level === "medium", "이어 바꾼 값이 시작 전과 다르면 그 값을 고른 것");
+  const gone = J({ now: C({}) });
+  ok(gone.outcome.kind === "unknown" && gone.outcome.undo["claude-opus-5-5"] === null, "강도 칸이 지워졌으면(기본 강도로 돌림) 이 프로젝트의 칸도 지우게 함 — 낡은 값이 남지 않음");
   ok(J({ now: C({ "claude-opus-5-5": "xhigh", "claude-fable-5-2": "low" }) }).outcome.kind === "unknown" && J({ nowMtime: 1000 + N.OWN_WRITE_MAX_MS + 1 }).outcome.kind === "unknown", "여러 칸이 함께 바뀌었거나 바꾼 줄 뒤 3초가 넘은 저장이면 이 창의 값이라 하지 않음(다른 창의 저장이 섞일 수 있음)");
   ok(J({ leftAt: 1100, nowMtime: 1700 }).outcome.kind === "unknown" && J({ leftAt: 1100, nowMtime: 1160 }).outcome.kind === "effort", "다른 창으로 옮겨 간 뒤에 적힌 값은 쓰지 않음(옮기기 직전의 저장은 이 창의 것)");
 }
@@ -117,12 +119,13 @@ console.log("── 이 창에서 바꾼 순간의 경고(ccChangeDrifts)");
 {
   const M = "claude-opus-5-5", trail = { last: { model: M, effort: "xhigh", ts: 900 }, change: null, turnAt: 500 };
   const known = (source, level) => () => ({ state: "known", source, level });
-  const D = (c, o) => N.ccChangeDrifts({ changes: [{ ts: 1000, win: "w", ...c }], trail, openedAtMs: 800, selfWin: "w", savedModel: M, reopenOf: known("local", "high"), ...o })[0];
+  const D = (c, o) => N.ccChangeDrifts({ changes: [{ ts: 1000, win: "w", ...c }], trail, openedAtMs: 800, nowMs: AT(5, 20, 0, 0), selfWin: "w", savedModel: M, reopenOf: known("local", "high"), ...o })[0];
   const b = D({ kind: "effort", model: M, effort: "high", from: "xhigh" });
   ok(b.ko === "Claude: 이 창에서 강도를 'xhigh' → 'high' 로 바꾸셨어요. 다음 답부터 'high' 가 적용되고, 이 프로젝트에도 저장했어요 — 다른 값으로 나가면 다시 알려 드려요." && b.en === "Claude: you changed the effort in this window from 'xhigh' to 'high'. 'high' applies from the next answer, and it's saved for this project — if an answer comes out different, you'll be told again." && b.popup === true && b.sig === "cc-effort-pick:claude-opus-5-5:xhigh>high@1000", "★값을 앎(S-B) — 문서의 글 그대로 · 창 알림도");
   ok(!/저장했어요/.test(D({ kind: "effort", model: M, effort: "high", from: "xhigh" }, { reopenOf: known("user", "high") }).ko) && /강도를 'medium' 으로 바꾸셨어요\. 다음 답부터 'medium' 이 적용돼요/.test(D({ kind: "effort", model: M, effort: "medium" }).ko), "이 프로젝트에 저장되지 않았으면 '저장했어요'를 빼고, 앞 값을 모르면 새 값만(조사는 읽는 소리에 맞춤)");
-  const c = D({ kind: "setting", ts: AT(5, 12, 0, 0) }, { nowMs: 0 });
+  const c = D({ kind: "setting", ts: AT(5, 12, 0, 0) });
   ok(c.ko === "Claude: 이 창에서 Claude 설정을 바꾸셨어요(05:12). 하네스는 바뀐 값을 바로 알 수 없어요 — 모델 버튼에서 지금 모델과 강도를 확인하세요. 이 프로젝트에 저장된 값은 'opus-5-5 · high' 이고, max 는 저장되지 않아 창을 다시 열면 이 값으로 열려요." && /you changed a Claude setting in this window \(05:12\)/.test(c.en) && /This project's saved value is 'opus-5-5 · high'; 'max' can't be saved/.test(c.en), "★값을 모름(S-C) — 값을 단정하지 않고 확인할 곳과 저장된 값을 말함");
+  ok(/바꾸셨어요\(12-20 23:56\)/.test(D({ kind: "setting", ts: new Date(2026, 11, 20, 23, 56).getTime() }).ko), "오늘 바꾼 것이 아니면 날짜도 말함(창을 닫았다 다시 연 뒤에도 남는 글)");
   ok(/max 가 아닌 강도로 열려요\.$/.test(D({ kind: "setting" }, { reopenOf: () => ({ state: "none" }) }).ko) && /확인하세요\.$/.test(D({ kind: "setting" }, { reopenOf: () => ({ state: "unknown" }) }).ko), "저장된 강도가 없으면 어느 강도인지 말하지 않고, 알 수 없으면 그 문장을 뺌");
   ok(D({ kind: "setting", win: "other" }).popup === undefined && D({ kind: "setting", ts: 700 }, { trail: null }).popup === undefined, "창 알림은 바꾼 그 창에서, 이 창이 켜진 뒤의 바꿈에만(목록의 경고는 그대로)");
   ok(D({ kind: "model" }) === undefined, "모델을 바꾼 것은 모델 경고가 말함");
@@ -131,12 +134,13 @@ console.log("── 이 창에서 바꾼 순간의 경고(ccChangeDrifts)");
 console.log("── 이 창에서 바꾼 모델(ccModelPick)");
 {
   const trail = { last: { model: "claude-fable-5-2", effort: "xhigh", ts: 900 }, change: null, turnAt: 500 };
-  const P = (o) => N.ccModelPick({ pick: { model: "claude-opus-5-5", ts: 1000 }, trail, answered: { model: "claude-fable-5-2", ts: 900 }, openedAtMs: 800, familyOf: modelFamily, reopenOf: () => ({ state: "known", source: "local", level: "xhigh" }), ...o });
+  const P = (o) => N.ccModelPick({ pick: { model: "claude-opus-5-5", ts: 1000 }, changes: [], trail, answered: { model: "claude-fable-5-2", ts: 900 }, openedAtMs: 800, familyOf: modelFamily, reopenOf: () => ({ state: "known", source: "local", level: "xhigh" }), ...o });
   const d = P({});
   ok(d.pending && d.drift.popup && d.drift.ko === "Claude: 이 창에서 모델을 'fable-5-2' → 'opus-5-5' 로 바꾸셨어요. 다음 답부터 'opus-5-5' 가 적용돼요(강도는 이 프로젝트에 저장된 'xhigh') — 다른 모델로 나가면 다시 알려 드려요." && /you changed the model in this window from 'fable-5-2' to 'opus-5-5'/.test(d.drift.en) && /\(effort: this project's saved 'xhigh'\)/.test(d.drift.en), "★모델 바꿈(S-D) — 문서의 글 그대로 · 창 알림도");
   ok(P({ trail: { ...trail, turnAt: 1200 }, answered: { model: "claude-fable-5-2", ts: 1300 } }).pending === false, "고른 뒤에 보낸 말의 답이 나왔으면 끝(답이 다른 모델이면 종전 경고가 말함)");
   ok(P({ pick: { model: "opus", ts: 1000 }, answered: { model: "claude-opus-5-5", ts: 900 } }).drift === null, "같은 모델을 다시 고른 것이면 경고 없음(그동안 '아직 안 먹었을 수 있어요'도 없음)");
   ok(!/강도는/.test(P({ pick: { model: "opus", ts: 1000 } }).drift.ko) && P({ openedAtMs: 1100 }).drift.popup === undefined, "별칭이면 강도를 말하지 않음 · 이 창이 켜지기 전의 고름은 창 알림 없음");
+  ok(P({ changes: [{ ts: 1200, kind: "setting", of: "model" }] }).drift === null && P({ changes: [{ ts: 1200, kind: "setting" }] }).drift !== null, "★값을 모르는 채 '설정을 바꾸셨어요'로 이미 알린 모델 고름은 대화 기록의 줄이 늦게 붙어도 다시 알리지 않음(따로 바꾼 강도 설정은 상관없음)");
 }
 
 console.log("── 바꾸지 않았는데 달라짐 · 바꾼 값과 다름(ccStrayEffort)");

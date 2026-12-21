@@ -81,11 +81,12 @@ export function settleDue(queue: CcLogLine[], nowMs: number): boolean {
 }
 // 한 번의 강도 고르기(고르기를 열어 첫 값을 바꾼 때부터) — start = 그 전에 적혀 있던 공용 값 · pins = 그 고르기에서 이 프로젝트에 고정하기 전의 값(칸 이름 → 값 · 칸이 없었으면 null)
 export type CcPickSession = { start: ClaudeChoices; pins: Record<string, string | null> };
-export type CcSettingOutcome = { kind: "effort"; key: string; level: string } | { kind: "unknown"; undo: Record<string, string | null> };
+export type CcSettingOutcome = { kind: "effort"; key: string; level: string } | { kind: "unknown"; undo: Record<string, string | null> }; // undo = 이 프로젝트에 되돌려 적을 강도 칸(null = 칸을 지움)
 // 이 창의 설정 바꾸기 줄(한 묶음)이 무엇을 바꿨는가 — 시작하기 전과 끝난 뒤의 공용 강도 칸을 견준다.
 //  · 한 칸이 달라졌으면 그 값을 고른 것(effort)
 //  · 달라진 것이 없거나(max · 이미 저장된 값 · 다른 설정) 여러 칸이거나 이 창의 것이라 할 수 없는 저장이 섞였으면 값을 모름(unknown)
 //    — max 로 가면 Claude Code 가 도중에 적은 값을 시작 전 값으로 되돌리므로 '달라진 것 없음'이 된다. 같은 고르기에서 앞서 도중 값을 고정해 두었으면(고르다 멈춘 경우) 고정하기 전 값으로 되돌린다(undo)
+//    — 한 칸이 지워졌으면 기본 강도로 돌린 것이라 이 프로젝트의 그 칸도 지운다(undo 에 null)
 // beforeOf(t) = t 직전에 적혀 있던 공용 값 · nowMtime = 지금 공용 파일이 적힌 때 · leftAt = 이 창이 지금 앞에 있지 않으면 떠난 때(앞에 있으면 null)
 export function judgeCcSettings(i: { lines: CcLogLine[]; session: CcPickSession | null; beforeOf: (t: number) => ClaudeChoices; now: ClaudeChoices; nowMtime: number; leftAt: number | null }): { session: CcPickSession; ts: number; outcome: CcSettingOutcome } {
   const ts = i.lines[i.lines.length - 1].t;
@@ -97,7 +98,7 @@ export function judgeCcSettings(i: { lines: CcLogLine[]; session: CcPickSession 
   const keys = d ? Object.keys(d.efforts) : [];
   const level = keys.length === 1 ? d!.efforts[keys[0]] : null;
   if (level) return { session, ts, outcome: { kind: "effort", key: keys[0], level } };
-  return { session: { start: session.start, pins: {} }, ts, outcome: { kind: "unknown", undo: { ...session.pins } } };
+  return { session: { start: session.start, pins: {} }, ts, outcome: { kind: "unknown", undo: { ...session.pins, ...(keys.length === 1 ? { [keys[0]]: null } : {}) } } };
 }
 
 // ── 바꿈 기록 ── 이 프로젝트에서 사용자가 바꾼 것(effort = 값을 아는 강도 · setting = 값을 모르는 바꿈 · model = 모델 고름)과 하네스가 답을 따라 저장값을 고친 것(follow · follow-model).
@@ -106,6 +107,7 @@ export type CcChangeKind = "effort" | "setting" | "model" | "follow" | "follow-m
 export type CcChange = {
   ts: number; kind: CcChangeKind; win?: string; // win = 바꾼 창(그 창에만 창 알림)
   model?: string; effort?: string; from?: string; // effort = 새 값 · from = 바꾸기 전 값(모르면 없음)
+  of?: "model"; // 값을 모르는 바꿈이 모델 고름이었음(대화 기록의 모델 바꿈 줄이 늦게 붙어도 같은 고름을 두 번 알리지 않게)
   answerTs?: number; lo?: number; // 따라 고친 것: 어느 답을 따랐나 · 그 칸이 앞서 적힌 때('그 사이에 바꿨는가'를 볼 범위의 시작)
 };
 const KINDS = new Set<string>(["effort", "setting", "model", "follow", "follow-model"]);
@@ -153,7 +155,8 @@ const closedEnd = (v: string): boolean => /(medium|sonnet|[013678])$/i.test(v);
 const toKo = (v: string): string => `'${v}' ${closedEnd(v) && !/[178]$/.test(v) ? "으로" : "로"}`;
 const isKo = (v: string): string => `'${v}' ${closedEnd(v) ? "이" : "가"}`;
 export const shortModel = (m: string): string => normModelKey(m).replace(/^claude-/, "");
-const hhmm = (ts: number): string => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const two = (n: number): string => String(n).padStart(2, "0");
+const whenText = (ts: number, nowMs: number): string => { const d = new Date(ts), hm = `${two(d.getHours())}:${two(d.getMinutes())}`; return d.toDateString() === new Date(nowMs).toDateString() ? hm : `${two(d.getMonth() + 1)}-${two(d.getDate())} ${hm}`; }; // 오늘이 아니면 날짜도
 type Text = { ko: string; en: string };
 export function pickedEffortText(from: string, to: string, savedHere: boolean): Text { // S-B
   return {
@@ -161,13 +164,14 @@ export function pickedEffortText(from: string, to: string, savedHere: boolean): 
     en: `Claude: you changed the effort in this window${from ? ` from '${from}'` : ""} to '${to}'. '${to}' applies from the next answer${savedHere ? ", and it's saved for this project" : ""} — if an answer comes out different, you'll be told again.`,
   };
 }
-export function changedSettingText(ts: number, savedModel: string, saved: ReopenEffort): Text { // S-C
+export function changedSettingText(ts: number, savedModel: string, saved: ReopenEffort, nowMs: number): Text { // S-C
+  const at = whenText(ts, nowMs);
   const known = saved.state === "known", here = known && saved.source !== "user", label = known ? `${shortModel(savedModel)} · ${saved.level}` : "";
   const ko = known ? ` ${here ? "이 프로젝트에 저장된 값" : "저장된 값"}은 '${label}' 이고, max 는 저장되지 않아 창을 다시 열면 이 값으로 열려요.` : saved.state === "none" ? " max 는 저장되지 않아 창을 다시 열면 max 가 아닌 강도로 열려요." : "";
   const en = known ? ` ${here ? "This project's saved value" : "The saved value"} is '${label}'; 'max' can't be saved, so reopening the window starts with this value.` : saved.state === "none" ? " 'max' can't be saved, so reopening the window starts with an effort other than 'max'." : "";
   return {
-    ko: `Claude: 이 창에서 Claude 설정을 바꾸셨어요(${hhmm(ts)}). 하네스는 바뀐 값을 바로 알 수 없어요 — 모델 버튼에서 지금 모델과 강도를 확인하세요.${ko}`,
-    en: `Claude: you changed a Claude setting in this window (${hhmm(ts)}). The harness can't see the new value right away — check the model and effort on the model button.${en}`,
+    ko: `Claude: 이 창에서 Claude 설정을 바꾸셨어요(${at}). 하네스는 바뀐 값을 바로 알 수 없어요 — 모델 버튼에서 지금 모델과 강도를 확인하세요.${ko}`,
+    en: `Claude: you changed a Claude setting in this window (${at}). The harness can't see the new value right away — check the model and effort on the model button.${en}`,
   };
 }
 export function pickedModelText(from: string, to: string, saved: ReopenEffort): Text { // S-D
@@ -180,12 +184,12 @@ export function pickedModelText(from: string, to: string, saved: ReopenEffort): 
 
 // ── 경고 ──
 // 이 창에서 바꾼 강도 · 설정(S-B · S-C) — 바꾼 뒤에 보낸 말의 답이 나올 때까지. 창 알림은 바꾼 그 창에서, 이 창이 켜진 뒤의 바꿈에만
-export function ccChangeDrifts(i: { changes: CcChange[]; trail: EffortTrail | null; openedAtMs: number; selfWin: string; savedModel: string; reopenOf: (model: string) => ReopenEffort }): EffortDrift[] {
+export function ccChangeDrifts(i: { changes: CcChange[]; trail: EffortTrail | null; openedAtMs: number; nowMs: number; selfWin: string; savedModel: string; reopenOf: (model: string) => ReopenEffort }): EffortDrift[] {
   const p = pendingCcChange(i.changes, i.trail);
   if (!p || p.kind === "model") return []; // 모델을 바꾼 것은 ccModelPick 이 말한다
   const popup = p.win === i.selfWin && p.ts >= i.openedAtMs ? { popup: true } : {};
   if (p.kind === "setting") {
-    const t = changedSettingText(p.ts, i.savedModel, i.savedModel ? i.reopenOf(i.savedModel) : { state: "unknown" });
+    const t = changedSettingText(p.ts, i.savedModel, i.savedModel ? i.reopenOf(i.savedModel) : { state: "unknown" }, i.nowMs);
     return [{ sig: `cc-setting-change:${p.ts}`, ko: t.ko, en: t.en, ...popup }];
   }
   if (!p.model || !p.effort) return [];
@@ -194,11 +198,12 @@ export function ccChangeDrifts(i: { changes: CcChange[]; trail: EffortTrail | nu
   return [{ sig: `cc-effort-pick:${normModelKey(p.model)}:${p.from || "-"}>${p.effort}@${p.ts}`, ko: t.ko, en: t.en, ...popup }];
 }
 // 이 창에서 바꾼 모델(S-D) — pick = 대화 기록의 모델 바꿈 줄(또는 이 창의 모델 고름 줄이 있는 공용 값) · answered = 마지막 답. pending = 고른 뒤에 보낸 말의 답이 아직 없음(그동안은 '아직 안 먹었을 수 있어요'라고 말하지 않는다)
-export function ccModelPick(i: { pick: { model: string; ts: number }; trail: EffortTrail; answered: { model: string; ts: number } | null; openedAtMs: number; familyOf: (m: string) => string; reopenOf: (model: string) => ReopenEffort }): { pending: boolean; drift: EffortDrift | null } {
+export function ccModelPick(i: { pick: { model: string; ts: number }; changes: CcChange[]; trail: EffortTrail; answered: { model: string; ts: number } | null; openedAtMs: number; familyOf: (m: string) => string; reopenOf: (model: string) => ReopenEffort }): { pending: boolean; drift: EffortDrift | null } {
   const a = i.answered, { model, ts } = i.pick;
   if (!a) return { pending: false, drift: null };
   if (typeof i.trail.turnAt === "number" ? i.trail.turnAt > ts : a.ts > ts) return { pending: false, drift: null };
   if (compareModels(a.model, model, i.familyOf) !== "diff") return { pending: true, drift: null };
+  if (i.changes.some((c) => c.kind === "setting" && c.of === "model" && Math.abs(c.ts - ts) <= 3000)) return { pending: true, drift: null }; // 같은 고름을 '설정을 바꾸셨어요'로 이미 알렸다
   const t = pickedModelText(shortModel(a.model), shortModel(model), /^claude-/i.test(model) ? i.reopenOf(model) : { state: "unknown" });
   return { pending: true, drift: { sig: `cc-model-pick:${normModelKey(a.model)}>${normModelKey(model)}@${ts}`, ko: t.ko, en: t.en, ...(ts >= i.openedAtMs ? { popup: true } : {}) } };
 }

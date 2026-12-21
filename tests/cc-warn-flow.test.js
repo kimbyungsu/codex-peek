@@ -120,11 +120,11 @@ console.log("[3] 저장된 강도가 어디에도 없는 프로젝트(새 모델
 // ── 이 창에서 바꾼 순간(D-2026-12-21-cc-change-notice) ── 시각을 시험이 밀며(확장은 Date.now 로 시각을 본다) 창 기록 줄 · 공용 설정 파일 저장 · 0.75초 확인을 실제 순서로 돌린다
 const realNow = Date.now.bind(Date); let shift = 0; Date.now = () => realNow() + shift;
 const SHARED = path.join(CLAUDE, "settings.json");
-const setShared = (opus, at) => { write(SHARED, { model: "opus", modelSettings: { [OPUS]: { effortLevel: opus } } }); const d = new Date(at === undefined ? Date.now() : at); fs.utimesSync(SHARED, d, d); };
+const setShared = (opus, at, model) => { write(SHARED, { model: model || "opus", modelSettings: { [OPUS]: { effortLevel: opus } } }); const d = new Date(at === undefined ? Date.now() : at); fs.utimesSync(SHARED, d, d); };
 const pad = (n, w = 2) => String(n).padStart(w, "0");
 const logTime = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`; };
 const newWindowLog = (name) => { const f = path.join(T_HOME, name + ".log"); fs.writeFileSync(f, ""); return { f, req: (t, body) => fs.appendFileSync(f, `${logTime(t)} [info] Received message from webview: {"type":"request","channelId":"c1","requestId":"r1","request":${body}}\n`) }; };
-const APPLY = '{"type":"apply_settings","settings":"<object>"}', STEP = '{"type":"apply_settings","settings":"<object>","isEffortStep":true}', CLOSE = '{"type":"get_applied_settings"}', FOCUS = '{"type":"webview_focused"}';
+const APPLY = '{"type":"apply_settings","settings":"<object>"}', STEP = '{"type":"apply_settings","settings":"<object>","isEffortStep":true}', CLOSE = '{"type":"get_applied_settings"}', MODEL = '{"type":"set_model","model":"<object>"}', FOCUS = '{"type":"webview_focused"}';
 const pinOf = (ws) => JSON.parse(fs.readFileSync(path.join(ws, ".claude", "settings.local.json"), "utf8")).modelSettings[OPUS].effortLevel;
 const sigs = (ws, w) => driftEvents(ws, w.normWs).map((e) => e.sig.split("@")[0].replace(OPUS, "opus"));
 
@@ -182,6 +182,17 @@ console.log("[6] 이 창에서 모델을 바꿈");
   ok(ev.length === 1 && ev[0].sig.startsWith(`cc-model-pick:${OPUS}>${FABLE}@`) && popups.length === 1 && /이 창에서 모델을 'opus-5-5' → 'fable-5-2' 로 바꾸셨어요\. 다음 답부터 'fable-5-2' 가 적용돼요/.test(popups[0]), "★바꾼 순간 '바꾸셨어요 · 다음 답부터 적용' 하나(종전의 '고른 모델이 아직 안 먹었을 수 있어요 — 다시 선택'은 말하지 않음)");
   shift += 5000; append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 5, "xhigh", FABLE)); shift += 1000; w.sync(ws);
   ok(sigs(ws, w).length === 0 && JSON.parse(fs.readFileSync(path.join(ws, ".claude", "settings.local.json"), "utf8")).model === FABLE && popups.length === 1, "다음 답이 그 모델로 나가면 사라지고 저장된 모델도 따라감(바꾸신 것이므로 따로 알리지 않음)");
+  // 창 기록의 모델 고름 줄 — ① 공용 값이 바뀌면 그 값(이 프로젝트에도 저장) ② 이미 저장된 모델이라 공용 값이 그대로면 '설정을 바꾸셨어요' · 대화 기록의 줄이 늦게 붙어도 같은 고름을 두 번 알리지 않음
+  const late = (name, model) => {
+    const p = mkProj(name), id = "flow-" + name, log = newWindowLog(name);
+    setShared("xhigh"); const v = openWindow(p); v.watchLog(log.f); log.req(Date.now(), FOCUS); popups.length = 0; v.tick();
+    shift += 1000; conversation(p, id, [human(p, Date.now()), answer(p, Date.now() + 5, "xhigh")]); shift += 1000; v.sync(p);
+    const at = Date.now(); log.req(at, MODEL); if (model) setShared("xhigh", at + 60, model); shift += 1600; v.tick(); v.sync(p);
+    const first = popups.slice(); append(id, picked(p, at, FABLE)); shift += 1000; v.sync(p);
+    return { first, all: popups.slice(), sigs: sigs(p, v), pin: JSON.parse(fs.readFileSync(path.join(p, ".claude", "settings.local.json"), "utf8")).model };
+  };
+  const a = late("model-known", "fable"), b = late("model-same", "");
+  ok(a.first.length === 1 && /'opus-5-5' → 'fable' 로 바꾸셨어요/.test(a.first[0]) && a.all.length === 1 && a.pin === "fable" && b.first.length === 1 && /Claude 설정을 바꾸셨어요/.test(b.first[0]) && b.all.length === 1 && b.sigs.join().startsWith("cc-setting-change:") && b.pin === OPUS, "★값을 알면 '모델을 바꾸셨어요'와 이 프로젝트 저장, 모르면 '설정을 바꾸셨어요' — 어느 쪽이든 창 알림은 한 번 " + JSON.stringify([a.sigs, b.sigs]));
 }
 
 console.log("[7] max 가 아닌 강도도 '한 창에 한 번'(저장된 값을 하네스가 고칠 수 없는 경우 — 프로젝트별 고정 꺼짐)");

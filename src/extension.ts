@@ -3606,8 +3606,8 @@ function ccDriftsFor(ws: string, scan: CcScan | null, pickedModel: { model: stri
   // 값을 모르는 바꿈의 글이 말하는 '저장된 값' — 새 창이 쓸 모델(프로젝트 값 · 없으면 공용 값). 별칭이면 같은 계열인 최근 답의 정식 이름으로(강도 칸은 정식 이름에 적힌다)
   const pm = projectModelSetting(ws), pinned = pm ? pm.model : readClaudeSettingsModel(), answered = scan && scan.trail.last ? scan.trail.last.model : "";
   const savedModel = answered && (!pinned || compareModels(pinned, answered, modelFamily) === "same") ? answered : pinned;
-  drifts.push(...ccChangeDrifts({ changes, trail: scan ? scan.trail : null, openedAtMs: CC_OPENED_AT, selfWin: CC_PICK_WIN, savedModel, reopenOf }));
-  const mp = scan && pickedModel ? ccModelPick({ pick: pickedModel, trail: scan.trail, answered: scan.actual, openedAtMs: CC_OPENED_AT, familyOf: modelFamily, reopenOf }) : null;
+  drifts.push(...ccChangeDrifts({ changes, trail: scan ? scan.trail : null, openedAtMs: CC_OPENED_AT, nowMs, selfWin: CC_PICK_WIN, savedModel, reopenOf }));
+  const mp = scan && pickedModel ? ccModelPick({ pick: pickedModel, changes, trail: scan.trail, answered: scan.actual, openedAtMs: CC_OPENED_AT, familyOf: modelFamily, reopenOf }) : null;
   if (mp && mp.drift) drifts.push(mp.drift);
   return { drifts, pickPending: !!mp && mp.pending };
 }
@@ -5845,12 +5845,11 @@ function tickCcChange(): boolean {
     }
   }
   if (models.length) {
-    const at = models[models.length - 1].t;
+    const at = models[models.length - 1].t, model = shared.choices.model, moved = model !== ccSharedBefore(models[0].t).model, inTalk = ccModelLineInTalk(ws, at);
     appendCcChange(ws, { ts: at, kind: "model", win: CC_PICK_WIN });
-    if (shared.choices.model && shared.choices.model !== ccSharedBefore(models[0].t).model) { // 공용 값이 바뀜 = 그 값을 고름
-      if (ccPinEnabled()) pinCcOrWait(ws, { model: shared.choices.model, efforts: {} }, at);
-      if (!ccModelLineInTalk(ws, at)) writeCcIntentFor(ws, shared.choices.model); // 대화 기록에 줄이 있으면 그 줄이 정본(같은 고름을 두 시각으로 남기지 않는다)
-    } else if (!ccModelLineInTalk(ws, at)) appendCcChange(ws, { ts: at, kind: "setting", win: CC_PICK_WIN }); // 값을 알 길이 없음 — '설정을 바꾸셨어요'로 알린다
+    if (moved && ccPinEnabled()) pinCcOrWait(ws, { model: model || null, efforts: {} }, at); // 공용 값이 바뀜 = 그 값을 고름(지워졌으면 기본 모델로 돌린 것 — 이 프로젝트의 모델 칸도 지운다)
+    if (moved && model && !inTalk) writeCcIntentFor(ws, model); // 대화 기록에 줄이 있으면 그 줄이 정본(같은 고름을 두 시각으로 남기지 않는다)
+    if (!inTalk && !(moved && model)) appendCcChange(ws, { ts: at, kind: "setting", of: "model", win: CC_PICK_WIN }); // 값을 알 길이 없음 — '설정을 바꾸셨어요'로 알린다
   }
   lastDriftSync = 0;
   ccUserWroteSinceRun = true; // [D-2026-12-12-exthost-freeze] 이 창의 바꿈을 기록했다 — 다음 갱신이 반영해야 한다
