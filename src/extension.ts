@@ -3456,6 +3456,7 @@ function syncBrainDriftFor(ws: string | null): void {
   if (!ws) return;
   const now = Date.now();
   if (now - lastDriftSync < 1500) return;
+  if (ccUnjudged(now)) return; // [D-2026-12-21-cc-change-notice] 방금 바꾼 것을 아직 판단하지 않았다 — 판단이 끝나면(tickCcChange) 바로 다시 계산한다
   lastDriftSync = now;
   try { if (ccIntentLater.length && now >= ccIntentRetryAt) flushCcIntent(ws); } catch { /* 다음 계산에서 */ } // 앞서 못 적은 바꿈 기록 먼저
   try {
@@ -5865,6 +5866,9 @@ function readCcLines(): void {
   }
 }
 function ccByLines(): boolean { try { readCcLines(); } catch { /* 다음 확인에서 */ } return ccLogReady; }
+// 아직 판단하지 않은 바꿈 줄이 있는가 — 대화 기록의 답을 보기 전에 창 기록부터 읽는다. 있으면 경고 계산을 미룬다(모델은 1초 남짓 · 강도는 고르기를 닫고 1초쯤 · 열어 두면 길어야 10초): 판단하기 전에 그 뒤의
+// 답을 먼저 보면 앞서 고른 것을 끝난 것으로 적거나, 저장값을 그 답에 맞춰 고치거나, 방금 바꾸신 것을 '바꾸신 게 아니면 …'이라고 잠깐 경고한다. 올라 있던 경고는 그동안 그대로다. 판단이 막혀도 20초를 넘겨 미루지 않는다
+function ccUnjudged(nowMs: number): boolean { return ccByLines() && ccLineQueue.some((l) => l.kind !== "read" && nowMs - l.t < 20000); }
 // 이 창의 바꿈을 판단해 바꿈 기록에 남긴다(경고의 재료) — 값을 아는 강도와 공용 값이 바뀐 모델은 이 프로젝트에 고정도 한다. 무엇인가 남겼으면 참(부른 쪽이 바로 다시 그림)
 function tickCcChange(): boolean {
   if (!ccByLines()) return false;

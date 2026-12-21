@@ -202,21 +202,32 @@ export function pendingModelPick(changes: CcChange[], trail: EffortTrail | null,
   if (!p || p.done) return null;
   return (trail && trail.last ? answeredChange(p, changes, trail, familyOf) : !!answered && answered.ts > p.ts) ? null : p;
 }
-// 바꾸기 직전에 이 창이 쓰던 모델('무엇에서') — 답을 기다리는 앞선 고름이 있으면 그 모델 · 없으면 마지막 답의 모델 · 답이 아직 없으면 창이 열린 값(opened). 모르면 빈 글
-// at = 바꾼 때 — 판단을 기다리는 사이 그 뒤의 답이 이미 다른 모델로 나왔으면 달라지기 전 모델이다(새 모델을 '무엇에서'로 읽으면 바뀐 것이 없는 줄 알고 알리지 않는다)
+// 바꾼 때(at) 바로 앞의 대화 상태 — 판단은 바꾼 뒤 1초 남짓 지나 하므로 그사이에 온 답을 가려 읽는다(확인 검증 3 · 4회차: 그 답을 그대로 읽으면 '무엇에서'가 틀려, 바꾼 것이 없는 줄 알고 알리지 않는다).
+//  그 답이 바꾸기 전에 보낸 말의 답이면 그 값이 곧 바꾸기 전의 값이고(보낼 때의 값으로 나가므로), 바꾼 뒤에 달라진 것이면 달라지기 전 값이 바꾸기 전의 값이다. 바꾸기 전에 보낸 말의 답이 없으면 비운다
+function stateAt(trail: EffortTrail | null, answered: { model: string; ts: number } | null, at: number | undefined): { trail: EffortTrail | null; answered: { model: string; ts: number } | null } {
+  if (typeof at !== "number") return { trail, answered };
+  const last = trail ? trail.last : null;
+  if (!trail || !last) return { trail, answered: answered && answered.ts < at ? answered : null };
+  const turn = trail.turnAt, inTurn = typeof turn === "number" && turn < at, sent = typeof turn !== "number" ? (last.ts < at ? last.ts : undefined) : inTurn ? turn : trail.prevTurnAt;
+  if (typeof sent !== "number") return { trail: null, answered: null };
+  const before = (s: { from: string; ts: number; sent?: number } | null | undefined, now: string): string => (s && s.ts > at && !(typeof s.sent === "number" && s.sent < at) ? s.from : now);
+  const model = before(trail.modelChange, last.model), ts = inTurn ? Math.min(last.ts, at - 1) : sent, run = trail.run && trail.run.ts < at ? { run: trail.run } : {};
+  return { trail: { last: { model, effort: before(trail.change, last.effort), ts }, change: null, turnAt: sent, ...run }, answered: { model, ts } };
+}
+// 바꾸기 직전에 이 창이 쓰던 모델('무엇에서') — 답을 기다리는 앞선 고름이 있으면 그 모델 · 없으면 마지막 답의 모델 · 답이 아직 없으면 창이 열린 값(opened). 모르면 빈 글. at = 바꾼 때(위 stateAt)
 export function modelShownBefore(i: { trail: EffortTrail | null; answered: { model: string; ts: number } | null; changes: CcChange[]; opened: string; at?: number }): string {
-  const p = pendingModelPick(i.changes, i.trail, i.answered), mc = i.trail ? i.trail.modelChange : undefined;
-  return p ? p.model || "" : i.answered ? (mc && typeof i.at === "number" && mc.ts > i.at ? mc.from : i.answered.model) : i.opened;
+  const s = stateAt(i.trail, i.answered, i.at), p = pendingModelPick(i.changes, s.trail, s.answered);
+  return p ? p.model || "" : s.answered ? s.answered.model : i.opened;
 }
 // 바꾸기 직전에 이 창의 화면에 있던 강도('무엇에서') — 모르면 null(새 값만 말한다 · 지어내지 않음)
 //  ① 마지막 답 뒤에 또 바꿨으면 그 값(값을 모르는 바꿈이면 모름 · 모델을 바꿨으면 그 모델의 저장값) ② 이 창에서 나온 답이 있으면 그 답의 강도 ③ 아직 없으면 창이 열린 값(opened)
-//  at = 바꾼 때 — 그 뒤의 답이 이미 달라진 강도로 나왔으면 달라지기 전 강도(위와 같음)
+//  at = 바꾼 때(위 stateAt)
 export function effortShownBefore(i: { model: string; trail: EffortTrail | null; openedAtMs: number; changes: CcChange[]; opened: string | null; at?: number }): string | null {
-  const p = pendingCcChange(i.changes, i.trail);
+  const trail = stateAt(i.trail, null, i.at).trail, p = pendingCcChange(i.changes, trail);
   if (p && p.kind === "setting") return null;
   if (p && p.kind === "effort") return normModelKey(p.model || "") === normModelKey(i.model) ? p.effort || null : null;
-  const last = i.trail ? i.trail.last : null, ch = i.trail ? i.trail.change : null;
-  if (!p && last && last.ts >= i.openedAtMs && normModelKey(last.model) === normModelKey(i.model)) return ch && typeof i.at === "number" && ch.ts > i.at ? ch.from : last.effort;
+  const last = trail ? trail.last : null;
+  if (!p && last && last.ts >= i.openedAtMs && normModelKey(last.model) === normModelKey(i.model)) return last.effort;
   return i.opened;
 }
 // 지금 대화의 max 를 이 창에서 고른 순간 이미 알렸는가 — 첫 max 답을 설명하는 바꿈이 있었거나(앞 답이 없는 새 대화면 이 창이 켜진 뒤의 바꿈 = openedAtMs), max 로 답하는 중에 값을 모르는 바꿈을 또 했다

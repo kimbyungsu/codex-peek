@@ -278,11 +278,13 @@ console.log("[6-3] 답이 아직 없는 대화 · 금방 되돌린 모델 · 답
     "★고르고 곧바로 되돌려도 마지막에 고른 모델을 알리고 그 모델을 이 프로젝트에 저장 — 앞서 고른 모델의 줄을 새로 고른 것으로 읽지 않음 " + JSON.stringify([quick.length, quickPin, popups.length, local(s.p).model]));
   const d = talkStart("pick-twice"); pick(d, "fable"); shift += 1600; d.w.tick(); d.w.sync(d.p); const one = sigs(d.p, d.w); shift += 5000; pick(d, "fable"); shift += 1600; d.w.tick(); d.w.sync(d.p);
   ok(one.join().startsWith("cc-model-pick:opus>") && sigs(d.p, d.w).join() === one.join() && popups.length === 1, "★답을 기다리는 모델을 그대로 다시 골라도 '모델을 바꾸셨어요'가 사라지지 않음(새로 알리지도 않음)");
-  // 답을 기다리다 바꿨다가 원래 값으로 되돌림 — 판단을 기다리는 사이 먼저 보낸 말의 답(원래 값)이 도착함 · again = 되돌린 뒤 보낸 말의 답까지
-  const returned = (name, there, home) => {
-    const r = talkStart(name); append(r.id, human(r.p, Date.now())); r.w.sync(r.p); shift += 500;
+  // 답을 기다리다 바꿨다가 원래 값으로 되돌림 — 판단을 기다리는 사이 먼저 보낸 말의 답이 도착함. sent = 그 말을 바꾼 뒤에 보냈으면(3 · 4회차) 그때의 값(없으면 바꾸기 전에 보냄 = 원래 값) · end = 되돌린 뒤 보낸 말의 답까지 나온 뒤 남은 경고
+  const returned = (name, there, home, sent) => {
+    const r = talkStart(name), send = () => { append(r.id, human(r.p, Date.now())); r.w.sync(r.p); shift += 500; };
+    if (!sent) send();
     there(r, Date.now()); shift += 1800; r.w.tick(); r.w.sync(r.p); shift += 500;
-    home(r, Date.now()); shift += 700; append(r.id, answer(r.p, Date.now(), "xhigh")); r.w.sync(r.p); shift += 1100; r.w.tick(); r.w.sync(r.p); const kept = sigs(r.p, r.w).join();
+    if (sent) { send(); shift += 6000; }
+    home(r, Date.now()); shift += sent ? 1050 : 700; append(r.id, answer(r.p, Date.now(), (sent && sent.effort) || "xhigh", sent && sent.model)); r.w.sync(r.p); shift += 1100; r.w.tick(); r.w.sync(r.p); const kept = sigs(r.p, r.w).join();
     shift += 1000; append(r.id, human(r.p, Date.now())); append(r.id, answer(r.p, Date.now() + 5, "xhigh")); shift += 1000; r.w.sync(r.p);
     return { popped: popups.length, last: popups[popups.length - 1], kept, end: sigs(r.p, r.w).length };
   };
@@ -290,9 +292,15 @@ console.log("[6-3] 답이 아직 없는 대화 · 금방 되돌린 모델 · 답
   const bm = returned("return-model", mod2("fable"), mod2("opus")), be = returned("return-effort", eff2("high"), eff2("xhigh"));
   ok(bm.popped === 2 && /'fable' → 'opus' 로 바꾸셨어요/.test(bm.last) && bm.kept.startsWith("cc-model-pick:") && bm.end === 0 && be.popped === 2 && /'high' → 'xhigh' 로 바꾸셨어요/.test(be.last) && be.kept.startsWith("cc-effort-pick:") && be.end === 0,
     "★답을 기다리다 원래 모델 · 강도로 되돌리면, 먼저 보낸 말의 답이 같은 값으로 먼저 와도 되돌린 것을 알림 — 되돌린 뒤에 보낸 말의 답이 나오면 사라짐 " + JSON.stringify([bm.popped, bm.kept, be.popped, be.kept]));
+  const wm = returned("sent-model", mod2("fable"), mod2("opus"), { model: FABLE }), we = returned("sent-effort", eff2("high"), eff2("xhigh"), { effort: "high" });
+  ok(wm.popped === 2 && /'fable-5-2' → 'opus' 로 바꾸셨어요/.test(wm.last) && wm.kept.startsWith("cc-model-pick:") && wm.end === 0 && we.popped === 2 && /'high' → 'xhigh' 로 바꾸셨어요/.test(we.last) && we.kept.startsWith("cc-effort-pick:") && we.end === 0,
+    "★바꾼 값으로 보낸 말의 답을 기다리다 되돌리고, 판단하기 전에 그 답이 도착해도 되돌린 것을 알림 — '무엇에서'는 그 말을 보낸 값 " + JSON.stringify([wm.popped, wm.last.slice(0, 50), we.popped, we.last.slice(0, 50)]));
+  // 되돌리자마자 보낸 말의 답이 판단보다 먼저 옴 — 두 번 다 알리고, 이미 나온 답이라 노란 경고는 남지 않음
+  const g = talkStart("return-fast"); mod2("fable")(g, Date.now()); shift += 1800; g.w.tick(); g.w.sync(g.p); shift += 500; mod2("opus")(g, Date.now()); shift += 200; append(g.id, human(g.p, Date.now())); shift += 800; append(g.id, answer(g.p, Date.now(), "xhigh")); g.w.sync(g.p); shift += 700; g.w.tick(); g.w.sync(g.p);
+  ok(popups.length === 2 && /'fable' → 'opus' 로 바꾸셨어요/.test(popups[1]) && sigs(g.p, g.w).length === 0, "★되돌리자마자 보낸 말의 답이 먼저 와도 되돌린 것을 알림 " + JSON.stringify([popups.length, sigs(g.p, g.w)]));
   // 긴 답의 도중에 바꿨고 판단하기 전에 답이 이미 그 모델로 나감 — 창 알림은 빠지지 않고, 할 일을 마친 노란 경고는 남지 않음
-  const f = talkStart("mid-fast"); append(f.id, human(f.p, Date.now())); append(f.id, answer(f.p, Date.now() + 5, "xhigh")); shift += 1000; f.w.sync(f.p); mod2("fable")(f, Date.now()); shift += 900; append(f.id, answer(f.p, Date.now(), "xhigh", FABLE)); f.w.sync(f.p); shift += 900; f.w.tick(); f.w.sync(f.p);
-  ok(popups.length === 1 && /→ 'fable' 로 바꾸셨어요/.test(popups[0]) && sigs(f.p, f.w).length === 0, "★판단하기 전에 답이 이미 고른 모델로 나가도 바꾼 순간의 창 알림은 한 번 뜸 " + JSON.stringify([popups.length, sigs(f.p, f.w)]));
+  const f = talkStart("mid-fast"); append(f.id, human(f.p, Date.now())); append(f.id, answer(f.p, Date.now() + 5, "xhigh")); shift += 1000; f.w.sync(f.p); mod2("fable")(f, Date.now()); shift += 900; append(f.id, answer(f.p, Date.now(), "xhigh", FABLE)); f.w.sync(f.p); const early = sigs(f.p, f.w).length; shift += 900; f.w.tick(); f.w.sync(f.p);
+  ok(early === 0 && popups.length === 1 && /→ 'fable' 로 바꾸셨어요/.test(popups[0]) && sigs(f.p, f.w).length === 0, "★판단하기 전에 답이 이미 고른 모델로 나가도 바꾼 순간의 창 알림은 한 번 뜨고, 그사이 '바꾸신 게 아니면 …'이 잠깐 뜨지도 않음 " + JSON.stringify([early, popups.length, sigs(f.p, f.w)]));
   // ③ 새 대화의 첫 답을 기다리는 동안 바꾸고 확인함 → 그 답은 앞 값으로 끝나고, 다음 답은 고른 대로 나감
   const during = (name, change, effort, model) => {
     const { p, log, w, id } = fresh(name); if (!pinOn) write(path.join(p, ".claude", "settings.local.json"), {}); // 고정을 꺼 둔 창 — 이 프로젝트에 따로 정한 값도 없음

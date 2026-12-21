@@ -9,7 +9,7 @@ import * as path from "path";
 import { spawnSync } from "child_process";
 
 export type EffortLast = { model: string; effort: string; ts: number };
-export type EffortChange = { model: string; from: string; to: string; ts: number; lo?: number; used?: EffortStart }; // lo · used = 아래 EffortRun 과 같은 규칙
+export type EffortChange = { model: string; from: string; to: string; ts: number; sent?: number; lo?: number; used?: EffortStart }; // lo · used = 아래 EffortRun 과 같은 규칙 · sent = 달라진 첫 답을 부른 말을 보낸 때(그 차례의 첫 답일 때만 앎 — 도중에 달라졌으면 비움)
 // turnAt = 마지막 답이 속한 차례가 시작된 때(그 답 앞의 마지막 사람 말 시각) · promptAt = 지금까지 본 마지막 사람 말 시각(이어 읽기용 — 아직 답이 없는 차례일 수 있다).
 // 프로젝트 값 따라가기(D-2026-12-03-cc-follow)가 '프로젝트 값이 적힌 때'와 견줘 어느 쪽이 나중인지 본다 — 값이 적힌 뒤에 시작된 차례의 답만 '그 값이 적힌 뒤에 대화가 실제로 쓴 값'이다.
 //  (구현 검증 2회차: '그 값으로 답하기 시작한 때'로 견주면 ① 값을 적기 전에 보낸 요청의 늦은 답이 방금 고른 값을 덮고 ② 지켜 적은 값이 같은 값의 답이 이어지는 동안 끝내 풀리지 않는다)
@@ -19,7 +19,7 @@ export type EffortChange = { model: string; from: string; to: string; ts: number
 // [D-2026-12-21-cc-change-notice] prevTurnAt = 마지막 답이 속한 차례 바로 앞에서 답이 나온 차례가 시작된 때 — 답하는 동안 바꾼 것은 다음 차례부터 쓰일 수 있으므로, 바꿈은 '그 뒤에 처음 시작된 차례'가 쓴다
 // run = 지금 모델·강도로 답하기 시작한 곳(EffortRun) — 사람 말이 와도 지우지 않는다(뒤 차례에서도 'max 가 이 창의 바꿈 때문인가'를 가림)
 // modelChange = 이번 차례에 답하는 모델이 달라진 지점(강도의 change 와 짝 · 다음 사람 말에서 지움 · 꼬리표만 다른 것은 같은 모델)
-export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number; seen?: Record<string, number>; prevTurnAt?: number; run?: EffortRun; modelChange?: { from: string; to: string; ts: number; lo?: number; used?: EffortStart } };
+export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number; seen?: Record<string, number>; prevTurnAt?: number; run?: EffortRun; modelChange?: { from: string; to: string; ts: number; sent?: number; lo?: number; used?: EffortStart } };
 // 한 값(모델·강도)으로 답하기 시작한 곳 — ts = 그 첫 답 · turn = 그 답이 속한 차례가 시작된 때 · mid = 그 차례의 첫 답이 아님(답하는 도중에 달라짐) · by = 무엇이 달라져 시작됐나(읽은 범위의 첫 답이면 없음)
 //  lo = 그렇게 달라진 것을 설명할 수 있는 바꿈의 가장 이른 때 = 앞 값으로 답한 마지막 차례가 시작된 때. 말을 보내면 그때의 값으로 답하므로, 그 말을 보내기 전의 바꿈은 앞 값에 이미 쓰였고 보낸 뒤의 바꿈은 아직
 //   쓰이지 않았다. 앞 값의 '첫 답이 나온 때'로 잡으면 그 답을 기다리는 동안 바꾼 것을 놓친다(확인 검증 2회차에서 재현: 바꾼 순간 알리고도 다음 답 뒤에 다시 경고). 그 말을 읽지 못했으면 앞 값의 첫 답으로 대신한다
@@ -94,11 +94,11 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
       const was = run, by = !last ? undefined : normModelKey(last.model) !== normModelKey(model) ? "model" as const : "effort" as const;
       run = { model, effort: o.effort, ts, ...(promptAt !== undefined ? { turn: promptAt } : {}), ...(firstOfTurn ? {} : { mid: true }) };
       if (by) { run.by = by; run.lo = lastTurn !== undefined ? lastTurn : was ? was.ts : 0; }
-      const used = by && was && was.mid && was.by === by && was.turn === lastTurn ? { used: { model: was.model, effort: was.effort, ts: was.ts, ...(was.lo !== undefined ? { lo: was.lo } : {}) } } : {}, lo = run.lo !== undefined ? { lo: run.lo } : {};
+      const used = by && was && was.mid && was.by === by && was.turn === lastTurn ? { used: { model: was.model, effort: was.effort, ts: was.ts, ...(was.lo !== undefined ? { lo: was.lo } : {}) } } : {}, lo = run.lo !== undefined ? { lo: run.lo } : {}, sent = firstOfTurn && promptAt !== undefined ? { sent: promptAt } : {};
       if (by === "effort") Object.assign(run, used);
-      if (last && last.model === model) change = { model, from: last.effort, to: o.effort, ts, ...lo, ...used };
+      if (last && last.model === model) change = { model, from: last.effort, to: o.effort, ts, ...sent, ...lo, ...used };
       else if (last) change = null; // 모델이 바뀌면 강도 비교 기준도 새로 시작(모델 어긋남은 별도 경고가 맡음)
-      if (last && by === "model") modelChange = { from: last.model, to: model, ts, ...lo, ...used };
+      if (last && by === "model") modelChange = { from: last.model, to: model, ts, ...sent, ...lo, ...used };
     }
     last = { model, effort: o.effort, ts };
     (seen || (seen = {}))[model + "|" + o.effort] = ts;
