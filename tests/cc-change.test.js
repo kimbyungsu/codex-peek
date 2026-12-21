@@ -110,9 +110,12 @@ console.log("── 아직 답을 보지 않은 바꿈(pendingCcChange) · 앞 �
   ok(N.pendingCcChange([eff], trail(1200, 1500, "xhigh")) === null && N.pendingCcChange([set], trail(1200, 1500, "max")) === null, "바꾼 뒤에 보낸 말의 답이 나오면 끝(그 답이 다른 값이면 다른 경고가 말함)");
   ok(N.pendingCcChange([eff], trail(500, 1500, "high")) === null && N.pendingCcChange([set], trail(500, 1500, "low", { model: M, from: "xhigh", to: "low", ts: 1400, fromTs: 900 })) === null, "답하는 동안 바꿨고 그 뒤 답이 이미 바꾼 값으로 나가고 있으면 끝");
   ok(N.pendingCcChange([eff, { ts: 2000, kind: "model" }], trail(500, 900, "xhigh")).kind === "model" && N.pendingCcChange([{ ts: 3000, kind: "follow", model: M }], trail(500, 900, "xhigh")) === null, "마지막 바꿈만 봄(그 뒤 모델을 바꿨으면 모델) · 하네스가 답을 따라 고친 기록은 바꿈이 아님");
+  ok(N.answeredUpTo([eff], trail(1200, 1500, "xhigh")) === 1000 && N.answeredUpTo([eff], trail(500, 900, "xhigh")) === null && N.pendingCcChange([{ ...eff, done: true }], { last: null, change: null }) === null, "★답이 나온 바꿈은 '끝남'으로 적어, 새 대화를 시작해도(그 대화에는 아직 답이 없음) 다시 떠오르지 않음");
   const B = (o) => N.effortShownBefore({ model: M, trail: trail(500, 900, "max"), openedAtMs: 800, changes: [], opened: "xhigh", ...o });
   ok(B({}) === "max" && B({ openedAtMs: 950 }) === "xhigh", "앞 값 — 이 창에서 나온 답이 있으면 그 강도 · 아직 없으면 창이 열린 값");
   ok(B({ changes: [{ ...eff, effort: "medium" }] }) === "medium" && B({ changes: [set] }) === null, "마지막 답 뒤에 또 바꿨으면 그 값 · 값을 모르는 바꿈이었으면 모름(지어내지 않음)");
+  const MB = (o) => N.modelShownBefore({ trail: trail(500, 900, "xhigh"), answered: { model: "claude-opus-5-5", ts: 900 }, changes: [], opened: "opus", ...o });
+  ok(MB({}) === "claude-opus-5-5" && MB({ answered: null, trail: null }) === "opus" && MB({ changes: [{ ts: 1000, kind: "model", model: "claude-fable-5-2" }] }) === "claude-fable-5-2" && MB({ changes: [{ ts: 1000, kind: "model" }] }) === "", "모델의 앞 값 — 마지막 답의 모델 · 답이 아직 없으면 창이 열린 값 · 앞서 고르고 답을 기다리면 그 모델(값을 모르면 모름)");
 }
 
 console.log("── 이 창에서 바꾼 순간의 경고(ccChangeDrifts)");
@@ -120,9 +123,9 @@ console.log("── 이 창에서 바꾼 순간의 경고(ccChangeDrifts)");
   const M = "claude-opus-5-5", trail = { last: { model: M, effort: "xhigh", ts: 900 }, change: null, turnAt: 500 };
   const known = (source, level) => () => ({ state: "known", source, level });
   const D = (c, o) => N.ccChangeDrifts({ changes: [{ ts: 1000, win: "w", ...c }], trail, openedAtMs: 800, nowMs: AT(5, 20, 0, 0), selfWin: "w", savedModel: M, reopenOf: known("local", "high"), ...o })[0];
-  const b = D({ kind: "effort", model: M, effort: "high", from: "xhigh" });
+  const b = D({ kind: "effort", model: M, effort: "high", from: "xhigh", saved: true });
   ok(b.ko === "Claude: 이 창에서 강도를 'xhigh' → 'high' 로 바꾸셨어요. 다음 답부터 'high' 가 적용되고, 이 프로젝트에도 저장했어요 — 다른 값으로 나가면 다시 알려 드려요." && b.en === "Claude: you changed the effort in this window from 'xhigh' to 'high'. 'high' applies from the next answer, and it's saved for this project — if an answer comes out different, you'll be told again." && b.popup === true && b.sig === "cc-effort-pick:claude-opus-5-5:xhigh>high@1000", "★값을 앎(S-B) — 문서의 글 그대로 · 창 알림도");
-  ok(!/저장했어요/.test(D({ kind: "effort", model: M, effort: "high", from: "xhigh" }, { reopenOf: known("user", "high") }).ko) && /강도를 'medium' 으로 바꾸셨어요\. 다음 답부터 'medium' 이 적용돼요/.test(D({ kind: "effort", model: M, effort: "medium" }).ko), "이 프로젝트에 저장되지 않았으면 '저장했어요'를 빼고, 앞 값을 모르면 새 값만(조사는 읽는 소리에 맞춤)");
+  ok(!/저장했어요/.test(D({ kind: "effort", model: M, effort: "high", from: "xhigh" }).ko) && !/저장했어요/.test(D({ kind: "effort", model: M, effort: "high", from: "xhigh", saved: true }, { reopenOf: known("user", "high") }).ko) && /강도를 'medium' 으로 바꾸셨어요\. 다음 답부터 'medium' 이 적용돼요/.test(D({ kind: "effort", model: M, effort: "medium" }).ko), "실제로 저장하지 않았으면(고정을 꺼 둠 — 우연히 같은 값이 적혀 있어도) '저장했어요'를 빼고, 앞 값을 모르면 새 값만(조사는 읽는 소리에 맞춤)");
   const c = D({ kind: "setting", ts: AT(5, 12, 0, 0) });
   ok(c.ko === "Claude: 이 창에서 Claude 설정을 바꾸셨어요(05:12). 하네스는 바뀐 값을 바로 알 수 없어요 — 모델 버튼에서 지금 모델과 강도를 확인하세요. 이 프로젝트에 저장된 값은 'opus-5-5 · high' 이고, max 는 저장되지 않아 창을 다시 열면 이 값으로 열려요." && /you changed a Claude setting in this window \(05:12\)/.test(c.en) && /This project's saved value is 'opus-5-5 · high'; 'max' can't be saved/.test(c.en), "★값을 모름(S-C) — 값을 단정하지 않고 확인할 곳과 저장된 값을 말함");
   ok(/바꾸셨어요\(12-20 23:56\)/.test(D({ kind: "setting", ts: new Date(2026, 11, 20, 23, 56).getTime() }).ko), "오늘 바꾼 것이 아니면 날짜도 말함(창을 닫았다 다시 연 뒤에도 남는 글)");
@@ -133,43 +136,51 @@ console.log("── 이 창에서 바꾼 순간의 경고(ccChangeDrifts)");
 
 console.log("── 이 창에서 바꾼 모델(ccModelPick)");
 {
-  const trail = { last: { model: "claude-fable-5-2", effort: "xhigh", ts: 900 }, change: null, turnAt: 500 };
-  const P = (o) => N.ccModelPick({ pick: { model: "claude-opus-5-5", ts: 1000 }, changes: [], trail, answered: { model: "claude-fable-5-2", ts: 900 }, openedAtMs: 800, familyOf: modelFamily, reopenOf: () => ({ state: "known", source: "local", level: "xhigh" }), ...o });
+  const OPUS = "claude-opus-5-5", FABLE = "claude-fable-5-2", trail = { last: { model: FABLE, effort: "xhigh", ts: 900 }, change: null, turnAt: 500 };
+  const P = (c, o) => N.ccModelPick({ changes: [{ ts: 1000, kind: "model", win: "w", model: OPUS, from: FABLE, ...c }], trail, answered: { model: FABLE, ts: 900 }, openedAtMs: 800, selfWin: "w", familyOf: modelFamily, reopenOf: () => ({ state: "known", source: "local", level: "xhigh" }), ...o });
   const d = P({});
   ok(d.pending && d.drift.popup && d.drift.ko === "Claude: 이 창에서 모델을 'fable-5-2' → 'opus-5-5' 로 바꾸셨어요. 다음 답부터 'opus-5-5' 가 적용돼요(강도는 이 프로젝트에 저장된 'xhigh') — 다른 모델로 나가면 다시 알려 드려요." && /you changed the model in this window from 'fable-5-2' to 'opus-5-5'/.test(d.drift.en) && /\(effort: this project's saved 'xhigh'\)/.test(d.drift.en), "★모델 바꿈(S-D) — 문서의 글 그대로 · 창 알림도");
-  ok(P({ trail: { ...trail, turnAt: 1200 }, answered: { model: "claude-fable-5-2", ts: 1300 } }).pending === false, "고른 뒤에 보낸 말의 답이 나왔으면 끝(답이 다른 모델이면 종전 경고가 말함)");
-  ok(P({ pick: { model: "opus", ts: 1000 }, answered: { model: "claude-opus-5-5", ts: 900 } }).drift === null, "같은 모델을 다시 고른 것이면 경고 없음(그동안 '아직 안 먹었을 수 있어요'도 없음)");
-  ok(!/강도는/.test(P({ pick: { model: "opus", ts: 1000 } }).drift.ko) && P({ openedAtMs: 1100 }).drift.popup === undefined, "별칭이면 강도를 말하지 않음 · 이 창이 켜지기 전의 고름은 창 알림 없음");
-  ok(P({ changes: [{ ts: 1200, kind: "setting", of: "model" }] }).drift === null && P({ changes: [{ ts: 1200, kind: "setting" }] }).drift !== null, "★값을 모르는 채 '설정을 바꾸셨어요'로 이미 알린 모델 고름은 대화 기록의 줄이 늦게 붙어도 다시 알리지 않음(따로 바꾼 강도 설정은 상관없음)");
+  ok(P({}, { trail: { ...trail, turnAt: 1200 }, answered: { model: FABLE, ts: 1300 } }).pending === false && P({ done: true }).pending === false, "고른 뒤에 보낸 말의 답이 나왔으면 끝(답이 다른 모델이면 종전 경고가 말함)");
+  ok(P({ model: FABLE, from: OPUS }).drift !== null && P({ from: OPUS }).drift === null && P({ from: OPUS }).pending, "★답을 보내기 전에 쓰던 모델로 되돌린 것도 바꾼 것이라 알림 · 쓰던 모델을 그대로 다시 고른 것은 바뀐 것이 없어 알리지 않음");
+  ok(/모델을 'opus-5-5' 로 바꾸셨어요/.test(P({ from: undefined }, { trail: null, answered: null }).drift.ko), "★답이 아직 없는 새 대화에서 고른 모델도 알림(앞 모델을 모르면 새 모델만)");
+  ok(P({ model: undefined }).drift === null && P({ model: undefined }).pending && !/강도는/.test(P({ model: "opus", from: "fable" }).drift.ko) && P({ win: "other" }).drift.popup === undefined, "값을 모르면 '설정을 바꾸셨어요'가 말하므로 여기서는 없음 · 별칭이면 강도를 말하지 않음 · 창 알림은 바꾼 창에서만");
+  ok(N.modelIdOf("claude-opus-5-5[1m]") === "claude-opus-5-5[1m]" && N.modelIdOf("Default (recommended)") === "" && N.modelIdOf("") === "", "모델 이름 꼴이 아니면 모델로 읽지 않음");
 }
 
 console.log("── 바꾸지 않았는데 달라짐 · 바꾼 값과 다름(ccStrayEffort)");
 {
   const M = "claude-opus-5-5", now = 100000;
-  const T = (o) => ({ last: { model: M, effort: "high", ts: 5000 }, change: { model: M, from: "max", to: "high", ts: 5000, fromTs: 1000 }, turnAt: 4000, turnPrev: 1000, ...o });
+  // 앞 차례 1000 에 시작 · 이 차례 4000 에 시작해 5000 에 답
+  const T = (o) => ({ last: { model: M, effort: "high", ts: 5000 }, change: { model: M, from: "max", to: "high", ts: 5000, lo: 1200 }, turnAt: 4000, prevTurnAt: 1000, ...o });
   const S = (trail, changes) => N.ccStrayEffort({ trail, changes: changes || [], nowMs: now, freshMs: 1e9 });
-  // 2026-12-21 09:20:13 코덱드라이버 실측: max 로 쓰다 닫은 창을 다시 열어 저장된 high 로 첫 답이 나감 · 그 앞의 바꿈 기록은 지난 답(03:30)보다 먼저
-  const r = S(T(), [{ ts: 500, kind: "setting" }]);
-  ok(r && r.ko === "Claude: 직전 답은 강도 'max'였는데 이번 답은 'high'예요. 직접 바꾸신 게 아니면 모델 버튼에서 강도를 확인하세요." && r.sig === "cc-effort-change:claude-opus-5-5:max>high@5000" && r.popup === undefined, "★지난 답과 다른 값으로 나갔고 그사이 이 창에서 바꾼 것이 없으면 알림(창을 다시 열어 저장된 값으로 나간 경우)");
-  ok(S(T(), [{ ts: 2000, kind: "setting" }]) === null && S(T(), [{ ts: 3000, kind: "effort", model: M, effort: "high" }]) === null, "그 사이에 이 창에서 바꿨으면 알리지 않음(바꾼 순간 이미 알렸다)");
-  const w = S(T({ change: null }), [{ ts: 3000, kind: "effort", model: M, effort: "xhigh" }]);
-  ok(w && w.ko === "Claude: 고르신 'xhigh' 와 달리 방금 답은 'high' 로 나갔어요. 모델 버튼에서 확인하세요." && /you picked 'xhigh', but the last answer used 'high'/.test(w.en), "★고른 값과 다르게 나갔으면 그 사실을 알림(직전 답과 같은 값이어도)");
-  ok(S(T({ change: null }), [{ ts: 4500, kind: "effort", model: M, effort: "xhigh" }]) === null, "답하는 동안 고른 것은 아직 어긋남이 아님(다음에 보낸 말부터 쓰일 수 있다)");
+  // 2026-12-21 09:20:13 코덱드라이버 실측: max 로 쓰다 닫은 창을 다시 열어 저장된 high 로 첫 답이 나감 · 지난밤 바꿈(23:56:48)은 지난밤 max 답(23:56:59)에 이미 쓰였다
+  const r = S(T(), [{ ts: 1100, kind: "setting" }]);
+  ok(r && r.ko === "Claude: 직전 답은 강도 'max'였는데 이번 답은 'high'예요. 직접 바꾸신 게 아니면 모델 버튼에서 강도를 확인하세요." && r.sig === "cc-effort-change:claude-opus-5-5:max>high@5000" && r.popup === undefined, "★지난 답과 다른 값으로 나갔고 그것을 설명하는 바꿈이 없으면 알림 — 앞 값(max)으로 바뀌는 데 이미 쓰인 바꿈은 설명이 아님");
+  ok(S(T(), [{ ts: 2000, kind: "setting" }]) === null && S(T(), [{ ts: 1500, kind: "effort", model: M, effort: "high" }]) === null, "★이 창에서 바꿨으면 알리지 않음 — 앞 차례의 답이 나오는 동안 바꾸고 그 답이 옛 값으로 끝났어도(바꾼 순간 이미 알렸다)");
+  const w = S(T({ change: null }), [{ ts: 1500, kind: "effort", model: M, effort: "xhigh" }]);
+  ok(w && w.ko === "Claude: 고르신 'xhigh' 와 달리 방금 답은 'high' 로 나갔어요. 모델 버튼에서 확인하세요." && /you picked 'xhigh', but the last answer used 'high'/.test(w.en), "★고른 값과 다르게 나갔으면 그 사실을 알림 — 답하는 동안 골라 다음 차례에도 안 먹은 경우 · 직전 답과 같은 값이어도");
+  const both = S(T({ change: null }), [{ ts: 1500, kind: "effort", model: M, effort: "xhigh" }, { ts: 5100, kind: "follow", model: M, effort: "high", from: "xhigh", answerTs: 5000, lo: 1500 }]);
+  ok(both && both.sig === w.sig && /고르신 'xhigh' 와 달리 방금 답은 'high' 로 나갔어요\. 이 프로젝트의 저장값도 방금 답에 맞춰 'high' 로 고쳤어요\./.test(both.ko) && /saved value now follows it \('high'\)/.test(both.en), "★하네스가 저장값까지 답에 맞춰 고쳤으면 같은 경고에 함께 말함");
+  ok(S(T({ change: null }), [{ ts: 4500, kind: "effort", model: M, effort: "xhigh" }]) === null && S(T({ change: null }), [{ ts: 900, kind: "effort", model: M, effort: "xhigh" }]) === null, "이 차례의 답이 나오는 동안 고른 것은 아직 어긋남이 아니고, 앞 차례보다 먼저 고른 것은 앞 차례의 몫");
   const f = S(T(), [{ ts: 5100, kind: "follow", model: M, effort: "high", from: "xhigh", answerTs: 5000, lo: 900 }]);
   ok(f && f.ko === "Claude: 방금 답이 이 프로젝트에 저장된 값('xhigh')과 다른 'high' 로 나갔어요. 저장값도 방금 답에 맞춰 'high' 로 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요." && /saved value now follows it \('high'\)/.test(f.en), "★하네스가 저장값을 답에 맞춰 고쳤으면 한 경고에 함께 말함(8초 상태 줄 알림 대신)");
-  ok(S(T({ last: { model: M, effort: "max", ts: 5000 }, change: { model: M, from: "high", to: "max", ts: 5000, fromTs: 1000 } })) === null && S({ last: { model: M, effort: "high", ts: 5000 }, change: null, turnAt: 4000, turnPrev: 1000 }) === null, "max 로 바뀐 것은 직접 고를 때만 나와 알리지 않음 · 달라진 것이 없으면 없음");
-  ok(S(T(), [{ ts: 2000, kind: "model" }]) !== null && S(T(), [{ ts: 1000, kind: "follow", model: M, effort: "max", from: "high", answerTs: 1000 }]) !== null, "모델을 고른 기록 · 앞서 답을 따라 고친 기록은 강도를 바꾼 근거가 아님");
+  ok(S(T({ last: { model: M, effort: "max", ts: 5000 }, change: { model: M, from: "high", to: "max", ts: 5000, lo: 1200 } })) === null && S({ last: { model: M, effort: "high", ts: 5000 }, change: null, turnAt: 4000, prevTurnAt: 1000 }) === null, "max 로 바뀐 것은 직접 고를 때만 나와 알리지 않음 · 달라진 것이 없으면 없음");
+  ok(S(T(), [{ ts: 2000, kind: "model" }]) !== null && S(T(), [{ ts: 1300, kind: "follow", model: M, effort: "max", from: "high", answerTs: 1200 }]) !== null, "모델을 고른 기록 · 앞서 답을 따라 고친 기록은 강도를 바꾼 근거가 아님");
 }
 
 console.log("── 바꾸지 않았는데 다른 모델(ccStrayModel) · 이 창에서 바꿔 된 max(maxFromHere) · 기록 정리(pruneCcChanges)");
 {
   const M = "claude-opus-5-5", trail = { last: { model: M, effort: "xhigh", ts: 5000 }, change: null, turnAt: 4000 };
   const f = { ts: 5100, kind: "follow-model", model: M, from: "fable", answerTs: 5000, lo: 900 };
-  const S = (changes, cmdTs) => N.ccStrayModel({ trail, changes, cmdTs: cmdTs || null, nowMs: 100000, freshMs: 1e9 });
+  const S = (changes, cmdTs, o) => N.ccStrayModel({ trail: { ...trail, ...o }, changes, cmdTs: cmdTs || null, nowMs: 100000, freshMs: 1e9 });
   ok(S([f]).ko === "Claude: 방금 답이 이 프로젝트에 저장된 모델('fable')과 다른 'opus-5-5' 로 나갔어요. 저장값도 방금 답에 맞춰 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요.", "★바꾸지 않았는데 다른 모델로 나가 저장값을 고쳤으면 알림");
-  ok(S([{ ts: 2000, kind: "model" }, f]) === null && S([f], 2000) === null && S([]) === null, "이 창의 모델 고름 줄이나 대화 기록의 모델 바꿈 줄이 그 사이에 있으면 알리지 않음 · 고친 것이 없으면 없음");
-  const run = { last: { model: M, effort: "max", ts: 5000 }, change: null, run: { ts: 3000, prevTs: 1000 } };
-  ok(N.maxFromHere(run, [{ ts: 2000, kind: "setting" }]) && !N.maxFromHere(run, [{ ts: 4000, kind: "setting" }]) && !N.maxFromHere({ ...run, run: { ts: 3000 } }, [{ ts: 2000, kind: "setting" }]), "앞 답과 첫 max 답 사이에 바꿨을 때만(앞 답을 모르면 아니라고 봄 — max 안내를 줄이지 않는다)");
+  const mc = { modelChange: { from: "claude-fable-5-2", to: M, ts: 5000, lo: 1000 } };
+  const c = S([], 0, mc);
+  ok(c.ko === "Claude: 직전 답은 모델 'fable-5-2'였는데 이번 답은 'opus-5-5'예요. 직접 바꾸신 게 아니면 모델 버튼에서 확인하세요." && /previous answer used the model 'fable-5-2', but this one used 'opus-5-5'/.test(c.en) && S([f], 0, mc).sig === c.sig, "★저장값을 고치지 않았어도(프로젝트별 고정을 꺼 둠) 직전 답과 다른 모델이면 알림 · 뒤늦게 저장값을 고쳐도 같은 경고");
+  ok(S([{ ts: 2000, kind: "model" }, f]) === null && S([f], 2000) === null && S([], 2000, mc) === null && S([]) === null, "이 창의 모델 고름 줄이나 대화 기록의 모델 바꿈 줄이 그 사이에 있으면 알리지 않음 · 달라진 것이 없으면 없음");
+  const run = { last: { model: M, effort: "max", ts: 5000 }, change: null, run: { ts: 3000, lo: 1000 } };
+  ok(N.maxFromHere(run, [{ ts: 2000, kind: "setting" }], 0) && !N.maxFromHere(run, [{ ts: 4000, kind: "setting" }], 0) && !N.maxFromHere(run, [{ ts: 500, kind: "setting" }], 0), "첫 max 답을 설명하는 바꿈이 있을 때만");
+  ok(N.maxFromHere({ ...run, run: { ts: 3000 } }, [{ ts: 2000, kind: "setting" }], 1500) && !N.maxFromHere({ ...run, run: { ts: 3000 } }, [{ ts: 1000, kind: "setting" }], 1500), "★앞 답이 없는 새 대화면 이 창이 켜진 뒤의 바꿈으로 가림(바꾼 순간 알리고 첫 답 뒤 max 안내를 또 올리지 않게)");
   const many = Array.from({ length: 50 }, (_, i) => ({ ts: 1000 + i, kind: "setting" }));
   ok(N.pruneCcChanges(many, 2000).length === N.CC_CHANGE_CAP && N.pruneCcChanges([{ ts: 1, kind: "setting" }, { ts: "x", kind: "setting" }, { ts: 5, kind: "이상한 종류" }, null], N.CC_CHANGE_KEEP_MS + 2).length === 0 && N.pruneCcChanges(undefined, 1).length === 0, "마지막 40건 · 7일 · 꼴이 이상한 것은 버림");
 }

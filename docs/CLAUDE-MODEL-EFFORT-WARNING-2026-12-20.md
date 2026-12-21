@@ -239,9 +239,9 @@
 | S-B | Claude: 이 창에서 강도를 'xhigh' → 'high' 로 바꾸셨어요. 다음 답부터 'high' 가 적용되고, 이 프로젝트에도 저장했어요 — 다른 값으로 나가면 다시 알려 드려요. ('저장했어요'는 저장에 성공했을 때만) | Claude: you changed the effort in this window from 'xhigh' to 'high'. 'high' applies from the next answer, and it's saved for this project — if an answer comes out different, you'll be told again. ('saved' only when saving succeeded) |
 | S-C | Claude: 이 창에서 Claude 설정을 바꾸셨어요(05:12). 하네스는 바뀐 값을 바로 알 수 없어요 — 모델 버튼에서 지금 모델과 강도를 확인하세요. 이 프로젝트에 저장된 값은 'opus-5-5 · xhigh' 이고, max 는 저장되지 않아 창을 다시 열면 이 값으로 열려요. (저장된 강도가 없으면 '… max 는 저장되지 않아 다시 열면 max 가 아닌 강도로 열려요' · 환경 변수 · 강도 상한 · 못 읽은 파일로 알 수 없으면 저장값과 다시 열 때 문장을 뺀다) | Claude: you changed a Claude setting in this window (05:12). The harness can't see the new value right away — check the model and effort on the model button. This project's saved value is 'opus-5-5 · xhigh'; 'max' can't be saved, so reopening the window starts with this value. (No saved effort: '… reopening starts with an effort other than max' · unknowable: drop those sentences) |
 | S-D | Claude: 이 창에서 모델을 'fable-5-2' → 'opus-5-5' 로 바꾸셨어요. 다음 답부터 'opus-5-5' 가 적용돼요(강도는 이 프로젝트에 저장된 'xhigh') — 다른 모델로 나가면 다시 알려 드려요. (저장된 강도를 모르면 괄호를 뺀다) | Claude: you changed the model in this window from 'fable-5-2' to 'opus-5-5'. 'opus-5-5' applies from the next answer (effort: this project's saved 'xhigh') — if an answer uses a different model, you'll be told again. |
-| S-E(바꾸지 않음 · 저장값과 다르게 나가 하네스가 저장값을 고침) | Claude: 방금 답이 이 프로젝트에 저장된 값('xhigh')과 다른 'high' 로 나갔어요. 저장값도 방금 답에 맞춰 'high' 로 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요. (모델이면 '저장된 모델('fable')과 다른 'opus-5-5' 로 나갔어요. 저장값도 방금 답에 맞춰 고쳤어요 …') | Claude: the last answer used 'high', not this project's saved 'xhigh'. The saved value now follows it ('high'). If you didn't change it in this window, check the model button. |
+| S-E(바꾸지 않음 · 저장값과 다르게 나가 하네스가 저장값을 고침) | Claude: 방금 답이 이 프로젝트에 저장된 값('xhigh')과 다른 'high' 로 나갔어요. 저장값도 방금 답에 맞춰 'high' 로 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요. (모델이면 '저장된 모델('fable')과 다른 'opus-5-5' 로 나갔어요. 저장값도 방금 답에 맞춰 고쳤어요 …' · 저장값을 고치지 않았으면 '직전 답은 모델 'opus-5-5'였는데 이번 답은 'fable-5-2'예요 …') | Claude: the last answer used 'high', not this project's saved 'xhigh'. The saved value now follows it ('high'). If you didn't change it in this window, check the model button. |
 | S-E(바꾸지 않음 · 저장값으로 나갔지만 직전 답과 다름 — 예: max 로 쓰던 창을 다시 열어 저장된 high 로 나감) | Claude: 직전 답은 강도 'max'였는데 이번 답은 'high'예요. 직접 바꾸신 게 아니면 모델 버튼에서 강도를 확인하세요. | Claude: the previous answer used effort 'max', but this one used 'high'. If you didn't change it, check the effort on the model button. |
-| S-E(바꾼 값과 다름) | Claude: 고르신 'high' 와 달리 방금 답은 'xhigh' 로 나갔어요. 모델 버튼에서 확인하세요. | Claude: you picked 'high', but the last answer used 'xhigh'. Check the model button. |
+| S-E(바꾼 값과 다름) | Claude: 고르신 'high' 와 달리 방금 답은 'xhigh' 로 나갔어요. 모델 버튼에서 확인하세요. (하네스가 저장값도 답에 맞춰 고쳤으면 '이 프로젝트의 저장값도 방금 답에 맞춰 'xhigh' 로 고쳤어요.'를 붙인다) | Claude: you picked 'high', but the last answer used 'xhigh'. Check the model button. (If the saved value was updated: "This project's saved value now follows it ('xhigh').") |
 | S-A | 지금 글 그대로(열 때 '이 창이 저장된 값으로 열렸을 수 있어요 …' · max 는 '… max 로 이어 가려면 보내기 전에 모델 버튼에서 다시 고르세요') | 지금 글 그대로 |
 
 12-20 기록에 대 보면:
@@ -272,9 +272,19 @@
 | 바꾸지 않았는데 다른 값으로 나감 | 고른 기록이 우연히 같은 값이면 조용히 넘어감 | 그사이 이 창에서 바꾼 기록이 없으면 노란 경고(S-E) |
 | 창을 열 때와 첫 답 뒤 | max 가 아닌 강도는 두 번 뜰 수 있음 | 모든 강도에서 한 경고(S-A) |
 
+**구현 검증 1회차에서 고친 것(2026-12-21 · 막음 6 · 보완 2)**
+- 모델을 고르고 1 ~ 2초 안에 다른 창으로 가서 다른 모델을 고르면, 그 다른 모델이 이 프로젝트에 저장될 수 있었다 → 이 창을 떠난 뒤의 저장이나 대화 기록의 고른 모델과 어긋나는 값은 이 프로젝트에 적지 않는다.
+- 두 창이 같은 때 바꿈 기록을 고치면 한쪽이 사라질 수 있었다 → 고정 기록과 같은 잠금으로 줄을 세운다.
+- 답이 아직 없는 새 대화에서 고른 모델과, 답을 보내기 전에 되돌린 모델은 알리지 않았다 → 둘 다 알린다.
+- 새 대화에서 max 로 바꿔 알린 뒤에도 첫 답이 나오면 max 안내가 새로 떴다 → 이 창에서 이미 알렸으면 올리지 않는다.
+- 답하는 도중에 고른 강도가 다음 답에도 안 먹은 것을 놓쳤다 → 바꿈은 '그 뒤에 처음 시작된 차례'가 쓰는 것으로 본다. 같은 뿌리로, 답하는 도중에 바꾼 강도로 다음 답이 나가면 '직접 바꾸신 게 아니면' 경고가 잘못 뜰 수 있던 것도 함께 고쳤다(구현 담당이 찾음).
+- 프로젝트별 고정을 꺼 두면 바꾸지 않은 모델로 나간 답을 알리지 않았다 → 직전 답과 다른 모델이면 알린다. 실제 대화 기록 약 14,000개 답에서 모델이 달라진 곳은 사용자가 고른 한 번뿐이라 거짓 경고가 될 자리는 없었다.
+- '이 프로젝트에도 저장했어요'를 실제로 저장했을 때만 말하고, 고른 값과 다르게 나가 저장값까지 고쳤으면 그 말도 같은 경고에 붙인다.
+- 새 대화를 시작하면(그 대화에는 아직 답이 없음) 지난 대화에서 이미 끝난 바꿈이 다시 떠오를 수 있어, 답이 나온 바꿈에는 '끝남'을 적어 둔다(구현 담당이 찾음).
+
 **시험**
-- 판단 부품: tests/cc-change.test.js(새로 만듦 · 58개 — 이 가운데 12개는 없앤 cc-pick-notice.test.js 에서 옮긴 것).
-- 끝까지 도는 시험: tests/cc-warn-flow.test.js [4] 가 오늘 09:20 의 순서를 창 기록 · 공용 파일 · 프로젝트 파일 · 경보 기록까지 그대로 돌린다. [5] 는 값을 아는 바꿈과 고르다 멈춘 뒤 max, [6] 은 모델 바꿈(대화 기록 줄 · 창 기록 줄 · 값을 모르는 경우), [7] 은 max 가 아닌 강도의 '한 창에 한 번'.
+- 판단 부품: tests/cc-change.test.js(새로 만듦 · 64개 — 이 가운데 12개는 없앤 cc-pick-notice.test.js 에서 옮긴 것).
+- 끝까지 도는 시험: tests/cc-warn-flow.test.js [4] 가 오늘 09:20 의 순서를 창 기록 · 공용 파일 · 프로젝트 파일 · 경보 기록까지 그대로 돌린다. [5] 는 값을 아는 바꿈과 고르다 멈춘 뒤 max, [6] 은 모델 바꿈(대화 기록 줄 · 창 기록 줄 · 값을 모르는 경우), [6-1] · [6-2] 는 구현 검증 1회차에서 재현된 순서(두 창 · 새 대화 · 고정을 꺼 둔 창), [7] 은 max 가 아닌 강도의 '한 창에 한 번'.
 - 바뀐 동작에 맞춰 고친 시험: cc-effort · cc-remember · tick-budget(고친 까닭은 각 줄에 적음).
 
 **남은 것**

@@ -44,7 +44,7 @@ import { createAutoTicker, unseenSinceRun } from "./tick-budget";
 import { createGitStaleProbe, GitStaleRaw } from "./git-stale";
 import { execFile } from "child_process";
 import { sweepClaudeGhosts, ownPidDomain, procQueryScript, encodedPsCommand, parseProcQuery, GHOST_SWEEP_EVERY_MS, type ProcInfo } from "./claude-ghost";
-import { newTail, readNewLines, ccLogLineOf, settleDue, judgeCcSettings, pruneCcChanges, changeExplains, pendingCcChange, effortShownBefore, maxFromHere, compareModels, ccChangeDrifts, ccModelPick, ccStrayEffort, ccStrayModel, type TailIo, type CcLogLine, type CcPickSession, type CcChange } from "./cc-change";
+import { newTail, readNewLines, ccLogLineOf, settleDue, judgeCcSettings, pruneCcChanges, changeExplains, pendingCcChange, answeredUpTo, effortShownBefore, modelShownBefore, modelIdOf, maxFromHere, compareModels, OWN_WRITE_MAX_MS, CC_CHANGE_KEEP_MS, ccChangeDrifts, ccModelPick, ccStrayEffort, ccStrayModel, type TailIo, type CcLogLine, type CcPickSession, type CcChange } from "./cc-change";
 import { ownCodeFiles, takeOwnCodeSnapshot, initOwnCodeWatch, stepOwnCodeWatch, newerInstallView, ownCodeTexts, probeSig, bridgePromptPlan, OWN_CODE_ENTRY_REL, type Probe, type OwnCodeIo, type OwnCodeSnapshot, type OwnCodeWatch } from "./own-code-stale";
 import { EXT_STAGE_DIR, EXT_STAGE_FILES, EXT_STAGE_MANIFEST, parseStageManifest, planScreenComplete, overlayFromStage, stageDiffers, TRANSIENT_WHY, VSIX_SAME_REL, type OverlayIo, type CompletePlan, type StageManifest } from "./ext-complete";
 import { deployLockTexts, type DeployLockCase, type DeployLockView } from "./deploy-lock-view";
@@ -3469,7 +3469,7 @@ function syncBrainDriftFor(ws: string | null): void {
     let ccIntentTs = 0;                                      // 그 의도를 '언제 골랐나'(선택 사건 시각 — 경고 신원에 포함)
     let ccDrifts: EffortDrift[] = [];                        // 강도·모델 경고(다시 열 때 값과의 어긋남 · 이 창에서 바꾼 것 · 바꾸지 않았는데 달라진 답)
     let ccOpenFixed: ReturnType<typeof ccOpenFixedNoteFor> = null; // 다시 연 직후 저장된 값을 지난 답에 맞춰 고쳤다는 글(이 창에서 첫 답이 나오기 전까지)
-    if (!ccT) { try { noteCcNoConversation(ws); } catch { /* 무해 */ } ccDrifts = ccDriftsFor(ws, null, null).drifts; } // 대화가 아직 없어도 이 창에서 바꾼 것은 알린다
+    if (!ccT) { try { noteCcNoConversation(ws); } catch { /* 무해 */ } ccDrifts = ccDriftsFor(ws, null).drifts; } // 대화가 아직 없어도 이 창에서 바꾼 것은 알린다
     if (ccT) {
       const scan = scanCcTranscriptForProject(ccT, ws);      // 논리 프로젝트+명시된 실제 작업 폴더의 /model·실제 답
       claudeCur = scan.actual && Date.now() - scan.actual.ts < DRIFT_FRESH_MS ? scan.actual.model : ""; // 신선한 답만(옛 답 거짓 drift 차단)
@@ -3509,9 +3509,8 @@ function syncBrainDriftFor(ws: string | null): void {
       // 대화 안의 /model · 이 창에서 고른 모델에서 나온 의도는 그대로 견준다(고른 모델이 아직 안 먹은 것은 사실이므로). 다음 계산부터는 고친 파일을 읽는다
       if (followed && followed.model && intent && intent.source === "settings") cbModel = "";
       try { ccOpenFixed = ccOpenFixedNoteFor(ws, scan); } catch { /* 무해 */ }
-      // 이 창에서 방금 고른 모델 — 대화 기록의 모델 바꿈 줄, 또는 이 창의 모델 고름 줄이 있는 공용 값(창 기록을 못 읽어 포커스로 짐작한 귀속은 '이 창에서 바꾸셨어요'라고 말할 근거가 아니다 — 종전 경고에 맡긴다)
-      const pickedModel = intent && (intent.source === "command" || (intent.source === "attributed" && ccLogReady)) ? { model: intent.model, ts: ccIntentTs } : null;
-      const cd = ccDriftsFor(ws, scan, pickedModel);
+      try { noteCcTalkModel(ws, scan); } catch { /* 기록 실패 — 고른 뒤의 답은 아래 판정이 그대로 본다 */ }
+      const cd = ccDriftsFor(ws, scan);
       ccDrifts = cd.drifts;
       if (cd.pickPending) cbModel = ""; // 고른 뒤에 보낸 말의 답이 아직 없다 — '고른 모델이 아직 안 먹었을 수 있어요'라고 말하지 않는다
     }
@@ -3571,7 +3570,8 @@ function syncBrainDriftFor(ws: string | null): void {
     // 바뀌어야만 옛 기록이 정리돼 되살아나는 함정. 시각을 넣으면 '모델을 다시 고른' 행위마다 새 사건이 되고,
     // 같은 선택 안에서는 종전대로 확인 후 조용하다(스팸 아님 — 선택 1회당 경고 1회).
     if (cf && cfc && cf !== cfc) bothD(`cc-model:${cf}!${cfc}@${ccIntentTs}`, `Claude: 설정한 모델은 '${cf}'인데 최근 답한 모델은 '${cfc}'예요. 고른 모델이 아직 안 먹었을 수 있어요(앱에서 모델을 다시 선택).`, `Claude: configured model is '${cf}' but the latest answer used '${cfc}'. Your selection may not have taken effect yet (re-select the model in the app).`);
-    for (const d of ccDrifts) { bothD(d.sig, d.ko, d.en); if (d.popup) popCcNotice(ws, d); } // popup = 다시 연 직후 · 이 창에서 방금 바꾼 순간(창 알림도 한 번)
+    const modelOff = !!cf && !!cfc && cf !== cfc; // 고른 모델과 다르게 답함 — 위 경고가 이미 말하므로 '직전 답과 다른 모델' 경고는 겹쳐 내지 않는다
+    for (const d of ccDrifts) { if (modelOff && d.sig.startsWith("cc-model-change:")) continue; bothD(d.sig, d.ko, d.en); if (d.popup) popCcNotice(ws, d); } // popup = 다시 연 직후 · 이 창에서 방금 바꾼 순간(창 알림도 한 번)
     if (ccOpenFixed) bothD(ccOpenFixed.sig, ccOpenFixed.ko, ccOpenFixed.en);
     // Codex: pref와 rollout이 같은 slug 어휘라 정규화 raw 비교(modelFamily는 Claude 계열 전용이라 gpt-*를 ""로 떨궈 영영 못 잡음).
     const xm = (pref.model || "").trim().toLowerCase(), xmc = (mModel || "").trim().toLowerCase();
@@ -3588,16 +3588,17 @@ function syncBrainDriftFor(ws: string | null): void {
 //  다시 열 때 값과의 어긋남(S-A) · 이 창에서 바꾼 강도·설정(S-B · S-C) · 이 창에서 바꾼 모델(S-D) · 바꾸지 않았는데 달라졌거나 바꾼 값과 다르게 나간 답(S-E).
 // 재료는 모두 프로젝트 단위 파일(대화 기록 · 설정 파일 · 바꿈 기록)이다 — 경고 목록이 프로젝트 단위라, 같은 폴더를 연 두 창이 다르게 계산하면 서로 지우고 올리기를 되풀이한다.
 // pickPending = 방금 고른 모델로 보낸 말의 답이 아직 없음
-function ccDriftsFor(ws: string, scan: CcScan | null, pickedModel: { model: string; ts: number } | null): { drifts: EffortDrift[]; pickPending: boolean } {
+function ccDriftsFor(ws: string, scan: CcScan | null): { drifts: EffortDrift[]; pickPending: boolean } {
   const layers = { local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) };
   const reopenOf = (model: string) => reopenEffortState(model, layers, process.env.CLAUDE_CODE_EFFORT_LEVEL); // 아는 값 · 저장된 값이 어디에도 없음(max 안내만) · 알 수 없음(말하지 않음)
-  const changes = readCcChangesFor(ws), nowMs = Date.now(), freshMs = DRIFT_FRESH_MS;
+  const nowMs = Date.now(), freshMs = DRIFT_FRESH_MS;
   const trail = scan && scan.trail.last && trailMatchesActual(scan.trail, scan.actual) ? scan.trail : null; // 강도 기록이 바로 그 최신 답의 것일 때만(옛 값으로 말하지 않음)
+  const changes = finishCcChanges(ws, readCcChangesFor(ws), scan ? scan.trail : null);
   const drifts: EffortDrift[] = [];
   if (trail && trail.last) {
     const ro = reopenOf(trail.last.model), p = pendingCcChange(changes, trail);
     const pendingPick = p && p.kind === "effort" && p.model && p.effort ? { model: p.model, effort: p.effort, ts: p.ts } : null;
-    const quietMax = maxFromHere(trail, changes) && !readIntegrity().some((e) => e.kind === "brain-drift" && String(e.sig || "").startsWith("cc-effort-max:") && normWs(e.workspace || "") === normWs(ws));
+    const quietMax = maxFromHere(trail, changes, CC_OPENED_AT) && !readIntegrity().some((e) => e.kind === "brain-drift" && String(e.sig || "").startsWith("cc-effort-max:") && normWs(e.workspace || "") === normWs(ws));
     drifts.push(...ccEffortDrifts({ trail, reopen: ro.state === "known" ? ro : null, noSavedEffort: ro.state === "none", pendingPick, quietMax, nowMs, freshMs, openedAtMs: CC_OPENED_AT }));
     const se = ccStrayEffort({ trail, changes, nowMs, freshMs }), sm = ccStrayModel({ trail, changes, cmdTs: scan && scan.cmd ? scan.cmd.ts : null, nowMs, freshMs });
     if (se) drifts.push(se);
@@ -3607,9 +3608,9 @@ function ccDriftsFor(ws: string, scan: CcScan | null, pickedModel: { model: stri
   const pm = projectModelSetting(ws), pinned = pm ? pm.model : readClaudeSettingsModel(), answered = scan && scan.trail.last ? scan.trail.last.model : "";
   const savedModel = answered && (!pinned || compareModels(pinned, answered, modelFamily) === "same") ? answered : pinned;
   drifts.push(...ccChangeDrifts({ changes, trail: scan ? scan.trail : null, openedAtMs: CC_OPENED_AT, nowMs, selfWin: CC_PICK_WIN, savedModel, reopenOf }));
-  const mp = scan && pickedModel ? ccModelPick({ pick: pickedModel, changes, trail: scan.trail, answered: scan.actual, openedAtMs: CC_OPENED_AT, familyOf: modelFamily, reopenOf }) : null;
-  if (mp && mp.drift) drifts.push(mp.drift);
-  return { drifts, pickPending: !!mp && mp.pending };
+  const mp = ccModelPick({ changes, trail: scan ? scan.trail : null, answered: scan ? scan.actual : null, openedAtMs: CC_OPENED_AT, selfWin: CC_PICK_WIN, familyOf: modelFamily, reopenOf });
+  if (mp.drift) drifts.push(mp.drift);
+  return { drifts, pickPending: mp.pending };
 }
 // 정찰 구조 안내 — 대시보드와 별개 viewType의 '정적' 새탭(사용자 요청 2026-07-08: 색상 카드 구조도+상세 설명).
 // enableScripts:false + 좁은 CSP(스크립트 원천 차단 — 안내문에 동적 상태 없음·닫으면 끝·직렬화 불요).
@@ -5572,12 +5573,22 @@ function readCcIntentFor(ws: string): { model: string; ts: number } | null {
   } catch { return null; }
 }
 function writeCcIntentFor(ws: string, model: string): void {
-  let map: Record<string, { model: string; ts: number }> = {};
-  let efforts: Record<string, EffortPick> = {};
-  const r0 = readRaw(CC_INTENT_FILE); if (!r0) return; // 읽지 못함 — 빈 기록으로 여겨 다른 프로젝트의 선택까지 지우지 않는다(D-2026-12-15-cc-warn-flow · 없는 파일은 첫 기록)
-  try { const j = JSON.parse(r0.raw || ""); if (j && j.byWorkspace) map = j.byWorkspace; if (j && j.effortByWorkspace) efforts = j.effortByWorkspace; } catch { /* 첫 기록 */ }
-  map[normWs(ws)] = { model, ts: Date.now() };
-  atomicWrite(CC_INTENT_FILE, JSON.stringify({ ...ccIntentRest(r0.raw), byWorkspace: pruneIntentMap(map, Date.now()), effortByWorkspace: pruneIntentMap(efforts, Date.now()) })); // 30일 지난 프로젝트 귀속 정리
+  editCcIntent(ws, (j) => ({ ...j, byWorkspace: pruneIntentMap({ ...(j.byWorkspace || {}), [normWs(ws)]: { model, ts: Date.now() } }, Date.now()), effortByWorkspace: pruneIntentMap(j.effortByWorkspace || {}, Date.now()) })); // 30일 지난 프로젝트 귀속 정리
+}
+// 고른 기록 · 바꿈 기록 파일(cc-intent.json)은 여러 창이 함께 고친다 — 읽고 고쳐 쓰는 동안 다른 창의 기록이 끼어 사라지지 않게 한 줄로 세운다(고정 기록과 같은 잠금 · 잠금 안에서 다시 읽는다).
+// 못 잡으면(0.6초 안에 풀리지 않는 드문 경우) 그대로 적는다 — 이번 기록을 버리는 것보다 낫다
+function editCcIntent(ws: string, fn: (j: any) => any | null): void {
+  const run = () => {
+    const r = readRaw(CC_INTENT_FILE); if (!r) return; // 읽지 못함 — 빈 기록으로 여겨 다른 프로젝트의 기록까지 지우지 않는다(D-2026-12-15-cc-warn-flow · 없는 파일은 첫 기록)
+    const next = fn(ccIntentRest(r.raw));
+    if (next) atomicWrite(CC_INTENT_FILE, JSON.stringify(next));
+  };
+  let held = false;
+  try {
+    const MRl: any = require(path.join(BRIDGE_DIR, "map-runtime.js"));
+    held = !!MRl.withReclaimableLock(CC_INTENT_FILE + ".lock", () => { run(); return true; }, ws, { ko: "Claude 모델·강도 바꿈 기록 잠금", en: "Claude model/effort change-record lock" }).ok;
+  } catch { held = false; }
+  if (!held) run();
 }
 // settings.json 변경 이벤트에서 호출 — 모델이 실제로 바뀌었고 변경 시각이 내 포커스 구간 안이면 이 프로젝트의 선택으로 기록.
 function maybeAttributeSettingsChange(): boolean {
@@ -5645,20 +5656,16 @@ function readCcEffortPickFor(ws: string): EffortPick | null {
   } catch { return null; }
 }
 function writeCcEffortPickFor(ws: string, pick: EffortPick): void {
-  let map: Record<string, { model: string; ts: number }> = {};
-  let efforts: Record<string, EffortPick> = {};
-  const r0 = readRaw(CC_INTENT_FILE); if (!r0) return; // 읽지 못함 — 위와 같음
-  try { const j = JSON.parse(r0.raw || ""); if (j && j.byWorkspace) map = j.byWorkspace; if (j && j.effortByWorkspace) efforts = j.effortByWorkspace; } catch { /* 첫 기록 */ }
-  efforts[normWs(ws)] = pick;
-  atomicWrite(CC_INTENT_FILE, JSON.stringify({ ...ccIntentRest(r0.raw), byWorkspace: map, effortByWorkspace: pruneIntentMap(efforts, Date.now()) }));
+  editCcIntent(ws, (j) => ({ ...j, effortByWorkspace: pruneIntentMap({ ...(j.effortByWorkspace || {}), [normWs(ws)]: pick }, Date.now()) }));
 }
 // 이 고르기가 결국 값을 모르는 바꿈(max 등)으로 끝나 도중 값의 고정을 되돌릴 때 — 그 칸을 '고른 값'으로 남겨 두지 않는다
 function dropCcEffortPickFor(ws: string, keys: string[]): void {
-  const r0 = readRaw(CC_INTENT_FILE); if (!r0) return;
-  const j = ccIntentRest(r0.raw), efforts = { ...(j.effortByWorkspace || {}) }, v = efforts[normWs(ws)];
-  if (!v || !keys.includes(v.model)) return;
-  delete efforts[normWs(ws)];
-  atomicWrite(CC_INTENT_FILE, JSON.stringify({ ...j, effortByWorkspace: efforts }));
+  editCcIntent(ws, (j) => {
+    const efforts = { ...(j.effortByWorkspace || {}) }, v = efforts[normWs(ws)];
+    if (!v || !keys.includes(v.model)) return null;
+    delete efforts[normWs(ws)];
+    return { ...j, effortByWorkspace: efforts };
+  });
 }
 // [D-2026-12-21-cc-change-notice] 이 프로젝트에서 바꾼 것의 기록(시각 · 종류 · 값을 알면 그 값 · 바꾼 창 — 프로젝트마다 마지막 40건 · 7일) — 경고를 계산하는 재료(src/cc-change.ts CcChange)
 function ccIntentRest(raw: string | null): any { try { const j = JSON.parse(raw || ""); return j && typeof j === "object" && !Array.isArray(j) ? j : {}; } catch { return {}; } }
@@ -5667,13 +5674,27 @@ function readCcChangesFor(ws: string): CcChange[] {
   const all = r ? ccIntentRest(r.raw).changesByWorkspace : null;
   return pruneCcChanges(all && all[normWs(ws)], Date.now());
 }
-function appendCcChange(ws: string, c: CcChange): void {
-  const r = readRaw(CC_INTENT_FILE); if (!r) return; // 읽지 못함 — 빈 기록으로 여겨 다른 프로젝트의 기록까지 지우지 않는다
-  const j = ccIntentRest(r.raw), now = Date.now(), all: Record<string, CcChange[]> = {};
-  const prev = j.changesByWorkspace && typeof j.changesByWorkspace === "object" ? j.changesByWorkspace : {};
-  for (const k of Object.keys(prev)) { const kept = pruneCcChanges(prev[k], now); if (kept.length) all[k] = kept; }
-  all[normWs(ws)] = pruneCcChanges([...(all[normWs(ws)] || []), c], now);
-  atomicWrite(CC_INTENT_FILE, JSON.stringify({ ...j, changesByWorkspace: all }));
+// 이 프로젝트의 바꿈 기록을 고친다(fn 이 null 이면 고칠 것 없음) — 다른 프로젝트의 오래된 기록도 함께 정리한다
+function editCcChanges(ws: string, fn: (list: CcChange[]) => CcChange[] | null): void {
+  editCcIntent(ws, (j) => {
+    const now = Date.now(), all: Record<string, CcChange[]> = {}, prev = j.changesByWorkspace && typeof j.changesByWorkspace === "object" ? j.changesByWorkspace : {};
+    for (const k of Object.keys(prev)) { const kept = pruneCcChanges(prev[k], now); if (kept.length) all[k] = kept; }
+    const next = fn(all[normWs(ws)] || []);
+    if (!next) return null;
+    all[normWs(ws)] = pruneCcChanges(next, now);
+    return { ...j, changesByWorkspace: all };
+  });
+}
+function appendCcChange(ws: string, c: CcChange): void { editCcChanges(ws, (list) => [...list, c]); }
+// 고른 강도를 이 프로젝트에 실제로 저장했음 — '이 프로젝트에도 저장했어요'는 이 표시가 있을 때만 말한다
+function markCcSaved(ws: string, ts: number): void { editCcChanges(ws, (list) => (list.some((c) => c.kind === "effort" && c.ts === ts && !c.saved) ? list.map((c) => (c.kind === "effort" && c.ts === ts ? { ...c, saved: true } : c)) : null)); }
+// 바꾼 뒤에 보낸 말의 답이 나온 바꿈에 '끝남'을 적는다 — 새 대화를 시작하면 그 대화에는 아직 답이 없어, 지난 대화에서 이미 끝난 바꿈이 다시 떠오른다
+function finishCcChanges(ws: string, changes: CcChange[], trail: EffortTrail | null): CcChange[] {
+  const upTo = answeredUpTo(changes, trail);
+  if (upTo === null) return changes;
+  const mark = (list: CcChange[]) => list.map((c) => (c.ts <= upTo && !c.done && (c.kind === "effort" || c.kind === "setting" || c.kind === "model") ? { ...c, done: true } : c));
+  try { editCcChanges(ws, mark); } catch { /* 다음 계산에서 다시 */ }
+  return mark(changes);
 }
 function readCcPinRecords(): Record<string, PinRecord> {
   try { const j = JSON.parse(fs.readFileSync(CC_PIN_FILE, "utf8")); return j && j.byWorkspace ? j.byWorkspace : {}; } catch { return {}; }
@@ -5708,7 +5729,9 @@ function pinCcChoice(w: string, ch: ChoiceChange, choiceTs: number): "ok" | "fai
   return lk.result.ok ? "ok" : "fail";
 }
 function pinCcOrWait(ws: string, ch: ChoiceChange, choiceTs: number): void {
-  if (pinCcChoice(ws, ch, choiceTs) === "busy") pendingCcPin = { ws, change: ch, ts: Date.now(), choiceTs }; // 다음 확인 때 먼저 다시(maybePinClaudeChoice 머리)
+  const st = pinCcChoice(ws, ch, choiceTs);
+  if (st === "busy") pendingCcPin = { ws, change: ch, ts: Date.now(), choiceTs }; // 다음 확인 때 먼저 다시(maybePinClaudeChoice 머리)
+  else if (st === "ok") markCcSaved(ws, choiceTs);
 }
 // 포커스 중인 창의 폴링에서만 부른다. 틈이 벌어졌으면(포커스가 없었거나 확장 프로세스가 밀림) 그동안의 변경은 출처를 모르므로 관찰값만 갱신한다.
 // [D-2026-12-21-cc-change-notice] 아래 '공용 파일 변화 + 포커스' 방식은 이 창의 Claude Code 기록 줄을 읽지 못할 때만 쓴다(줄을 읽으면 tickCcChange 가 맡는다)
@@ -5722,6 +5745,7 @@ function maybePinClaudeChoice(): boolean {
       const p = pendingCcPin;
       const st0 = pinCcChoice(p.ws, p.change, p.choiceTs);
       if (st0 === "busy") return false;
+      if (st0 === "ok") markCcSaved(p.ws, p.choiceTs);
       if (st0 !== "stale") ccUserWroteSinceRun = true; // 고정 기록을 썼다(낡은 선택으로 버린 것은 아무것도 쓰지 않는다)
       pendingCcPin = null;
       lastDriftSync = 0;
@@ -5756,7 +5780,9 @@ function maybePinClaudeChoice(): boolean {
   }
   if (ccPinEnabled()) {
     // 기록 먼저: 기록에 못 쓰면 프로젝트 파일도 쓰지 않고 다음 확인 때 다시 시도한다(풀 수 없는 값을 남기지 않음). 도중에 꺼져도 칸 목록이 남아 표시·풀기가 유지된다.
-    if (pinCcChoice(ws, change, mtime) === "busy") { pendingCcPin = { ws, change, ts: nowMs, choiceTs: mtime }; return false; } // 잠금을 못 잡았거나 기록 실패 — 대기 칸에 두고 다음 확인 때 먼저 다시
+    const st = pinCcChoice(ws, change, mtime);
+    if (st === "busy") { pendingCcPin = { ws, change, ts: nowMs, choiceTs: mtime }; return false; } // 잠금을 못 잡았거나 기록 실패 — 대기 칸에 두고 다음 확인 때 먼저 다시
+    if (st === "ok") markCcSaved(ws, mtime);
     ccUserWroteSinceRun = true; // 고정 기록을 다뤘다 — 다음 갱신이 반영해야 한다(낡은 선택으로 버린 드문 경우에도 세운다 — 그때 급하게 한 번 도는 것은 종전과 같다)
   }
   lastDriftSync = 0;
@@ -5845,19 +5871,35 @@ function tickCcChange(): boolean {
     }
   }
   if (models.length) {
-    const at = models[models.length - 1].t, model = shared.choices.model, moved = model !== ccSharedBefore(models[0].t).model, inTalk = ccModelLineInTalk(ws, at);
-    appendCcChange(ws, { ts: at, kind: "model", win: CC_PICK_WIN });
-    if (moved && ccPinEnabled()) pinCcOrWait(ws, { model: model || null, efforts: {} }, at); // 공용 값이 바뀜 = 그 값을 고름(지워졌으면 기본 모델로 돌린 것 — 이 프로젝트의 모델 칸도 지운다)
-    if (moved && model && !inTalk) writeCcIntentFor(ws, model); // 대화 기록에 줄이 있으면 그 줄이 정본(같은 고름을 두 시각으로 남기지 않는다)
-    if (!inTalk && !(moved && model)) appendCcChange(ws, { ts: at, kind: "setting", of: "model", win: CC_PICK_WIN }); // 값을 알 길이 없음 — '설정을 바꾸셨어요'로 알린다
+    const at = models[models.length - 1].t, left = vscode.window.state.focused ? null : focusEndMs, before = ccSharedBefore(models[0].t).model, now = shared.choices.model;
+    const ccT = currentTranscriptForWs(ws), scan = ccT ? scanCcTranscriptForProject(ccT, ws) : null;
+    // 고른 값 = 대화 기록의 모델 바꿈 줄(패널에서 고른 때도 남는다 · 줄과 기록의 시각은 거의 같다)
+    const said = scan && scan.cmdSelf && scan.cmdSelf.ts >= at - 2000 ? modelIdOf(scan.cmdSelf.model) : "";
+    // 공용 값이 바뀐 것이 이 창의 저장인가 — 바꾼 줄 바로 뒤에 적혔고, 이 창을 떠난 뒤의 저장이 아니며, 대화 기록의 고른 모델과 어긋나지 않는다(바로 다른 창으로 가서 고른 모델이 이 프로젝트에 저장되지 않게)
+    const own = now !== before && shared.mtimeMs <= at + OWN_WRITE_MAX_MS && (left === null || shared.mtimeMs <= left + 500) && (!said || !now || compareModels(said, now, modelFamily) !== "diff");
+    const model = said || (own ? now : ""), pm = projectModelSetting(ws);
+    const from = modelShownBefore({ trail: scan ? scan.trail : null, answered: scan ? scan.actual : null, changes: readCcChangesFor(ws), opened: pm ? pm.model : before }); // 고정하기 전에 — '무엇에서'를 알기 위해
+    appendCcChange(ws, { ts: at, kind: "model", win: CC_PICK_WIN, ...(model ? { model } : {}), ...(from ? { from } : {}) });
+    if (own && ccPinEnabled()) pinCcOrWait(ws, { model: now || null, efforts: {} }, at); // 지워졌으면 기본 모델로 돌린 것 — 이 프로젝트의 모델 칸도 지운다
+    if (own && now && !said) writeCcIntentFor(ws, now); // 대화 기록에 줄이 있으면 그 줄이 정본(같은 고름을 두 시각으로 남기지 않는다)
+    if (!model) appendCcChange(ws, { ts: at, kind: "setting", win: CC_PICK_WIN }); // 값을 알 길이 없음 — '설정을 바꾸셨어요'로 알린다
   }
   lastDriftSync = 0;
   ccUserWroteSinceRun = true; // [D-2026-12-12-exthost-freeze] 이 창의 바꿈을 기록했다 — 다음 갱신이 반영해야 한다
   return true;
 }
-// 이 고름의 '/model … Set model to' 줄이 대화 기록에 이미 있는가(패널에서 고른 때도 남는다 · 줄과 기록의 시각은 거의 같다)
-function ccModelLineInTalk(ws: string, at: number): boolean {
-  try { const ccT = currentTranscriptForWs(ws), scan = ccT ? scanCcTranscriptForProject(ccT, ws) : null; return !!scan && !!scan.cmd && scan.cmd.ts >= at - 2000; } catch { return false; }
+// 대화 기록의 모델 바꿈 줄('/model … Set model to' · Claude Code 가 스스로 적은 줄만) 가운데 답이 아직 없는 것을 바꿈 기록에 남긴다 — 창 기록 줄을 못 읽는 창이나, 창 기록 줄로 남기지 못한 고름.
+// 같은 고름(3초 안)이 이미 있으면 남기지 않는다(창 기록 줄로 남긴 것 · 값을 몰라 '설정을 바꾸셨어요'로 이미 알린 것)
+function noteCcTalkModel(ws: string, scan: CcScan): void {
+  const cmd = scan.cmdSelf, now = Date.now();
+  if (!cmd || !cmd.ts || now - cmd.ts >= CC_CHANGE_KEEP_MS || cmd.ts <= (typeof scan.trail.turnAt === "number" ? scan.trail.turnAt : scan.actual ? scan.actual.ts : 0)) return; // 오래됐거나 그 뒤에 보낸 말의 답이 이미 나옴
+  if (ccLogReady && now - cmd.ts < 5000) return; // 곧 이 창의 창 기록 줄로 남긴다(tickCcChange)
+  const model = modelIdOf(cmd.model);
+  if (!model) return;
+  const changes = readCcChangesFor(ws);
+  if (changes.some((c) => c.kind === "model" && Math.abs(c.ts - cmd.ts) <= 3000)) return;
+  const from = modelShownBefore({ trail: scan.trail, answered: scan.actual, changes, opened: "" }); // 첫 답 전이면 앞 모델은 모름 — 지금 저장된 모델은 종전 방식이 이미 새 값으로 고정했을 수 있다
+  appendCcChange(ws, { ts: cmd.ts, kind: "model", win: CC_PICK_WIN, model, ...(from ? { from } : {}) });
 }
 const CC_LOG_IO: TailIo = {
   size: (f) => { try { return fs.statSync(f).size; } catch { return null; } },
@@ -5914,7 +5956,7 @@ function maybeAutoRememberCc(ws: string, scan: CcScan, intent: { model: string; 
   if (rec0 && rec0.released) return; // 사용자가 '풀기'를 누른 폴더 — 자동으로 다시 적지 않음(직접 고른 값은 maybePinClaudeChoice 가 그대로 고정)
   const readLayers = () => ({ local: readSettingsLayer(projectLocalFile(ws)), project: readSettingsLayer(projectSharedFile(ws)), user: readSettingsLayer(claudeSettingsFile()) });
   const pick = readCcEffortPickFor(ws), c0 = scan.trail.change;
-  const changedHere = !!c0 && changeExplains(readCcChangesFor(ws), c0.model, c0.to, typeof c0.fromTs === "number" ? c0.fromTs : c0.ts, c0.ts); // 달라진 답 사이에 이 창에서 바꿨다(값을 모르는 바꿈 포함)
+  const changedHere = !!c0 && changeExplains(readCcChangesFor(ws), c0.model, c0.to, typeof c0.lo === "number" ? c0.lo : c0.ts, c0.ts); // 달라진 답 사이에 이 창에서 바꿨다(값을 모르는 바꿈 포함)
   const planE = (layers: ReturnType<typeof readLayers>) => autoEffortPlan({ trail: scan.trail, actualMatches: !!scan.trail.last && trailMatchesActual(scan.trail, scan.actual), layers, envValue: process.env.CLAUDE_CODE_EFFORT_LEVEL, pick, changedHere, nowMs: Date.now(), freshMs: DRIFT_FRESH_MS });
   const planM = (layers: ReturnType<typeof readLayers>) => autoModelPlan({ hasConversation: !!scan.actual, local: layers.local, project: layers.project, intent, globalModel: readClaudeSettingsModel() });
   const layers = readLayers();

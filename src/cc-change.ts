@@ -107,7 +107,8 @@ export type CcChangeKind = "effort" | "setting" | "model" | "follow" | "follow-m
 export type CcChange = {
   ts: number; kind: CcChangeKind; win?: string; // win = 바꾼 창(그 창에만 창 알림)
   model?: string; effort?: string; from?: string; // effort = 새 값 · from = 바꾸기 전 값(모르면 없음)
-  of?: "model"; // 값을 모르는 바꿈이 모델 고름이었음(대화 기록의 모델 바꿈 줄이 늦게 붙어도 같은 고름을 두 번 알리지 않게)
+  saved?: boolean; // 고른 강도를 이 프로젝트에 실제로 저장했음(프로젝트별 고정을 꺼 두었거나 저장하지 못했으면 없음)
+  done?: boolean; // 그 뒤에 보낸 말의 답이 이미 나왔음(바꾼 순간의 경고가 할 일을 마침) — 새 대화를 시작해도 지난 바꿈이 다시 떠오르지 않게
   answerTs?: number; lo?: number; // 따라 고친 것: 어느 답을 따랐나 · 그 칸이 앞서 적힌 때('그 사이에 바꿨는가'를 볼 범위의 시작)
 };
 const KINDS = new Set<string>(["effort", "setting", "model", "follow", "follow-model"]);
@@ -126,12 +127,27 @@ export function pendingCcChange(changes: CcChange[], trail: EffortTrail | null):
   let p: CcChange | null = null;
   for (const c of changes) if (byUser(c) && (!p || c.ts >= p.ts)) p = c;
   const last = trail ? trail.last : null;
-  if (!p || !trail || !last) return p;
+  if (!p || p.done) return null;
+  if (!trail || !last) return p;
   if (typeof trail.turnAt === "number" ? trail.turnAt > p.ts : last.ts > p.ts) return null;
   // 답하는 동안 바꿨고 그 뒤 답이 이미 바꾼 값(또는 달라진 값)으로 나가고 있으면 바꾼 대로 된 것이다
   if (last.ts > p.ts && p.kind === "effort" && p.effort === last.effort && normModelKey(p.model || "") === normModelKey(last.model)) return null;
   if (last.ts > p.ts && p.kind === "setting" && trail.change && trail.change.ts > p.ts) return null;
   return p;
+}
+// 마지막 바꿈을 이 대화의 답이 이미 마무리했으면 그 때(그 때까지의 바꿈에 '끝남'을 적는다) — 아직이거나 이미 적었으면 null
+export function answeredUpTo(changes: CcChange[], trail: EffortTrail | null): number | null {
+  let p: CcChange | null = null;
+  for (const c of changes) if (byUser(c) && (!p || c.ts >= p.ts)) p = c;
+  return p && !p.done && trail && trail.last && !pendingCcChange(changes, trail) ? p.ts : null;
+}
+// 바꾸기 직전에 이 창이 쓰던 모델('무엇에서') — 답을 기다리는 앞선 고름이 있으면 그 모델 · 없으면 마지막 답의 모델 · 답이 아직 없으면 창이 열린 값(opened). 모르면 빈 글
+export function modelShownBefore(i: { trail: EffortTrail | null; answered: { model: string; ts: number } | null; changes: CcChange[]; opened: string }): string {
+  let p: CcChange | null = null;
+  for (const c of i.changes) if (c.kind === "model" && (!p || c.ts >= p.ts)) p = c;
+  const at = i.trail && typeof i.trail.turnAt === "number" ? i.trail.turnAt : i.answered ? i.answered.ts : 0;
+  if (p && !p.done && p.ts > at) return p.model || "";
+  return i.answered ? i.answered.model : i.opened;
 }
 // 바꾸기 직전에 이 창의 화면에 있던 강도('무엇에서') — 모르면 null(새 값만 말한다 · 지어내지 않음)
 //  ① 마지막 답 뒤에 또 바꿨으면 그 값(값을 모르는 바꿈이면 모름 · 모델을 바꿨으면 그 모델의 저장값) ② 이 창에서 나온 답이 있으면 그 답의 강도 ③ 아직 없으면 창이 열린 값(opened)
@@ -143,10 +159,10 @@ export function effortShownBefore(i: { model: string; trail: EffortTrail | null;
   if (!p && last && last.ts >= i.openedAtMs && normModelKey(last.model) === normModelKey(i.model)) return last.effort;
   return i.opened;
 }
-// 지금 대화의 max 가 이 창(이 프로젝트)에서 바꿔서 된 것인가 — 앞 답과 첫 max 답 사이에 바꿈이 있었다
-export function maxFromHere(trail: EffortTrail, changes: CcChange[]): boolean {
+// 지금 대화의 max 가 이 창(이 프로젝트)에서 바꿔서 된 것인가 — 첫 max 답을 설명하는 바꿈이 있었다. 앞 답이 없는 새 대화면 이 창이 켜진 뒤의 바꿈(openedAtMs)
+export function maxFromHere(trail: EffortTrail, changes: CcChange[], openedAtMs: number): boolean {
   const last = trail.last, run = trail.run;
-  return !!last && last.effort === "max" && !!run && typeof run.prevTs === "number" && changeExplains(changes, last.model, "max", run.prevTs, run.ts);
+  return !!last && last.effort === "max" && !!run && changeExplains(changes, last.model, "max", typeof run.lo === "number" ? run.lo : openedAtMs, run.ts);
 }
 
 // ── 화면 글 ── 정본 = 위 문서 6-5(한글 · 영문)
@@ -154,6 +170,7 @@ export function maxFromHere(trail: EffortTrail, changes: CcChange[]): boolean {
 const closedEnd = (v: string): boolean => /(medium|sonnet|[013678])$/i.test(v);
 const toKo = (v: string): string => `'${v}' ${closedEnd(v) && !/[178]$/.test(v) ? "으로" : "로"}`;
 const isKo = (v: string): string => `'${v}' ${closedEnd(v) ? "이" : "가"}`;
+export const modelIdOf = (m: string): string => { const t = String(m || "").trim(); return /^[a-z0-9][\w.:/[\]-]*$/i.test(t) ? t : ""; }; // 모델 이름 꼴이 아니면(설명 글 · 빈 글) 모르는 것으로
 export const shortModel = (m: string): string => normModelKey(m).replace(/^claude-/, "");
 const two = (n: number): string => String(n).padStart(2, "0");
 const whenText = (ts: number, nowMs: number): string => { const d = new Date(ts), hm = `${two(d.getHours())}:${two(d.getMinutes())}`; return d.toDateString() === new Date(nowMs).toDateString() ? hm : `${two(d.getMonth() + 1)}-${two(d.getDate())} ${hm}`; }; // 오늘이 아니면 날짜도
@@ -177,8 +194,8 @@ export function changedSettingText(ts: number, savedModel: string, saved: Reopen
 export function pickedModelText(from: string, to: string, saved: ReopenEffort): Text { // S-D
   const known = saved.state === "known", here = known && saved.source !== "user";
   return {
-    ko: `Claude: 이 창에서 모델을 '${from}' → ${toKo(to)} 바꾸셨어요. 다음 답부터 ${isKo(to)} 적용돼요${known ? `(강도는 ${here ? "이 프로젝트에 " : ""}저장된 '${saved.level}')` : ""} — 다른 모델로 나가면 다시 알려 드려요.`,
-    en: `Claude: you changed the model in this window from '${from}' to '${to}'. '${to}' applies from the next answer${known ? ` (effort: ${here ? "this project's " : "the "}saved '${saved.level}')` : ""} — if an answer uses a different model, you'll be told again.`,
+    ko: `Claude: 이 창에서 모델을 ${from ? `'${from}' → ` : ""}${toKo(to)} 바꾸셨어요. 다음 답부터 ${isKo(to)} 적용돼요${known ? `(강도는 ${here ? "이 프로젝트에 " : ""}저장된 '${saved.level}')` : ""} — 다른 모델로 나가면 다시 알려 드려요.`,
+    en: `Claude: you changed the model in this window${from ? ` from '${from}'` : ""} to '${to}'. '${to}' applies from the next answer${known ? ` (effort: ${here ? "this project's " : "the "}saved '${saved.level}')` : ""} — if an answer uses a different model, you'll be told again.`,
   };
 }
 
@@ -194,49 +211,70 @@ export function ccChangeDrifts(i: { changes: CcChange[]; trail: EffortTrail | nu
   }
   if (!p.model || !p.effort) return [];
   const r = i.reopenOf(p.model);
-  const t = pickedEffortText(p.from || "", p.effort, r.state === "known" && r.source !== "user" && r.level === p.effort);
+  const t = pickedEffortText(p.from || "", p.effort, p.saved === true && r.state === "known" && r.source !== "user" && r.level === p.effort); // 저장했다는 말은 실제로 저장했을 때만
   return [{ sig: `cc-effort-pick:${normModelKey(p.model)}:${p.from || "-"}>${p.effort}@${p.ts}`, ko: t.ko, en: t.en, ...popup }];
 }
-// 이 창에서 바꾼 모델(S-D) — pick = 대화 기록의 모델 바꿈 줄(또는 이 창의 모델 고름 줄이 있는 공용 값) · answered = 마지막 답. pending = 고른 뒤에 보낸 말의 답이 아직 없음(그동안은 '아직 안 먹었을 수 있어요'라고 말하지 않는다)
-export function ccModelPick(i: { pick: { model: string; ts: number }; changes: CcChange[]; trail: EffortTrail; answered: { model: string; ts: number } | null; openedAtMs: number; familyOf: (m: string) => string; reopenOf: (model: string) => ReopenEffort }): { pending: boolean; drift: EffortDrift | null } {
-  const a = i.answered, { model, ts } = i.pick;
-  if (!a) return { pending: false, drift: null };
-  if (typeof i.trail.turnAt === "number" ? i.trail.turnAt > ts : a.ts > ts) return { pending: false, drift: null };
-  if (compareModels(a.model, model, i.familyOf) !== "diff") return { pending: true, drift: null };
-  if (i.changes.some((c) => c.kind === "setting" && c.of === "model" && Math.abs(c.ts - ts) <= 3000)) return { pending: true, drift: null }; // 같은 고름을 '설정을 바꾸셨어요'로 이미 알렸다
-  const t = pickedModelText(shortModel(a.model), shortModel(model), /^claude-/i.test(model) ? i.reopenOf(model) : { state: "unknown" });
-  return { pending: true, drift: { sig: `cc-model-pick:${normModelKey(a.model)}>${normModelKey(model)}@${ts}`, ko: t.ko, en: t.en, ...(ts >= i.openedAtMs ? { popup: true } : {}) } };
+// 이 창에서 바꾼 모델(S-D) — 바꿈 기록의 모델 고름으로 말한다(값 = 대화 기록의 모델 바꿈 줄 또는 공용 값 · src/extension.ts 가 남김). pending = 고른 뒤에 보낸 말의 답이 아직 없음
+//  (그동안은 '고른 모델이 아직 안 먹었을 수 있어요'라고 말하지 않는다). 답이 아직 없는 새 대화에서 고른 것도, 고른 뒤 답을 보내기 전에 다시 되돌린 것도 바꾼 것이다
+export function ccModelPick(i: { changes: CcChange[]; trail: EffortTrail | null; answered: { model: string; ts: number } | null; openedAtMs: number; selfWin: string; familyOf: (m: string) => string; reopenOf: (model: string) => ReopenEffort }): { pending: boolean; drift: EffortDrift | null } {
+  let p: CcChange | null = null;
+  for (const c of i.changes) if (c.kind === "model" && (!p || c.ts >= p.ts)) p = c;
+  if (!p || p.done) return { pending: false, drift: null };
+  if (i.answered && (i.trail && typeof i.trail.turnAt === "number" ? i.trail.turnAt > p.ts : i.answered.ts > p.ts)) return { pending: false, drift: null };
+  if (!p.model || (p.from && compareModels(p.from, p.model, i.familyOf) === "same")) return { pending: true, drift: null }; // 값을 모름('설정을 바꾸셨어요'가 말함) · 쓰던 모델을 다시 고름
+  const t = pickedModelText(p.from ? shortModel(p.from) : "", shortModel(p.model), /^claude-/i.test(p.model) ? i.reopenOf(p.model) : { state: "unknown" });
+  return { pending: true, drift: { sig: `cc-model-pick:${normModelKey(p.from || "-")}>${normModelKey(p.model)}@${p.ts}`, ko: t.ko, en: t.en, ...(p.win === i.selfWin && p.ts >= i.openedAtMs ? { popup: true } : {}) } };
 }
 // 바꾸지 않았는데 강도가 달라졌거나, 바꾼 값과 다르게 나갔다(S-E) — 이 차례의 답을 보고 말한다(다음 사람 말이 오면 거둔다). 창 알림은 없다
 export function ccStrayEffort(i: { trail: EffortTrail; changes: CcChange[]; nowMs: number; freshMs: number }): EffortDrift | null {
   const { trail, changes } = i, last = trail.last;
   if (!last || i.nowMs - last.ts >= i.freshMs || last.effort === "max") return null; // max 는 직접 고를 때만 나온다
   const same = (m: string | undefined): boolean => !!m && normModelKey(m) === normModelKey(last.model);
-  const turnAt = trail.turnAt;
-  const sig = (from: string, at: number): string => `cc-effort-change:${normModelKey(last.model)}:${from}>${last.effort}@${at}`;
-  // 이 차례의 말을 보내기 전에(앞 답 뒤에) 마지막으로 바꾼 것의 값을 알면, 그 값으로 나갔어야 한다
-  if (typeof turnAt === "number" && typeof trail.turnPrev === "number") {
-    const asked = changes.filter((c) => (c.kind === "effort" || c.kind === "setting") && c.ts > trail.turnPrev! && c.ts < turnAt).pop();
-    if (asked && asked.kind === "effort" && asked.effort && same(asked.model) && asked.effort !== last.effort) {
+  const turnAt = trail.turnAt, now = last.effort;
+  const sig = (from: string, at: number): string => `cc-effort-change:${normModelKey(last.model)}:${from}>${now}@${at}`;
+  // 하네스가 이 차례의 답에 맞춰 이 프로젝트의 저장값을 고쳤는가(그러면 한 경고에 함께 말한다)
+  const f = changes.filter((x) => x.kind === "follow" && same(x.model) && x.effort === now && !!x.from && typeof x.answerTs === "number" && (typeof turnAt === "number" ? x.answerTs >= turnAt : x.answerTs === last.ts)).pop();
+  // 이 차례가 쓸 바꿈 = 이 차례의 말을 보내기 전에 마지막으로 바꾼 것 가운데 앞 차례가 시작된 뒤의 것(답하는 동안 바꾼 것도 이 차례부터 쓰인다) — 그 값을 알면 그 값으로 나갔어야 한다.
+  // 그 뒤에 하네스가 답을 따라 저장값을 고친 일이 있으면 그 고름은 이미 지난 일이다
+  if (typeof turnAt === "number") {
+    const asked = changes.filter((c) => (c.kind === "effort" || c.kind === "setting" || c.kind === "follow") && c.ts < turnAt && c.ts >= (trail.prevTurnAt || 0)).pop();
+    if (asked && asked.kind === "effort" && asked.effort && same(asked.model) && asked.effort !== now) {
       const w = asked.effort;
-      return { sig: sig(w, turnAt), ko: `Claude: 고르신 '${w}' ${closedEnd(w) ? "과" : "와"} 달리 방금 답은 ${toKo(last.effort)} 나갔어요. 모델 버튼에서 확인하세요.`, en: `Claude: you picked '${w}', but the last answer used '${last.effort}'. Check the model button.` };
+      return {
+        sig: sig(w, turnAt),
+        ko: `Claude: 고르신 '${w}' ${closedEnd(w) ? "과" : "와"} 달리 방금 답은 ${toKo(now)} 나갔어요.${f ? ` 이 프로젝트의 저장값도 방금 답에 맞춰 ${toKo(now)} 고쳤어요.` : ""} 모델 버튼에서 확인하세요.`,
+        en: `Claude: you picked '${w}', but the last answer used '${now}'.${f ? ` This project's saved value now follows it ('${now}').` : ""} Check the model button.`,
+      };
     }
   }
-  const c = trail.change && trail.change.model === last.model && trail.change.to === last.effort && i.nowMs - trail.change.ts < i.freshMs ? trail.change : null;
-  const f = changes.filter((x) => x.kind === "follow" && same(x.model) && x.effort === last.effort && !!x.from && typeof x.answerTs === "number" && (typeof turnAt === "number" ? x.answerTs >= turnAt : x.answerTs === last.ts)).pop();
+  const c = trail.change && trail.change.model === last.model && trail.change.to === now && i.nowMs - trail.change.ts < i.freshMs ? trail.change : null;
   if (!c && !f) return null;
-  if (changeExplains(changes, last.model, last.effort, c ? (typeof c.fromTs === "number" ? c.fromTs : c.ts) : f!.lo || 0, c ? c.ts : f!.answerTs!)) return null; // 그 사이에 이 창에서 바꿨다 — 바꾼 순간 이미 알렸다
-  if (f) return { sig: sig(c ? c.from : f.from!, c ? c.ts : f.answerTs!), ko: `Claude: 방금 답이 이 프로젝트에 저장된 값('${f.from}')과 다른 ${toKo(last.effort)} 나갔어요. 저장값도 방금 답에 맞춰 ${toKo(last.effort)} 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요.`, en: `Claude: the last answer used '${last.effort}', not this project's saved '${f.from}'. The saved value now follows it ('${last.effort}'). If you didn't change it in this window, check the model button.` };
-  return { sig: sig(c!.from, c!.ts), ko: `Claude: 직전 답은 강도 '${c!.from}'였는데 이번 답은 '${last.effort}'예요. 직접 바꾸신 게 아니면 모델 버튼에서 강도를 확인하세요.`, en: `Claude: the previous answer used effort '${c!.from}', but this one used '${last.effort}'. If you didn't change it, check the effort on the model button.` };
+  const at = c ? c.ts : f!.answerTs!;
+  if (changeExplains(changes, last.model, now, c ? (typeof c.lo === "number" ? c.lo : c.ts) : f!.lo || 0, at)) return null; // 이 창에서 바꿨다 — 바꾼 순간 이미 알렸다
+  if (f) return {
+    sig: sig(c ? c.from : f.from!, at),
+    ko: `Claude: 방금 답이 이 프로젝트에 저장된 값('${f.from}')과 다른 ${toKo(now)} 나갔어요. 저장값도 방금 답에 맞춰 ${toKo(now)} 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요.`,
+    en: `Claude: the last answer used '${now}', not this project's saved '${f.from}'. The saved value now follows it ('${now}'). If you didn't change it in this window, check the model button.`,
+  };
+  return {
+    sig: sig(c!.from, at),
+    ko: `Claude: 직전 답은 강도 '${c!.from}'였는데 이번 답은 '${now}'예요. 직접 바꾸신 게 아니면 모델 버튼에서 강도를 확인하세요.`,
+    en: `Claude: the previous answer used effort '${c!.from}', but this one used '${now}'. If you didn't change it, check the effort on the model button.`,
+  };
 }
-// 바꾸지 않았는데 다른 모델로 나가 하네스가 저장된 모델을 답에 맞춰 고쳤다(S-E 모델) — cmdTs = 대화 기록의 마지막 모델 바꿈 줄
+// 바꾸지 않았는데 다른 모델로 나갔다(S-E 모델) — 직전 답과 다른 모델이거나, 하네스가 저장된 모델을 답에 맞춰 고친 경우. cmdTs = 대화 기록의 마지막 모델 바꿈 줄.
+// 그 사이에 이 창에서 모델을 골랐으면 말하지 않는다(바꾼 순간 이미 알렸고, 고른 모델과 다르게 나갔으면 '설정한 모델은 …' 경고가 말한다)
 export function ccStrayModel(i: { trail: EffortTrail; changes: CcChange[]; cmdTs: number | null; nowMs: number; freshMs: number }): EffortDrift | null {
   const { trail, changes } = i, last = trail.last, turnAt = trail.turnAt;
   if (!last || i.nowMs - last.ts >= i.freshMs) return null;
-  const f = changes.filter((x) => x.kind === "follow-model" && !!x.model && !!x.from && normModelKey(x.model) === normModelKey(last.model) && typeof x.answerTs === "number" && (typeof turnAt === "number" ? x.answerTs >= turnAt : x.answerTs === last.ts)).pop();
-  if (!f) return null;
-  const lo = f.lo || 0, hi = f.answerTs!;
-  if (changes.some((c) => c.kind === "model" && c.ts >= lo && c.ts <= hi) || (typeof i.cmdTs === "number" && i.cmdTs >= lo && i.cmdTs <= hi)) return null;
-  const from = shortModel(f.from!), to = shortModel(f.model!);
-  return { sig: `cc-model-follow:${normModelKey(f.from!)}>${normModelKey(f.model!)}@${hi}`, ko: `Claude: 방금 답이 이 프로젝트에 저장된 모델('${from}')과 다른 ${toKo(to)} 나갔어요. 저장값도 방금 답에 맞춰 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요.`, en: `Claude: the last answer used '${to}', not this project's saved model '${from}'. The saved model now follows it. If you didn't change it in this window, check the model button.` };
+  const isLast = (m: string | undefined): boolean => !!m && normModelKey(m) === normModelKey(last.model);
+  const c = trail.modelChange && isLast(trail.modelChange.to) && i.nowMs - trail.modelChange.ts < i.freshMs ? trail.modelChange : null;
+  const f = changes.filter((x) => x.kind === "follow-model" && isLast(x.model) && !!x.from && typeof x.answerTs === "number" && (typeof turnAt === "number" ? x.answerTs >= turnAt : x.answerTs === last.ts)).pop();
+  if (!c && !f) return null;
+  const lo = c ? (typeof c.lo === "number" ? c.lo : c.ts) : f!.lo || 0, hi = c ? c.ts : f!.answerTs!;
+  if (changes.some((x) => x.kind === "model" && x.ts >= lo && x.ts <= hi) || (typeof i.cmdTs === "number" && i.cmdTs >= lo && i.cmdTs <= hi)) return null;
+  const to = shortModel(last.model), sig = `cc-model-change:${normModelKey(c ? c.from : f!.from!)}>${normModelKey(last.model)}@${hi}`;
+  if (f) return { sig, ko: `Claude: 방금 답이 이 프로젝트에 저장된 모델('${shortModel(f.from!)}')과 다른 ${toKo(to)} 나갔어요. 저장값도 방금 답에 맞춰 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요.`, en: `Claude: the last answer used '${to}', not this project's saved model '${shortModel(f.from!)}'. The saved model now follows it. If you didn't change it in this window, check the model button.` };
+  const from = shortModel(c!.from);
+  return { sig, ko: `Claude: 직전 답은 모델 '${from}'${closedEnd(from) ? "이었는데" : "였는데"} 이번 답은 '${to}'${closedEnd(to) ? "이에요" : "예요"}. 직접 바꾸신 게 아니면 모델 버튼에서 확인하세요.`, en: `Claude: the previous answer used the model '${from}', but this one used '${to}'. If you didn't change it, check the model button.` };
 }

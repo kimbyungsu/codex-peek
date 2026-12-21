@@ -9,16 +9,18 @@ import * as path from "path";
 import { spawnSync } from "child_process";
 
 export type EffortLast = { model: string; effort: string; ts: number };
-export type EffortChange = { model: string; from: string; to: string; ts: number; fromTs?: number }; // fromTs = 달라지기 전 마지막 답의 때('그 사이에 이 창에서 바꿨는가'를 가리는 범위의 시작)
+export type EffortChange = { model: string; from: string; to: string; ts: number; lo?: number }; // lo = 이 달라짐을 설명할 수 있는 바꿈의 가장 이른 때(아래 run.lo 와 같은 규칙)
 // turnAt = 마지막 답이 속한 차례가 시작된 때(그 답 앞의 마지막 사람 말 시각) · promptAt = 지금까지 본 마지막 사람 말 시각(이어 읽기용 — 아직 답이 없는 차례일 수 있다).
 // 프로젝트 값 따라가기(D-2026-12-03-cc-follow)가 '프로젝트 값이 적힌 때'와 견줘 어느 쪽이 나중인지 본다 — 값이 적힌 뒤에 시작된 차례의 답만 '그 값이 적힌 뒤에 대화가 실제로 쓴 값'이다.
 //  (구현 검증 2회차: '그 값으로 답하기 시작한 때'로 견주면 ① 값을 적기 전에 보낸 요청의 늦은 답이 방금 고른 값을 덮고 ② 지켜 적은 값이 같은 값의 답이 이어지는 동안 끝내 풀리지 않는다)
 // 읽은 조각 안에 그 차례의 사람 말이 없으면 비운다(모름 — 적힌 때를 아는 칸은 손대지 않는다).
 // seen = 모델·강도 짝마다 마지막으로 그렇게 답한 때('<답에 적힌 모델 이름 그대로>|<강도>' → 시각 · 꼬리표만 다른 모델은 다른 강도 칸을 쓸 수 있어 따로 적는다). 마지막 답 하나만 보면 두 확인 사이에 다른 강도로 답했다가 돌아온 것을 놓친다
 //  (구현 검증 2회차: 다시 연 직후에 고친 창이 xhigh 로 두 번 답한 뒤 사용자가 medium 으로 돌아갔는데, 다음 확인이 마지막 답 medium 만 보고 '낡은 값으로 도는 창'으로 여겼다)
-// [D-2026-12-21-cc-change-notice] turnPrev = 마지막 답이 속한 차례 바로 앞의 답이 온 때(이 차례의 말을 보내기 전에 바꾼 것인지 가림) ·
-// run = 지금 모델·강도로 답하기 시작한 첫 답의 때와 그 바로 앞 답의 때 — 사람 말이 와도 지우지 않는다('max 로 바뀐 것이 이 창의 바꿈 때문인가'를 뒤 차례에서도 가림)
-export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number; seen?: Record<string, number>; turnPrev?: number; run?: { ts: number; prevTs?: number } };
+// [D-2026-12-21-cc-change-notice] prevTurnAt = 마지막 답이 속한 차례 바로 앞에서 답이 나온 차례가 시작된 때 — 답하는 동안 바꾼 것은 다음 차례부터 쓰일 수 있으므로, 바꿈은 '그 뒤에 처음 시작된 차례'가 쓴다
+// run = 지금 모델·강도로 답하기 시작한 첫 답의 때(ts)와, 그렇게 바뀐 것을 설명할 수 있는 바꿈의 가장 이른 때(lo) — 사람 말이 와도 지우지 않는다(뒤 차례에서도 'max 가 이 창의 바꿈 때문인가'를 가림).
+//  lo = 앞 차례가 시작된 때와 앞 값으로 답하기 시작한 때 가운데 늦은 쪽(앞 값으로 바뀌는 데 이미 쓰인 바꿈은 이번 것의 설명이 아니다) · 읽은 범위에 앞 답이 없으면 비움
+// modelChange = 이번 차례에 답하는 모델이 달라진 지점(강도의 change 와 짝 · 다음 사람 말에서 지움 · 꼬리표만 다른 것은 같은 모델)
+export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number; seen?: Record<string, number>; prevTurnAt?: number; run?: { ts: number; lo?: number }; modelChange?: { from: string; to: string; ts: number; lo?: number } };
 
 // 사람 쪽 줄의 공통 조건 — 도구 결과·안내문·요약·작업 알림·곁가지가 아닌 user 줄. 옛 판에는 origin 칸이 없어 '없음'도 사람으로 본다.
 function humanRowBase(o: any): boolean {
@@ -58,8 +60,9 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
   let turnAt = prev && typeof prev.turnAt === "number" && Number.isFinite(prev.turnAt) ? prev.turnAt : undefined;
   let promptAt = prev && typeof prev.promptAt === "number" && Number.isFinite(prev.promptAt) ? prev.promptAt : undefined;
   let seen: Record<string, number> | undefined = prev && prev.seen ? { ...prev.seen } : undefined;
-  let turnPrev = prev && typeof prev.turnPrev === "number" ? prev.turnPrev : undefined;
+  let prevTurnAt = prev && typeof prev.prevTurnAt === "number" ? prev.prevTurnAt : undefined;
   let run = prev && prev.run ? prev.run : undefined;
+  let modelChange = prev && prev.modelChange ? prev.modelChange : undefined;
   for (const s of String(text).split(/\r?\n/)) {
     if (!s || s[0] !== "{") continue;
     // 빠른 사전 필터 — 도구 결과 줄은 풀어 보지 않는다. 칸 이름 꼴('"toolUseResult":')로 찾는다: 글 속의 따옴표는 줄 안에서 \" 로 적히므로 이 꼴은 칸 이름일 때만 나온다
@@ -69,7 +72,7 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
     let o: any;
     try { o = JSON.parse(s); } catch { continue; } // 조각 경계로 잘린 줄
     if (o && o.type === "user") {
-      if (isHumanPrompt(o)) change = null;
+      if (isHumanPrompt(o)) { change = null; modelChange = undefined; }
       if (startsHumanTurn(o)) { const pt = Date.parse(o.timestamp || ""); promptAt = Number.isFinite(pt) ? pt : undefined; } // 시각을 못 읽은 사람 말 = 그 차례의 시작을 모름(앞 차례의 시각을 물려 쓰지 않는다)
       continue;
     }
@@ -80,10 +83,12 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
     if (typeof o.effort !== "string" || !o.effort) continue;
     const t = Date.parse(o.timestamp || "");
     const ts = Number.isFinite(t) ? t : 0;
-    if (last && last.model === model && last.effort !== o.effort) change = { model, from: last.effort, to: o.effort, ts, fromTs: last.ts };
+    if (turnAt !== promptAt) prevTurnAt = turnAt; // 새 차례의 첫 답 — 앞 차례의 시작을 남긴다(앞 차례의 시작을 모르면 비움)
+    if (!last || last.model !== model || last.effort !== o.effort) run = { ts, ...(last ? { lo: Math.max(run ? run.ts : 0, prevTurnAt || 0) } : {}) };
+    const lo = run ? run.lo : undefined;
+    if (last && last.model === model && last.effort !== o.effort) change = { model, from: last.effort, to: o.effort, ts, ...(lo !== undefined ? { lo } : {}) };
     else if (last && last.model !== model) change = null; // 모델이 바뀌면 강도 비교 기준도 새로 시작(모델 어긋남은 별도 경고가 맡음)
-    if (!last || last.model !== model || last.effort !== o.effort) run = { ts, ...(last ? { prevTs: last.ts } : {}) };
-    if (turnAt !== promptAt) turnPrev = last ? last.ts : undefined; // 새 차례의 첫 답 — 바로 앞 답의 때를 남긴다(차례 시작을 모르는 동안은 쓰는 쪽도 보지 않는다)
+    if (last && normModelKey(last.model) !== normModelKey(model)) modelChange = { from: last.model, to: model, ts, ...(lo !== undefined ? { lo } : {}) };
     last = { model, effort: o.effort, ts };
     (seen || (seen = {}))[model + "|" + o.effort] = ts;
     turnAt = promptAt; // 이 답이 속한 차례의 시작 — 읽은 범위 안에 그 사람 말이 없으면 비어 있다
@@ -92,8 +97,9 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
   if (turnAt !== undefined) out.turnAt = turnAt;
   if (promptAt !== undefined) out.promptAt = promptAt;
   if (seen) out.seen = seen;
-  if (turnPrev !== undefined) out.turnPrev = turnPrev;
+  if (prevTurnAt !== undefined) out.prevTurnAt = prevTurnAt;
   if (run) out.run = run;
+  if (modelChange) out.modelChange = modelChange;
   return out;
 }
 

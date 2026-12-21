@@ -30,12 +30,13 @@ const ackAll = () => { const f = path.join(BR, "integrity.json"); const j = JSON
 // 창을 연다 = 확장을 새로 띄운다(창마다 '켜진 때' · 한 번 띄운 알림 기억이 새로 시작)
 const popups = [];
 let pinOn = true; // '프로젝트별 고정' 설정(codexBridge.pinClaudeChoicePerProject)
+const focus = { focused: true }; // 이 창이 앞에 있는가(떠난 때는 leave 로 알림)
 const openWindow = (ws) => {
   const noop = () => {}, cfg = { get: (k, d) => (k === "pinClaudeChoicePerProject" ? pinOn : d), update: async () => {}, inspect: () => undefined };
   const deep = () => new Proxy(function () {}, { get: (t, k) => (k === "then" ? undefined : deep()), apply: () => deep() });
   const vs = new Proxy({
     workspace: { workspaceFolders: [{ uri: { fsPath: ws }, name: "w", index: 0 }], getConfiguration: () => cfg, onDidChangeConfiguration: () => ({ dispose: noop }), onDidChangeWorkspaceFolders: () => ({ dispose: noop }) },
-    window: { createOutputChannel: () => ({ appendLine: noop, append: noop, show: noop, dispose: noop }), showInformationMessage: async () => undefined, showWarningMessage: async (m) => { popups.push(String(m)); return undefined; }, showErrorMessage: async () => undefined, setStatusBarMessage: () => ({ dispose: noop }), createStatusBarItem: () => deep(), state: { focused: true }, onDidChangeWindowState: () => ({ dispose: noop }) },
+    window: { createOutputChannel: () => ({ appendLine: noop, append: noop, show: noop, dispose: noop }), showInformationMessage: async () => undefined, showWarningMessage: async (m) => { popups.push(String(m)); return undefined; }, showErrorMessage: async () => undefined, setStatusBarMessage: () => ({ dispose: noop }), createStatusBarItem: () => deep(), state: focus, onDidChangeWindowState: () => ({ dispose: noop }) },
     env: { language: "ko", appRoot: "", appName: "VS Code" }, version: "1.129.1",
     Uri: { file: (p) => ({ fsPath: p, toString: () => p }), joinPath: (u, ...p) => ({ fsPath: path.join(u.fsPath, ...p) }), parse: (s) => ({ fsPath: s, toString: () => s }) },
     EventEmitter: class { constructor() { this.event = () => ({ dispose: noop }); } fire() {} dispose() {} },
@@ -46,7 +47,7 @@ const openWindow = (ws) => {
   try {
     const file = path.join(ROOT, "out", "extension.js");
     const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file));
-    m._compile(fs.readFileSync(file, "utf8") + "\nmodule.exports.__t = { sync: (w) => { lastDriftSync = 0; syncBrainDriftFor(w); }, normWs, watchLog: (f) => { ccLogFile = f; refreshSeenClaudeChoices(); ccByLines(); }, tick: () => tickCcChange() };", file);
+    m._compile(fs.readFileSync(file, "utf8") + "\nmodule.exports.__t = { sync: (w) => { lastDriftSync = 0; syncBrainDriftFor(w); }, normWs, watchLog: (f) => { ccLogFile = f; refreshSeenClaudeChoices(); ccByLines(); }, tick: () => tickCcChange(), leave: (t) => { focusStartMs = 1; focusEndMs = t; } };", file);
     return m.exports.__t;
   } finally { Module._load = origLoad; }
 };
@@ -193,6 +194,52 @@ console.log("[6] 이 창에서 모델을 바꿈");
   };
   const a = late("model-known", "fable"), b = late("model-same", "");
   ok(a.first.length === 1 && /'opus-5-5' → 'fable' 로 바꾸셨어요/.test(a.first[0]) && a.all.length === 1 && a.pin === "fable" && b.first.length === 1 && /Claude 설정을 바꾸셨어요/.test(b.first[0]) && b.all.length === 1 && b.sigs.join().startsWith("cc-setting-change:") && b.pin === OPUS, "★값을 알면 '모델을 바꾸셨어요'와 이 프로젝트 저장, 모르면 '설정을 바꾸셨어요' — 어느 쪽이든 창 알림은 한 번 " + JSON.stringify([a.sigs, b.sigs]));
+}
+
+console.log("[6-1] 두 창 · 새 대화에서의 바꿈(구현 검증 1회차에서 재현된 순서)");
+{
+  const FABLE = "claude-fable-5-2";
+  // ① A 창에서 모델을 고르고 바로 B 창으로 가 다른 모델을 고름 — A 의 판단이 끝나기 전에 공용 값이 B 의 것이 됨
+  const p = mkProj("two-windows"), log = newWindowLog("wa"), id = "flow-two";
+  setShared("xhigh"); const a = openWindow(p); a.watchLog(log.f); log.req(Date.now(), FOCUS); popups.length = 0; a.tick();
+  shift += 1000; conversation(p, id, [human(p, Date.now()), answer(p, Date.now() + 5, "xhigh")]); shift += 1000; a.sync(p);
+  const at = Date.now(); log.req(at, MODEL); setShared("xhigh", at + 60, "fable"); append(id, picked(p, at + 50, FABLE)); shift += 500; focus.focused = false; a.leave(Date.now());
+  setShared("xhigh", at + 1300, "sonnet"); shift += 1400; a.tick(); a.sync(p); focus.focused = true;
+  const pinA = JSON.parse(fs.readFileSync(path.join(p, ".claude", "settings.local.json"), "utf8")).model;
+  ok(pinA === OPUS && popups.length === 1 && /'opus-5-5' → 'fable-5-2' 로 바꾸셨어요/.test(popups[0]), "★다른 창에서 고른 모델(sonnet)이 이 프로젝트에 저장되지 않음 — 이 창의 고름(fable)만 알리고, 저장은 다음 답이 맞춤 " + JSON.stringify([pinA, popups.length]));
+  // ③ · ④ 답이 아직 없는 새 대화에서 모델을 고르고, 답을 보내기 전에 되돌림 · max 로 올려 확인한 뒤 첫 답이 max 로 나감
+  const q = mkProj("first-talk"), lq = newWindowLog("wq"), idq = "flow-first";
+  setShared("xhigh"); const v = openWindow(q); v.watchLog(lq.f); lq.req(Date.now(), FOCUS); popups.length = 0; v.tick(); v.sync(q);
+  const pickModel = (m) => { const t = Date.now(); lq.req(t, MODEL); setShared("xhigh", t + 60, m); shift += 1700; v.tick(); v.sync(q); };
+  shift += 1000; pickModel("fable"); pickModel("opus");
+  const two = popups.slice();
+  const tm = Date.now(); lq.req(tm, APPLY); lq.req(tm + 700, CLOSE); shift += 1700; v.tick(); v.sync(q); ackAll();
+  shift += 1000; conversation(q, idq, [human(q, Date.now()), answer(q, Date.now() + 5, "max")]); shift += 1000; v.sync(q);
+  ok(two.length === 2 && /'fable' 로 바꾸셨어요/.test(two[0]) && /'fable' → 'opus' 로 바꾸셨어요/.test(two[1]) && popups.length === 3 && sigs(q, v).length === 0, "★첫 답 전의 모델 고름과 되돌린 고름을 모두 알리고, 확인한 max 안내는 첫 max 답 뒤에 새 경고로 다시 뜨지 않음 " + JSON.stringify([two.length, sigs(q, v)]));
+  // 새 대화를 시작해도(그 대화에는 아직 답이 없음) 지난 대화에서 이미 끝난 바꿈이 다시 떠오르지 않음
+  shift += 5000; conversation(q, "flow-first-2", [human(q, Date.now())]); v.sync(q);
+  ok(sigs(q, v).length === 0 && popups.length === 3, "★새 대화를 시작하자마자(첫 답 전) 지난 바꿈이 다시 떠오르지 않음");
+}
+
+console.log("[6-2] 프로젝트별 고정을 꺼 둔 창(구현 검증 1회차에서 재현된 순서)");
+{
+  pinOn = false;
+  const p = mkProj("pin-off"), id = "flow-off", log = newWindowLog("woff"), FABLE = "claude-fable-5-2";
+  setShared("xhigh"); const w = openWindow(p); w.watchLog(log.f); log.req(Date.now(), FOCUS); popups.length = 0; w.tick();
+  shift += 1000; conversation(p, id, [human(p, Date.now()), answer(p, Date.now() + 5, "xhigh")]); shift += 1000; w.sync(p);
+  // ⑤ 답하는 도중 high 를 고름 → 그 답은 xhigh 로 끝나고, 다음에 보낸 말도 xhigh 로 나감(안 먹음)
+  append(id, human(p, Date.now())); shift += 1000; const t0 = Date.now(); log.req(t0, APPLY); setShared("high", t0 + 60); log.req(t0 + 600, CLOSE); shift += 1600; w.tick(); w.sync(p);
+  const said = popups[0] || ""; append(id, answer(p, Date.now(), "xhigh")); shift += 1000; w.sync(p); const during = sigs(p, w);
+  append(id, human(p, Date.now())); append(id, answer(p, Date.now() + 5, "xhigh")); shift += 1000; w.sync(p); const next = driftEvents(p, w.normWs);
+  ok(/'xhigh' → 'high' 로 바꾸셨어요\. 다음 답부터 'high' 가 적용돼요 —/.test(said) && during.some((x) => x.startsWith("cc-effort-pick:")) && next.some((e) => /고르신 'high' 와 달리 방금 답은 'xhigh' 로 나갔어요/.test(e.detailKo)), "★답하는 도중에 고른 강도가 다음 답에도 안 먹었으면 알림 · 저장하지 않았으므로 '저장했어요'라고 말하지 않음 " + JSON.stringify([during, next.map((e) => e.sig.split("@")[0])]));
+  // ⑥ 이 프로젝트에 정해 둔 모델이 없고, 다른 창이 공용 모델을 바꾼 뒤 이 창을 다시 열어 보낸 말이 그 모델로 나감
+  const m = mkProj("pin-off-model"), idm = "flow-off-model"; write(path.join(m, ".claude", "settings.local.json"), {});
+  setShared("xhigh", Date.now() - 60000); shift += 1000; conversation(m, idm, [human(m, Date.now()), answer(m, Date.now() + 5, "xhigh")]);
+  shift += 5000; setShared("xhigh", undefined, "fable"); shift += 1000;
+  const w2 = openWindow(m); w2.sync(m); const open = sigs(m, w2);
+  shift += 1000; append(idm, human(m, Date.now())); append(idm, answer(m, Date.now() + 5, "xhigh", FABLE)); shift += 1000; w2.sync(m);
+  ok(open.length === 0 && driftEvents(m, w2.normWs).some((e) => /직전 답은 모델 'opus-5-5'였는데 이번 답은 'fable-5-2'예요/.test(e.detailKo)), "★바꾸지 않았는데 다른 모델로 답이 나가면 저장값을 고치지 않는 창에서도 알림 " + JSON.stringify(sigs(m, w2)));
+  pinOn = true;
 }
 
 console.log("[7] max 가 아닌 강도도 '한 창에 한 번'(저장된 값을 하네스가 고칠 수 없는 경우 — 프로젝트별 고정 꺼짐)");

@@ -231,7 +231,7 @@ console.log("[5] 확장 연결 — 산출물 함수를 꺼내 실제 실행(이�
 console.log("[6] 배선·문서");
 {
   const sync = pick(ext, "function syncBrainDriftFor(");
-  const iAuto = sync.indexOf("maybeAutoRememberCc(ws, scan, intent)"), iIntent = sync.indexOf("const intent = resolveCcIntent("), iEff = sync.indexOf("const cd = ccDriftsFor(ws, scan, pickedModel);");
+  const iAuto = sync.indexOf("maybeAutoRememberCc(ws, scan, intent)"), iIntent = sync.indexOf("const intent = resolveCcIntent("), iEff = sync.indexOf("const cd = ccDriftsFor(ws, scan);");
   ok(iIntent > 0 && iAuto > iIntent && iEff > iAuto, "경고 계산 자리: 의도 판정 뒤 · 강도 경고 계산 앞에서 기억(적었으면 경고가 새 값을 읽음)");
   const fs0 = ext.indexOf("function maybeAutoRememberCc(");
   const fn = fs0 < 0 ? "" : ext.slice(fs0, ext.indexOf("\n}\n", fs0)); // 머리의 형식 표기 중괄호 때문에 짝 맞추기 대신 함수 끝 줄까지
@@ -243,7 +243,7 @@ console.log("[6] 배선·문서");
   ok(/const g0 = projectPinGitGuard\(ws\);[^\n]*\n[\s\S]{0,200}const lk = withCcPinLock\(ws, /.test(fn) && /if \(!lk\.ok\) return;[^\n]*\n  ccAutoTried\.set\(key, sig\);/.test(fn) && !/undoAutoRemember/.test(ext), "git 확인은 잠금 밖 · 잠금을 못 잡으면 다시 시도 · 쓴 뒤 되돌리기 없음");
   const pinFn = ext.slice(ext.indexOf("function pinCcChoice("), ext.indexOf("const ccAutoTried = new Map")); // 직접 고정 함수만(뒤의 자동 기억 함수 제외)
   const unpinFn = ext.slice(ext.indexOf("function unpinCcProject("), ext.indexOf("function scanCcTranscript("));
-  ok(/const lk = withCcPinLock\(w, \(\) => \{/.test(pinFn) && /applyProjectPin\(w, ch, undefined, \(\) => g0\)/.test(pinFn) && /if \(pinCcChoice\(ws, change, mtime\) === "busy"\) \{ pendingCcPin = \{ ws, change, ts: nowMs, choiceTs: mtime \}; return false; \}/.test(pinFn) && /const lk = withCcPinLock\(ws, \(\) => \{/.test(unpinFn) && /MRl\.withReclaimableLock\(CC_PIN_FILE \+ "\.lock", fn, ws, /.test(ext), "직접 고정·풀기·자동 기억이 같은 고정 기록 잠금(끝난 프로그램의 잠금은 스스로 풂) 아래 한 줄로");
+  ok(/const lk = withCcPinLock\(w, \(\) => \{/.test(pinFn) && /applyProjectPin\(w, ch, undefined, \(\) => g0\)/.test(pinFn) && /const st = pinCcChoice\(ws, change, mtime\);\n    if \(st === "busy"\) \{ pendingCcPin = \{ ws, change, ts: nowMs, choiceTs: mtime \}; return false; \}/.test(pinFn) && /const lk = withCcPinLock\(ws, \(\) => \{/.test(unpinFn) && /MRl\.withReclaimableLock\(CC_PIN_FILE \+ "\.lock", fn, ws, /.test(ext), "직접 고정·풀기·자동 기억이 같은 고정 기록 잠금(끝난 프로그램의 잠금은 스스로 풂) 아래 한 줄로");
   ok(/applyAutoRemember\(ws, want, undefined, \(\) => g0, recheck\)/.test(fn) && /const l2 = readLayers\(\), e2 = planE\(l2\), m2 = planM\(l2\);/.test(fn), "쓰기 직전마다 세 층을 다시 읽어 계획을 다시 세움");
   ok(/if \(!ccT\) \{ try \{ noteCcNoConversation\(ws\); \} catch/.test(sync), "대화 기록이 없는 폴더도 '대화하면 기억' 이유");
   ok(/!Object\.keys\(p\.efforts\)\.length \? tE\("이 프로젝트에서 Claude 와 대화하면 그때 강도를 기억해요"/.test(ext) && /const note = relNote \? relNote : \[eNote, mNote\]\.filter\(Boolean\)\.join\(" · "\);/.test(ext), "강도·모델 이유를 따로 · 강도 이유는 모델 칸과 무관 · 풀어 둔 프로젝트는 자동 기억 이유를 섞지 않음");
@@ -1019,7 +1019,7 @@ console.log("[9] 프로젝트 값이 마지막 답을 따라간다 — 사용자
   ok(/export function deactivate\(\): void \{ try \{ finalCcFollowOnClose\(\); \} catch/.test(ext), "닫을 때 부르는 자리에 연결됨");
 
   // 배선
-  ok(/try \{ maybeAutoRememberCc\(ws, scan, intent\); \} catch[^\n]*\n[^\n]*\n      let followed: ReturnType<typeof maybeFollowCc> = null;\n      try \{ followed = maybeFollowCc\(ws, scan\); \} catch/.test(ext) && ext.indexOf("try { followed = maybeFollowCc(ws, scan); }") < ext.indexOf("const cd = ccDriftsFor(ws, scan, pickedModel);"), "★따라가기는 '처음 볼 때 기억' 다음 · 경고 계산보다 먼저(고쳤으면 경고가 고친 값을 읽는다)");
+  ok(/try \{ maybeAutoRememberCc\(ws, scan, intent\); \} catch[^\n]*\n[^\n]*\n      let followed: ReturnType<typeof maybeFollowCc> = null;\n      try \{ followed = maybeFollowCc\(ws, scan\); \} catch/.test(ext) && ext.indexOf("try { followed = maybeFollowCc(ws, scan); }") < ext.indexOf("const cd = ccDriftsFor(ws, scan);"), "★따라가기는 '처음 볼 때 기억' 다음 · 경고 계산보다 먼저(고쳤으면 경고가 고친 값을 읽는다)");
   ok(/if \(followed && followed\.model && intent && intent\.source === "settings"\) cbModel = "";/.test(ext) && ext.indexOf('intent.source === "settings") cbModel = "";') < ext.indexOf("const cf = modelFamily(cbModel), cfc = modelFamily(claudeCur);"), "★방금 프로젝트 모델을 고쳤으면 고치기 전 프로젝트 값에서 나온 의도로 모델 경고를 내지 않음(대화 안의 선택·이 창의 선택에서 나온 의도는 그대로 견줌)");
   const mf = pick(ext, "function maybeFollowCc(");
   ok(/^function maybeFollowCc\(ws: string, scan: CcScan, closing = false\): FollowDone \| null \{\n  if \(!isOwnWorkspaceFolder\(ws\)\) return null;/.test(mf) && /\n  if \(!ccPinEnabled\(\)\) return null;\n  const released = \(\) => \{ const r = readCcPinRecords\(\)\[key\]; return !!\(r && r\.released\); \};\n  if \(released\(\)\) return null;/.test(mf) && mf.indexOf("if (!ccPinEnabled()) return null;") > mf.indexOf("if (g.fix) next.openFix = g.fix; else delete next.openFix;") && mf.indexOf("if (!ccPinEnabled()) return null;") < mf.indexOf("const readLayers = ") && /const lk = withCcPinLock\(ws, \(\) => \{\n    if \(released\(\)\) return null;/.test(mf), "이 창 자신의 작업 폴더 · 프로젝트별 고정을 켠 경우에만 · 풀어 둔 프로젝트는 손대지 않음(잠금 안에서 다시 확인)");
