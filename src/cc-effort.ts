@@ -9,7 +9,7 @@ import * as path from "path";
 import { spawnSync } from "child_process";
 
 export type EffortLast = { model: string; effort: string; ts: number };
-export type EffortChange = { model: string; from: string; to: string; ts: number; lo?: number }; // lo = 이 달라짐을 설명할 수 있는 바꿈의 가장 이른 때(아래 run.lo 와 같은 규칙)
+export type EffortChange = { model: string; from: string; to: string; ts: number; lo?: number; used?: EffortStart }; // lo · used = 아래 EffortRun 과 같은 규칙
 // turnAt = 마지막 답이 속한 차례가 시작된 때(그 답 앞의 마지막 사람 말 시각) · promptAt = 지금까지 본 마지막 사람 말 시각(이어 읽기용 — 아직 답이 없는 차례일 수 있다).
 // 프로젝트 값 따라가기(D-2026-12-03-cc-follow)가 '프로젝트 값이 적힌 때'와 견줘 어느 쪽이 나중인지 본다 — 값이 적힌 뒤에 시작된 차례의 답만 '그 값이 적힌 뒤에 대화가 실제로 쓴 값'이다.
 //  (구현 검증 2회차: '그 값으로 답하기 시작한 때'로 견주면 ① 값을 적기 전에 보낸 요청의 늦은 답이 방금 고른 값을 덮고 ② 지켜 적은 값이 같은 값의 답이 이어지는 동안 끝내 풀리지 않는다)
@@ -17,10 +17,15 @@ export type EffortChange = { model: string; from: string; to: string; ts: number
 // seen = 모델·강도 짝마다 마지막으로 그렇게 답한 때('<답에 적힌 모델 이름 그대로>|<강도>' → 시각 · 꼬리표만 다른 모델은 다른 강도 칸을 쓸 수 있어 따로 적는다). 마지막 답 하나만 보면 두 확인 사이에 다른 강도로 답했다가 돌아온 것을 놓친다
 //  (구현 검증 2회차: 다시 연 직후에 고친 창이 xhigh 로 두 번 답한 뒤 사용자가 medium 으로 돌아갔는데, 다음 확인이 마지막 답 medium 만 보고 '낡은 값으로 도는 창'으로 여겼다)
 // [D-2026-12-21-cc-change-notice] prevTurnAt = 마지막 답이 속한 차례 바로 앞에서 답이 나온 차례가 시작된 때 — 답하는 동안 바꾼 것은 다음 차례부터 쓰일 수 있으므로, 바꿈은 '그 뒤에 처음 시작된 차례'가 쓴다
-// run = 지금 모델·강도로 답하기 시작한 첫 답의 때(ts)와, 그렇게 바뀐 것을 설명할 수 있는 바꿈의 가장 이른 때(lo) — 사람 말이 와도 지우지 않는다(뒤 차례에서도 'max 가 이 창의 바꿈 때문인가'를 가림).
-//  lo = 앞 차례가 시작된 때와 앞 값으로 답하기 시작한 때 가운데 늦은 쪽(앞 값으로 바뀌는 데 이미 쓰인 바꿈은 이번 것의 설명이 아니다) · 읽은 범위에 앞 답이 없으면 비움
+// run = 지금 모델·강도로 답하기 시작한 곳(EffortRun) — 사람 말이 와도 지우지 않는다(뒤 차례에서도 'max 가 이 창의 바꿈 때문인가'를 가림)
 // modelChange = 이번 차례에 답하는 모델이 달라진 지점(강도의 change 와 짝 · 다음 사람 말에서 지움 · 꼬리표만 다른 것은 같은 모델)
-export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number; seen?: Record<string, number>; prevTurnAt?: number; run?: { ts: number; lo?: number }; modelChange?: { from: string; to: string; ts: number; lo?: number } };
+export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number; seen?: Record<string, number>; prevTurnAt?: number; run?: EffortRun; modelChange?: { from: string; to: string; ts: number; lo?: number; used?: EffortStart } };
+// 한 값(모델·강도)으로 답하기 시작한 곳 — ts = 그 첫 답 · turn = 그 답이 속한 차례가 시작된 때 · mid = 그 차례의 첫 답이 아님(답하는 도중에 달라짐) · by = 무엇이 달라져 시작됐나(읽은 범위의 첫 답이면 없음)
+//  lo = 그렇게 달라진 것을 설명할 수 있는 바꿈의 가장 이른 때 = 앞 값으로 답한 마지막 차례가 시작된 때. 말을 보내면 그때의 값으로 답하므로, 그 말을 보내기 전의 바꿈은 앞 값에 이미 쓰였고 보낸 뒤의 바꿈은 아직
+//   쓰이지 않았다. 앞 값의 '첫 답이 나온 때'로 잡으면 그 답을 기다리는 동안 바꾼 것을 놓친다(확인 검증 2회차에서 재현: 바꾼 순간 알리고도 다음 답 뒤에 다시 경고). 그 말을 읽지 못했으면 앞 값의 첫 답으로 대신한다
+//  used = 앞 값도 바로 그 차례의 도중에 같은 갈래로 시작됐으면 그 시작 — 그때 쓰인 바꿈은 이번 것의 설명이 아니다(가리는 일은 cc-change.ts). 강도가 달라진 것은 change · run 에, 모델이 달라진 것은 modelChange 에만 둔다
+export type EffortStart = { model: string; effort: string; ts: number; lo?: number };
+export type EffortRun = EffortStart & { turn?: number; mid?: boolean; by?: "effort" | "model"; used?: EffortStart };
 
 // 사람 쪽 줄의 공통 조건 — 도구 결과·안내문·요약·작업 알림·곁가지가 아닌 user 줄. 옛 판에는 origin 칸이 없어 '없음'도 사람으로 본다.
 function humanRowBase(o: any): boolean {
@@ -83,12 +88,18 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
     if (typeof o.effort !== "string" || !o.effort) continue;
     const t = Date.parse(o.timestamp || "");
     const ts = Number.isFinite(t) ? t : 0;
-    if (turnAt !== promptAt) prevTurnAt = turnAt; // 새 차례의 첫 답 — 앞 차례의 시작을 남긴다(앞 차례의 시작을 모르면 비움)
-    if (!last || last.model !== model || last.effort !== o.effort) run = { ts, ...(last ? { lo: Math.max(run ? run.ts : 0, prevTurnAt || 0) } : {}) };
-    const lo = run ? run.lo : undefined;
-    if (last && last.model === model && last.effort !== o.effort) change = { model, from: last.effort, to: o.effort, ts, ...(lo !== undefined ? { lo } : {}) };
-    else if (last && last.model !== model) change = null; // 모델이 바뀌면 강도 비교 기준도 새로 시작(모델 어긋남은 별도 경고가 맡음)
-    if (last && normModelKey(last.model) !== normModelKey(model)) modelChange = { from: last.model, to: model, ts, ...(lo !== undefined ? { lo } : {}) };
+    const firstOfTurn = turnAt !== promptAt, lastTurn = turnAt; // 새 차례의 첫 답인가 · 앞 답이 속한 차례가 시작된 때
+    if (firstOfTurn) prevTurnAt = lastTurn; // 앞 차례의 시작을 남긴다(모르면 비움)
+    if (!last || last.model !== model || last.effort !== o.effort) {
+      const was = run, by = !last ? undefined : normModelKey(last.model) !== normModelKey(model) ? "model" as const : "effort" as const;
+      run = { model, effort: o.effort, ts, ...(promptAt !== undefined ? { turn: promptAt } : {}), ...(firstOfTurn ? {} : { mid: true }) };
+      if (by) { run.by = by; run.lo = lastTurn !== undefined ? lastTurn : was ? was.ts : 0; }
+      const used = by && was && was.mid && was.by === by && was.turn === lastTurn ? { used: { model: was.model, effort: was.effort, ts: was.ts, ...(was.lo !== undefined ? { lo: was.lo } : {}) } } : {}, lo = run.lo !== undefined ? { lo: run.lo } : {};
+      if (by === "effort") Object.assign(run, used);
+      if (last && last.model === model) change = { model, from: last.effort, to: o.effort, ts, ...lo, ...used };
+      else if (last) change = null; // 모델이 바뀌면 강도 비교 기준도 새로 시작(모델 어긋남은 별도 경고가 맡음)
+      if (last && by === "model") modelChange = { from: last.model, to: model, ts, ...lo, ...used };
+    }
     last = { model, effort: o.effort, ts };
     (seen || (seen = {}))[model + "|" + o.effort] = ts;
     turnAt = promptAt; // 이 답이 속한 차례의 시작 — 읽은 범위 안에 그 사람 말이 없으면 비어 있다
@@ -199,9 +210,11 @@ export function reopenDifferentText(cur: string, saved: string, projectValue: bo
 }
 // 경고 판정(순수) — 최근 답 강도 ≠ 다시 열 때 값. 이 창에서 바꾼 것 · 바꾸지 않았는데 달라진 것은 cc-change.ts 가 맡는다(D-2026-12-21-cc-change-notice).
 // noSavedEffort = 저장된 강도가 어디에도 없음을 확인함(모르는 것과 다름) — max 로 쓰는 프로젝트는 이때도 다시 열면 max 가 이어지지 않으므로 알린다(확인 검증 1회차 · D-2026-12-15-cc-warn-flow)
-// pendingPick = 이 프로젝트에서 직접 고르고 그 뒤 차례의 답이 아직 없는 강도(cc-change.ts pendingCcChange) — 그 값이 다시 열 때 값이면 어긋남은 '바꾸셨어요' 경고가 이미 말한다
-// quietMax = 지금 max 는 이 창에서 바꿔서 된 것이고 이 창에 아직 max 안내가 없음 — 바꾼 순간의 글이 'max 는 저장되지 않는다'를 이미 말했으므로 첫 답 뒤 안내를 새로 올리지 않는다(한 창에서 한 번)
-export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: string; source: string } | null; pendingPick: EffortPick | null; nowMs: number; freshMs: number; openedAtMs?: number; noSavedEffort?: boolean; quietMax?: boolean }): EffortDrift[] {
+// pendingPick = 이 프로젝트에서 직접 고르고 그 뒤 차례의 답이 아직 없는 강도(cc-change.ts pendingEffortPick) — 그 값이 다시 열 때 값이면 어긋남은 '바꾸셨어요' 경고가 이미 말한다
+// quietMax = 지금 max 는 이 창에서 고른 순간 이미 알린 것(cc-change.ts maxFromHere) — 그 글이 'max 는 저장되지 않는다'와 저장된 값을 말했으므로 답이 나온 뒤의 안내를 새로 올리지 않는다(한 창에서 한 번)
+// told = 이 창에서 값을 모르는 바꿈을 알리는 중 — 그 글이 저장된 값과 다시 열 때를 이미 말하므로 답이 나온 뒤의 안내(다른 강도도)를 새로 올리지 않는다. 다음 답이 나온 뒤에도 다르면 그때 올린다
+// listed = 이미 올라 있는 경고의 이름들 — 바로 그 안내가 올라 있으면 위의 경우에도 그대로 둔다(내렸다가 다시 올리면 확인한 안내가 또 뜬다)
+export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: string; source: string } | null; pendingPick: EffortPick | null; nowMs: number; freshMs: number; openedAtMs?: number; noSavedEffort?: boolean; quietMax?: boolean; told?: boolean; listed?: string[] }): EffortDrift[] {
   const { trail, reopen, nowMs, freshMs } = inp;
   const last = trail.last;
   if (!last || nowMs - last.ts >= freshMs) return []; // 옛 답은 비교하지 않는다(모델 경고와 같은 신선도)
@@ -216,14 +229,15 @@ export function ccEffortDrifts(inp: { trail: EffortTrail; reopen: { level: strin
   //  자리에서 고침 · 확인 표시는 그대로) 확인하면 그 창을 닫을 때까지 다시 뜨지 않는다. 새 창은 다시 연 직후의 알림이 같은 경고를 새로 올린다(popCcNotice). 모델이나 저장된 값이 바뀌면 이름이 달라져
   //  그 값의 안내가 한 번. (종전에는 두 단계가 다른 경고라 앞 경고를 확인해도 첫 답 뒤 새 경고로 다시 떴다 — max 는 12-20, 나머지 강도는 12-21 에 합쳤다)
   const here = !!reopen && reopen.source !== "user", popup = atOpen ? { popup: true } : {};
+  const already = (sig: string, said: boolean | undefined): boolean => !!said && !atOpen && !(inp.listed || []).includes(sig);
   if (last.effort === "max") {
-    if (!(reopen || inp.noSavedEffort) || (inp.quietMax && !atOpen)) return [];
-    const lv = reopen ? reopen.level : "", t = atOpen ? openedMaxText(lv, here) : reopenMaxText(lv, here);
-    return [{ sig: `cc-effort-max:${normModelKey(last.model)}:max!${lv || "-"}`, ko: t.ko, en: t.en, ...popup }];
+    if (!(reopen || inp.noSavedEffort)) return [];
+    const lv = reopen ? reopen.level : "", t = atOpen ? openedMaxText(lv, here) : reopenMaxText(lv, here), sig = `cc-effort-max:${normModelKey(last.model)}:max!${lv || "-"}`;
+    return already(sig, inp.told || inp.quietMax) ? [] : [{ sig, ko: t.ko, en: t.en, ...popup }];
   }
   if (!reopen || reopen.level === last.effort) return [];
-  const t = atOpen ? openedDifferentText(last.effort, reopen.level) : reopenDifferentText(last.effort, reopen.level, here);
-  return [{ sig: `cc-effort-diff:${normModelKey(last.model)}:${last.effort}!${reopen.level}`, ko: t.ko, en: t.en, ...popup }];
+  const t = atOpen ? openedDifferentText(last.effort, reopen.level) : reopenDifferentText(last.effort, reopen.level, here), sig = `cc-effort-diff:${normModelKey(last.model)}:${last.effort}!${reopen.level}`;
+  return already(sig, inp.told) ? [] : [{ sig, ko: t.ko, en: t.en, ...popup }];
 }
 
 // ── 프로젝트별 고정 ──

@@ -36,10 +36,14 @@ console.log("[1] 대화 기록에서 실제 강도·달라진 지점 읽기");
   // [D-2026-12-21-cc-change-notice] '그 사이에 이 창에서 바꿨는가'를 가릴 범위 — 달라지기 전 답의 때 · 지금 값으로 답하기 시작한 때와 그 앞 답 · 이 차례 바로 앞의 답
   const say = (m) => JSON.stringify({ type: "user", cwd: WS, origin: { kind: "human" }, timestamp: T(m), message: { content: "질문" } });
   const r = M.parseEffortTrail([say(1), line({ effort: "high", timestamp: T(2) }), line({ effort: "high", timestamp: T(3) }), say(4), line({ effort: "max", timestamp: T(5) }), say(6), line({ effort: "max", timestamp: T(7) }), line({ effort: "max", timestamp: T(8) })].join("\n"), WS, normWs);
-  ok(r.run.ts === Date.parse(T(5)) && r.run.lo === Date.parse(T(2)) && r.prevTurnAt === Date.parse(T(4)) && r.change === null, "★max 로 답하기 시작한 때와, 그것을 설명할 수 있는 바꿈의 가장 이른 때(앞 값 high 로 답하기 시작한 때)는 다음 말이 와도 남음 · 앞 차례가 시작된 때도 앎");
+  ok(r.run.ts === Date.parse(T(5)) && r.run.lo === Date.parse(T(1)) && r.prevTurnAt === Date.parse(T(4)) && r.change === null, "★max 로 답하기 시작한 때와, 그것을 설명할 수 있는 바꿈의 가장 이른 때(앞 값 high 로 답한 마지막 차례가 시작된 때 — 첫 답이 나온 T(2) 로 잡으면 그 답을 기다리는 동안 바꾼 것을 놓친다: 확인 검증 2회차)는 다음 말이 와도 남음 · 앞 차례가 시작된 때도 앎");
   ok(t2.change.lo === Date.parse(T(1)) && M.parseEffortTrail(line({ effort: "max", timestamp: T(9) }), WS, normWs, r).run.ts === r.run.ts, "달라진 지점에도 같은 범위를 남김 · 이어 읽어도 지금 값의 시작은 그대로");
   const mc = M.parseEffortTrail([say(1), line({ effort: "xhigh", timestamp: T(2) }), say(3), line({ effort: "xhigh", timestamp: T(4), message: { model: "claude-fable-5-2" } })].join("\n"), WS, normWs);
-  ok(mc.modelChange.from === "claude-opus-5-5" && mc.modelChange.to === "claude-fable-5-2" && mc.modelChange.lo === Date.parse(T(2)) && M.parseEffortTrail(say(5), WS, normWs, mc).modelChange === undefined && M.parseEffortTrail([line({ effort: "xhigh" }), line({ effort: "xhigh", message: { model: "claude-opus-5-5[1m]" } })].join("\n"), WS, normWs).modelChange === undefined, "답하는 모델이 달라진 지점도 남기고 다음 사람 말에서 지움(꼬리표만 다른 것은 같은 모델)");
+  ok(mc.modelChange.from === "claude-opus-5-5" && mc.modelChange.to === "claude-fable-5-2" && mc.modelChange.lo === Date.parse(T(1)) && M.parseEffortTrail(say(5), WS, normWs, mc).modelChange === undefined && M.parseEffortTrail([line({ effort: "xhigh" }), line({ effort: "xhigh", message: { model: "claude-opus-5-5[1m]" } })].join("\n"), WS, normWs).modelChange === undefined, "답하는 모델이 달라진 지점도 남기고 다음 사람 말에서 지움(꼬리표만 다른 것은 같은 모델)");
+  // 답하는 도중에 달라짐: 한 차례 안에서 high → max(T3) 가 됐고 다음 차례에 high(T6) — max 가 시작된 곳을 함께 남겨, 거기에 쓰인 바꿈을 뺄 수 있게. 그 뒤 차례를 하나 더 지나면 남기지 않는다(차례의 시작만으로 가려짐)
+  const mids = [say(1), line({ effort: "high", timestamp: T(2) }), line({ effort: "max", timestamp: T(3) })], next = [say(5), line({ effort: "high", timestamp: T(6) })];
+  const mid = M.parseEffortTrail([...mids, ...next].join("\n"), WS, normWs), later = M.parseEffortTrail([...mids, say(4), line({ effort: "max", timestamp: T(4) }), ...next].join("\n"), WS, normWs);
+  ok(mid.change.lo === Date.parse(T(1)) && mid.change.used.effort === "max" && mid.change.used.ts === Date.parse(T(3)) && mid.change.used.lo === Date.parse(T(1)) && later.change.lo === Date.parse(T(4)) && later.change.used === undefined && r.run.used === undefined, "★앞 값이 같은 차례의 도중에 시작됐으면 그 시작도 남김(거기에 쓰인 바꿈은 이번 달라짐의 설명이 아님)");
 }
 
 console.log("[1-1] 마지막 답이 속한 차례가 시작된 때(프로젝트 값 따라가기의 재료 · D-2026-12-03-cc-follow)");
@@ -160,6 +164,8 @@ console.log("[3] 경고 판정");
   ok(picked({ effort: "low" }).length === 1, "고른 값과 다시 열 때 값이 다르면 경고(다른 창이 바꿈)");
   ok(picked({ model: "claude-fable-5-1" }).length === 1, "다른 모델에서 고른 기록이면 경고");
   ok(D({ trail: { last: { ...last, effort: "max" }, change: null }, reopen: { level: "xhigh", source: "user" }, quietMax: true }).length === 0 && D({ trail: { last: { ...last, effort: "max" }, change: null }, reopen: { level: "xhigh", source: "user" }, quietMax: true, openedAtMs: last.ts + 1 }).length === 1, "★이 창에서 max 로 바꿔 알린 뒤면 첫 max 답 뒤 안내를 새로 올리지 않음 · 창을 다시 열면 알림");
+  const X = (effort, o) => D({ trail: { last: { ...last, effort }, change: null }, reopen: { level: "high", source: "local" }, ...o }).map((d) => d.sig).join(), maxSig = X("max", {}), difSig = X("low", {});
+  ok(maxSig && difSig && X("max", { quietMax: true, listed: [maxSig] }) === maxSig && X("max", { quietMax: true, listed: ["cc-effort-max:claude-fable-5-2:max!high"] }) === "" && X("low", { told: true }) === "" && X("low", { told: true, listed: [difSig] }) === difSig && X("low", { told: true, openedAtMs: last.ts + 1 }) === difSig, "★바꾼 순간 이미 말한 사실은 답이 나온 뒤 새로 올리지 않되, 올라 있던 바로 그 안내는 그대로 둠(다른 모델의 안내가 있다고 새로 올리지 않음) · 창을 열 때의 알림은 그대로");
   const mx = D({ trail: { last: { ...last, effort: "max" }, change: null }, reopen: { level: "xhigh", source: "user" } });
   ok(mx.length === 1 && /저장되지 않는 값/.test(mx[0].ko), "max 는 저장 불가라 돌아간다고 알림");
   ok(D({ trail: { last: { ...last, ts: now - fresh - 1 }, change: null }, reopen: { level: "medium", source: "user" } }).length === 0, "옛 답은 비교 안 함");
@@ -649,7 +655,7 @@ console.log("[8] 배선");
   ok(/effA \? ` · \$\{effA\}` : ""/.test(a), "실제 답 줄에 강도 표시");
   // [D-2026-12-21-cc-change-notice] 이 창에서 바꾼 것의 배선
   const aa = ext.slice(ext.indexOf("function brainActualTexts("), ext.indexOf("function scoutActualText("));
-  ok(/const p = pendingCcChange\(changes, trail\);|, p = pendingCcChange\(changes, trail\);/.test(cd) && /const changes = finishCcChanges\(ws, readCcChangesFor\(ws\), scan \? scan\.trail : null\);/.test(cd) && /pendingPick, quietMax, nowMs, freshMs, openedAtMs: CC_OPENED_AT/.test(cd) && /ccStrayEffort\(\{ trail, changes, nowMs, freshMs \}\)/.test(cd), "★바꾼 순간의 경고 · 다시 열 때 값의 경고 · 달라진 답의 경고가 같은 바꿈 기록과 같은 신선도로 판단");
+  ok(/, p = pendingEffortPick\(changes, trail\);/.test(cd) && /const changes = finishCcChanges\(ws, readCcChangesFor\(ws\), scan \? scan\.trail : null\);/.test(cd) && /pendingPick, quietMax, nowMs, freshMs, openedAtMs: CC_OPENED_AT/.test(cd) && /ccStrayEffort\(\{ trail, changes, nowMs, freshMs \}\)/.test(cd), "★바꾼 순간의 경고 · 다시 열 때 값의 경고 · 달라진 답의 경고가 같은 바꿈 기록과 같은 신선도로 판단");
   ok(!/ccNote|ccPickRo|pickNoteLine/.test(ext) && !/고정했어요: \$\{parts/.test(ext) && !/pollCcPickNotice|setStatusBarMessage\(tE\(`\$\(info\) \$\{txt/.test(ext), "★몇 초 만에 사라지던 상태 줄 알림(고정했어요 6초 · 모델 안내 10초 · 최근 답에 맞춤 8초)과 대시보드 '직접 바꿈' 줄은 노란 경고로 합침(같은 사실을 두 번 알리지 않음)");
   ok(/const CC_PICK_WIN = `\$\{process\.pid\}\.\$\{Date\.now\(\)\.toString\(36\)\}\.\$\{Math\.random\(\)\.toString\(36\)\.slice\(2, 10\)\}`;/.test(ext), "★창 표식은 확장 프로세스가 뜰 때마다 새 값(프로세스 번호만 쓰지 않음 — 번호가 다시 쓰여도 옛 선택을 자기 것으로 보지 않음 · 구현 검증 2회차)");
   ok(outSrc.includes("const CC_PICK_WIN = `${process.pid}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 10)}`;"), "빌드 산출물의 창 표식도 같은 식");
@@ -659,19 +665,21 @@ console.log("[8] 배선");
   ok(/function writeCcIntentFor\(ws: string, model: string\): void \{\n  editCcIntent\(ws, \(j\) => \(\{ \.\.\.j, byWorkspace: pruneIntentMap\(\{ \.\.\.\(j\.byWorkspace \|\| \{\}\), \[normWs\(ws\)\]: \{ model, ts: Date\.now\(\) \} \}, Date\.now\(\)\)/.test(ext) && outSrc.includes("[normWs(ws)]: { model, ts: Date.now() }"), "★모델 선택 기록의 모양은 종전 그대로(칸을 더하지 않음 — 다른 창의 선택에 이 창 표식이 붙는 일이 없음)");
   // 바꿈 기록과 고른 기록은 한 파일에 산다 — 서로의 칸을 지우지 않는지 산출물을 실제 실행
   const recFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cc_change_")), "cc-intent.json");
-  const recFns = ["writeCcIntentFor", "editCcIntent", "writeCcEffortPickFor", "dropCcEffortPickFor", "ccIntentRest", "readCcChangesFor", "editCcChanges", "appendCcChange", "markCcSaved", "finishCcChanges"].map((n) => pick(outSrc, "function " + n + "(")).join("\n").replace(/cc_effort_1\.|cc_change_1\.|brain_intent_1\./g, "").replace(/\(0, (\w+)\)/g, "$1");
+  const recFns = ["writeCcIntentFor", "applyCcIntentLater", "readCcIntentFile", "editCcIntent", "flushCcIntent", "writeCcEffortPickFor", "dropCcEffortPickFor", "ccIntentRest", "readCcChangesFor", "editCcChanges", "appendCcChange", "markCcSaved", "finishCcChanges"].map((n) => pick(outSrc, "function " + n + "(")).join("\n").replace(/cc_effort_1\.|cc_change_1\.|brain_intent_1\./g, "").replace(/\(0, (\w+)\)/g, "$1");
   const lock = { before: null, busy: false }; // before = 잠금을 기다리는 사이 다른 창이 한 일 · busy = 끝내 못 잡음
-  const rec = new Function("readRaw", "CC_INTENT_FILE", "normWs", "pruneIntentMap", "atomicWrite", "pruneCcChanges", "answeredUpTo", "require", "path", "BRIDGE_DIR", recFns + "\nreturn { writeCcIntentFor, writeCcEffortPickFor, dropCcEffortPickFor, readCcChangesFor, appendCcChange, markCcSaved, finishCcChanges };")(M.readRaw, recFile, normWs, require(path.join(ROOT, "out", "brain-intent.js")).pruneIntentMap, (f, x) => { fs.writeFileSync(f, x); return true; }, C.pruneCcChanges, C.answeredUpTo, () => ({ withReclaimableLock: (_f, fn) => { const b = lock.before; lock.before = null; if (b) b(); return lock.busy ? { ok: false } : { ok: true, result: fn() }; } }), path, "D:/bridge");
+  const rec = new Function("readRaw", "CC_INTENT_FILE", "normWs", "pruneIntentMap", "atomicWrite", "pruneCcChanges", "markAnswered", "modelFamily", "require", "path", "BRIDGE_DIR", "let ccIntentLater = [], ccIntentRetryAt = 0; const CC_INTENT_RETRY_MS = 10000;\n" + recFns + "\nreturn { flushCcIntent, writeCcIntentFor, writeCcEffortPickFor, dropCcEffortPickFor, readCcChangesFor, appendCcChange, markCcSaved, finishCcChanges };")(M.readRaw, recFile, normWs, require(path.join(ROOT, "out", "brain-intent.js")).pruneIntentMap, (f, x) => { fs.writeFileSync(f, x); return true; }, C.pruneCcChanges, C.markAnswered, require(path.join(ROOT, "out", "brain-intent.js")).modelFamily, () => ({ withReclaimableLock: (_f, fn) => { const b = lock.before; lock.before = null; if (b) b(); return lock.busy ? { ok: false } : { ok: true, result: fn() }; } }), path, "D:/bridge");
   const at = Date.now(), eff = (o) => ({ model: "claude-opus-5-5", effort: "low", ts: at, win: "w", ...o });
   rec.appendCcChange("D:/P", { ts: at, kind: "effort", model: "claude-opus-5-5", effort: "low", from: "high" }); rec.appendCcChange("D:/Q", { ts: at, kind: "setting" });
   rec.writeCcIntentFor("D:/P", "opus"); rec.writeCcEffortPickFor("D:/P", eff()); rec.writeCcEffortPickFor("D:/Q", eff()); rec.dropCcEffortPickFor("D:/P", ["claude-fable-5-2"]); rec.dropCcEffortPickFor("D:/Q", ["claude-opus-5-5"]);
   const recJ = JSON.parse(fs.readFileSync(recFile, "utf8"));
   ok(rec.readCcChangesFor("D:/P").length === 1 && rec.readCcChangesFor("D:/Q").length === 1 && recJ.byWorkspace[normWs("D:/P")].model === "opus" && recJ.effortByWorkspace[normWs("D:/P")].effort === "low" && !recJ.effortByWorkspace[normWs("D:/Q")], "★바꿈 기록 · 모델 고름 · 강도 고름이 서로의 칸을 지우지 않고, 되돌린 도중 값은 그 모델의 고름만 지움");
-  // 두 창이 같은 때 적음(검증 지적 f-00191960): 이 창이 차례를 기다리는 사이 다른 창이 먼저 적어도 둘 다 남는다 · 잠금을 끝내 못 잡아도 이번 기록은 버리지 않는다
+  // 두 창이 같은 때 적음(검증 지적 f-00191960): 이 창이 차례를 기다리는 사이 다른 창이 먼저 적어도 둘 다 남는다 · 잠금을 끝내 못 잡으면 잠금 없이 쓰지 않고 들고 있다가 다시 적는다(이 창의 계산에는 바로 보임)
   lock.before = () => rec.appendCcChange("D:/P", { ts: at + 1, kind: "setting", win: "other" });
   rec.appendCcChange("D:/P", { ts: at + 2, kind: "effort", model: "claude-opus-5-5", effort: "xhigh", from: "low", win: "me" });
-  lock.busy = true; rec.markCcSaved("D:/P", at + 2); lock.busy = false;
-  const both = rec.readCcChangesFor("D:/P");
+  lock.busy = true; rec.markCcSaved("D:/P", at + 2);
+  const both = rec.readCcChangesFor("D:/P"), onDisk = () => JSON.parse(fs.readFileSync(recFile, "utf8")).changesByWorkspace[normWs("D:/P")], heldBack = !onDisk().some((c) => c.saved);
+  lock.busy = false; rec.flushCcIntent("D:/P");
+  ok(heldBack && both.some((c) => c.saved) && onDisk().filter((c) => c.saved).length === 1, "★잠금을 못 잡으면 파일에 쓰지 않고 들고 있다가(이 창의 계산에는 보임) 잡히면 적음");
   ok(both.length === 3 && both[1].win === "other" && both[2].saved === true && !both[0].saved, "★다른 창의 기록을 지우지 않고 이어 적음(잠금 안에서 다시 읽음) · '저장했음'은 그 고름에만");
   const trailD = { last: { model: "claude-opus-5-5", effort: "xhigh", ts: at + 200 }, change: null, turnAt: at + 100 };
   ok(rec.finishCcChanges("D:/P", both, trailD).every((c) => c.done) && rec.readCcChangesFor("D:/P").every((c) => c.done), "바꾼 뒤에 보낸 말의 답이 나오면 그 때까지의 바꿈에 '끝남'을 적음");

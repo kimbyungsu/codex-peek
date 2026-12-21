@@ -8,12 +8,15 @@
 //  (get_applied_settings)이 붙는다 — 그때가 고르기가 끝난 때다. 값은 그 고르기를 시작하기 전과 끝난 뒤의 공용 값을 견줘 안다(도중 값은 보지 않는다). 기록에는 값이 가려져 있어 쓰지 않는다.
 //  실측 Claude Code 2.1.346(줄은 적히는 즉시 파일에 나타난다 · 강도 단계 표시는 같은 고르기의 두 번째 바꾸기부터). 줄의 꼴이 바뀐 판이면 요청 줄을 하나도 못 읽으므로 종전 방식으로 물러선다(src/extension.ts).
 // vscode 의존 없음 — 시험(tests/cc-change.test.js)이 out/cc-change.js 를 직접 부른다.
-import { normModelKey, diffClaudeChoices, type ClaudeChoices, type EffortDrift, type EffortTrail, type ReopenEffort } from "./cc-effort";
+import { normModelKey, diffClaudeChoices, type ClaudeChoices, type EffortDrift, type EffortStart, type EffortTrail, type ReopenEffort } from "./cc-effort";
 
 export const PICK_CLOSE_SETTLE_MS = 800;       // 고르기를 닫은 뒤(적용값 확인 줄) — 공용 파일 저장이 끝나기를 기다리는 시간(실측 저장은 바꾼 줄 뒤 0.1초 안)
 export const MODEL_SETTLE_MS = 1500;           // 모델을 고른 뒤 — 대화 기록의 모델 바꿈 줄과 공용 파일 저장을 기다리는 시간
 export const PICK_OPEN_MAX_MS = 10000;         // 닫힌 줄이 없을 때(고르기를 열어 둔 채 · 다른 설정) 이만큼 지나면 판단한다
 export const OWN_WRITE_MAX_MS = 3000;          // 바꾼 줄 뒤 이만큼 지난 공용 파일의 저장은 이 창의 것으로 보지 않는다(다른 창의 저장일 수 있다)
+export const LEAVE_GRACE_MS = 200;             // 이 창을 떠난 뒤의 저장은 이만큼까지만 이 창의 것으로 본다(떠나기 직전에 고른 것의 저장 · 사람이 옮겨 간 창에서 새로 고르기에는 짧은 시간)
+export const SAID_LEAD_MS = 100;               // 대화 기록의 모델 바꿈 줄은 고른 줄 바로 뒤에 붙는다(실측 0.07 · 0.13초) — 이보다 앞선 줄은 앞서 고른 것이다
+export const SAME_PICK_MS = 3000;              // 대화 기록의 줄이 늦게 보여도, 고른 때가 이 안이고 값이 어긋나지 않으면 같은 고름이다
 export const CC_CHANGE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 export const CC_CHANGE_CAP = 40;
 export const LOG_TAIL_MAX_BYTES = 512 * 1024;  // 한 번에 읽는 새 글의 상한 — 넘으면 끝쪽만 읽는다
@@ -70,6 +73,40 @@ export function compareModels(a: string, b: string, familyOf: (m: string) => str
   return fx === fy ? "same" : "diff";
 }
 
+// ── 이 창의 저장인가 ── 공용 설정 파일은 모든 창이 함께 쓰고 누가 적었는지는 남지 않는다. Claude Code 는 고른 즉시(실측 0.1초 안) 적으므로, 이 창의 바꿈 줄 바로 뒤에 적힌 것만 이 창의 저장으로 본다.
+//  (확인 검증 2회차에서 재현: 판단할 때의 마지막 값을 쓰면, 고르고 바로 다른 창으로 가서 고른 모델이 이 프로젝트에 저장된다 — 이 창으로 돌아온 뒤에도)
+export type CcSharedSeen = { mtimeMs: number; choices: ClaudeChoices }; // 이 창이 본 공용 값(적힌 때 순서)
+export function sharedBefore(seen: CcSharedSeen[], t: number): ClaudeChoices { // t 직전에 적혀 있던 값
+  let hit = seen[0];
+  for (const v of seen) if (v.mtimeMs < t) hit = v;
+  return hit ? hit.choices : { model: "", efforts: {} };
+}
+// 바꾼 줄(t)의 저장으로 볼 수 있는 마지막 때 — nextT = 이 창에서 이어 고른 줄 · leftAt = 그 줄 뒤에 이 창을 처음 떠난 때(떠나지 않았으면 null · 돌아왔어도 떠난 때 그대로)
+export function ownWriteUntil(t: number, nextT: number | null, leftAt: number | null): number {
+  return Math.min(t + OWN_WRITE_MAX_MS, nextT === null ? Infinity : nextT - 1, leftAt === null ? Infinity : leftAt + LEAVE_GRACE_MS);
+}
+// 이 창의 마지막 바꿈(t)이 끝난 뒤의 공용 값 — 그 뒤에 다른 창이 또 적었으면 그 앞에서 본 이 창의 저장. 못 봤으면 null(모름)
+export function ownAfter(seen: CcSharedSeen[], t: number, until: number): CcSharedSeen | null {
+  const last = seen[seen.length - 1];
+  if (last && last.mtimeMs <= until) return last;
+  return seen.filter((v) => v.mtimeMs >= t && v.mtimeMs <= until).pop() || null;
+}
+// 이 창에서 고른 모델 — 고른 줄마다 따로 본다(잠깐 사이에 다른 모델을 골랐다가 되돌린 것도 고른 것이다). said = 대화 기록의 마지막 모델 바꿈 줄
+//  model = 고른 값(대화 기록의 줄 먼저 · 없으면 이 창의 저장 · 둘 다 없으면 빈 글 = 모름) · save = 이 창이 공용 파일에 적은 값(이 프로젝트에도 저장할 값 · null = 기본 모델로 돌림 · 없으면 못 봤거나 확실하지 않음)
+//  Claude Code 는 같은 모델을 다시 골라도 파일을 새로 적고, 거절된 고름은 곧 앞 값으로 되돌려 적는다(설치본 2.1.346 의 저장 코드에서 확인) — 되돌린 것은 고른 값으로 쓰지 않는다
+export type CcModelOutcome = { ts: number; model: string; said: boolean; save?: string | null };
+export function judgeCcModels(i: { lines: CcLogLine[]; seen: CcSharedSeen[]; said: { model: string; ts: number } | null; leftAfter: (t: number) => number | null; familyOf: (m: string) => string }): CcModelOutcome[] {
+  return i.lines.map((l, k) => {
+    const next = k + 1 < i.lines.length ? i.lines[k + 1].t : null, until = ownWriteUntil(l.t, next, i.leftAfter(l.t));
+    const mine = i.seen.filter((v) => v.mtimeMs >= l.t && v.mtimeMs <= until), first = mine[0], before = sharedBefore(i.seen, l.t).model;
+    const undone = !!first && first.choices.model !== before && mine.some((v) => v.mtimeMs > first.mtimeMs && v.choices.model === before);
+    const saved = first && !undone ? first.choices.model : undefined;
+    const said = i.said && i.said.ts >= l.t - SAID_LEAD_MS && (next === null || i.said.ts < next - SAID_LEAD_MS) ? modelIdOf(i.said.model) : "";
+    const clash = !!said && !!saved && compareModels(said, saved, i.familyOf) === "diff"; // 대화 기록의 고른 모델과 어긋나는 저장은 이 창의 것이 아니다
+    return { ts: l.t, model: said || saved || "", said: !!said, ...(saved !== undefined && !clash ? { save: saved || null } : {}) };
+  });
+}
+
 // ── 고르기가 끝났는가 · 값이 무엇인가 ──
 // 판단하지 않은 줄들이 이제 판단할 때가 됐는가 — 마지막 바꿈 뒤에 고르기를 닫은 줄이 있거나(또는 이 대화에만 거는 설정) 닫힌 줄 없이 오래 지났거나. 바꿈이 없으면(확인 줄만) 참(비운다)
 export function settleDue(queue: CcLogLine[], nowMs: number): boolean {
@@ -79,26 +116,26 @@ export function settleDue(queue: CcLogLine[], nowMs: number): boolean {
   const t = last.t, closed = !!last.flags || queue.some((l) => l.kind === "read" && l.t >= t);
   return nowMs - t >= (last.kind === "model" ? MODEL_SETTLE_MS : closed ? PICK_CLOSE_SETTLE_MS : PICK_OPEN_MAX_MS);
 }
-// 한 번의 강도 고르기(고르기를 열어 첫 값을 바꾼 때부터) — start = 그 전에 적혀 있던 공용 값 · pins = 그 고르기에서 이 프로젝트에 고정하기 전의 값(칸 이름 → 값 · 칸이 없었으면 null)
-export type CcPickSession = { start: ClaudeChoices; pins: Record<string, string | null> };
+// 한 번의 강도 고르기(고르기를 열어 첫 값을 바꾼 때부터) — at = 그 첫 바꿈의 때 · start = 그 전에 적혀 있던 공용 값 · pins = 그 고르기에서 이 프로젝트에 고정하기 전의 값(칸 이름 → 값 · 칸이 없었으면 null)
+export type CcPickSession = { at: number; start: ClaudeChoices; pins: Record<string, string | null> };
 export type CcSettingOutcome = { kind: "effort"; key: string; level: string } | { kind: "unknown"; undo: Record<string, string | null> }; // undo = 이 프로젝트에 되돌려 적을 강도 칸(null = 칸을 지움)
 // 이 창의 설정 바꾸기 줄(한 묶음)이 무엇을 바꿨는가 — 시작하기 전과 끝난 뒤의 공용 강도 칸을 견준다.
 //  · 한 칸이 달라졌으면 그 값을 고른 것(effort)
 //  · 달라진 것이 없거나(max · 이미 저장된 값 · 다른 설정) 여러 칸이거나 이 창의 것이라 할 수 없는 저장이 섞였으면 값을 모름(unknown)
 //    — max 로 가면 Claude Code 가 도중에 적은 값을 시작 전 값으로 되돌리므로 '달라진 것 없음'이 된다. 같은 고르기에서 앞서 도중 값을 고정해 두었으면(고르다 멈춘 경우) 고정하기 전 값으로 되돌린다(undo)
 //    — 한 칸이 지워졌으면 기본 강도로 돌린 것이라 이 프로젝트의 그 칸도 지운다(undo 에 null)
-// beforeOf(t) = t 직전에 적혀 있던 공용 값 · nowMtime = 지금 공용 파일이 적힌 때 · leftAt = 이 창이 지금 앞에 있지 않으면 떠난 때(앞에 있으면 null)
+// beforeOf(t) = t 직전에 적혀 있던 공용 값 · now · nowMtime = 이 창의 마지막 바꿈 뒤의 공용 값과 그것이 적힌 때(ownAfter — 이 창의 저장을 못 봤으면 지금 값) · leftAt = 마지막 바꿈 뒤에 이 창을 처음 떠난 때(없으면 null)
 export function judgeCcSettings(i: { lines: CcLogLine[]; session: CcPickSession | null; beforeOf: (t: number) => ClaudeChoices; now: ClaudeChoices; nowMtime: number; leftAt: number | null }): { session: CcPickSession; ts: number; outcome: CcSettingOutcome } {
   const ts = i.lines[i.lines.length - 1].t;
   let first: CcLogLine | null = null; // 새 고르기의 첫 바꿈(단계 표시가 없는 줄) — 여럿이면 마지막 고르기
   for (const l of i.lines) if (!l.step) first = l;
-  const session: CcPickSession = first || !i.session ? { start: i.beforeOf(first ? first.t : i.lines[0].t), pins: {} } : i.session;
-  const foreign = i.nowMtime > ts + OWN_WRITE_MAX_MS || (i.leftAt !== null && i.nowMtime > i.leftAt + 500);
+  const at = first ? first.t : i.lines[0].t, session: CcPickSession = first || !i.session ? { at, start: i.beforeOf(at), pins: {} } : i.session;
+  const foreign = i.nowMtime > ownWriteUntil(ts, null, i.leftAt);
   const d = foreign ? null : diffClaudeChoices({ model: "", efforts: session.start.efforts }, { model: "", efforts: i.now.efforts });
   const keys = d ? Object.keys(d.efforts) : [];
   const level = keys.length === 1 ? d!.efforts[keys[0]] : null;
   if (level) return { session, ts, outcome: { kind: "effort", key: keys[0], level } };
-  return { session: { start: session.start, pins: {} }, ts, outcome: { kind: "unknown", undo: { ...session.pins, ...(keys.length === 1 ? { [keys[0]]: null } : {}) } } };
+  return { session: { at: session.at, start: session.start, pins: {} }, ts, outcome: { kind: "unknown", undo: { ...session.pins, ...(keys.length === 1 ? { [keys[0]]: null } : {}) } } };
 }
 
 // ── 바꿈 기록 ── 이 프로젝트에서 사용자가 바꾼 것(effort = 값을 아는 강도 · setting = 값을 모르는 바꿈 · model = 모델 고름)과 하네스가 답을 따라 저장값을 고친 것(follow · follow-model).
@@ -118,36 +155,59 @@ export function pruneCcChanges(list: unknown, nowMs: number): CcChange[] {
   return kept.sort((a, b) => a.ts - b.ts).slice(-CC_CHANGE_CAP);
 }
 // 그 사이의 바꿈이 '그 모델이 이 강도로 답한 것'을 설명하는가 — 같은 모델의 그 값을 골랐거나 값을 모르는 바꿈이 있었다(다른 값 · 다른 모델을 고른 것은 설명이 아니다)
-export function changeExplains(list: CcChange[], model: string, effort: string, fromTs: number, toTs: number): boolean {
-  return list.some((c) => c.ts >= fromTs && c.ts <= toTs && (c.kind === "setting" || (c.kind === "effort" && c.effort === effort && normModelKey(c.model || "") === normModelKey(model))));
+// used = 앞 값도 같은 차례의 도중에 시작됐으면 그 시작(cc-effort.ts EffortRun) — 거기에 쓰인 바꿈(맞는 것 가운데 가장 이른 것)과 그 앞의 바꿈은 뺀다. 그 답을 기다리는 동안 또 바꾼 것은 남는다
+export function changeExplains(list: CcChange[], model: string, effort: string, fromTs: number, toTs: number, used?: EffortStart): boolean {
+  const fits = (c: CcChange, m: string, e: string): boolean => c.kind === "setting" || (c.kind === "effort" && c.effort === e && normModelKey(c.model || "") === normModelKey(m));
+  const spent = used ? list.find((c) => fits(c, used.model, used.effort) && c.ts >= (typeof used.lo === "number" ? used.lo : fromTs) && c.ts <= used.ts) : undefined;
+  return list.some((c) => c.ts >= fromTs && c.ts <= toTs && fits(c, model, effort) && !(spent && c.ts <= spent.ts));
 }
 const byUser = (c: CcChange): boolean => c.kind === "effort" || c.kind === "setting" || c.kind === "model";
-// 마지막 바꿈 가운데 '그 뒤에 보낸 말의 답'이 아직 나오지 않은 것 — 그 답이 나오면 바꾼 순간의 경고는 할 일을 마쳤다(그 답이 다른 값이면 아래 ccStrayEffort 가 말한다)
-export function pendingCcChange(changes: CcChange[], trail: EffortTrail | null): CcChange | null {
-  let p: CcChange | null = null;
-  for (const c of changes) if (byUser(c) && (!p || c.ts >= p.ts)) p = c;
-  const last = trail ? trail.last : null;
-  if (!p || p.done) return null;
-  if (!trail || !last) return p;
-  if (typeof trail.turnAt === "number" ? trail.turnAt > p.ts : last.ts > p.ts) return null;
-  // 답하는 동안 바꿨고 그 뒤 답이 이미 바꾼 값(또는 달라진 값)으로 나가고 있으면 바꾼 대로 된 것이다
-  if (last.ts > p.ts && p.kind === "effort" && p.effort === last.effort && normModelKey(p.model || "") === normModelKey(last.model)) return null;
-  if (last.ts > p.ts && p.kind === "setting" && trail.change && trail.change.ts > p.ts) return null;
-  return p;
+type FamilyOf = (m: string) => string;
+// 이 바꿈의 경고가 할 일을 마쳤는가 — 그 뒤에 보낸 말의 답이 나왔거나(그 답이 다른 값이면 아래 ccStrayEffort 가 말한다), 답하는 동안 바꿨고 그 답이 이미 바꾼 값으로 나가고 있다.
+// 답하는 동안의 답은 이 바꿈보다 먼저 보낸 것일 수 있어, 값이 달라졌다는 것만으로 이 바꿈이 쓰였다고 보지 않는다(앞서 고른 값이 이제 나온 것일 수 있다 — 답하는 동안 모델과 강도를
+//  잇달아 고르면 앞의 고름까지 '끝남'이 되어 '고른 모델이 안 먹었을 수 있어요'가 떴다). 값을 모르는 바꿈은 그 차례의 도중에 max 로 바뀐 것만 — max 는 그렇게 고를 때만 나온다(그 차례에 그런 바꿈이
+//  여럿이면 가장 이른 것이 쓰인 것이다)
+function answeredChange(c: CcChange, changes: CcChange[], trail: EffortTrail | null, familyOf: FamilyOf): boolean {
+  if (c.done) return true;
+  const last = trail ? trail.last : null, run = trail ? trail.run : undefined;
+  if (!trail || !last) return false;
+  if ((typeof trail.turnAt === "number" ? trail.turnAt : last.ts) > c.ts) return true;
+  if (last.ts <= c.ts) return false;
+  if (c.kind === "effort") return c.effort === last.effort && normModelKey(c.model || "") === normModelKey(last.model);
+  if (c.kind === "model") return compareModels(c.model || "", last.model, familyOf) === "same";
+  return last.effort === "max" && !!run && run.mid === true && run.turn === trail.turnAt && run.ts > c.ts && !changes.some((x) => x.kind === "setting" && x.ts < c.ts && x.ts >= (trail.turnAt || 0)); // 앞의 것이 '끝남'으로 적힌 뒤에도 같은 판단(확인한 알림이 다시 뜨지 않게)
 }
-// 마지막 바꿈을 이 대화의 답이 이미 마무리했으면 그 때(그 때까지의 바꿈에 '끝남'을 적는다) — 아직이거나 이미 적었으면 null
-export function answeredUpTo(changes: CcChange[], trail: EffortTrail | null): number | null {
+const noFamily: FamilyOf = () => "";
+// 마지막 바꿈 가운데 '그 뒤에 보낸 말의 답'이 아직 나오지 않은 것
+export function pendingCcChange(changes: CcChange[], trail: EffortTrail | null, familyOf: FamilyOf = noFamily): CcChange | null {
   let p: CcChange | null = null;
   for (const c of changes) if (byUser(c) && (!p || c.ts >= p.ts)) p = c;
-  return p && !p.done && trail && trail.last && !pendingCcChange(changes, trail) ? p.ts : null;
+  return p && !answeredChange(p, changes, trail, familyOf) ? p : null;
+}
+// 마지막 답의 모델에서 고른 강도 가운데 '그 뒤에 보낸 말의 답'이 아직 없는 마지막 것 — 그 값이 저장된 값이면, 저장된 값과 지난 답의 어긋남은 바꾼 순간 이미 알린 것이다(그 뒤에 max 로 또 올렸거나 모델을 바꿨어도)
+export function pendingEffortPick(changes: CcChange[], trail: EffortTrail | null): CcChange | null {
+  const last = trail ? trail.last : null;
+  return last ? changes.filter((c) => c.kind === "effort" && normModelKey(c.model || "") === normModelKey(last.model) && !answeredChange(c, changes, trail, noFamily)).pop() || null : null;
+}
+// 이 대화의 답이 마무리한 바꿈에 '끝남'을 적은 목록(달라진 것이 없으면 받은 목록 그대로) — 강도 · 설정과 모델은 따로 본다(강도가 먼저 쓰였다고 답을 기다리는 모델까지 끝난 것은 아니다).
+// 같은 갈래에서 나중 것이 끝났으면 그 앞의 것은 덮인 것이라 함께 끝났다
+export function markAnswered(changes: CcChange[], trail: EffortTrail | null, familyOf: FamilyOf): CcChange[] {
+  const upTo = (model: boolean): number => changes.reduce((m, c) => (byUser(c) && (c.kind === "model") === model && c.ts > m && answeredChange(c, changes, trail, familyOf) ? c.ts : m), -Infinity);
+  const effort = upTo(false), model = upTo(true), ends = (c: CcChange): boolean => byUser(c) && !c.done && c.ts <= (c.kind === "model" ? model : effort);
+  return changes.some(ends) ? changes.map((c) => (ends(c) ? { ...c, done: true } : c)) : changes;
+}
+// 마지막으로 고른 모델 가운데 '그 뒤에 보낸 말의 답'이 아직 없는 것(답하는 동안 골랐고 그 답이 이미 그 모델로 나가고 있으면 끝) — answered = 마지막 답(강도 칸이 없는 답도)
+export function pendingModelPick(changes: CcChange[], trail: EffortTrail | null, answered: { model: string; ts: number } | null, familyOf: FamilyOf = noFamily): CcChange | null {
+  let p: CcChange | null = null;
+  for (const c of changes) if (c.kind === "model" && (!p || c.ts >= p.ts)) p = c;
+  if (!p || p.done) return null;
+  if (!answered) return p;
+  return (trail && typeof trail.turnAt === "number" ? trail.turnAt : answered.ts) > p.ts || (answered.ts > p.ts && compareModels(p.model || "", answered.model, familyOf) === "same") ? null : p;
 }
 // 바꾸기 직전에 이 창이 쓰던 모델('무엇에서') — 답을 기다리는 앞선 고름이 있으면 그 모델 · 없으면 마지막 답의 모델 · 답이 아직 없으면 창이 열린 값(opened). 모르면 빈 글
 export function modelShownBefore(i: { trail: EffortTrail | null; answered: { model: string; ts: number } | null; changes: CcChange[]; opened: string }): string {
-  let p: CcChange | null = null;
-  for (const c of i.changes) if (c.kind === "model" && (!p || c.ts >= p.ts)) p = c;
-  const at = i.trail && typeof i.trail.turnAt === "number" ? i.trail.turnAt : i.answered ? i.answered.ts : 0;
-  if (p && !p.done && p.ts > at) return p.model || "";
-  return i.answered ? i.answered.model : i.opened;
+  const p = pendingModelPick(i.changes, i.trail, i.answered);
+  return p ? p.model || "" : i.answered ? i.answered.model : i.opened;
 }
 // 바꾸기 직전에 이 창의 화면에 있던 강도('무엇에서') — 모르면 null(새 값만 말한다 · 지어내지 않음)
 //  ① 마지막 답 뒤에 또 바꿨으면 그 값(값을 모르는 바꿈이면 모름 · 모델을 바꿨으면 그 모델의 저장값) ② 이 창에서 나온 답이 있으면 그 답의 강도 ③ 아직 없으면 창이 열린 값(opened)
@@ -159,10 +219,11 @@ export function effortShownBefore(i: { model: string; trail: EffortTrail | null;
   if (!p && last && last.ts >= i.openedAtMs && normModelKey(last.model) === normModelKey(i.model)) return last.effort;
   return i.opened;
 }
-// 지금 대화의 max 가 이 창(이 프로젝트)에서 바꿔서 된 것인가 — 첫 max 답을 설명하는 바꿈이 있었다. 앞 답이 없는 새 대화면 이 창이 켜진 뒤의 바꿈(openedAtMs)
+// 지금 대화의 max 를 이 창에서 고른 순간 이미 알렸는가 — 첫 max 답을 설명하는 바꿈이 있었거나(앞 답이 없는 새 대화면 이 창이 켜진 뒤의 바꿈 = openedAtMs), max 로 답하는 중에 값을 모르는 바꿈을 또 했다
+//  (다른 강도를 골랐다가 보내기 전에 다시 max 로 돌아온 경우 — 답은 계속 max 라 새로 시작된 것으로 보이지 않는다)
 export function maxFromHere(trail: EffortTrail, changes: CcChange[], openedAtMs: number): boolean {
   const last = trail.last, run = trail.run;
-  return !!last && last.effort === "max" && !!run && changeExplains(changes, last.model, "max", typeof run.lo === "number" ? run.lo : openedAtMs, run.ts);
+  return !!last && last.effort === "max" && !!run && (changeExplains(changes, last.model, "max", typeof run.lo === "number" ? run.lo : openedAtMs, run.ts, run.used) || changes.some((c) => c.kind === "setting" && c.ts > run.ts && c.ts <= last.ts));
 }
 
 // ── 화면 글 ── 정본 = 위 문서 6-5(한글 · 영문)
@@ -217,10 +278,8 @@ export function ccChangeDrifts(i: { changes: CcChange[]; trail: EffortTrail | nu
 // 이 창에서 바꾼 모델(S-D) — 바꿈 기록의 모델 고름으로 말한다(값 = 대화 기록의 모델 바꿈 줄 또는 공용 값 · src/extension.ts 가 남김). pending = 고른 뒤에 보낸 말의 답이 아직 없음
 //  (그동안은 '고른 모델이 아직 안 먹었을 수 있어요'라고 말하지 않는다). 답이 아직 없는 새 대화에서 고른 것도, 고른 뒤 답을 보내기 전에 다시 되돌린 것도 바꾼 것이다
 export function ccModelPick(i: { changes: CcChange[]; trail: EffortTrail | null; answered: { model: string; ts: number } | null; openedAtMs: number; selfWin: string; familyOf: (m: string) => string; reopenOf: (model: string) => ReopenEffort }): { pending: boolean; drift: EffortDrift | null } {
-  let p: CcChange | null = null;
-  for (const c of i.changes) if (c.kind === "model" && (!p || c.ts >= p.ts)) p = c;
-  if (!p || p.done) return { pending: false, drift: null };
-  if (i.answered && (i.trail && typeof i.trail.turnAt === "number" ? i.trail.turnAt > p.ts : i.answered.ts > p.ts)) return { pending: false, drift: null };
+  const p = pendingModelPick(i.changes, i.trail, i.answered, i.familyOf);
+  if (!p) return { pending: false, drift: null };
   if (!p.model || (p.from && compareModels(p.from, p.model, i.familyOf) === "same")) return { pending: true, drift: null }; // 값을 모름('설정을 바꾸셨어요'가 말함) · 쓰던 모델을 다시 고름
   const t = pickedModelText(p.from ? shortModel(p.from) : "", shortModel(p.model), /^claude-/i.test(p.model) ? i.reopenOf(p.model) : { state: "unknown" });
   return { pending: true, drift: { sig: `cc-model-pick:${normModelKey(p.from || "-")}>${normModelKey(p.model)}@${p.ts}`, ko: t.ko, en: t.en, ...(p.win === i.selfWin && p.ts >= i.openedAtMs ? { popup: true } : {}) } };
@@ -238,7 +297,9 @@ export function ccStrayEffort(i: { trail: EffortTrail; changes: CcChange[]; nowM
   // 그 뒤에 하네스가 답을 따라 저장값을 고친 일이 있으면 그 고름은 이미 지난 일이다
   if (typeof turnAt === "number") {
     const asked = changes.filter((c) => (c.kind === "effort" || c.kind === "setting" || c.kind === "follow") && c.ts < turnAt && c.ts >= (trail.prevTurnAt || 0)).pop();
-    if (asked && asked.kind === "effort" && asked.effort && same(asked.model) && asked.effort !== now) {
+    // 이 차례의 도중에 지금 값으로 바뀌었고 그것이 답하는 동안 또 바꾼 것이면, 보내기 전에 고른 값과 달라도 고른 대로 된 것이다
+    const run = trail.run, midway = !!run && run.mid === true && run.turn === turnAt && changeExplains(changes, last.model, now, turnAt, run.ts, run.used);
+    if (asked && asked.kind === "effort" && asked.effort && same(asked.model) && asked.effort !== now && !midway) {
       const w = asked.effort;
       return {
         sig: sig(w, turnAt),
@@ -250,7 +311,7 @@ export function ccStrayEffort(i: { trail: EffortTrail; changes: CcChange[]; nowM
   const c = trail.change && trail.change.model === last.model && trail.change.to === now && i.nowMs - trail.change.ts < i.freshMs ? trail.change : null;
   if (!c && !f) return null;
   const at = c ? c.ts : f!.answerTs!;
-  if (changeExplains(changes, last.model, now, c ? (typeof c.lo === "number" ? c.lo : c.ts) : f!.lo || 0, at)) return null; // 이 창에서 바꿨다 — 바꾼 순간 이미 알렸다
+  if (changeExplains(changes, last.model, now, c ? (typeof c.lo === "number" ? c.lo : c.ts) : f!.lo || 0, at, c ? c.used : undefined)) return null; // 이 창에서 바꿨다 — 바꾼 순간 이미 알렸다
   if (f) return {
     sig: sig(c ? c.from : f.from!, at),
     ko: `Claude: 방금 답이 이 프로젝트에 저장된 값('${f.from}')과 다른 ${toKo(now)} 나갔어요. 저장값도 방금 답에 맞춰 ${toKo(now)} 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요.`,
@@ -272,7 +333,10 @@ export function ccStrayModel(i: { trail: EffortTrail; changes: CcChange[]; cmdTs
   const f = changes.filter((x) => x.kind === "follow-model" && isLast(x.model) && !!x.from && typeof x.answerTs === "number" && (typeof turnAt === "number" ? x.answerTs >= turnAt : x.answerTs === last.ts)).pop();
   if (!c && !f) return null;
   const lo = c ? (typeof c.lo === "number" ? c.lo : c.ts) : f!.lo || 0, hi = c ? c.ts : f!.answerTs!;
-  if (changes.some((x) => x.kind === "model" && x.ts >= lo && x.ts <= hi) || (typeof i.cmdTs === "number" && i.cmdTs >= lo && i.cmdTs <= hi)) return null;
+  // 직전 답의 모델도 같은 차례의 도중에 바뀐 것이면, 거기에 쓰인 고름(가장 이른 것)과 그 대화 기록 줄은 이번 것의 설명이 아니다(강도의 changeExplains 와 같은 규칙)
+  const used = c ? c.used : undefined, spent = used ? changes.find((x) => x.kind === "model" && x.ts >= (typeof used.lo === "number" ? used.lo : lo) && x.ts <= used.ts) : undefined;
+  const talkFrom = spent ? spent.ts + SAME_PICK_MS : used ? used.ts : -Infinity;
+  if (changes.some((x) => x.kind === "model" && x.ts >= lo && x.ts <= hi && !(spent && x.ts <= spent.ts)) || (typeof i.cmdTs === "number" && i.cmdTs >= lo && i.cmdTs <= hi && i.cmdTs > talkFrom)) return null;
   const to = shortModel(last.model), sig = `cc-model-change:${normModelKey(c ? c.from : f!.from!)}>${normModelKey(last.model)}@${hi}`;
   if (f) return { sig, ko: `Claude: 방금 답이 이 프로젝트에 저장된 모델('${shortModel(f.from!)}')과 다른 ${toKo(to)} 나갔어요. 저장값도 방금 답에 맞춰 고쳤어요. 이 창에서 바꾸지 않으셨다면 모델 버튼에서 확인하세요.`, en: `Claude: the last answer used '${to}', not this project's saved model '${shortModel(f.from!)}'. The saved model now follows it. If you didn't change it in this window, check the model button.` };
   const from = shortModel(c!.from);

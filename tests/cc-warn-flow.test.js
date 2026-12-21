@@ -47,7 +47,7 @@ const openWindow = (ws) => {
   try {
     const file = path.join(ROOT, "out", "extension.js");
     const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file));
-    m._compile(fs.readFileSync(file, "utf8") + "\nmodule.exports.__t = { sync: (w) => { lastDriftSync = 0; syncBrainDriftFor(w); }, normWs, watchLog: (f) => { ccLogFile = f; refreshSeenClaudeChoices(); ccByLines(); }, tick: () => tickCcChange(), leave: (t) => { focusStartMs = 1; focusEndMs = t; } };", file);
+    m._compile(fs.readFileSync(file, "utf8") + "\nmodule.exports.__t = { sync: (w) => { lastDriftSync = 0; syncBrainDriftFor(w); }, normWs, watchLog: (f) => { ccLogFile = f; refreshSeenClaudeChoices(); ccByLines(); }, tick: () => tickCcChange(), saw: () => seeCcShared(), leave: (t) => { focusStartMs = 1; noteCcLeft(t); }, back: () => { focusStartMs = Date.now(); focusEndMs = null; } };", file);
     return m.exports.__t;
   } finally { Module._load = origLoad; }
 };
@@ -240,6 +240,53 @@ console.log("[6-2] 프로젝트별 고정을 꺼 둔 창(구현 검증 1회차�
   shift += 1000; append(idm, human(m, Date.now())); append(idm, answer(m, Date.now() + 5, "xhigh", FABLE)); shift += 1000; w2.sync(m);
   ok(open.length === 0 && driftEvents(m, w2.normWs).some((e) => /직전 답은 모델 'opus-5-5'였는데 이번 답은 'fable-5-2'예요/.test(e.detailKo)), "★바꾸지 않았는데 다른 모델로 답이 나가면 저장값을 고치지 않는 창에서도 알림 " + JSON.stringify(sigs(m, w2)));
   pinOn = true;
+}
+
+console.log("[6-3] 답이 아직 없는 대화 · 금방 되돌린 모델 · 답을 기다리는 동안의 바꿈(구현 검증 2회차에서 재현된 순서)");
+{
+  const FABLE = "claude-fable-5-2";
+  const fresh = (name) => { const p = mkProj(name), log = newWindowLog(name); setShared("xhigh"); const w = openWindow(p); w.watchLog(log.f); log.req(Date.now(), FOCUS); popups.length = 0; w.tick(); w.sync(p); shift += 1000; return { p, log, w, id: "flow-" + name }; };
+  const local = (p) => JSON.parse(fs.readFileSync(path.join(p, ".claude", "settings.local.json"), "utf8"));
+  // ① A 창에서 고르고 바로 B 창으로 가서 다른 것을 고름 — 대화 기록에 고른 줄이 아직 없는 새 대화. seen = A 가 자기 저장을 그 사이에 봤는가 · back = 판단하기 전에 A 로 돌아옴
+  const two = (name, { seen, back, effort }) => {
+    const { p, log, w } = fresh(name), at = Date.now();
+    log.req(at, effort ? APPLY : MODEL); if (effort) { setShared("high", at + 60); log.req(at + 300, CLOSE); } else setShared("xhigh", at + 60, "fable");
+    if (seen) w.saw();
+    shift += 400; focus.focused = false; w.leave(Date.now());
+    const other = at + (back ? 1200 : 830); if (effort) setShared("low", other); else setShared("xhigh", other, "sonnet");
+    shift += back ? 900 : 1300; if (back) { focus.focused = true; w.back(); }
+    shift += back ? 700 : 0; w.tick(); w.sync(p); focus.focused = true;
+    return { pin: effort ? pinOf(p) : local(p).model, said: popups.join(" / ") };
+  };
+  const m1 = two("two-new-seen", { seen: true }), m2 = two("two-new-missed", {}), m3 = two("two-new-back", { seen: true, back: true }), e1 = two("two-effort-seen", { seen: true, effort: true }), e2 = two("two-effort-missed", { effort: true });
+  ok(m1.pin === "fable" && m3.pin === "fable" && /→ 'fable' 로 바꾸셨어요/.test(m1.said) && /→ 'fable' 로 바꾸셨어요/.test(m3.said) && m2.pin === OPUS && /설정을 바꾸셨어요/.test(m2.said) && e1.pin === "high" && /'xhigh' → 'high' 로 바꾸셨어요/.test(e1.said) && e2.pin === "xhigh" && /설정을 바꾸셨어요/.test(e2.said) && ![m1, m2, m3, e1, e2].some((x) => /sonnet|low/.test(x.pin + x.said)),
+    "★첫 답 전이라도 다른 창에서 고른 값은 이 프로젝트에 저장되지 않음 — 이 창의 저장을 봤으면 그 값 · 못 봤으면 값을 모르는 바꿈으로(이 창으로 돌아온 뒤에도 · 강도도) " + JSON.stringify([m1.pin, m2.pin, m3.pin, e1.pin, e2.pin]));
+  // ② 금방 되돌림: 1.2초 만에(한 번에 판단) · 알림을 본 뒤 1.9초 만에(대화 기록의 새 줄은 늦게 붙음) · 고른 모델을 그대로 다시 고름
+  const pick = (r, model, talk) => { const t = Date.now(); r.log.req(t, MODEL); setShared("xhigh", t + 60, model); r.w.saw(); if (talk) append(r.id, picked(r.p, t + 80, talk)); return t; };
+  const talkStart = (name) => { const r = fresh(name); conversation(r.p, r.id, [human(r.p, Date.now()), answer(r.p, Date.now() + 5, "xhigh")]); shift += 1000; r.w.sync(r.p); popups.length = 0; return r; };
+  const q = talkStart("back-quick"); pick(q, "fable"); shift += 1200; pick(q, "opus"); shift += 1600; q.w.tick(); q.w.sync(q.p);
+  const quick = popups.slice(), quickPin = local(q.p).model;
+  const s = talkStart("back-slow"); pick(s, "fable", FABLE); shift += 1600; s.w.tick(); s.w.sync(s.p); shift += 300; const t2 = pick(s, "opus"); shift += 1600; s.w.tick(); s.w.sync(s.p);
+  append(s.id, picked(s.p, t2 + 80, OPUS)); shift += 6000; s.w.sync(s.p);
+  ok(quick.length === 1 && /'fable' → 'opus' 로 바꾸셨어요/.test(quick[0]) && quickPin === "opus" && popups.length === 2 && /→ 'fable-5-2' 로 바꾸셨어요/.test(popups[0]) && /'fable-5-2' → 'opus' 로 바꾸셨어요/.test(popups[1]) && local(s.p).model === "opus",
+    "★고르고 곧바로 되돌려도 마지막에 고른 모델을 알리고 그 모델을 이 프로젝트에 저장 — 앞서 고른 모델의 줄을 새로 고른 것으로 읽지 않음 " + JSON.stringify([quick.length, quickPin, popups.length, local(s.p).model]));
+  const d = talkStart("pick-twice"); pick(d, "fable"); shift += 1600; d.w.tick(); d.w.sync(d.p); const one = sigs(d.p, d.w); shift += 5000; pick(d, "fable"); shift += 1600; d.w.tick(); d.w.sync(d.p);
+  ok(one.join().startsWith("cc-model-pick:opus>") && sigs(d.p, d.w).join() === one.join() && popups.length === 1, "★답을 기다리는 모델을 그대로 다시 골라도 '모델을 바꾸셨어요'가 사라지지 않음(새로 알리지도 않음)");
+  // ③ 새 대화의 첫 답을 기다리는 동안 바꾸고 확인함 → 그 답은 앞 값으로 끝나고, 다음 답은 고른 대로 나감
+  const during = (name, change, effort, model) => {
+    const { p, log, w, id } = fresh(name); if (!pinOn) write(path.join(p, ".claude", "settings.local.json"), {}); // 고정을 꺼 둔 창 — 이 프로젝트에 따로 정한 값도 없음
+    conversation(p, id, [human(p, Date.now())]); w.sync(p);
+    shift += 1000; change(log, Date.now()); shift += 1800; w.tick(); w.sync(p); ackAll();
+    const fresh2 = () => { w.sync(p); return driftEvents(p, w.normWs).filter((e) => !e.ack).map((e) => e.sig.split("@")[0]).join(); }; // 확인하지 않은(= 새로 뜬) 경고
+    append(id, answer(p, Date.now(), "xhigh")); shift += 1000; const late = fresh2();
+    append(id, human(p, Date.now())); append(id, answer(p, Date.now() + 5, effort, model)); shift += 1000; const next = fresh2();
+    append(id, human(p, Date.now())); append(id, answer(p, Date.now() + 5, effort, model)); shift += 1000;
+    return popups.length + ":" + late + next + fresh2();
+  };
+  const toMax = (log, t) => { log.req(t, APPLY); log.req(t + 700, CLOSE); }, toHigh = (log, t) => { log.req(t, APPLY); setShared("high", t + 60); log.req(t + 700, CLOSE); }, toFable = (log, t) => { log.req(t, MODEL); setShared("xhigh", t + 60, "fable"); };
+  const all = () => [during("wait-max-" + pinOn, toMax, "max"), during("wait-high-" + pinOn, toHigh, "high"), during("wait-fable-" + pinOn, toFable, "xhigh", FABLE)];
+  const on = all(); pinOn = false; const off = all(); pinOn = true;
+  ok([...on, ...off].every((x) => x === "1:"), "★첫 답을 기다리는 동안 바꾼 것(max · 강도 · 모델)도 바꾼 순간 한 번만 알리고, 고른 대로 다음 답이 나온 뒤 다시 경고하지 않음(프로젝트별 고정을 켜고 끈 창 모두) " + JSON.stringify([on, off]));
 }
 
 console.log("[7] max 가 아닌 강도도 '한 창에 한 번'(저장된 값을 하네스가 고칠 수 없는 경우 — 프로젝트별 고정 꺼짐)");
