@@ -1140,6 +1140,7 @@ function retryMapPrepFromUi(ws: string | null, slotLang: Lang, shownRepo: unknow
 let scoutRunNow: { ws: string; busy: boolean; at: string; code: number | null; arm: string; fails: number; failAt: string } | null = null;
 // [D-2026-12-21-scout-last-stage] retry=정찰 탭 경고 상자의 '다시 시도'(하네스가 스스로 다시 띄우기를 멈춘 뒤 — 변경 기록(git)이 있는 폴더에도): 같은 길로, 자동 정찰과 같은 실행기(scout-auto.js --retry)를 띄운다.
 // 그 실행기가 작업 기록과 결과 없음 · 까닭을 스스로 적고, 결과는 다음 차례에 구현 담당에게 건네진다. 종료 코드 3·4·5 는 누르는 사이 사정이 바뀌어 돌리지 않은 것 — 결과 없음으로 세지 않는다.
+// 종료 코드 6 은 아직 건네지 않은 결과가 이미 게시판에 있어 새로 돌리지 않고 멈춤만 푼 것 — 결과가 떴다고 알린다.
 function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown, retry = false): void {
   const already = () => vscode.window.showInformationMessage(tE("정찰이 이미 돌고 있어요 — 끝나면 정찰 탭에 떠요.", "A scout is already running — the result appears on the Scout tab when it finishes."));
   if (scoutRunNow && scoutRunNow.busy) { already(); return; }
@@ -1173,7 +1174,7 @@ function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown, retry
       if (settled) return;
       settled = true;
       if (retry && [3, 4, 5].includes(code)) { scoutRunNow = prev9; if (code === 5) already(); vscode.commands.executeCommand("codexBridge.refresh"); return; } // 돌리지 않음 — 다시 그린 화면이 지금 사정을 말한다
-      const after = newestMap(), saved = code === 0 && !!after && after !== before;
+      const after = newestMap(), saved = (retry && code === 6) || (code === 0 && !!after && after !== before);
       const t9 = new Date().toISOString();
       scoutRunNow = { ws, busy: false, at: t9, code, arm, fails: saved ? 0 : fails0 + 1, failAt: saved ? "" : t9 };
       scoutMapsCache = null; // 게시판 5초 기억 — 방금 저장된 결과가 바로 보이게

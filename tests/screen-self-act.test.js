@@ -166,9 +166,10 @@ console.log("[3] '지금 정찰 돌리기' 실행(runScoutNowFromUi — 가짜 s
     "결과 없음은 연속 횟수 · 마지막 때로 남고 다시 누른 동안에도 그대로 · 종료 코드 0 이어도 새 결과가 없으면 '저장하지 못했어요'로 알리고 셈 · 새 결과를 받으면 지움");
   // [D-2026-12-21-scout-last-stage] 경고 상자의 '다시 시도' — 자동 정찰과 같은 실행기를 --retry 로 띄움 · 누르는 사이 사정이 바뀌어 돌리지 않은 것(종료 코드 3·4·5)은 결과 없음으로 세지 않음
   const t = host({}); t.H.run("D:/ws", "ko", "D:/repo", true); const tb = t.H.st().scoutRunNow.busy; t.log.child.emit("exit", 5); const t5 = t.H.st().scoutRunNow;
-  t.H.run("D:/ws", "ko", "D:/repo", true); t.log.child.emit("exit", 1);
-  ok(JSON.stringify(t.log.spawned[0].args) === JSON.stringify([path.join(BRIDGE, "scout-auto.js"), "--retry", "D:/ws", "D:/repo"]) && t.log.spawned[0].opts.detached === true && tb === true && t5 === null && /이미 돌고 있어요/.test(t.log.info[0] || "") && t.H.st().scoutRunNow.fails === 1 && /결과 없이 끝났어요/.test(t.log.warn[0] || ""),
-    "'다시 시도'는 자동 정찰의 실행기를 --retry 로 따로 띄움 · 이미 돌고 있어 돌리지 않았으면 세지 않고 알림 · 결과 없이 끝나면 그렇게 알림");
+  t.H.run("D:/ws", "ko", "D:/repo", true); t.log.child.emit("exit", 1); const tf = t.H.st().scoutRunNow.fails;
+  t.H.run("D:/ws", "ko", "D:/repo", true); t.log.child.emit("exit", 6); // 아직 건네지 않은 결과가 이미 게시판에 있어 새로 돌리지 않음
+  ok(JSON.stringify(t.log.spawned[0].args) === JSON.stringify([path.join(BRIDGE, "scout-auto.js"), "--retry", "D:/ws", "D:/repo"]) && t.log.spawned[0].opts.detached === true && tb === true && t5 === null && /이미 돌고 있어요/.test(t.log.info[0] || "") && tf === 1 && t.log.warn.length === 1 && /결과 없이 끝났어요/.test(t.log.warn[0]) && t.H.st().scoutRunNow.fails === 0 && /정찰을 마쳤어요/.test(t.log.info[1] || ""),
+    "'다시 시도'는 자동 정찰의 실행기를 --retry 로 따로 띄움 · 이미 돌고 있어 돌리지 않았으면 세지 않고 알림 · 결과 없이 끝나면 그렇게 알림 · 이미 나와 있던 결과로 풀렸으면 결과가 떴다고 알림");
   try { fs.rmSync(BRIDGE, { recursive: true, force: true }); } catch { /* 무해 */ }
 }
 

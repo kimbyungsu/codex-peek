@@ -922,6 +922,10 @@ console.log("[15] 마지막 단계 — 연달아 결과가 없으면 스스로 �
 
   const d = play(); d.miss(); d.miss(); const rdy = { readiness: { ready: true, eff: "self" } }, bad = SA.runRetry(d.r, d.r, { ...rdy, runScout: () => FAIL }), f = d.stats(), good = SA.runRetry(d.r, d.r, { ...rdy, runScout: () => GOOD }), g = d.stats(), next = d.turn(false);
   ok(bad === 1 && f.consecutiveMiss === 3 && f.retryFailAt === f.misses[0].ts && good === 0 && g.consecutiveMiss === 0 && !g.stopAt && !g.retryFailAt && next.action === "hold" && /^\[정찰 결과 대기\]/.test(next.text), "★사용자가 누른 다시 시도: 실패하면 그 사실이 남고, 결과가 나오면 바로 멈춤이 풀리며 결과는 다음 차례에 구현 담당에게 건넴");
+  // 멈춘 뒤 스스로 띄운 정찰이 결과를 냈는데 건네기 전에 다시 시도를 누름
+  const q = play(); q.miss(); q.miss(); q.turn(false, { marks: M("b") }); q.end(GOOD); const had = q.stats().pending.jobId, held9 = q.stats().consecutiveMiss; let ran = 0;
+  const press = SA.runRetry(q.r, q.r, { ...rdy, runScout: () => { ran++; return FAIL; } }), s9 = q.stats(), nx = q.turn(false);
+  ok(held9 === 2 && press === 6 && ran === 0 && s9.consecutiveMiss === 0 && !s9.stopAt && s9.pending.jobId === had && nx.action === "hold" && nx.jobId === had, "★이미 나온 결과를 아직 건네기 전에 다시 시도를 누르면 새로 돌리지 않고 멈춤을 풀며, 그 결과를 다음 차례에 건넴(잃지 않음) " + JSON.stringify([press, ran, nx.action]));
   const e = play(), two9 = mkRepo(); writeContract(two9, { scoutMode: "off" }); SA.launch({ ws: e.r, target: e.r }, "self", { spawnJob: () => {} }, {});
   ok(SA.runRetry(e.r, e.r, rdy) === 5 && SA.runRetry(d.r, "D:/other-repo", rdy) === 3 && SA.runRetry(two9, two9, rdy) === 3 && SA.runRetry(d.r, d.r, { readiness: { ready: false, eff: "codex" } }) === 4, "누르는 사이 정찰이 이미 돌고 있거나 · 대상이 바뀌었거나 · 정찰을 껐거나 · 담당이 준비 안 됐으면 돌리지 않음");
 

@@ -352,12 +352,12 @@ function missOf(job, ts) {
   const e = job.error || {};
   return { ts, kind: "failed", arm: job.arm, reason: String(e.key || "failed"), jobId: job.id, ...(e.refused ? { refused: true } : {}), ...(job.by ? { by: job.by } : {}) };
 }
-// 정찰 하나를 띄운다 — 같은 대상에 이미 도는 정찰이 있으면 새로 띄우지 않고 그 정찰을 돌려준다({ follow })
+// 정찰 하나를 띄운다 — 같은 대상에 도는 정찰이나 아직 건네지 않은 결과가 있으면 새로 띄우지 않고 그 정찰을 돌려준다({ follow }). 누가 띄우든(차례 · 뒤에서 · 사용자가 누른 다시 시도) 못 건넨 결과를 잃지 않게 여기 한 곳에서 지킨다
 function launch(turn, arm, deps, o) {
   const f = statsFileFor(turn.target), id = newJobId();
   const r = withLock(f, () => {
     const s = readStats(turn.target), v = s.pending && s.pending.jobId ? jobView(readJob(s.pending.jobId)) : null;
-    if (isRunning(v)) return v;
+    if (v && v.state !== "failed" && !(s.deliveredJobs || []).includes(v.id)) return v;
     s.pending = { jobId: id, by: o.by || "auto", at: nowIso(), turns: 0 }; s.target = turn.target;
     CL.atomicWrite(f, JSON.stringify(s)); return null;
   });
@@ -418,7 +418,8 @@ function runJobFile(file, deps) {
   return false;
 }
 // 사용자가 누른 '다시 시도'(대시보드 정찰 탭 — 하네스가 스스로 다시 띄우기를 멈춘 뒤) — 확장이 따로 띄운 이 프로세스가 그 자리에서 정찰을 한 번 돌린다(담당의 대기 시각은 보지 않는다 — 사람이 누름).
-// 종료 코드: 0=결과 나옴 · 1=결과 없이 끝남 · 3=돌리지 않음(2트랙 · 화면이 보이던 대상과 다름) · 4=담당 준비 안 됨 · 5=이미 도는 중
+// 이미 결과가 나와 있는데 아직 건네기 전이면(스스로 띄운 정찰이 끝난 뒤 · 결과를 받지 않고 끝난 차례 뒤) 새로 돌리지 않고 그 결과로 멈춤을 푼다 — 결과는 다음 차례에 구현 담당에게 건넨다.
+// 종료 코드: 0=결과 나옴 · 1=결과 없이 끝남 · 3=돌리지 않음(2트랙 · 화면이 보이던 대상과 다름) · 4=담당 준비 안 됨 · 5=이미 도는 중 · 6=이미 나와 있던 결과로 풀림
 function runRetry(ws, shownRepo, deps) {
   let c = null; try { c = CL.loadContract(ws); } catch { c = null; }
   if (!c || c.scoutMode !== "on") return 3;
@@ -428,8 +429,12 @@ function runRetry(ws, shownRepo, deps) {
   if (!rd.ready) return 4;
   pendingOf(target); // 아무도 마감하지 않은 앞 실패부터 센다
   const l = launch({ ws, target, provider: null, sessionId: null, turnAnchor: null }, arm, { spawnJob: () => {} }, { by: "button", bg: true, marks: marksOf(arm) });
-  if (!l || l.follow) return l ? 5 : 1;
-  return runJobFile(jobFileFor(l.job.id), deps) ? 0 : 1;
+  if (!l) return 1;
+  if (l.job) return runJobFile(jobFileFor(l.job.id), deps) ? 0 : 1;
+  if (isRunning(l.follow)) return 5;
+  if (!(l.follow.result && l.follow.result.savedNote)) return 0; // 게시판에는 저장하지 못한 결과 — 화면이 새 결과가 없는 것을 보고 그렇게 말한다(멈춤은 건넨 뒤에 풀린다)
+  try { recordFound(target, l.follow.id); } catch { /* 기록 실패=건넬 때 풀린다 */ }
+  return 6;
 }
 
 // ── 판정 ──
