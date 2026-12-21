@@ -3619,7 +3619,7 @@ function ccMomentDrifts(ws: string, changes: CcChange[], scan: CcScan | null, wa
   // 값을 모르는 바꿈의 글이 말하는 '저장된 값' — 새 창이 쓸 모델(프로젝트 값 · 없으면 공용 값). 별칭이면 같은 계열인 최근 답의 정식 이름으로(강도 칸은 정식 이름에 적힌다)
   const pm = projectModelSetting(ws), pinned = pm ? pm.model : readClaudeSettingsModel(), answered = scan && scan.trail.last ? scan.trail.last.model : "";
   const savedModel = answered && (!pinned || compareModels(pinned, answered, modelFamily) === "same") ? answered : pinned, trail = wait ? wait.trail : null;
-  const drifts = ccChangeDrifts({ changes, trail, openedAtMs: CC_OPENED_AT, nowMs: Date.now(), selfWin: CC_PICK_WIN, savedModel, reopenOf });
+  const drifts = ccChangeDrifts({ changes, trail, talk: scan ? scan.trail : null, openedAtMs: CC_OPENED_AT, nowMs: Date.now(), selfWin: CC_PICK_WIN, savedModel, reopenOf });
   const last = scan ? scan.trail.last : null, kept = last ? reopenOf(last.model) : null;
   const ownEffort = (!!last && !(kept && kept.state === "known" && kept.level === last.effort)) || readCcChangesFor(ws).some((c) => c.ts >= CC_OPENED_AT && (c.kind === "effort" || c.kind === "setting"));
   const mp = ccModelPick({ changes, trail, answered: wait ? wait.actual : null, openedAtMs: CC_OPENED_AT, selfWin: CC_PICK_WIN, familyOf: modelFamily, reopenOf, ownEffort });

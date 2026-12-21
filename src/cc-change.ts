@@ -273,20 +273,32 @@ export function pickedModelText(from: string, to: string, saved: ReopenEffort): 
   };
 }
 
+// 하던 답의 도중에 강도 · 설정을 바꿨는가(D-2026-12-21-cc-mid-answer) — 말을 보낸 뒤 그 답이 아직 끝나지 않았고, 그 말을 보낸 때가 바꾼 때보다 앞일 때만(근거가 없으면 말하지 않는다).
+//  실측 2026-12-21 코덱드라이버: 09:20 에 high → max 로 바꿨는데 하던 답은 11:00 까지 124줄 모두 high 였고 다음 말의 답부터 max 였다. 반대 예도 한 번 있다(12-17 · 대화가 압축된 직후 하던 답이 새 값으로 이어짐) — 그래서 단정하지 않는다.
+//  답이 끝나면 이 줄은 빠진다(같은 경고의 글만 바뀐다). 모델 바꿈에는 붙이지 않는다(하던 답이 앞 모델로 이어진 근거가 아직 없다)
+export function midAnswer(talk: EffortTrail | null | undefined, ts: number): boolean {
+  return !!talk && talk.answering === true && typeof talk.promptAt === "number" && talk.promptAt < ts;
+}
+const MID_ANSWER: Text = {
+  ko: " 지금 하고 있는 답은 바꾸기 전 값으로 끝날 수 있어요. 바꾼 값은 보통 다음에 보내시는 말부터 적용돼요.",
+  en: " The answer in progress may finish with the value it started with. The new value usually applies from your next message.",
+};
+
 // ── 경고 ──
 // 이 창에서 바꾼 강도 · 설정(S-B · S-C) — 바꾼 뒤에 보낸 말의 답이 나올 때까지. 창 알림은 바꾼 그 창에서, 이 창이 켜진 뒤의 바꿈에만
-export function ccChangeDrifts(i: { changes: CcChange[]; trail: EffortTrail | null; openedAtMs: number; nowMs: number; selfWin: string; savedModel: string; reopenOf: (model: string) => ReopenEffort }): EffortDrift[] {
+// talk = 지금 대화의 흐름(하던 답의 도중에 바꿨는지 · trail 과 따로 받는다: 바꾼 그 순간의 창 알림은 trail 없이 계산한다)
+export function ccChangeDrifts(i: { changes: CcChange[]; trail: EffortTrail | null; talk?: EffortTrail | null; openedAtMs: number; nowMs: number; selfWin: string; savedModel: string; reopenOf: (model: string) => ReopenEffort }): EffortDrift[] {
   const p = pendingCcChange(i.changes, i.trail);
   if (!p || p.kind === "model") return []; // 모델을 바꾼 것은 ccModelPick 이 말한다
-  const popup = p.win === i.selfWin && p.ts >= i.openedAtMs ? { popup: true } : {};
+  const popup = p.win === i.selfWin && p.ts >= i.openedAtMs ? { popup: true } : {}, mid = midAnswer(i.talk, p.ts) ? MID_ANSWER : { ko: "", en: "" };
   if (p.kind === "setting") {
     const t = changedSettingText(p.ts, i.savedModel, i.savedModel ? i.reopenOf(i.savedModel) : { state: "unknown" }, i.nowMs);
-    return [{ sig: `cc-setting-change:${p.ts}`, ko: t.ko, en: t.en, ...popup }];
+    return [{ sig: `cc-setting-change:${p.ts}`, ko: t.ko + mid.ko, en: t.en + mid.en, ...popup }];
   }
   if (!p.model || !p.effort) return [];
   const r = i.reopenOf(p.model);
   const t = pickedEffortText(p.from || "", p.effort, p.saved === true && r.state === "known" && r.source !== "user" && r.level === p.effort); // 저장했다는 말은 실제로 저장했을 때만
-  return [{ sig: `cc-effort-pick:${normModelKey(p.model)}:${p.from || "-"}>${p.effort}@${p.ts}`, ko: t.ko, en: t.en, ...popup }];
+  return [{ sig: `cc-effort-pick:${normModelKey(p.model)}:${p.from || "-"}>${p.effort}@${p.ts}`, ko: t.ko + mid.ko, en: t.en + mid.en, ...popup }];
 }
 // 이 창에서 바꾼 모델(S-D) — 바꿈 기록의 모델 고름으로 말한다(값 = 대화 기록의 모델 바꿈 줄 또는 공용 값 · src/extension.ts 가 남김). pending = 고른 뒤에 보낸 말의 답이 아직 없음
 //  (그동안은 '고른 모델이 아직 안 먹었을 수 있어요'라고 말하지 않는다). 답이 아직 없는 새 대화에서 고른 것도, 고른 뒤 답을 보내기 전에 다시 되돌린 것도 바꾼 것이다

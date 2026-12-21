@@ -156,6 +156,10 @@ console.log("── 이 창에서 바꾼 순간의 경고(ccChangeDrifts)");
   ok(/max 가 아닌 강도로 열려요\.$/.test(D({ kind: "setting" }, { reopenOf: () => ({ state: "none" }) }).ko) && /확인하세요\.$/.test(D({ kind: "setting" }, { reopenOf: () => ({ state: "unknown" }) }).ko), "저장된 강도가 없으면 어느 강도인지 말하지 않고, 알 수 없으면 그 문장을 뺌");
   ok(D({ kind: "setting", win: "other" }).popup === undefined && D({ kind: "setting", ts: 700 }, { trail: null }).popup === undefined, "창 알림은 바꾼 그 창에서, 이 창이 켜진 뒤의 바꿈에만(목록의 경고는 그대로)");
   ok(D({ kind: "model" }) === undefined, "모델을 바꾼 것은 모델 경고가 말함");
+  // [D-2026-12-21-cc-mid-answer] 하던 답의 도중에 바꿨으면 한 줄 더(사용자가 승인한 글 그대로) — 답이 끝났거나, 바꾼 뒤에 보낸 말의 답이거나, 모르면 붙이지 않는다
+  const MID = " 지금 하고 있는 답은 바꾸기 전 값으로 끝날 수 있어요. 바꾼 값은 보통 다음에 보내시는 말부터 적용돼요.", talk = (o) => ({ talk: { ...trail, answering: true, promptAt: 900, ...o } }), E = { kind: "effort", model: M, effort: "high", from: "xhigh", saved: true };
+  ok(D(E, talk()).ko === b.ko + MID && D(E, talk()).sig === b.sig && D({ kind: "setting" }, talk()).ko === D({ kind: "setting" }).ko + MID && / The answer in progress may finish with the value it started with\. The new value usually applies from your next message\.$/.test(D(E, talk()).en), "★답하는 도중에 강도 · 설정을 바꾸면 하던 답이 앞 값으로 끝날 수 있다고 함께 말함(같은 경고 · 한글과 영문)");
+  ok([talk({ answering: false }), talk({ promptAt: 1100 }), talk({ promptAt: undefined }), talk({ answering: undefined }), { talk: null }].every((o) => D(E, o).ko === b.ko), "★답이 끝났거나 · 바꾼 뒤에 보낸 말의 답이거나 · 흐름을 모르면 그 줄이 없음");
 }
 
 console.log("── 이 창에서 바꾼 모델(ccModelPick)");

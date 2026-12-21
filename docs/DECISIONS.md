@@ -520,6 +520,14 @@
 - 정본: src/claude-ghost.ts(`parseSessionRecord` · `ownPidDomain` · `ghostVerdict` · `procQueryScript` · `encodedPsCommand` · `parseProcQuery` · `backupName` · `pruneGhostBackups` · `removeGhostBackups` · `holderGone` · `withHolderLock` · `recoverTakes` · `sweepClaudeGhosts`) · src/extension.ts `function pidRunning` · `function queryProcStarts` · `function sweepClaudeGhostsNow` · src/uninstall.ts `doUninstall` · install.js `function sameVersionOverlayEntries` · tests/claude-ghost.test.js · PRIVACY.md · .vscodeignore · .gitignore
 - 찾는말: 다른 곳에서 열려 있음, 여기서 열기, Open here anyway, 낡은 대화 기록, 번호 재사용, 대화 잡음 기록 치우기, Claude 대화가 안 열림, 창을 닫아도 안 사라짐
 
+## D-2026-12-21-cc-mid-answer — 답하는 도중에 Claude 강도를 바꾸면, 하던 답은 바꾸기 전 값으로 끝날 수 있다는 한 줄을 바꾼 순간 알림에 덧붙인다
+- 날짜: 2026-12-21 · 종류: 사용자 결정(13:38 '진행해' — 13시 답에서 보여 드린 글 그대로) · 상태: 유효 · 넓힘: D-2026-12-21-cc-change-notice ①
+- 상황: 12-21 09:20 코덱드라이버에서 답하는 도중에 강도를 high 에서 max 로 올렸는데, 하던 답은 11:00 에 끝날 때까지 124줄 모두 high 였고 11:03 에 다음 말을 보낸 뒤부터 max 였다. 바꾼 순간 알림은 '다음 답부터 적용'이라고만 말해, 1시간 40분 동안 하던 일이 앞 강도로 이어진다는 것을 알 수 없었다.
+- 결정: ① 답하는 도중에 강도나 설정을 바꾸면(값을 알든 모르든) 창 알림과 노란 경고에 "지금 하고 있는 답은 바꾸기 전 값으로 끝날 수 있어요. 바꾼 값은 보통 다음에 보내시는 말부터 적용돼요."를 덧붙인다. ② 그 답이 끝나면 노란 경고에서 이 줄만 빠진다(같은 경고 · 다시 뜨지 않음). ③ '답하는 중'은 대화 기록으로 안다 — 사람 말 뒤이거나 도구를 쓰며 이어지는 답이면 답하는 중이고, 끝났거나 · 사용자가 멈췄거나 · 오류로 끝났으면 아니다. 근거를 읽지 못했으면 덧붙이지 않는다.
+- 택하지 않은 것: ① '하던 답은 앞 값으로 끝나요'라고 단정하기(12-17 에 대화가 압축된 직후 하던 답이 새 값으로 이어진 예가 한 번 있다) ② 모델을 바꿨을 때도 덧붙이기(하던 답이 앞 모델로 이어진 근거가 아직 없다) ③ 하던 답을 하네스가 멈추고 다시 보내기(하던 일을 잃는다 — 사용자가 정할 일).
+- 정본: src/cc-effort.ts `parseEffortTrail`(answering) · src/cc-change.ts `midAnswer` · `ccChangeDrifts`(talk) · src/extension.ts `function ccMomentDrifts` · tests/cc-effort.test.js [1] · tests/cc-change.test.js '이 창에서 바꾼 순간의 경고' · tests/cc-warn-flow.test.js [5] · docs/CLAUDE-MODEL-EFFORT-WARNING-2026-12-20.md 6-5
+- 찾는말: 답하는 도중에 강도 바꿈, 하던 답은 앞 강도, max 로 올렸는데 high 로 계속, 다음에 보내는 말부터 적용
+
 ## D-2026-12-21-cc-change-notice — 이 창에서 Claude 의 모델·강도를 바꾸면 그 순간 노란 경고로 알리고, 바꾸지 않았는데 다르게 나간 답도 알리되, 같은 경고는 한 창에 한 번만 뜬다
 - 날짜: 2026-12-21 · 종류: 사용자 결정(12-20 21:07 '코덱스와 마찬가지로 제대로 경고가 출력' · 12-21 05:06 '사실 난 이게 필요하긴 해. 계속 내가 원하지 않은 모델이나 추론값으로 대화를 이어나갈 때가 발생하거든 … 사용자가 바꿨을 때의 경고는 유지하되 이 문제를 동시에 해결해야한다는 것' · 06:40 '문서로 정리하고 진행해') · 상태: 유효 · 대체: D-2026-12-02-cc-pick-note 의 ①(직접 고른 값은 경고하지 않음) · 6초 알림 · 대시보드 '직접 바꿈' 줄, D-2026-12-14-cc-pick-notice(모델을 고른 순간 10초 안내), D-2026-12-03-cc-follow 가 저장값을 고친 직후의 8초 알림 · 넓힘: D-2026-12-20-cc-max-once('한 창에서 한 번'을 max 에서 모든 강도로)
 - 상황: 사용자가 강도를 바꿔도 화면에 아무것도 보이지 않거나(몇 초 만에 사라지는 상태 줄 알림뿐), 바꾸지 않았는데 다른 강도로 대화가 이어졌다. 뿌리는 하네스가 '이 창에서 바꿨는가'를 모든 프로젝트가 함께 쓰는 설정 파일의 변화로 짐작한 것이었다 — max 나 이미 저장된 값은 그 파일을 바꾸지 않아 모르고, max 로 올릴 때 Claude Code 가 도중에 잠깐 적었다 되돌리는 값을 '고른 값'으로 적었다(12-20 23:56 과 12-21 09:20 코덱드라이버: high 에서 max 로 올린 것을 'high 를 골랐다'고 적었고, 그 잘못된 기록이 '직전 답은 max였는데 이번 답은 high' 경고를 막았다가 엉뚱한 때에 띄웠다).

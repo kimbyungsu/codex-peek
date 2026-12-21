@@ -19,7 +19,8 @@ export type EffortChange = { model: string; from: string; to: string; ts: number
 // [D-2026-12-21-cc-change-notice] prevTurnAt = 마지막 답이 속한 차례 바로 앞에서 답이 나온 차례가 시작된 때 — 답하는 동안 바꾼 것은 다음 차례부터 쓰일 수 있으므로, 바꿈은 '그 뒤에 처음 시작된 차례'가 쓴다
 // run = 지금 모델·강도로 답하기 시작한 곳(EffortRun) — 사람 말이 와도 지우지 않는다(뒤 차례에서도 'max 가 이 창의 바꿈 때문인가'를 가림)
 // modelChange = 이번 차례에 답하는 모델이 달라진 지점(강도의 change 와 짝 · 다음 사람 말에서 지움 · 꼬리표만 다른 것은 같은 모델)
-export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number; seen?: Record<string, number>; prevTurnAt?: number; run?: EffortRun; modelChange?: { from: string; to: string; ts: number; sent?: number; lo?: number; used?: EffortStart } };
+// answering = 지금 답하는 중인가(사람 말 뒤이거나 도구를 쓰며 이어지는 답) — 답이 끝났거나 · 사용자가 멈췄거나 · 오류로 끝났으면 거짓. 읽은 범위에 근거가 없으면 비움(모름). 하던 답의 도중에 바꾼 강도를 알리는 재료(cc-change.ts midAnswer)
+export type EffortTrail = { last: EffortLast | null; change: EffortChange | null; turnAt?: number; promptAt?: number; seen?: Record<string, number>; prevTurnAt?: number; run?: EffortRun; answering?: boolean; modelChange?: { from: string; to: string; ts: number; sent?: number; lo?: number; used?: EffortStart } };
 // 한 값(모델·강도)으로 답하기 시작한 곳 — ts = 그 첫 답 · turn = 그 답이 속한 차례가 시작된 때 · mid = 그 차례의 첫 답이 아님(답하는 도중에 달라짐) · by = 무엇이 달라져 시작됐나(읽은 범위의 첫 답이면 없음)
 //  lo = 그렇게 달라진 것을 설명할 수 있는 바꿈의 가장 이른 때 = 앞 값으로 답한 마지막 차례가 시작된 때. 말을 보내면 그때의 값으로 답하므로, 그 말을 보내기 전의 바꿈은 앞 값에 이미 쓰였고 보낸 뒤의 바꿈은 아직
 //   쓰이지 않았다. 앞 값의 '첫 답이 나온 때'로 잡으면 그 답을 기다리는 동안 바꾼 것을 놓친다(확인 검증 2회차에서 재현: 바꾼 순간 알리고도 다음 답 뒤에 다시 경고). 그 말을 읽지 못했으면 앞 값의 첫 답으로 대신한다
@@ -68,20 +69,24 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
   let prevTurnAt = prev && typeof prev.prevTurnAt === "number" ? prev.prevTurnAt : undefined;
   let run = prev && prev.run ? prev.run : undefined;
   let modelChange = prev && prev.modelChange ? prev.modelChange : undefined;
+  let answering = prev ? prev.answering : undefined;
   for (const s of String(text).split(/\r?\n/)) {
     if (!s || s[0] !== "{") continue;
     // 빠른 사전 필터 — 도구 결과 줄은 풀어 보지 않는다. 칸 이름 꼴('"toolUseResult":')로 찾는다: 글 속의 따옴표는 줄 안에서 \" 로 적히므로 이 꼴은 칸 이름일 때만 나온다
     //  (구현 검증 3회차: 따옴표까지만 찾으면 본문이 toolUseResult 한 낱말인 사람 말이 도구 결과로 걸러졌다)
     const maybeUser = s.indexOf('"type":"user"') >= 0 && s.indexOf('"toolUseResult":') < 0;
-    if (!maybeUser && (s.indexOf('"type":"assistant"') < 0 || s.indexOf('"effort":"') < 0)) continue;
+    // 합성 답(오류로 끝난 자리)은 강도 칸이 없지만 '답이 끝났다'는 근거라 풀어 본다
+    if (!maybeUser && (s.indexOf('"type":"assistant"') < 0 || (s.indexOf('"effort":"') < 0 && s.indexOf('"model":"<synthetic>"') < 0))) continue;
     let o: any;
     try { o = JSON.parse(s); } catch { continue; } // 조각 경계로 잘린 줄
     if (o && o.type === "user") {
       if (isHumanPrompt(o)) { change = null; modelChange = undefined; }
-      if (startsHumanTurn(o)) { const pt = Date.parse(o.timestamp || ""); promptAt = Number.isFinite(pt) ? pt : undefined; } // 시각을 못 읽은 사람 말 = 그 차례의 시작을 모름(앞 차례의 시각을 물려 쓰지 않는다)
+      if (o.interruptedByCancel !== undefined && !o.isSidechain) answering = false; // 사용자가 멈춘 자리(Claude Code 가 스스로 적는 줄의 칸 — 글귀로 가르지 않는다)
+      if (startsHumanTurn(o)) { answering = true; const pt = Date.parse(o.timestamp || ""); promptAt = Number.isFinite(pt) ? pt : undefined; } // 시각을 못 읽은 사람 말 = 그 차례의 시작을 모름(앞 차례의 시각을 물려 쓰지 않는다)
       continue;
     }
     if (!o || o.type !== "assistant" || o.isSidechain) continue;
+    { const stop = o.message && o.message.stop_reason; answering = stop === undefined || stop === null || stop === "tool_use"; } // 도구를 부르고 이어 가는 답만 '답하는 중'(그 밖의 끝 이유는 답이 끝난 것)
     if (normWs(String(o.cwd || "")) !== want) continue;
     const model = o.message && o.message.model;
     if (typeof model !== "string" || !model || model === "<synthetic>") continue;
@@ -111,6 +116,7 @@ export function parseEffortTrail(text: string, ws: string, normWs: (p: string) =
   if (prevTurnAt !== undefined) out.prevTurnAt = prevTurnAt;
   if (run) out.run = run;
   if (modelChange) out.modelChange = modelChange;
+  if (answering !== undefined) out.answering = answering;
   return out;
 }
 

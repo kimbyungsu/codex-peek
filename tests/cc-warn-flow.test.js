@@ -170,6 +170,12 @@ console.log("[5] 이 창에서 강도를 바꿈 — 값을 아는 바꿈과, 고
   const t2 = Date.now(); log.req(t2, APPLY); setShared("low", t2 + 60); shift += 750; const wait = w.tick(); shift += 10000; const paused = w.tick(); w.sync(ws); const pausedPin = pinOf(ws);
   const t3 = Date.now(); log.req(t3, STEP); setShared("high", t3 + 60); log.req(t3 + 700, CLOSE); shift += 1700; const back = w.tick(); w.sync(ws);
   ok(wait === false && paused && pausedPin === "low" && back && pinOf(ws) === "high" && sigs(ws, w).join() === "cc-setting-change:" + t3, "★고르다 멈춘 사이 고정했던 도중 값(low)은 max 로 이어 가면 고르기 전 값(high)으로 되돌리고, 값을 모르는 바꿈으로 알림 " + JSON.stringify([pausedPin, pinOf(ws), sigs(ws, w)]));
+  // [D-2026-12-21-cc-mid-answer] 하던 답의 도중에 max 로 올림(2026-12-21 09:20 코덱드라이버 실측 — 하던 답은 앞 값 high 로 끝까지 갔다) → 바꾼 순간의 알림과 노란 경고가 그 사실을 함께 말하고, 그 답이 끝나면 노란 경고에서는 그 줄만 빠진다
+  const step = (ts, stop) => { const o = JSON.parse(answer(ws, ts, "high")); o.message.stop_reason = stop; return JSON.stringify(o); }, MID = /지금 하고 있는 답은 바꾸기 전 값으로 끝날 수 있어요\. 바꾼 값은 보통 다음에 보내시는 말부터 적용돼요\.$/;
+  shift += 5000; append(SID, human(ws, Date.now())); append(SID, step(Date.now() + 5, "tool_use")); shift += 1000; w.sync(ws); popups.length = 0;
+  const t4 = Date.now(); log.req(t4, APPLY); log.req(t4 + 700, CLOSE); shift += 1700; w.tick(); w.sync(ws); const busy = driftEvents(ws, w.normWs).filter((e) => e.sig === "cc-setting-change:" + t4);
+  append(SID, step(Date.now(), "end_turn")); shift += 2000; w.sync(ws); const done = driftEvents(ws, w.normWs).filter((e) => e.sig === "cc-setting-change:" + t4);
+  ok(popups.length === 1 && MID.test(popups[0]) && busy.length === 1 && MID.test(busy[0].detailKo) && done.length === 1 && !MID.test(done[0].detailKo) && done[0].id === busy[0].id, "★하던 답의 도중에 바꾸면 알림과 노란 경고가 '하던 답은 앞 값으로 끝날 수 있다'를 함께 말하고, 답이 끝나면 그 줄만 빠짐 " + JSON.stringify([popups.length, busy.length, done.length]));
 }
 
 console.log("[6] 이 창에서 모델을 바꿈");

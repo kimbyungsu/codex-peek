@@ -44,6 +44,11 @@ console.log("[1] 대화 기록에서 실제 강도·달라진 지점 읽기");
   const mids = [say(1), line({ effort: "high", timestamp: T(2) }), line({ effort: "max", timestamp: T(3) })], next = [say(5), line({ effort: "high", timestamp: T(6) })];
   const mid = M.parseEffortTrail([...mids, ...next].join("\n"), WS, normWs), later = M.parseEffortTrail([...mids, say(4), line({ effort: "max", timestamp: T(4) }), ...next].join("\n"), WS, normWs);
   ok(mid.change.lo === Date.parse(T(1)) && mid.change.used.effort === "max" && mid.change.used.ts === Date.parse(T(3)) && mid.change.used.lo === Date.parse(T(1)) && later.change.lo === Date.parse(T(4)) && later.change.used === undefined && r.run.used === undefined, "★앞 값이 같은 차례의 도중에 시작됐으면 그 시작도 남김(거기에 쓰인 바꿈은 이번 달라짐의 설명이 아님)");
+  // [D-2026-12-21-cc-mid-answer] 지금 답하는 중인가 — 하던 답의 도중에 바꾼 강도를 알리는 재료(실제 기록의 칸: 도구를 쓰며 이어짐=tool_use · 끝남=end_turn · 멈춤=interruptedByCancel · 오류로 끝남=합성 답)
+  const ans = (m, stop) => line({ effort: "high", timestamp: T(m), message: { model: "claude-opus-5-5", content: [], stop_reason: stop } }), busy = (...rows) => M.parseEffortTrail(rows.join("\n"), WS, normWs).answering;
+  ok(busy(say(1)) === true && busy(say(1), ans(2, "tool_use")) === true && busy(say(1), ans(2, "tool_use"), ans(3, "end_turn")) === false, "★말을 보낸 뒤 · 도구를 쓰며 이어지는 동안은 답하는 중 · 답이 끝나면 아님");
+  const cut = JSON.stringify({ type: "user", cwd: WS, rowSource: "harness", interruptedByCancel: true, timestamp: T(3), message: { content: [{ type: "text", text: "[Request interrupted by user]" }] } }), err = JSON.stringify({ type: "assistant", cwd: WS, isApiErrorMessage: true, timestamp: T(3), message: { model: "<synthetic>", stop_reason: "stop_sequence", content: [] } });
+  ok(busy(say(1), ans(2, "tool_use"), cut) === false && busy(say(1), ans(2, "tool_use"), err) === false && busy(ans(2, "end_turn"), say(3)) === true && M.parseEffortTrail("", WS, normWs).answering === undefined, "★사용자가 멈췄거나 오류로 끝난 답은 하던 답이 아님 · 새 말을 보내면 다시 답하는 중 · 근거가 없으면 비움");
 }
 
 console.log("[1-1] 마지막 답이 속한 차례가 시작된 때(프로젝트 값 따라가기의 재료 · D-2026-12-03-cc-follow)");
