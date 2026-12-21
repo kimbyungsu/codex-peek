@@ -290,11 +290,12 @@ export function ccChangeDrifts(i: { changes: CcChange[]; trail: EffortTrail | nu
 }
 // 이 창에서 바꾼 모델(S-D) — 바꿈 기록의 모델 고름으로 말한다(값 = 대화 기록의 모델 바꿈 줄 또는 공용 값 · src/extension.ts 가 남김). pending = 고른 뒤에 보낸 말의 답이 아직 없음
 //  (그동안은 '고른 모델이 아직 안 먹었을 수 있어요'라고 말하지 않는다). 답이 아직 없는 새 대화에서 고른 것도, 고른 뒤 답을 보내기 전에 다시 되돌린 것도 바꾼 것이다
-export function ccModelPick(i: { changes: CcChange[]; trail: EffortTrail | null; answered: { model: string; ts: number } | null; openedAtMs: number; selfWin: string; familyOf: (m: string) => string; reopenOf: (model: string) => ReopenEffort }): { pending: boolean; drift: EffortDrift | null } {
+// ownEffort = 이 창에서 강도를 따로 골랐거나 지난 답의 강도가 저장된 값과 다름 — 그 강도는 모델을 바꿔도 이어지므로(실측 2026-12-21 13시: max 를 고른 뒤 모델을 세 번 바꿔도 답은 max) '강도는 저장된 …'이라 말하지 않는다
+export function ccModelPick(i: { changes: CcChange[]; trail: EffortTrail | null; answered: { model: string; ts: number } | null; openedAtMs: number; selfWin: string; familyOf: (m: string) => string; reopenOf: (model: string) => ReopenEffort; ownEffort?: boolean }): { pending: boolean; drift: EffortDrift | null } {
   const p = pendingModelPick(i.changes, i.trail, i.answered, i.familyOf);
   if (!p) return { pending: false, drift: null };
   if (!p.model || (p.from && compareModels(p.from, p.model, i.familyOf) === "same")) return { pending: true, drift: null }; // 값을 모름('설정을 바꾸셨어요'가 말함) · 쓰던 모델을 다시 고름
-  const t = pickedModelText(p.from ? shortModel(p.from) : "", shortModel(p.model), /^claude-/i.test(p.model) ? i.reopenOf(p.model) : { state: "unknown" });
+  const t = pickedModelText(p.from ? shortModel(p.from) : "", shortModel(p.model), /^claude-/i.test(p.model) && !i.ownEffort ? i.reopenOf(p.model) : { state: "unknown" });
   return { pending: true, drift: { sig: `cc-model-pick:${normModelKey(p.from || "-")}>${normModelKey(p.model)}@${p.ts}`, ko: t.ko, en: t.en, ...(p.win === i.selfWin && p.ts >= i.openedAtMs ? { popup: true } : {}) } };
 }
 // 바꾸지 않았는데 강도가 달라졌거나, 바꾼 값과 다르게 나갔다(S-E) — 이 차례의 답을 보고 말한다(다음 사람 말이 오면 거둔다). 창 알림은 없다

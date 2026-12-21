@@ -167,7 +167,7 @@ console.log("── 이 창에서 바꾼 모델(ccModelPick)");
   ok(P({}, { trail: { ...trail, turnAt: 1200 }, answered: { model: FABLE, ts: 1300 } }).pending === false && P({ done: true }).pending === false, "고른 뒤에 보낸 말의 답이 나왔으면 끝(답이 다른 모델이면 종전 경고가 말함)");
   ok(P({ model: FABLE, from: OPUS }).drift !== null && P({ from: OPUS }).drift === null && P({ from: OPUS }).pending, "★답을 보내기 전에 쓰던 모델로 되돌린 것도 바꾼 것이라 알림 · 쓰던 모델을 그대로 다시 고른 것은 바뀐 것이 없어 알리지 않음");
   ok(/모델을 'opus-5-5' 로 바꾸셨어요/.test(P({ from: undefined }, { trail: null, answered: null }).drift.ko), "★답이 아직 없는 새 대화에서 고른 모델도 알림(앞 모델을 모르면 새 모델만)");
-  ok(P({ model: undefined }).drift === null && P({ model: undefined }).pending && !/강도는/.test(P({ model: "opus", from: "fable" }).drift.ko) && P({ win: "other" }).drift.popup === undefined && P({}, { openedAtMs: 1100 }).drift.popup === undefined, "값을 모르면 '설정을 바꾸셨어요'가 말하므로 여기서는 없음 · 별칭이면 강도를 말하지 않음 · 창 알림은 바꾼 창에서만 · 이 창이 켜지기 전의 고름은 창 알림 없음");
+  ok(P({ model: undefined }).drift === null && P({ model: undefined }).pending && !/강도는/.test(P({ model: "opus", from: "fable" }).drift.ko) && P({ win: "other" }).drift.popup === undefined && P({}, { openedAtMs: 1100 }).drift.popup === undefined && !/강도는/.test(P({}, { ownEffort: true }).drift.ko) && !/effort/.test(P({}, { ownEffort: true }).drift.en), "값을 모르면 '설정을 바꾸셨어요'가 말하므로 여기서는 없음 · 별칭이면 강도를 말하지 않음 · 창 알림은 바꾼 창에서만 · 이 창이 켜지기 전의 고름은 창 알림 없음 · 이 창에서 강도를 따로 골랐으면 그 강도가 이어지므로 저장된 강도를 말하지 않음");
   ok(N.modelIdOf("claude-opus-5-5[1m]") === "claude-opus-5-5[1m]" && N.modelIdOf("Default (recommended)") === "" && N.modelIdOf("") === "", "모델 이름 꼴이 아니면 모델로 읽지 않음");
 }
 

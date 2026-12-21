@@ -312,6 +312,10 @@ console.log("[6-3] 답이 아직 없는 대화 · 금방 되돌린 모델 · 답
   const ro = reopened("reopen-back", "fable", FABLE), rs = reopened("reopen-same", "opus", OPUS); pinOn = true;
   ok(ro.said.length === 1 && /'opus' → 'fable' 로 바꾸셨어요/.test(ro.said[0]) && ro.kept.includes("cc-model-pick:") && ro.end === "" && rs.said.length === 1 && /이 창에서 모델을 'opus' 로 바꾸셨어요/.test(rs.said[0]) && rs.end === "",
     "★다시 연 창에서 처음 고른 모델이 지난 창의 답과 같아도 알림 — '무엇에서'는 이 창이 열린 모델 · 같은 모델이라고 확실하지 않으면 새 모델만 말함 " + JSON.stringify([ro.said.length, ro.kept, ro.end, rs.said.length, rs.end]));
+  // max 를 고른 뒤 모델을 바꿈 — max 는 모델을 바꿔도 이어지므로 '강도는 저장된 …'이라 말하지 않음(2026-12-21 13시 사용자 확인에서 본 순서). 강도를 따로 고르지 않은 창이면 말함
+  const carry = (name, max) => { const r = talkStart(name); if (max) { r.log.req(Date.now(), APPLY); r.log.req(Date.now() + 600, CLOSE); shift += 1600; r.w.tick(); r.w.sync(r.p); popups.length = 0; } const t = Date.now(); r.log.req(t, MODEL); setShared("xhigh", t + 60, "fable"); r.w.saw(); append(r.id, picked(r.p, t + 80, FABLE)); write(path.join(r.p, ".claude", "settings.local.json"), { model: OPUS, modelSettings: { [OPUS]: { effortLevel: "xhigh" }, [FABLE]: { effortLevel: "high" } } }); shift += 1600; r.w.tick(); r.w.sync(r.p); return popups.slice(); };
+  const cm = carry("carry-max", true), cn = carry("carry-none", false);
+  ok(cm.length === 1 && /→ 'fable-5-2' 로 바꾸셨어요/.test(cm[0]) && !/강도는/.test(cm[0]) && cn.length === 1 && /\(강도는 이 프로젝트에 저장된 'high'\)/.test(cn[0]), "★이 창에서 강도를 따로 고른 뒤 모델을 바꾸면 강도를 단정하지 않음(그 강도가 이어짐) · 고른 적이 없으면 저장된 강도를 말함 " + JSON.stringify([cm[0], cn[0]].map((x) => String(x).slice(-60))));
   // ③ 새 대화의 첫 답을 기다리는 동안 바꾸고 확인함 → 그 답은 앞 값으로 끝나고, 다음 답은 고른 대로 나감
   const during = (name, change, effort, model) => {
     const { p, log, w, id } = fresh(name); if (!pinOn) write(path.join(p, ".claude", "settings.local.json"), {}); // 고정을 꺼 둔 창 — 이 프로젝트에 따로 정한 값도 없음

@@ -3620,7 +3620,9 @@ function ccMomentDrifts(ws: string, changes: CcChange[], scan: CcScan | null, wa
   const pm = projectModelSetting(ws), pinned = pm ? pm.model : readClaudeSettingsModel(), answered = scan && scan.trail.last ? scan.trail.last.model : "";
   const savedModel = answered && (!pinned || compareModels(pinned, answered, modelFamily) === "same") ? answered : pinned, trail = wait ? wait.trail : null;
   const drifts = ccChangeDrifts({ changes, trail, openedAtMs: CC_OPENED_AT, nowMs: Date.now(), selfWin: CC_PICK_WIN, savedModel, reopenOf });
-  const mp = ccModelPick({ changes, trail, answered: wait ? wait.actual : null, openedAtMs: CC_OPENED_AT, selfWin: CC_PICK_WIN, familyOf: modelFamily, reopenOf });
+  const last = scan ? scan.trail.last : null, kept = last ? reopenOf(last.model) : null;
+  const ownEffort = (!!last && !(kept && kept.state === "known" && kept.level === last.effort)) || readCcChangesFor(ws).some((c) => c.ts >= CC_OPENED_AT && (c.kind === "effort" || c.kind === "setting"));
+  const mp = ccModelPick({ changes, trail, answered: wait ? wait.actual : null, openedAtMs: CC_OPENED_AT, selfWin: CC_PICK_WIN, familyOf: modelFamily, reopenOf, ownEffort });
   if (mp.drift) drifts.push(mp.drift);
   return { drifts, pickPending: mp.pending };
 }
