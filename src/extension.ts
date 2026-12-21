@@ -5918,10 +5918,12 @@ function tickCcChange(): boolean {
   ccUserWroteSinceRun = true; // [D-2026-12-12-exthost-freeze] 이 창의 바꿈을 기록했다 — 다음 갱신이 반영해야 한다
   return true;
 }
-// 고른 모델 하나를 바꿈 기록에 남긴다(값을 모르면 빈 글) — 답을 기다리는 모델을 그대로 다시 고른 것이면 남기지 않는다(앞의 '모델을 바꾸셨어요'가 그대로 남아 있어야 한다)
+// 고른 모델 하나를 바꿈 기록에 남긴다(값을 모르면 빈 글) — 이 창에서 고르고 답을 기다리는 모델을 그대로 다시 고른 것이면 남기지 않는다(앞의 '모델을 바꾸셨어요'가 그대로 남아 있어야 한다).
+// '무엇에서'가 고른 모델과 같으면 알리지 않으므로, 같다고 확실할 때(이 창의 고름 · 이 창에서 나온 답)만 같은 값을 적는다 — 창이 열린 값은 저장된 값으로 짐작한 것이라, 고른 모델과 다를 때만 적고 같으면 비운다(새 모델만 말함)
 function noteCcModelPick(ws: string, ts: number, model: string, scan: CcScan | null, opened: string): void {
-  const changes = readCcChangesFor(ws), trail = scan ? scan.trail : null, answered = scan ? scan.actual : null, from = modelShownBefore({ trail, answered, changes, opened, at: ts });
-  if (model && pendingModelPick(changes, trail, answered, modelFamily) && compareModels(from, model, modelFamily) === "same") return;
+  const changes = readCcChangesFor(ws), trail = scan ? scan.trail : null, answered = scan ? scan.actual : null, guess = !model || compareModels(opened, model, modelFamily) === "diff" ? opened : "";
+  const from = modelShownBefore({ trail, answered, changes, opened: guess, at: ts, openedAtMs: CC_OPENED_AT }), p = pendingModelPick(changes, trail, answered, modelFamily);
+  if (model && p && p.win === CC_PICK_WIN && compareModels(from, model, modelFamily) === "same") return;
   appendCcChange(ws, { ts, kind: "model", win: CC_PICK_WIN, ...(model ? { model } : {}), ...(from ? { from } : {}) });
 }
 // 대화 기록의 모델 바꿈 줄('/model … Set model to' · Claude Code 가 스스로 적은 줄만) 가운데 답이 아직 없는 것을 바꿈 기록에 남긴다 — 창 기록 줄을 못 읽는 창이나, 창 기록 줄로 남기지 못한 고름.

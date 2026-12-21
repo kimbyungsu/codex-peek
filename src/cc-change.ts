@@ -215,15 +215,17 @@ function stateAt(trail: EffortTrail | null, answered: { model: string; ts: numbe
   return { trail: { last: { model, effort: before(trail.change, last.effort), ts }, change: null, turnAt: sent, ...run }, answered: { model, ts } };
 }
 // 바꾸기 직전에 이 창이 쓰던 모델('무엇에서') — 답을 기다리는 앞선 고름이 있으면 그 모델 · 없으면 마지막 답의 모델 · 답이 아직 없으면 창이 열린 값(opened). 모르면 빈 글. at = 바꾼 때(위 stateAt)
-export function modelShownBefore(i: { trail: EffortTrail | null; answered: { model: string; ts: number } | null; changes: CcChange[]; opened: string; at?: number }): string {
-  const s = stateAt(i.trail, i.answered, i.at), p = pendingModelPick(i.changes, s.trail, s.answered);
-  return p ? p.model || "" : s.answered ? s.answered.model : i.opened;
+// openedAtMs = 이 창이 켜진 때 — 그 전의 고름과 답은 지난 창의 것이라 이 창이 쓰던 모델이라 할 수 없다(확인 검증 5회차: 다른 프로젝트가 공용 모델을 바꾼 뒤 다시 연 창에서, 지난 창의 마지막 답을 앞 값으로 읽어
+//  그 모델로 되돌린 것을 '같은 모델'로 여기고 알리지 않았다). 그때는 창이 열린 값을 쓴다
+export function modelShownBefore(i: { trail: EffortTrail | null; answered: { model: string; ts: number } | null; changes: CcChange[]; opened: string; at?: number; openedAtMs?: number }): string {
+  const since = i.openedAtMs || 0, s = stateAt(i.trail, i.answered, i.at), p = pendingModelPick(i.changes.filter((c) => c.ts >= since), s.trail, s.answered);
+  return p ? p.model || "" : s.answered && s.answered.ts >= since ? s.answered.model : i.opened;
 }
 // 바꾸기 직전에 이 창의 화면에 있던 강도('무엇에서') — 모르면 null(새 값만 말한다 · 지어내지 않음)
 //  ① 마지막 답 뒤에 또 바꿨으면 그 값(값을 모르는 바꿈이면 모름 · 모델을 바꿨으면 그 모델의 저장값) ② 이 창에서 나온 답이 있으면 그 답의 강도 ③ 아직 없으면 창이 열린 값(opened)
 //  at = 바꾼 때(위 stateAt)
 export function effortShownBefore(i: { model: string; trail: EffortTrail | null; openedAtMs: number; changes: CcChange[]; opened: string | null; at?: number }): string | null {
-  const trail = stateAt(i.trail, null, i.at).trail, p = pendingCcChange(i.changes, trail);
+  const trail = stateAt(i.trail, null, i.at).trail, p = pendingCcChange(i.changes.filter((c) => c.ts >= i.openedAtMs), trail); // 지난 창에서 고르고 보내지 않은 것은 이 창의 앞 값이 아니다
   if (p && p.kind === "setting") return null;
   if (p && p.kind === "effort") return normModelKey(p.model || "") === normModelKey(i.model) ? p.effort || null : null;
   const last = trail ? trail.last : null;

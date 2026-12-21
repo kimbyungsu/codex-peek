@@ -301,6 +301,17 @@ console.log("[6-3] 답이 아직 없는 대화 · 금방 되돌린 모델 · 답
   // 긴 답의 도중에 바꿨고 판단하기 전에 답이 이미 그 모델로 나감 — 창 알림은 빠지지 않고, 할 일을 마친 노란 경고는 남지 않음
   const f = talkStart("mid-fast"); append(f.id, human(f.p, Date.now())); append(f.id, answer(f.p, Date.now() + 5, "xhigh")); shift += 1000; f.w.sync(f.p); mod2("fable")(f, Date.now()); shift += 900; append(f.id, answer(f.p, Date.now(), "xhigh", FABLE)); f.w.sync(f.p); const early = sigs(f.p, f.w).length; shift += 900; f.w.tick(); f.w.sync(f.p);
   ok(early === 0 && popups.length === 1 && /→ 'fable' 로 바꾸셨어요/.test(popups[0]) && sigs(f.p, f.w).length === 0, "★판단하기 전에 답이 이미 고른 모델로 나가도 바꾼 순간의 창 알림은 한 번 뜨고, 그사이 '바꾸신 게 아니면 …'이 잠깐 뜨지도 않음 " + JSON.stringify([early, popups.length, sigs(f.p, f.w)]));
+  // 다시 연 창의 첫 모델 바꿈(고정을 꺼 둠): 지난 창은 fable 로 답했고 그 뒤 다른 프로젝트가 공용 모델을 opus 로 바꿔 이 창이 opus 로 열림 — 보낸 말의 답을 기다리다 고름(확인 검증 5회차에서 재현된 순서)
+  pinOn = false;
+  const reopened = (name, model, last) => {
+    const p = mkProj(name), log = newWindowLog(name), id = "flow-" + name; write(path.join(p, ".claude", "settings.local.json"), {}); setShared("xhigh", undefined, "opus"); conversation(p, id, [human(p, Date.now()), answer(p, Date.now() + 5, "xhigh", FABLE)]); shift += 60000;
+    const w = openWindow(p); w.watchLog(log.f); log.req(Date.now(), FOCUS); w.sync(p); popups.length = 0; shift += 1000; append(id, human(p, Date.now())); w.sync(p); shift += 3000;
+    const t = Date.now(); log.req(t, MODEL); setShared("xhigh", t + 60, model); w.saw(); shift += 1600; w.tick(); w.sync(p); const kept = sigs(p, w).join();
+    append(id, answer(p, Date.now(), "xhigh")); shift += 1000; w.sync(p); append(id, human(p, Date.now())); append(id, answer(p, Date.now() + 5, "xhigh", last)); shift += 1000; w.sync(p); return { said: popups.slice(), kept, end: sigs(p, w).join() };
+  };
+  const ro = reopened("reopen-back", "fable", FABLE), rs = reopened("reopen-same", "opus", OPUS); pinOn = true;
+  ok(ro.said.length === 1 && /'opus' → 'fable' 로 바꾸셨어요/.test(ro.said[0]) && ro.kept.includes("cc-model-pick:") && ro.end === "" && rs.said.length === 1 && /이 창에서 모델을 'opus' 로 바꾸셨어요/.test(rs.said[0]) && rs.end === "",
+    "★다시 연 창에서 처음 고른 모델이 지난 창의 답과 같아도 알림 — '무엇에서'는 이 창이 열린 모델 · 같은 모델이라고 확실하지 않으면 새 모델만 말함 " + JSON.stringify([ro.said.length, ro.kept, ro.end, rs.said.length, rs.end]));
   // ③ 새 대화의 첫 답을 기다리는 동안 바꾸고 확인함 → 그 답은 앞 값으로 끝나고, 다음 답은 고른 대로 나감
   const during = (name, change, effort, model) => {
     const { p, log, w, id } = fresh(name); if (!pinOn) write(path.join(p, ".claude", "settings.local.json"), {}); // 고정을 꺼 둔 창 — 이 프로젝트에 따로 정한 값도 없음
