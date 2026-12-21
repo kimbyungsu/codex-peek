@@ -98,14 +98,14 @@ console.log("── 무엇을 골랐나(judgeCcSettings)");
   const gone = J({ now: C({}) });
   ok(gone.outcome.kind === "unknown" && gone.outcome.undo["claude-opus-5-5"] === null, "강도 칸이 지워졌으면(기본 강도로 돌림) 이 프로젝트의 칸도 지우게 함 — 낡은 값이 남지 않음");
   ok(J({ now: C({ "claude-opus-5-5": "xhigh", "claude-fable-5-2": "low" }) }).outcome.kind === "unknown" && J({ nowMtime: 1000 + N.OWN_WRITE_MAX_MS + 1 }).outcome.kind === "unknown", "여러 칸이 함께 바뀌었거나 바꾼 줄 뒤 3초가 넘은 저장이면 이 창의 값이라 하지 않음(다른 창의 저장이 섞일 수 있음)");
-  ok(J({ leftAt: 1100, nowMtime: 1700 }).outcome.kind === "unknown" && J({ leftAt: 1100, nowMtime: 1160 }).outcome.kind === "effort", "다른 창으로 옮겨 간 뒤에 적힌 값은 쓰지 않음(옮기기 직전의 저장은 이 창의 것)");
+  ok(J({ leftAt: 1100, nowMtime: 1700 }).outcome.kind === "unknown" && J({ leftAt: 1100, nowMtime: 1160 }).outcome.kind === "unknown" && J({ leftAt: 1100, nowMtime: 1060 }).outcome.kind === "effort", "다른 창으로 옮겨 간 뒤에 적힌 값은 바로 뒤라도 쓰지 않음(옮겨 간 창의 강도 조절기를 한 번 눌러 고른 것일 수 있음 — 확인 검증 3회차에서 0.06초 뒤까지 이 창의 것으로 보던 것을 고침) · 옮기기 전의 저장은 이 창의 것");
 }
 
 console.log("── 이 창의 저장만 쓰기(ownAfter · judgeCcModels)");
 {
   const E = "claude-opus-5-5", V = (mtimeMs, model, effort) => ({ mtimeMs, choices: { model, efforts: { [E]: effort || "xhigh" } } }), old = V(500, "opus");
   const until = (leftAt, nextT) => N.ownWriteUntil(1000, nextT || null, leftAt);
-  ok(until(null) === 1000 + N.OWN_WRITE_MAX_MS && until(1400) === 1400 + N.LEAVE_GRACE_MS && until(null, 2200) === 2199, "바꾼 줄 뒤 3초 · 그 뒤 이 창을 떠났으면 떠난 때까지 · 이어 고른 줄이 있으면 그 앞까지만 이 창의 저장으로 봄");
+  ok(until(null) === 1000 + N.OWN_WRITE_MAX_MS && until(1400) === 1400 && until(null, 2200) === 2199, "바꾼 줄 뒤 3초 · 그 뒤 이 창을 떠났으면 떠난 때까지 · 이어 고른 줄이 있으면 그 앞까지만 이 창의 저장으로 봄");
   const mine = V(1060, "opus", "high"), theirs = V(1830, "opus", "low");
   ok(N.ownAfter([old, mine], 1000, until(1400)) === mine && N.ownAfter([old, mine, theirs], 1000, until(1400)) === mine && N.ownAfter([old, theirs], 1000, until(1400)) === null && N.ownAfter([old], 1000, until(1400)) === old, "★다른 창이 그 뒤에 또 적었으면 그 앞에서 본 이 창의 저장을 씀 · 못 봤으면 모름");
   const J = (seen, o) => N.judgeCcModels({ lines: [{ t: 1000, kind: "model" }], seen, said: null, leftAfter: () => null, familyOf: modelFamily, ...o });
@@ -125,9 +125,10 @@ console.log("── 아직 답을 보지 않은 바꿈(pendingCcChange) · 앞 �
   const eff = { ts: 1000, kind: "effort", model: M, effort: "high" }, set = { ts: 1000, kind: "setting" };
   ok(N.pendingCcChange([eff], trail(500, 900, "xhigh")) === eff && N.pendingCcChange([eff], trail(500, 1500, "xhigh")) === eff, "바꾼 뒤에 보낸 말의 답이 없으면 기다림 — 바꾸기 전에 보낸 말의 답이 뒤늦게 와도 그대로(긴 답 도중에 바꿔도 경고가 바로 사라지지 않음)");
   ok(N.pendingCcChange([eff], trail(1200, 1500, "xhigh")) === null && N.pendingCcChange([set], trail(1200, 1500, "max")) === null, "바꾼 뒤에 보낸 말의 답이 나오면 끝(그 답이 다른 값이면 다른 경고가 말함)");
-  const midMax = { ...trail(500, 1500, "max"), run: { model: M, effort: "max", ts: 1400, turn: 500, mid: true } }, low = trail(500, 1500, "low", { model: M, from: "xhigh", to: "low", ts: 1400 });
-  ok(N.pendingCcChange([eff], trail(500, 1500, "high")) === null && N.pendingCcChange([set], midMax) === null && N.pendingCcChange([{ ts: 1000, kind: "model", model: "opus" }], trail(500, 1500, "xhigh"), modelFamily) === null, "답하는 동안 바꿨고 그 뒤 답이 이미 바꾼 값으로 나가고 있으면 끝(값을 모르는 바꿈은 그 차례의 도중에 max 로 바뀌었을 때)");
-  ok(N.pendingCcChange([set], low) === set && N.pendingCcChange([set], { ...midMax, run: { ts: 1400, turn: 500 } }) === set, "★값이 달라졌다는 것만으로는 끝이 아님 — 앞서 고른 값(low)이나 보낼 때의 값이 이제 나온 것일 수 있음");
+  // went = 바꾼(1000) 뒤 같은 차례의 도중(1400)에 답이 그 값으로 바뀜
+  const went = (effort) => ({ ...trail(500, 1500, effort), run: { model: M, effort, ts: 1400, turn: 500, mid: true } }), midMax = went("max"), mdl = { ts: 1000, kind: "model", model: "opus" };
+  ok(N.pendingCcChange([eff], went("high")) === null && N.pendingCcChange([set], midMax) === null && N.pendingCcChange([mdl], went("xhigh"), modelFamily) === null, "답하는 동안 바꿨고 그 뒤 답이 이미 바꾼 값으로 나가고 있으면 끝(값을 모르는 바꿈은 max 로 바뀌었을 때)");
+  ok(N.pendingCcChange([eff], trail(500, 1500, "high")) === eff && N.pendingCcChange([mdl], trail(500, 1500, "xhigh"), modelFamily) === mdl && N.pendingCcChange([set], went("low")) === set && N.pendingCcChange([set], { ...midMax, run: { ts: 1400, turn: 500 } }) === set, "★먼저 보낸 말의 답이 고른 값과 같거나(원래 값으로 되돌린 경우 — 확인 검증 3회차) 앞서 고른 값으로 달라진 것만으로는 끝이 아님");
   ok(N.pendingCcChange([eff, { ts: 2000, kind: "model" }], trail(500, 900, "xhigh")).kind === "model" && N.pendingCcChange([{ ts: 3000, kind: "follow", model: M }], trail(500, 900, "xhigh")) === null, "마지막 바꿈만 봄(그 뒤 모델을 바꿨으면 모델) · 하네스가 답을 따라 고친 기록은 바꿈이 아님");
   const done = (list, t) => N.markAnswered(list, t, modelFamily).map((c) => (c.done ? "끝" : "-")).join("");
   ok(done([eff], trail(1200, 1500, "xhigh")) === "끝" && N.markAnswered([eff], trail(500, 900, "xhigh"), modelFamily)[0] === eff && N.pendingCcChange([{ ...eff, done: true }], { last: null, change: null }) === null, "★답이 나온 바꿈은 '끝남'으로 적어, 새 대화를 시작해도(그 대화에는 아직 답이 없음) 다시 떠오르지 않음");
@@ -138,7 +139,7 @@ console.log("── 아직 답을 보지 않은 바꿈(pendingCcChange) · 앞 �
   ok(B({}) === "max" && B({ openedAtMs: 950 }) === "xhigh", "앞 값 — 이 창에서 나온 답이 있으면 그 강도 · 아직 없으면 창이 열린 값");
   ok(B({ changes: [{ ...eff, effort: "medium" }] }) === "medium" && B({ changes: [set] }) === null, "마지막 답 뒤에 또 바꿨으면 그 값 · 값을 모르는 바꿈이었으면 모름(지어내지 않음)");
   const MB = (o) => N.modelShownBefore({ trail: trail(500, 900, "xhigh"), answered: { model: "claude-opus-5-5", ts: 900 }, changes: [], opened: "opus", ...o });
-  ok(MB({}) === "claude-opus-5-5" && MB({ answered: null, trail: null }) === "opus" && MB({ changes: [{ ts: 1000, kind: "model", model: "claude-fable-5-2" }] }) === "claude-fable-5-2" && MB({ changes: [{ ts: 1000, kind: "model" }] }) === "", "모델의 앞 값 — 마지막 답의 모델 · 답이 아직 없으면 창이 열린 값 · 앞서 고르고 답을 기다리면 그 모델(값을 모르면 모름)");
+  ok(MB({}) === "claude-opus-5-5" && MB({ answered: null, trail: null }) === "opus" && MB({ changes: [{ ts: 1000, kind: "model", model: "claude-fable-5-2" }] }) === "claude-fable-5-2" && MB({ changes: [{ ts: 1000, kind: "model" }] }) === "" && MB({ at: 800, answered: { model: "claude-fable-5-2", ts: 900 }, trail: { ...trail(500, 900, "xhigh"), modelChange: { from: "claude-opus-5-5", to: "claude-fable-5-2", ts: 900 } } }) === "claude-opus-5-5" && B({ at: 850, trail: trail(500, 900, "high", { model: M, from: "max", to: "high", ts: 900 }) }) === "max", "모델의 앞 값 — 마지막 답의 모델 · 답이 아직 없으면 창이 열린 값 · 앞서 고르고 답을 기다리면 그 모델(값을 모르면 모름) · 바꾼 뒤의 답이 이미 달라졌으면 달라지기 전 값(강도도)");
 }
 
 console.log("── 이 창에서 바꾼 순간의 경고(ccChangeDrifts)");
