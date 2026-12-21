@@ -362,7 +362,7 @@ console.log("[4b] [§13-7] 판정 요약 줄 · 목록 경로 대조 꼬리표(�
   const manySeeds = Array.from({ length: 2000 }, (_, i) => "gen/s" + i + ".js").concat(["c.js"]); // 2,001번째 씨앗 = 실제 있는 c.js
   const g3 = (() => { const c3 = newCtx("sess-j3"); SA.markTurnStart(r, c3); fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n"); return SA.gate(r, c3, "stop", noSpawn); })();
   SA.runJobFile(SA.jobFileFor(g3.jobId), { runScout: () => ({ ok: true, provider: "self", map: map4, rawStdout: map4, savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: ["lib/z.js", "src/b.ts"], listSeeds: manySeeds, judge }) });
-  const job3 = JSON.parse(fs.readFileSync(SA.jobFileFor(g3.jobId), "utf8"));
+  const job3 = JSON.parse(fs.readFileSync(SA.jobFileFor(g3.jobId), "utf8")); SA.cmdWait(g3.jobId); // 결과를 받아야 다음 차례가 새로 띄운다(못 건넨 결과부터 건넴 — D-2026-12-21-scout-last-stage)
   const tg3 = SA.listTagger(job3);
   ok(job3.result.listSeedsCut === true && job3.result.listSeeds.length === 2000 && tg3("c.js") === "" && tg3("src/b.ts") === "(기계 후보 #2)", "★씨앗 2,001개 → 잘림 표시 · 잘린 뒤쪽 씨앗(c.js)에 '(목록 밖)' 없음 · 목록 꼬리표는 그대로");
   ok(!("listSeedsCut" in job.result), "씨앗이 상한 안이면 잘림 표시 없음");
@@ -370,7 +370,7 @@ console.log("[4b] [§13-7] 판정 요약 줄 · 목록 경로 대조 꼬리표(�
   const seedsS = Array.from({ length: 2000 }, (_, i) => "gen/s" + i + ".js").concat(["src/shared.ts"]);
   const g4 = (() => { const c4 = newCtx("sess-j4"); SA.markTurnStart(r, c4); fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n"); return SA.gate(r, c4, "stop", noSpawn); })();
   SA.runJobFile(SA.jobFileFor(g4.jobId), { runScout: () => ({ ok: true, provider: "self", map: map4, rawStdout: map4, savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: ["lib/shared.ts"], listSeeds: seedsS, judge: null }) });
-  const tg4 = SA.listTagger(JSON.parse(fs.readFileSync(SA.jobFileFor(g4.jobId), "utf8")));
+  const tg4 = SA.listTagger(JSON.parse(fs.readFileSync(SA.jobFileFor(g4.jobId), "utf8"))); SA.cmdWait(g4.jobId);
   ok(tg4("shared.ts") === "" && tg4("lib/shared.ts") === "(기계 후보 #1)", "★씨앗이 잘린 결과: 이름만 'shared.ts' 는 꼬리표 없음 · 정확한 목록 경로는 번호 그대로");
   const tg5 = SA.listTagger({ target: r, result: { listPaths: ["lib/shared.ts"], listSeeds: ["a.js"] } });
   ok(tg5("shared.ts") === "(기계 후보 #1)", "정상: 씨앗을 다 알면 이름만으로도 하나로 풀릴 때 번호");
@@ -464,7 +464,7 @@ console.log("[4c] [§13-9 · 목업 9판] 턴 끝 '기계 후보 상위' 묶음 
   const cR2 = newCtx("sess-fb5"); SA.markTurnStart(rR, cR2); fs.writeFileSync(path.join(rR, "a.js"), "module.exports = 85;\n");
   const gR2 = SA.gate(rR, cR2, "stop", noSpawn); const jfR2 = SA.jobFileFor(gR2.jobId);
   SA.runJobFile(jfR2, { runScout: () => ({ ok: true, provider: "self", map: "① 직접\n- src/f3.js [high] 확인", rawStdout: "① 직접\n- src/f3.js [high] 확인", savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: P, listSeeds: ["a.js"], listLines: Ls, listDropped: ["src/f2.js", "not/in/list.js"], judge: { listed: 12, confirmed: 1, dropped: 1, unjudged: 10, outOfList: 0 } }) });
-  const okR = JSON.parse(fs.readFileSync(jfR2, "utf8")).result;
+  const okR = JSON.parse(fs.readFileSync(jfR2, "utf8")).result; SA.cmdWait(gR2.jobId);
   ok(okR.listLines.length === 12 && JSON.stringify(okR.listDropped) === JSON.stringify(["src/f2.js"]), "성공 결과에 목록 줄·뺀 경로(목록에 없는 경로는 버림)");
   ok(!("listLines" in (SA.runJobFile.length >= 0 ? (() => { const cR3 = newCtx("sess-fb6"); SA.markTurnStart(rR, cR3); fs.writeFileSync(path.join(rR, "a.js"), "module.exports = 86;\n"); const g3 = SA.gate(rR, cR3, "stop", noSpawn); const f3 = SA.jobFileFor(g3.jobId); SA.runJobFile(f3, { runScout: () => ({ ok: true, provider: "self", map: "x", rawStdout: "x", savedNote: "", pkgChars: 1, mapChars: 1, basis: null, listPaths: P, listSeeds: ["a.js"], listLines: Ls.slice(1), listDropped: [], judge: null }) }); return JSON.parse(fs.readFileSync(f3, "utf8")).result; })() : {})), "목록 줄이 경로와 어긋나면 기록하지 않음");
   // 건너뛰기 — 실제 저장소에서 그 자리 수집(바뀐 이름을 쓰는 b.js 가 기계 후보 #1)
@@ -765,7 +765,7 @@ console.log("[12] 배선(소스 계약)");
   ok(/if \(sg9 && sg9\.note\) req\.prompt = req\.prompt \+ "\\n\\n" \+ sg9\.note;/.test(br), "결과 없이 끝난 정찰 단계의 사정을 검증 요청에 한 줄로");
   const lists = [rd("install.js"), rd("src/hook-setup.ts"), rd("bridge/map-cutover.js")];
   ok(lists.every((s) => s.includes('"scout-auto.js"')), "배포 목록 3곳에 scout-auto.js");
-  ok(/function readScoutAutoExt\(ws: string \| null\): ScoutAutoView \| null/.test(ext) && /scoutAuto: readScoutAutoExt\(ws\),/.test(ext), "확장: 정찰 자동 실행 기록 판독 → 화면 자료");
+  ok(/function readScoutAutoExt\(ws: string \| null\): ScoutAutoView \| null/.test(ext) && /scoutAuto: \(\(\) => \{ const v = readScoutAutoExt\(ws\);/.test(ext), "확장: 정찰 자동 실행 기록 판독 → 화면 자료");
   ok(/wrap\.id="scoutAutoBox"/.test(ext) && /T\("자동 정찰","Auto scout"\)/.test(ext) && /T\("마지막 정찰","Last scout"\)/.test(ext) && /T\("그 뒤 바뀐 것","Changed since"\)/.test(ext) && /T\("최근 정찰 턴","Recent scout turns"\)/.test(ext) && /T\("결과 없음","No result"\)/.test(ext), "정찰 카드: 목업의 다섯 줄(자동 정찰·마지막 정찰·그 뒤 바뀐 것·최근 정찰 턴·결과 없음)");
   ok(/const stop9=scoutStop9\(d\);/.test(ext) && /scoutStopBox9\(d, stop9, kindTxt, sa\.lastDelivered\?sa\.lastDelivered\.ts:""\)/.test(ext) && /T\("정찰 담당 설정 열기","Open scout settings"\)/.test(ext), "2번 연속 결과 없음: 노란 경고 상자 + 정찰 담당 설정 열기");
   ok(/if\(st9\) acts9\.push\(\{n:1, tab:"scout", el:"#scoutMissWarn", elAlt:"#scWarnSlot"/.test(ext), "개요 '지금 할 일'에 같은 사실(정찰 탭 맨 위 경고 상자로 이동 — UI-REDESIGN §6-1)");
@@ -902,13 +902,23 @@ console.log("[15] 마지막 단계 — 연달아 결과가 없으면 스스로 �
     "멈춘 뒤 다시 띄우는 까닭: 담당 바뀜 · 설정 바뀜(껐다 켬 포함) · 새로 설치 · 담당이 준비됨(규칙이 없던 판의 연속 기록은 한 번)");
 
   const b = play(); b.turn(true); b.end(FAIL, { refusing: true }); b.gate(); const sb = b.stats(); b.turn(true); b.end({ ...FAIL, error: { ...FAIL.error, timedOut: true } }, { refusing: true }); b.gate();
+  // 실제 담당 기록으로: 검증이 거절당한 뒤 정찰도 거듭 실패 — 정찰의 실패가 '다른 기능도 거절당함'을 지우지 않고, 누구든 답을 받으면 풀린다 · 정찰만 실패한 담당은 거절 중이 아니다
+  const pk = "claude-helper|scoutlast", call = (feat, good) => CL.recordProviderCall(pk, feat, good ? { ok: true, launched: true } : { ok: false, launched: true, detail: "exit=1" }), rf = []; call("verify", false); rf.push(SA.providerRefusing("self")); call("scout", false); call("scout", false); rf.push(SA.providerRefusing("self")); call("verify", true); rf.push(SA.providerRefusing("self")); call("scout", false); rf.push(SA.providerRefusing("self")); call("scout", true);
+  ok(rf.join() === "true,true,false,false", "★담당이 다른 기능도 거절하는가 — 정찰이 거듭 실패해도 그 사실이 남고, 답을 받으면 풀림 " + rf.join());
   ok(sb.consecutiveMiss === 0 && !!sb.open && sb.recent[0].refused === true && b.stats().consecutiveMiss === 1 && b.stats().misses[0].reason === "timeout", "★담당이 다른 기능도 거절하는 중의 실패(사용 한도 등)는 세지 않음 · 시간 초과는 셈");
 
-  // 한 번 없었던 뒤: 코드가 안 바뀐 차례라도 담당이 회복되면 뒤에서 띄우고(그 차례는 기다리게 하지 않음), 결과는 다음 차례에 건넨다
-  const c = play(); c.miss(); const idle = c.turn(false), n1 = c.spawned.length, at = Date.now() + 5000, bg = c.turn(false, { okAt: at }), same = c.turn(false, { okAt: at }); c.end(GOOD); const held = c.stats().consecutiveMiss, id = c.stats().pending.jobId, give = c.turn(false), w = SA.cmdWait(id), stC = c.stage();
+  // 한 번 없었던 뒤: 코드가 안 바뀐 차례라도 담당이 회복되면 뒤에서 띄우고(그 차례는 기다리게 하지 않음 — 그 차례 안에 끝나도), 결과는 다음 차례에 건넨다
+  const c = play(); c.miss(); const idle = c.turn(false), n1 = c.spawned.length, at = Date.now() + 5000, bg = c.turn(false, { okAt: at }), run2 = c.gate({ okAt: at }); c.end(GOOD); const same = c.gate({ okAt: at }), held = c.stats().consecutiveMiss, id = c.stats().pending.jobId, give = c.turn(false), w = SA.cmdWait(id);
   const pf = path.join(tmpHome, "proofs", "sess-last.json"); fs.writeFileSync(pf, JSON.stringify({ v: 1, status: "success", startedAt: new Date(Date.now() - 60000).toISOString(), ts: new Date().toISOString() }));
-  ok(idle.action === "pass" && n1 === 1 && bg.action === "pass" && same.action === "pass" && c.spawned.length === 2 && held === 1 && give.action === "hold" && /^\[정찰 결과 대기\]/.test(give.text) && w.code === 0 && c.stats().consecutiveMiss === 0 && !c.stats().open && stC.by === "delivered" && SA.proofPredatesStage(c.c, pf) === false,
-    "★담당이 회복되면 코드가 안 바뀐 차례에도 뒤에서 한 번 띄우고(도는 동안 또 띄우지 않음) 다음 차례에 건넴 — 건넨 뒤에야 연속 0 · 그 차례에 이미 받은 검증은 물리지 않음 " + JSON.stringify([n1, c.spawned.length, held, give.action, stC && stC.by]));
+  ok(idle.action === "pass" && n1 === 1 && bg.action === "pass" && run2.action === "pass" && same.action === "pass" && c.spawned.length === 2 && held === 1 && give.action === "hold" && /^\[정찰 결과 대기\] 하네스가 앞서 시작한/.test(give.text) && w.code === 0 && c.stats().consecutiveMiss === 0 && !c.stats().open && c.gate().action === "pass" && c.stage() === null && SA.proofPredatesStage(c.c, pf) === false,
+    "★담당이 회복되면 코드가 안 바뀐 차례에도 뒤에서 한 번 띄우고(그 차례는 도는 동안에도 · 끝난 뒤에도 막지 않음) 다음 차례에 건넴 — 건넨 뒤에야 연속 0 · 그 차례에 이미 받은 검증은 물리지 않음 " + JSON.stringify([n1, c.spawned.length, held, same.action, give.action]));
+  // 멈춘 뒤 설정을 한 번 바꿈 → 뒤에서 띄운 정찰이 도는 중이거나 결과를 아직 못 건넨 채 다음 차례가 코드를 고쳐도, 새로 띄우지 않고 그것부터 받는다. 받은 뒤에야 이 차례의 변경을 그것대로 정찰한다
+  const x = play(), B = { marks: M("b") }; x.miss(); x.miss(); x.turn(false, B); const third = x.stats().pending.jobId, busy = x.turn(true, B), n3 = x.spawned.length; x.end(GOOD); const stale = x.turn(true, B), n4 = x.spawned.length, got = SA.cmdWait(third), own = x.gate(B);
+  ok(n3 === 3 && busy.action === "hold" && /^\[정찰 진행 중\]/.test(busy.text) && busy.jobId === third && stale.action === "hold" && /^\[정찰 결과 대기\]/.test(stale.text) && stale.jobId === third && n4 === 3 && got.code === 0 && /앞서 띄운 정찰의 결과입니다/.test(got.out) && x.stats().consecutiveMiss === 0 && own.action === "hold" && /^\[정찰 먼저\]/.test(own.text) && x.spawned.length === 4,
+    "★한 번 바꾼 설정으로 두 번 띄우지 않고 못 건넨 결과도 잃지 않음 — 앞 정찰부터 받고, 그다음에 이 차례에 바꾼 코드를 정찰함 " + JSON.stringify([n3, n4, x.spawned.length]));
+  // 실행 실패로 멈춘 뒤 담당이 준비되지 않았다가 다시 준비됨 — 관문이 봤거나(코드가 바뀐 차례) 화면이 봤거나
+  const y = play(), NRD = { readiness: { ready: false, reason: "cli-not-found", eff: "self" } }; y.miss(); y.miss(); y.turn(true, NRD); const y2 = y.spawned.length; y.turn(false); const z = play(); z.miss(); z.miss(); const saw = SA.noteNotReady(z.r), z2 = z.stats().consecutiveMiss; z.turn(false);
+  ok(y2 === 2 && y.spawned.length === 3 && saw === true && z2 === 2 && z.spawned.length === 3 && SA.noteNotReady(c.r) === false, "★실패로 멈춘 뒤 담당이 준비되지 않았다가 준비되면 한 번 다시 띄움(더 세지 않음 · 못 받은 정찰이 없으면 적지 않음)");
 
   const d = play(); d.miss(); d.miss(); const rdy = { readiness: { ready: true, eff: "self" } }, bad = SA.runRetry(d.r, d.r, { ...rdy, runScout: () => FAIL }), f = d.stats(), good = SA.runRetry(d.r, d.r, { ...rdy, runScout: () => GOOD }), g = d.stats(), next = d.turn(false);
   ok(bad === 1 && f.consecutiveMiss === 3 && f.retryFailAt === f.misses[0].ts && good === 0 && g.consecutiveMiss === 0 && !g.stopAt && !g.retryFailAt && next.action === "hold" && /^\[정찰 결과 대기\]/.test(next.text), "★사용자가 누른 다시 시도: 실패하면 그 사실이 남고, 결과가 나오면 바로 멈춤이 풀리며 결과는 다음 차례에 구현 담당에게 건넴");

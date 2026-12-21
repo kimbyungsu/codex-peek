@@ -8241,17 +8241,18 @@ function recordProviderOutcome(key, feature, ok, failKind, detail, opts) {
     let next;
     if (ok && o.evidence === "launch") {
       if (prev && prev.state === "transient") return "kept-transient"; // 띄우기만 확인 — 거절 중인지는 알 수 없음
-      next = Object.assign({}, prev || {}, { state: "ok", lastLaunchOkAt: nowIso, lastLaunchOkFeature: feat, nextTryAt: null, failStreak: 0 });
+      next = Object.assign({}, prev || {}, { state: "ok", lastLaunchOkAt: nowIso, lastLaunchOkFeature: feat, nextTryAt: null, failStreak: 0, failFeatures: [] });
       if (!prev || prev.state !== "ok") next.since = nowIso;
     } else if (ok) {
-      next = Object.assign({}, prev || {}, { state: "ok", lastOkAt: nowIso, lastOkFeature: feat, nextTryAt: null, failStreak: 0 });
+      next = Object.assign({}, prev || {}, { state: "ok", lastOkAt: nowIso, lastOkFeature: feat, nextTryAt: null, failStreak: 0, failFeatures: [] });
       if (!prev || prev.state !== "ok") next.since = nowIso;
     } else {
       if (prev && typeof prev.lastOkAt === "string" && startedAt < prev.lastOkAt) return "stale-loser";
       const sameWave = !!(fk === "transient" && prev && prev.state === "transient" && typeof prev.lastFailAt === "string" && startedAt < prev.lastFailAt);
       const streak = fk === "transient" ? (prev && prev.state === "transient" ? (Number(prev.failStreak) || 0) + (sameWave ? 0 : 1) : 1) : 0;
       const nextTryAt = fk === "transient" ? (sameWave && prev && typeof prev.nextTryAt === "string" ? prev.nextTryAt : new Date(nowMs + providerLadderMs(streak)).toISOString()) : null;
-      next = Object.assign({}, prev || {}, { state: fk, lastFailAt: nowIso, lastFailFeature: feat, failKind: fk, failDetail: redactProviderDetail(detail, o.secrets), failStreak: streak, nextTryAt,
+      const failFeatures = [...new Set([...(prev && prev.state === "transient" && fk === "transient" ? (Array.isArray(prev.failFeatures) ? prev.failFeatures : [prev.lastFailFeature]) : []), feat])].filter(Boolean).slice(-8); // 마지막 성공 뒤에 일시 거절을 겪은 기능들 — '이 담당이 다른 기능도 거절하는가'(scout-auto providerRefusing). 한 기능의 뒤 실패가 앞 기능의 사실을 지우지 않게
+      next = Object.assign({}, prev || {}, { state: fk, lastFailAt: nowIso, lastFailFeature: feat, failFeatures, failKind: fk, failDetail: redactProviderDetail(detail, o.secrets), failStreak: streak, nextTryAt,
         fp: fk === "config" ? (o.fp == null ? null : String(o.fp)) : (prev && prev.fp ? prev.fp : null) });
       if (!prev || prev.state !== fk) next.since = nowIso;
     }

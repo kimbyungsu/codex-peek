@@ -336,6 +336,9 @@ console.log("[6-3] 답이 아직 없는 대화 · 금방 되돌린 모델 · 답
   const toMax = (log, t) => { log.req(t, APPLY); log.req(t + 700, CLOSE); }, toHigh = (log, t) => { log.req(t, APPLY); setShared("high", t + 60); log.req(t + 700, CLOSE); }, toFable = (log, t) => { log.req(t, MODEL); setShared("xhigh", t + 60, "fable"); };
   const all = () => [during("wait-max-" + pinOn, toMax, "max"), during("wait-high-" + pinOn, toHigh, "high"), during("wait-fable-" + pinOn, toFable, "xhigh", FABLE)];
   const on = all(); pinOn = false; const off = all(); pinOn = true;
+  // [D-2026-12-21-cc-mid-answer] 첫 답을 기다리는 새 대화도 답하는 중이다 — 강도 · 설정을 바꾸면 하던 답이 앞 값으로 끝날 수 있다고 함께 말함(모델은 말하지 않음)
+  const said = [["mid-max", toMax, "max"], ["mid-high", toHigh, "high"], ["mid-fable", toFable, "xhigh", FABLE]].map(([n, f, e, m]) => { during(n, f, e, m); return / 지금 하고 있는 답은 바꾸기 전 값으로 끝날 수 있어요\. 바꾼 값은 보통 다음에 보내시는 말부터 적용돼요\.$/.test(popups[0]); });
+  ok(said.join() === "true,true,false", "★새 대화의 첫 답을 기다리는 동안 강도 · 설정을 바꿔도 그 한 줄이 붙음 " + said.join());
   ok([...on, ...off].every((x) => x === "1:"), "★첫 답을 기다리는 동안 바꾼 것(max · 강도 · 모델)도 바꾼 순간 한 번만 알리고, 고른 대로 다음 답이 나온 뒤 다시 경고하지 않음(프로젝트별 고정을 켜고 끈 창 모두) " + JSON.stringify([on, off]));
 }
 

@@ -256,32 +256,41 @@ function providerOkAt(arm) {
   for (const [k, v] of Object.entries((st && st.slots) || {})) if (CL.providerKindOf(k) === kind && v && v.state === "ok") last = Math.max(last, Date.parse(v.lastOkAt || "") || 0);
   return last;
 }
-// 그 담당이 지금 다른 기능도 거절하고 있는가 — 가장 최근에 바뀐 칸이 '일시 거절'이고 마지막 실패가 정찰이 아닌 기능의 것이다. 담당이 남긴 글귀는 해석하지 않는다(AUTO-NEED-STATE §7 ①)
+// 그 담당이 지금 다른 기능도 거절하고 있는가 — 가장 최근에 바뀐 칸이 '일시 거절'이고, 마지막 성공 뒤에 실패한 기능 가운데 정찰이 아닌 것이 있다(그 뒤 정찰이 또 실패해도 그 사실은 남는다). 담당이 남긴 글귀는 해석하지 않는다(AUTO-NEED-STATE §7 ①)
 function providerRefusing(arm) {
   const kind = kindOfArm(arm), st = kind ? CL.readProviderState() : null; let top = null;
   for (const [k, v] of Object.entries((st && st.slots) || {})) if (CL.providerKindOf(k) === kind && v && (!top || String(v.updatedAt || "") > String(top.updatedAt || ""))) top = v;
-  return !!top && top.state === "transient" && !!top.lastFailFeature && top.lastFailFeature !== "scout";
+  return !!top && top.state === "transient" && (Array.isArray(top.failFeatures) ? top.failFeatures : [top.lastFailFeature]).some((x) => !!x && x !== "scout");
 }
 // 풀렸을 수 있는 일이 생겼는가(순수) — '' 이면 없음. now = { marks, ready, okAt }
 function healSignal(s, now) {
-  const o = s && s.open && typeof s.open === "object" ? s.open : null, stopped = missCount(s) >= MISS_STOP;
+  const o = s && s.open && typeof s.open === "object" ? s.open : null, stopped = missCount(s) >= MISS_STOP; // o.nr = 못 받은 뒤에 담당이 준비되지 않은 것을 본 적이 있음
   if (!o) return stopped ? "install" : ""; // 이 규칙이 없던 판이 남긴 연속 기록 — 새로 깔린 것이므로 한 번 다시 해 본다
   const at = Date.parse(o.at || "") || 0, m = now.marks || {};
   if ((Date.parse(s.touchedAt || "") || 0) > at) return "settings"; // 정찰을 껐다 켬
   if (o.arm && m.arm && o.arm !== m.arm) return "arm";
   if (o.set && m.set && o.set !== m.set) return "settings";
   if (o.inst && m.inst && o.inst !== m.inst) return "install";
-  if (o.kind === "not-ready") return now.ready ? "ready" : "";
+  if (o.kind === "not-ready" || o.nr === true) { if (now.ready) return "ready"; if (o.kind === "not-ready") return ""; }
   return !stopped && now.okAt > at ? "recovered" : "";
 }
-function healNow(s, rd, deps) {
+function healNow(target, s, rd, deps) {
   if (!(s && s.open) && missCount(s) < MISS_STOP) return ""; // 못 받은 정찰이 없음(평소 비용 0)
   const arm = rd.eff || "self";
+  if (rd.ready === false) noteNotReady(target);
   try { return healSignal(s, { ready: rd.ready !== false, marks: deps && deps.marks ? deps.marks : marksOf(arm), okAt: deps && Number.isFinite(deps.okAt) ? deps.okAt : providerOkAt(arm) }); } catch { return ""; }
 }
 function readinessOf(ws, c, deps) { try { return deps && deps.readiness ? deps.readiness : CL.scoutArmReadiness(ws, c); } catch { return { ready: true, eff: (CL.scoutArmView(ws, c) || {}).eff || "self" }; } } // deps.readiness=시험 주입(실행기 띄우기 주입 spawnJob 과 같은 방식)
 // 하네스가 스스로 다시 띄우기를 멈춘 상태인가 — 계획 확정 관문 · 차례 시작 안내가 '정찰을 돌리라'고 하지 않게(null=아님)
 function stopOf(target) { const s = readStats(target), n = missCount(s); return n >= MISS_STOP ? { n, since: s.stopAt || null } : null; }
+// 못 받은 정찰이 있는데 지금 담당이 준비되지 않은 것을 봤다(관문 · 대시보드 · 상태 표시줄) — 실패로 멈춘 뒤라도 담당이 다시 준비되면 '준비됐을 때'로 한 번 다시 띄울 수 있게 남긴다(세지는 않음 · 한 번만 적음)
+function noteNotReady(target) {
+  const s0 = readStats(target);
+  if (s0.open ? s0.open.kind === "not-ready" || s0.open.nr === true : missCount(s0) < MISS_STOP) return false;
+  const f = statsFileFor(target);
+  const r = withLock(f, () => { const s = readStats(target); s.open = s.open ? { ...s.open, nr: true } : openAfter(null, { ts: nowIso(), kind: "not-ready", arm: null }); return CL.atomicWrite(f, JSON.stringify(s)); });
+  return !!(r && r.ok && r.result);
+}
 // 정찰을 껐다가 다시 켬(대시보드) — 못 받은 정찰이 있으면 설정이 바뀐 것으로 친다
 function noteTouched(target) {
   const f = statsFileFor(target);
@@ -343,12 +352,12 @@ function missOf(job, ts) {
   const e = job.error || {};
   return { ts, kind: "failed", arm: job.arm, reason: String(e.key || "failed"), jobId: job.id, ...(e.refused ? { refused: true } : {}), ...(job.by ? { by: job.by } : {}) };
 }
-// 정찰 하나를 띄운다 — 같은 대상에 이미 도는 정찰이 있으면 새로 띄우지 않고 그 정찰을 돌려준다({ follow }). o.over = 앞서 띄운 정찰이 돌고 있어도 띄움(그 정찰은 이번 차례의 변경을 담지 못함)
+// 정찰 하나를 띄운다 — 같은 대상에 이미 도는 정찰이 있으면 새로 띄우지 않고 그 정찰을 돌려준다({ follow })
 function launch(turn, arm, deps, o) {
   const f = statsFileFor(turn.target), id = newJobId();
   const r = withLock(f, () => {
     const s = readStats(turn.target), v = s.pending && s.pending.jobId ? jobView(readJob(s.pending.jobId)) : null;
-    if (isRunning(v) && !o.over) return v;
+    if (isRunning(v)) return v;
     s.pending = { jobId: id, by: o.by || "auto", at: nowIso(), turns: 0 }; s.target = turn.target;
     CL.atomicWrite(f, JSON.stringify(s)); return null;
   });
@@ -362,7 +371,7 @@ function runJobFile(file, deps) {
   if (!j || j.schema !== "scout-auto-job-v1" || j.state !== "queued") return false;
   const startedAt = nowIso();
   CL.atomicWrite(file, JSON.stringify({ ...j, state: "running", pid: process.pid, startedAt }));
-  let refusing = false; try { refusing = j.by !== "button" && (deps && typeof deps.refusing === "boolean" ? deps.refusing : providerRefusing(j.arm)); } catch { refusing = false; } // 부르기 전에 본다(부른 뒤에는 이 정찰의 실패가 마지막 실패가 된다)
+  let refusing = false; try { refusing = deps && typeof deps.refusing === "boolean" ? deps.refusing : providerRefusing(j.arm); } catch { refusing = false; } // 부르기 전에 본다
   // [§13-9] 꾸러미를 모은 직후 기계 후보 목록(경로·줄)을 작업 기록에 먼저 남긴다 — 정찰이 시간 초과·끊김으로 끝나도 대신 전달이 쓴다
   let pre = null;
   const onPackage = (pkg) => {
@@ -433,8 +442,8 @@ function statusWords(st) {
   return T("최신인지 전부 확인하지 못함", "freshness could not be fully confirmed");
 }
 // 이번 턴에 정찰이 필요한가 — 3트랙 · 이번 턴 기록 있음 · 단계 열림 · 정찰 결과가 최신 아님 · 이번 턴에 코드·설정 파일이 바뀜.
-// 그 밖에 둘(D-2026-12-21-scout-last-stage): carry = 앞서 띄운 정찰의 결과가 아직 건네지지 않음(새로 띄우지 않고 그것을 건넨다) · heal = 이번 턴에 코드는 안 바뀌었지만 앞에서 못 받은 정찰이 있고 풀렸을 수
-// 있는 일이 생김(뒤에서 띄우기만 하고 이 턴은 기다리게 하지 않는다 — 결과는 다음 기회에 carry 로)
+// 그 밖에 둘(D-2026-12-21-scout-last-stage): carry = 앞서 띄운 정찰이 아직 건네지지 않음 — 새로 띄우지 않고 그것부터 받는다(그 정찰의 결과는 다음 정찰이 되풀이하지 않으므로 버리지 않는다). 받은 뒤에는
+// 이 턴이 처음 상태로 돌아가, 이 턴에 바꾼 코드는 그것대로 정찰한다 · heal = 이번 턴에 코드는 안 바뀌었지만 앞에서 못 받은 정찰이 있고 풀렸을 수 있는 일이 생김(뒤에서 띄우기만 하고 이 턴은 기다리게 하지 않는다)
 function needScout(ws, ctx, c, deps) {
   let cc = c; if (!cc) { try { cc = CL.loadContract(ws); } catch { return { need: false, why: "contract" }; } }
   if (!cc || cc.scoutMode !== "on") return { need: false, why: "two-track" };
@@ -446,18 +455,17 @@ function needScout(ws, ctx, c, deps) {
   if (turn.jobId) return { need: true, turn, contract: cc, started: true, changed: [], status: null };
   if (!turn.fp) return { need: false, why: "no-fingerprint", turn }; // 비-git 등 — 판정 불가(자동 정찰 안 함)
   let st = null; try { st = CL.scoutMapStatus(turn.target); } catch { st = null; }
-  const pend = pendingOf(turn.target), ready = !!pend && pend.state === "succeeded";
-  if (!st || st.state === "fresh") return ready ? { need: true, turn, contract: cc, carry: pend, changed: [], status: st } : { need: false, why: "fresh", turn };
+  const pend = pendingOf(turn.target), fresh = !st || st.state === "fresh";
+  if (fresh && !pend) return { need: false, why: "fresh", turn };
   const rels = changedSince(turn.fp, turn.target);
   if (!rels) return { need: false, why: "unreadable", turn };
   const code = codeChanges(rels);
-  if (code.length) { // 바꾼 코드를 마지막으로 고친 뒤에 띄운 정찰(사용자가 누른 다시 시도 등)이 돌고 있으면 그것을 따라간다. 그 앞에 띄운 것은 이 변경을 담지 못하므로 새로 띄우되, 멈춘 상태라 띄울 수 없을 때는 그것이라도 받는다(older)
-    const editedAt = Math.max(Date.parse(turn.startAt || "") || 0, ...code.map((rel) => { try { return fs.statSync(path.join(turn.target, rel)).mtimeMs; } catch { return 0; } }));
-    const live = isRunning(pend) ? pend : null, mine = live && (Date.parse(live.createdAt || "") || 0) >= editedAt;
-    return { need: true, turn, status: st, changed: code, contract: cc, ...(mine ? { carry: live } : live ? { older: live } : {}) };
+  if (code.length) return { need: true, turn, status: st, changed: code, contract: cc, ...(pend ? { carry: pend } : {}) };
+  if (pend) { // 코드를 바꾸지 않은 턴은 기다리게 하지 않는다 — 앞 턴에 띄운 정찰의 결과가 나와 있을 때만 건넨다(이 턴이 시작된 뒤에 띄운 것은 다음 턴에)
+    const before = (Date.parse(pend.createdAt || "") || 0) < (Date.parse(turn.startAt || "") || 0);
+    return pend.state === "succeeded" && before ? { need: true, turn, contract: cc, carry: pend, changed: [], status: st } : { need: false, why: "pending", turn };
   }
-  if (pend) return ready ? { need: true, turn, contract: cc, carry: pend, changed: [], status: st } : { need: false, why: "pending", turn };
-  const rd = readinessOf(ws, cc, deps), heal = healNow(readStats(turn.target), rd, deps);
+  const rd = readinessOf(ws, cc, deps), heal = healNow(turn.target, readStats(turn.target), rd, deps);
   return heal ? { need: true, turn, status: st, changed: [], contract: cc, heal } : { need: false, why: "no-code-change", turn };
 }
 function cmd(tail) { return CL.bridgeCmd("codex-bridge.js", tail); }
@@ -474,6 +482,11 @@ function afterWord(where) { return where === "ask-start" ? T("다시 검증을 �
  *  - hold: 그 자리에서 멈추고 text 를 구현 담당에게 보여 준다(정찰 시작·진행 중·결과 대기).
  *  - pass + note: 결과 없이 정찰 단계를 끝냈거나(준비 안 됨·실패·상한) 건너뛴 턴 — 검증 요청에 실을 한 줄.
  */
+// 넘겨받은 정찰이 끝났다(건넸거나 · failed=결과 없이 끝남) — 이 턴의 정찰 단계는 닫지 않고 처음 상태로 돌린다. 이 턴에 바꾼 코드가 있으면 다음 관문이 그 변경을 그것대로 정찰한다
+function endCarry(ctx, job, failed) {
+  if (failed) { try { recordOutcome(job.target, missOf(job, nowIso()), job.marks && { ...job.marks, at: job.finishedAt }); } catch { /* 다음 기회에 pendingOf 가 센다 */ } }
+  return updateTurn(ctx, (t) => (t.carry && t.jobId === job.id && !t.stage ? { ...t, jobId: null, carry: false, holds: 0 } : null)).ok;
+}
 // 실패한 정찰로 이 턴의 정찰 단계를 닫는다 — 띄운 때의 값(marks)과 끝난 때를 함께 남겨 '그 뒤 무언가 바뀌었는가'를 견줄 수 있게
 function closeFailed(ctx, job, fb) {
   const m = missOf(job, "");
@@ -518,14 +531,11 @@ function gate(ws, ctx, where, deps) {
   }
   if (!turn.jobId && !carry) {
     const s0 = readStats(turn.target);
-    if (missCount(s0) >= MISS_STOP && !healNow(s0, rd, deps)) { // 마지막 단계 — 스스로 띄우지 않는다. 앞서 띄운 정찰(사용자가 누른 다시 시도 등)이 돌고 있으면 그 결과라도 받는다
-      if (n.older) carry = n.older;
-      else {
-        const nn = missCount(s0), fb = fallbackNote(turn.target, null, "stopped", String(nn), deps);
-        const cl = closeStage(ctx, "stopped", { arm, reason: String(nn), ...(fb ? fb.rec : {}) }, { noRecord: true }); // 띄우지 않았으므로 '결과 없음'으로 세지 않는다
-        const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "stopped", reason: String(nn), arm } };
-        return fbOut(where, cl, fb, { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰이 " + nn + "번 연달아 결과 없이 끝나 하네스가 스스로 다시 띄우기를 멈춘 상태입니다 — 이번 턴은 정찰 없이 이어갑니다. 다시 돌리기는 사용자가 대시보드 정찰 탭에서 합니다(대신 실행하지 마세요).", "[No scout result] The scout ended without a result " + nn + " times in a row, so the harness has stopped starting it by itself — continuing this turn without it. The user reruns it from the dashboard's Scout tab (do not run it for them).") + (cl.ok && fb ? "\n" + fb.text : "") });
-      }
+    if (missCount(s0) >= MISS_STOP && !healNow(turn.target, s0, rd, deps)) { // 마지막 단계 — 스스로 띄우지 않는다
+      const nn = missCount(s0), fb = fallbackNote(turn.target, null, "stopped", String(nn), deps);
+      const cl = closeStage(ctx, "stopped", { arm, reason: String(nn), ...(fb ? fb.rec : {}) }, { noRecord: true }); // 띄우지 않았으므로 '결과 없음'으로 세지 않는다
+      const t2 = (cl.turn && cl.turn.stage) ? cl.turn : { ...turn, stage: { by: "stopped", reason: String(nn), arm } };
+      return fbOut(where, cl, fb, { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 없음] 정찰이 " + nn + "번 연달아 결과 없이 끝나 하네스가 스스로 다시 띄우기를 멈춘 상태입니다 — 이번 턴은 정찰 없이 이어갑니다. 다시 돌리기는 사용자가 대시보드 정찰 탭에서 합니다(대신 실행하지 마세요).", "[No scout result] The scout ended without a result " + nn + " times in a row, so the harness has stopped starting it by itself — continuing this turn without it. The user reruns it from the dashboard's Scout tab (do not run it for them).") + (cl.ok && fb ? "\n" + fb.text : "") });
     }
   }
   if (!turn.jobId && !carry && !rd.ready) {
@@ -550,6 +560,7 @@ function gate(ws, ctx, where, deps) {
   }
   let job = turn.jobId ? jobView(readJob(turn.jobId)) : carry;
   if (n.started && !job) job = { id: String(turn.jobId), arm, state: "failed", error: { key: "job-record-missing" } }; // 시작한 작업 기록이 사라짐 — 새로 띄우지 않고 실패로 마감
+  if (job && job.state === "failed" && turn.carry) { endCarry(ctx, job, true); return gate(ws, ctx, where, deps); } // 넘겨받은 정찰이 결과 없이 끝남 — 센 뒤 이 턴을 처음 상태로 돌려 다시 판단한다
   if (job && job.state === "failed") {
     const why = String((job.error && job.error.key) || "failed");
     const fb = fallbackNote(turn.target, job, "failed", why, deps); // [§13-9] 대신 전달
@@ -564,7 +575,7 @@ function gate(ws, ctx, where, deps) {
     return fbOut(where, cl, fb, { action: "pass", note: stageNote(t2), notice: T("[정찰 결과 못 받음] 이번 턴 정찰 안내 상한(" + HOLD_CAP + "번)에 닿아 정찰 결과 없이 통과합니다 — '결과 없음' 1번으로 셉니다.", "[Scout result not received] This turn reached the scout notice limit (" + HOLD_CAP + "), so it passes without the result — counted as one 'no result'.") + (cl.ok && fb ? "\n" + fb.text : "") });
   }
   let j2 = job;
-  if (!j2) { const l = launch(turn, arm, deps, { marks: deps && deps.marks ? deps.marks : marksOf(arm), over: true }); j2 = l ? l.job : null; } // over: 앞 턴에 띄운 정찰이 아직 돌고 있어도 이 턴의 변경을 담은 정찰을 띄운다(지금까지와 같음)
+  if (!j2) { const l = launch(turn, arm, deps, { marks: deps && deps.marks ? deps.marks : marksOf(arm) }); if (l && l.follow) job = carry = l.follow; j2 = l ? l.job || l.follow : null; } // 그사이 다른 창이나 단추가 띄웠으면 그것을 따라간다
   if (!j2) return { action: "pass", note: "" }; // 작업 기록조차 못 씀(디스크) — 막지 않는다(fail-open · 다음 기회에 다시)
   const u = updateTurn(ctx, (t) => (t.stage ? null : { ...t, jobId: j2.id, holds: (Number(t.holds) || 0) + 1, ...(carry ? { carry: true } : {}) }));
   const holds = u.ok && u.turn ? u.turn.holds : (Number(turn.holds) || 0) + 1;
@@ -859,21 +870,22 @@ function cmdWait(id, defer) {
   const ctx = curT && curT.jobId === j.id ? cur : (j.turn || {});
   if (j.state === "succeeded") {
     const hc = Number((j.result || {}).highCount) || 0;
-    const t9 = readTurn(ctx), open9 = !!t9 && !t9.stage;
+    const t9 = readTurn(ctx), open9 = !!t9 && !t9.stage, carried = open9 && t9.carry === true && t9.jobId === j.id;
     const bd = basisDrift(j); // [묶음 C §8-4] 받을 때 — 자료를 모으기 시작한 뒤 손댄 코드·설정 파일(표시만)
     const bdRec = bd.st === "ok" ? { basisChanged: bd.files.length } : bd.st === "unknown" ? { basisUnknown: true } : {};
     const bl = basisLine(bd, "result");
     const commit = () => {
       // 그 작업의 턴이 아직 열려 있으면 '전달'로 닫고(기록은 아래 한 곳에서), 받은 사실은 작업 단위로 한 번만 센다 —
       // 상한·실패로 이미 닫혔거나 다음 턴에 받아도 '구현 담당이 결과를 받음'이므로 연속 결과 없음을 0으로(구현 검증 1·2회차 f-c23f1aec)
-      const cl = closeStage(ctx, "delivered", { arm: j.arm, jobId: j.id, highCount: hc }, { noRecord: true });
-      const late = !cl.ok && !(cl.turn && cl.turn.stage && cl.turn.stage.by === "delivered" && cl.turn.stage.jobId === j.id);
+      // 앞서 띄운 정찰을 넘겨받은 턴은 닫지 않고 처음 상태로 돌린다(endCarry)
+      const cl = carried ? { ok: endCarry(ctx, j, false) } : closeStage(ctx, "delivered", { arm: j.arm, jobId: j.id, highCount: hc }, { noRecord: true });
+      const late = !carried && !cl.ok && !(cl.turn && cl.turn.stage && cl.turn.stage.by === "delivered" && cl.turn.stage.jobId === j.id);
       let rd = "fail";
       try { rd = recordDelivered(j.target, { ts: nowIso(), kind: "delivered", arm: j.arm, jobId: j.id, highCount: hc, ...bdRec, ...(late ? { late: true } : {}) }); } catch { /* 기록 실패=다시 받으면 같은 자리에서 다시 셈 */ }
       // [§10 묶음 E] 정찰 효과 표본 — 처음 받을 때 한 번(그 전에 열린 표본 관측·닫기 · 지난 기록 채우기 첫 시작). 실패는 결과 전달을 막지 않음.
       if (rd === "ok") { try { require(path.join(__dirname, "scout-effect.js")).recordDelivered(j.target, j); } catch { /* 효과 통계는 덤 */ } }
     };
-    const out = (bl ? bl + "\n" : "") + resultText(j, open9);
+    const out = (bl ? bl + "\n" : "") + resultText(j, open9 && !carried) + (carried ? T("\n앞서 띄운 정찰의 결과입니다 — 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝낼 수 있습니다. 이번 턴에 바꾼 코드가 있으면 그 변경의 정찰이 이어서 돌 수 있습니다.", "\nThis is the result of an earlier scout — you can now request verification (if it is on) or finish the reply. If code changed this turn, a scout for that change may follow.") : "");
     if (defer) return { code: 0, out, commit };
     commit();
     return { code: 0, out };
@@ -882,6 +894,10 @@ function cmdWait(id, defer) {
     const why = String((j.error && j.error.key) || "failed");
     // [§13-9] 정찰 단계가 아직 열려 있을 때만 대신 전달을 만든다(이미 닫혔으면 닫은 자리에서 보냈음 — 두 번 보내지 않고 수집도 하지 않음)
     const t0 = readTurn(ctx);
+    if (t0 && !t0.stage && t0.carry && t0.jobId === j.id) { // 넘겨받은 정찰이 실패 — 이 턴의 단계는 닫지 않는다
+      endCarry(ctx, j, true);
+      return { code: 1, out: T("[정찰 결과 없음] 앞서 띄운 정찰(" + j.id + ")이 실패했습니다(" + why + "). ", "[No scout result] The earlier scout (" + j.id + ") failed (" + why + "). ") + countedWord(j) + T(" 이제 검증을 요청하거나(검증이 켜져 있으면) 답을 끝내세요.", " Now request verification (if it is on) or finish the reply.") };
+    }
     const fb = t0 && !t0.stage ? fallbackNote(j.target, j, "failed", why) : null;
     const cl = closeFailed(ctx, j, fb);
     return { code: 1, out: T("[정찰 결과 없음] 정찰(" + j.id + ")이 실패했습니다(" + why + (j.error && j.error.detail ? " — " + String(j.error.detail).slice(0, 160) : "") + "). 이번 턴은 정찰 없이 이어갑니다 — ",
@@ -901,7 +917,8 @@ function cmdSkip(reason) {
   const t = readTurn(ctx);
   if (!t) return { code: 3, out: T("이번 턴의 정찰 기록이 없습니다(3트랙이 아니거나 질문 훅이 기록하지 못함) — 건너뛸 정찰 단계가 없습니다.", "There is no scout record for this turn (not 3-track, or the prompt hook could not record it) — no scout stage to skip.") };
   if (t.stage) return { code: 0, out: T("이번 턴의 정찰 단계는 이미 끝났습니다(" + t.stage.by + ") — 건너뛰기를 따로 기록하지 않았습니다.", "This turn's scout stage is already closed (" + t.stage.by + ") — no skip recorded.") };
-  const job = t.jobId ? jobView(readJob(t.jobId)) : null;
+  let job = t.jobId ? jobView(readJob(t.jobId)) : null;
+  if (job && job.state === "failed" && t.carry && endCarry(ctx, job, true)) job = null; // 넘겨받은 정찰의 실패는 따로 세고, 이 턴의 변경은 아래에서 건너뛴다
   // 실행 이력이 있는 정찰은 건너뛰기로 바꿀 수 없다 — 실패했으면 실패로 마감(결과 없음 1번 · 구현 검증 1회차 blocker ④)
   if (job && job.state === "failed") {
     const why = String((job.error && job.error.key) || "failed");
@@ -934,7 +951,7 @@ function cli(rest) {
   process.stdout.write(r.out + "\n", (err) => { if (!err && r.commit) r.commit(); });
 }
 
-module.exports = { MISS_STOP, marksOf, healSignal, providerRefusing, stopOf, noteTouched, recordFound, pendingOf, launch, runRetry, DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, cleanNote, pathIn, tagNote, formatHighItems, validJudge, judgeSummary, listTagger, resultText, MACHINE_SEND, cleanListLines, machineLineOf, machineSection, fallbackList, fallbackNote, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
+module.exports = { MISS_STOP, marksOf, healSignal, providerRefusing, stopOf, noteTouched, noteNotReady, recordFound, pendingOf, launch, runRetry, DIR, JOBS_DIR, HOLD_CAP, MISS_KINDS, cleanNote, pathIn, tagNote, formatHighItems, validJudge, judgeSummary, listTagger, resultText, MACHINE_SEND, cleanListLines, machineLineOf, machineSection, fallbackList, fallbackNote, turnFileFor, statsFileFor, jobFileFor, repoFingerprint, changedSince, codeChanges, markTurnStart, readTurn, readStats, recordOutcome, recordDelivered, wasDelivered, closeStage, readJob, jobView, startJob, runJobFile, needScout, gate, stageNote, proofPredatesStage, cmdWait, cmdSkip, cli };
 
 if (require.main === module && process.argv[2] === "--run-job") {
   try { runJobFile(process.argv[3] || ""); } catch { /* 실행기 실패=작업 기록이 시간 상한으로 실패 판정 */ }

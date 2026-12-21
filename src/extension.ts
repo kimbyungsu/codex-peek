@@ -3622,7 +3622,7 @@ function ccMomentDrifts(ws: string, changes: CcChange[], scan: CcScan | null, wa
   // 값을 모르는 바꿈의 글이 말하는 '저장된 값' — 새 창이 쓸 모델(프로젝트 값 · 없으면 공용 값). 별칭이면 같은 계열인 최근 답의 정식 이름으로(강도 칸은 정식 이름에 적힌다)
   const pm = projectModelSetting(ws), pinned = pm ? pm.model : readClaudeSettingsModel(), answered = scan && scan.trail.last ? scan.trail.last.model : "";
   const savedModel = answered && (!pinned || compareModels(pinned, answered, modelFamily) === "same") ? answered : pinned, trail = wait ? wait.trail : null;
-  const drifts = ccChangeDrifts({ changes, trail, talk: scan ? scan.trail : null, openedAtMs: CC_OPENED_AT, nowMs: Date.now(), selfWin: CC_PICK_WIN, savedModel, reopenOf });
+  const drifts = ccChangeDrifts({ changes, trail, talk: scan ? scan.talk || scan.trail : null, openedAtMs: CC_OPENED_AT, nowMs: Date.now(), selfWin: CC_PICK_WIN, savedModel, reopenOf });
   const last = scan ? scan.trail.last : null, kept = last ? reopenOf(last.model) : null;
   const ownEffort = (!!last && !(kept && kept.state === "known" && kept.level === last.effort)) || readCcChangesFor(ws).some((c) => c.ts >= CC_OPENED_AT && (c.kind === "effort" || c.kind === "setting"));
   const mp = ccModelPick({ changes, trail, answered: wait ? wait.actual : null, openedAtMs: CC_OPENED_AT, selfWin: CC_PICK_WIN, familyOf: modelFamily, reopenOf, ownEffort });
@@ -4569,7 +4569,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     scoutLive: readScoutLive(ws),       // 지도 생성중 신호(러너 실행 동안만 — 카드 '지금:'과 상태바 라벨)
     scoutWait: scoutArmNow && scoutMaps && !scoutMaps.count ? scoutWaitViewExt(scoutArmNow.eff) : null, // [D-2026-12-19-screens-self-act] 빈 게시판의 '다음 시도 시각'(읽기만 · 정찰 결과가 있으면 계산 안 함)
     scoutRunNow: scoutRunNowFor(ws),    // [D-2026-12-19-screens-self-act] '지금 정찰 돌리기'로 띄운 정찰(모듈 기록 읽기만)
-    scoutAuto: readScoutAutoExt(ws),    // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록(3트랙에서만)
+    scoutAuto: (() => { const v = readScoutAutoExt(ws); noteScoutNotReady(ws, v, !scoutArmNow || scoutArmNow.ready !== false); return v; })(),    // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록(3트랙에서만)
     scoutTarget: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; const r = scoutTargetFor(ws); const dr = detectScoutTargetDriftExt(r.repo, ws); return { repo: r.repo, differs: normWs(r.repo) !== normWs(ws), invalid: r.source === "ws-fallback-invalid", configured: r.source === "contract" || r.source === "contract-other-lang", inherited: r.source === "contract-other-lang", drift: dr.drift ? { repo: dr.repo as string, sample: dr.sample || 0, agree: dr.agree || 0 } : null }; } catch { return null; } })(),
     scoutGate: (() => { if (!ws) return null; try { if (loadContract(ws).scoutMode !== "on") return null; return effectiveScoutGate(ws); } catch { return null; } })(),
     bridgeStale: bridgeStaleView(), // 브릿지 판 어긋남(창 미로드) — 매 렌더 관측·최초 감지 시 1회 알림
@@ -5556,7 +5556,7 @@ function currentTranscriptForWs(ws: string): string | null {
 const CC_SCAN_BACKFILL = 16 * 1024 * 1024; // 첫 스캔 백필 꼬리(1회성)
 // cmdSelf = 모델 선택 줄 가운데 Claude Code 가 스스로 적은 것만(사람이 붙여 넣은 글 제외) — 설정을 고치는 판단(다시 연 직후에 고친 모델 칸의 기억)의 근거로는 이것만 쓴다
 // since = 이 훑기가 빠짐없이 읽은 구간의 시작 시각(0 = 파일 처음부터 · Infinity = 읽지 못함) — 그보다 앞선 모델 선택 기록은 더 새 선택이 못 읽은 구간에 있을 수 있어 쓰지 않는다(D-2026-12-15-cc-warn-flow)
-type CcScan = { cmd: { model: string; ts: number } | null; actual: { model: string; ts: number } | null; trail: EffortTrail; cmdSelf?: { model: string; ts: number } | null; since: number };
+type CcScan = { cmd: { model: string; ts: number } | null; actual: { model: string; ts: number } | null; trail: EffortTrail; cmdSelf?: { model: string; ts: number } | null; since: number; talk?: EffortTrail }; // talk=지금 대화의 흐름(첫 답 전이라 trail 이 비어도 '답하는 중'은 앎)
 type CcScanCache = CcScan & { file: string; workspace: string; size: number };
 const ccScanCache = new Map<string, CcScanCache>();
 function readRange(file: string, from: number, to: number): string {
@@ -6294,7 +6294,8 @@ function scanCcTranscriptForProject(f: string, ws: string): CcScan {
   };
   let trail: EffortTrail = { last: null, change: null };
   for (const s of scans) if (s.trail.last && (!trail.last || s.trail.last.ts >= trail.last.ts)) trail = s.trail;
-  return { cmd: latest(scans.map((s) => s.cmd)), actual: latest(scans.map((s) => s.actual)), trail, cmdSelf: latest(scans.map((s) => s.cmdSelf || null)), since: scans.reduce((m, s) => Math.max(m, s.since), scans.length ? 0 : Infinity) };
+  const talk = trail.last ? trail : (scans.map((s) => s.trail).find((t) => t.answering !== undefined) || trail); // 첫 답을 기다리는 새 대화 — 이 폴더의 답이 아직 없어 trail 은 비지만, 말을 보내고 답을 기다리는 중인 것은 안다(D-2026-12-21-cc-mid-answer)
+  return { talk, cmd: latest(scans.map((s) => s.cmd)), actual: latest(scans.map((s) => s.actual)), trail, cmdSelf: latest(scans.map((s) => s.cmdSelf || null)), since: scans.reduce((m, s) => Math.max(m, s.since), scans.length ? 0 : Infinity) };
 }
 
 // ── 범위 장부(L0) 상태 — scoutMode=on(3트랙)일 때만, 이 프로젝트 git 이력에서 '함께 변경' 후보를 채굴(SCOPE-LEDGER.md S1 advisory) ──
@@ -6364,7 +6365,7 @@ type ScoutMapItem = { ts: string | null; arm: string; model: string | null; usag
 // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록 — 브릿지 scout-auto.js 가 대상 저장소별로 남긴 stats 파일(결과 없음 연속 횟수·마지막 전달·최근 20개) 판독.
 type ScoutAutoRec = { ts: string; kind: string; reason: string | null; highCount: number | null; arm: string | null; basisChanged?: number; basisUnknown?: boolean; fallback?: { sent: number; total: number } }; // [§13-9] 정찰 실패·건너뜀 때 기계 후보를 대신 보낸 수
 type ScoutAutoView = { consecutiveMiss: number; lastDelivered: { ts: string; arm: string | null; highCount: number } | null; recent: ScoutAutoRec[];
-  stop?: { since: string | null; misses: ScoutAutoRec[]; retryFailAt: string | null } }; // [D-2026-12-21-scout-last-stage] 결과 없음이 2번 연달아라 하네스가 스스로 다시 띄우기를 멈춘 상태(since=멈춘 때 · misses=결과 없이 끝난 것 최근 3개 · retryFailAt=누르신 다시 시도도 결과 없이 끝난 때)
+  stop?: { since: string | null; misses: ScoutAutoRec[]; retryFailAt: string | null; nrSeen: boolean } }; // [D-2026-12-21-scout-last-stage] 결과 없음이 2번 연달아라 하네스가 스스로 다시 띄우기를 멈춘 상태(since=멈춘 때 · misses=결과 없이 끝난 것 최근 3개 · retryFailAt=누르신 다시 시도도 결과 없이 끝난 때 · nrSeen=그 뒤 담당이 준비되지 않은 것을 이미 적어 둠)
 const SCOUT_AUTO_KINDS = ["delivered", "skip", "failed", "not-ready", "cap", "provider-wait"]; // provider-wait=[2단계 묶음 1-나] 담당 일시 거절이라 부르지 않음(결과 없음으로 세지 않음)
 function readScoutAutoExt(ws: string | null): ScoutAutoView | null {
   if (!ws) return null;
@@ -6381,10 +6382,16 @@ function readScoutAutoExt(ws: string | null): ScoutAutoView | null {
     const all = (Array.isArray(s.recent) ? s.recent : []).filter((r: any) => r && typeof r.ts === "string" && SCOUT_AUTO_KINDS.includes(r.kind)), recent = all.slice(0, 6).map(recOf);
     const n = Math.max(0, Number(s.consecutiveMiss) || 0), missed = (r: any) => !!r && typeof r.ts === "string" && ["failed", "not-ready", "cap"].includes(r.kind) && r.refused !== true;
     const kept = (Array.isArray(s.misses) ? s.misses : []).filter(missed), sinceOk = all.findIndex((r: any) => r.kind === "delivered"); // misses 칸이 없던 판의 기록이면 마지막 전달 뒤의 기록에서
-    const stop = n >= 2 ? { since: str(s.stopAt), misses: (kept.length ? kept : all.slice(0, sinceOk < 0 ? all.length : sinceOk).filter(missed)).slice(0, 3).map(recOf), retryFailAt: str(s.retryFailAt) } : null;
+    const stop = n >= 2 ? { since: str(s.stopAt), misses: (kept.length ? kept : all.slice(0, sinceOk < 0 ? all.length : sinceOk).filter(missed)).slice(0, 3).map(recOf), retryFailAt: str(s.retryFailAt), nrSeen: !!(s.open && (s.open.kind === "not-ready" || s.open.nr === true)) } : null;
     const ld = s.lastDelivered && typeof s.lastDelivered.ts === "string" ? { ts: s.lastDelivered.ts, arm: str(s.lastDelivered.arm), highCount: Number(s.lastDelivered.highCount) || 0 } : null;
     return { consecutiveMiss: n, lastDelivered: ld, recent, ...(stop ? { stop } : {}) };
   } catch { return null; }
+}
+// [D-2026-12-21-scout-last-stage] 화면은 멈춘 정찰의 담당이 준비되지 않았으면 '담당을 준비하면 하네스가 다음 기회에 스스로 다시 돌려요'라고 말한다 — 그 말대로 되게, 준비되지 않은 것을 봤다고 한 번 남긴다
+// (차례가 오가기 전에 준비를 마쳐도 다음 기회의 관문이 '담당이 준비됐을 때'로 알아본다). 옛 설치본 · 쓰기 실패=무해(다시 시도로)
+function noteScoutNotReady(ws: string | null, view: ScoutAutoView | null, ready: boolean): void {
+  if (!ws || ready || !view || !view.stop || view.stop.nrSeen) return;
+  try { require(path.join(BRIDGE_DIR, "scout-auto.js")).noteNotReady(scoutTargetFor(ws).repo); } catch { /* 다음 계산에서 */ }
 }
 // [§13-7 D-5] 정찰이 받은 자료(지도 메타 input)와 정찰 판정(judge) — 카드 '받은 자료'·'정찰 판정' 줄 재료(옛 지도는 칸 없음 = 줄 없음)
 type ScoutInputView = { diffChars: number; sentChars: number; cut: boolean; newWithBody: number; machineShown: number; machineTotal: number; excluded: { binary: number; checksum: number; ignored: number; toolCache: number; harnessMap: number; sensitive: number } };
@@ -14355,8 +14362,10 @@ export function activate(context: vscode.ExtensionContext): void {
     const mode = (flowActive && live) ? "flow" : errs.length ? "error" : warns.length ? "warning" : !ws ? "noWs" : fullyLinked ? "linked" : "unlinked";
     // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음 — 상태바에도 노랑(대시보드 정찰 카드 경고 상자·개요 '지금 할 일'과 같은 사실 · 사유 있는 건너뛰기는 세지 않음)
     // [D-2026-12-21-scout-last-stage] 이 상태가 곧 '하네스가 스스로 다시 띄우기를 멈춤' — 담당이 준비되지 않았으면 다시 시도로는 풀리지 않으므로 담당 설정을 말한다
-    const scoutMiss = (() => { if (!ws || (mode !== "linked" && mode !== "unlinked")) return 0; try { const v = readScoutAutoExt(ws); return v && v.consecutiveMiss >= 2 ? v.consecutiveMiss : 0; } catch { return 0; } })();
+    const missView = (() => { if (!ws || (mode !== "linked" && mode !== "unlinked")) return null; try { return readScoutAutoExt(ws); } catch { return null; } })();
+    const scoutMiss = missView && missView.stop ? missView.consecutiveMiss : 0;
     const missNr = scoutMiss ? (() => { try { return scoutArmViewExt(ws as string).ready === false; } catch { return false; } })() : false;
+    noteScoutNotReady(ws, missView, !missNr);
     // 탐색(3트랙) 상태 줄 — 상태바만으로 '지금 어떤 흐름이 돌고 탐색 타이밍인지' 판단 가능해야(사용자 요청 2026-07-06).
     // 2트랙이면 빈 문자열(기존 표시 무변화=무회귀). 내부 리더는 전부 5s 캐시 재사용 — 렌더 경로 비용 최소.
     const scoutSb = (() => {
