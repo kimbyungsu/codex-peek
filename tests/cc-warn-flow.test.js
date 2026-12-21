@@ -4,6 +4,7 @@
  *  ① 에이전트 활용: 강도 max 로 쓰다 창을 닫고 다시 열면 저장된 xhigh 로 열리는데, 'max 는 저장되지 않는다' 경고는 예전에 한 번 확인했다는 이유로 그 뒤 한 번도 다시 뜨지 않았다.
  *  ② 코덱드라이버: 대화에서 오푸스를 고른 줄이 대화 기록 끝에서 16MB 보다 앞에 있어 못 읽고, 열흘 전 페이블을 고른 기록을 '지금 고른 모델'로 삼아 '설정한 모델은 fable 인데…' 라고 거짓 경고했다.
  * 방식: 확장 산출물(out/extension.js) 전체를 가짜 VS Code 로 띄워(창 열기 = 새로 띄우기) 실제 파일(대화 기록 · 프로젝트 설정 · 경보 기록)에 대고 경고 동기화를 부른다.
+ * [D-2026-12-21-cc-change-notice] [4]~[7] 은 '이 창에서 바꾼 순간'을 창 기록 · 공용 설정 파일까지 함께 돌린다 — [4] 는 2026-12-21 09:20 코덱드라이버에서 기록된 순서 그대로.
  */
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path"), Module = require("module");
 const ROOT = path.join(__dirname, "..");
@@ -28,8 +29,9 @@ const driftEvents = (ws, normWs) => { try { return JSON.parse(fs.readFileSync(pa
 const ackAll = () => { const f = path.join(BR, "integrity.json"); const j = JSON.parse(fs.readFileSync(f, "utf8")); j.events.forEach((e) => { e.ack = true; }); write(f, j); };
 // 창을 연다 = 확장을 새로 띄운다(창마다 '켜진 때' · 한 번 띄운 알림 기억이 새로 시작)
 const popups = [];
+let pinOn = true; // '프로젝트별 고정' 설정(codexBridge.pinClaudeChoicePerProject)
 const openWindow = (ws) => {
-  const noop = () => {}, cfg = { get: (_k, d) => d, update: async () => {}, inspect: () => undefined };
+  const noop = () => {}, cfg = { get: (k, d) => (k === "pinClaudeChoicePerProject" ? pinOn : d), update: async () => {}, inspect: () => undefined };
   const deep = () => new Proxy(function () {}, { get: (t, k) => (k === "then" ? undefined : deep()), apply: () => deep() });
   const vs = new Proxy({
     workspace: { workspaceFolders: [{ uri: { fsPath: ws }, name: "w", index: 0 }], getConfiguration: () => cfg, onDidChangeConfiguration: () => ({ dispose: noop }), onDidChangeWorkspaceFolders: () => ({ dispose: noop }) },
@@ -44,7 +46,7 @@ const openWindow = (ws) => {
   try {
     const file = path.join(ROOT, "out", "extension.js");
     const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file));
-    m._compile(fs.readFileSync(file, "utf8") + "\nmodule.exports.__t = { sync: (w) => { lastDriftSync = 0; syncBrainDriftFor(w); }, normWs };", file);
+    m._compile(fs.readFileSync(file, "utf8") + "\nmodule.exports.__t = { sync: (w) => { lastDriftSync = 0; syncBrainDriftFor(w); }, normWs, watchLog: (f) => { ccLogFile = f; refreshSeenClaudeChoices(); ccByLines(); }, tick: () => tickCcChange() };", file);
     return m.exports.__t;
   } finally { Module._load = origLoad; }
 };
@@ -113,6 +115,87 @@ console.log("[3] 저장된 강도가 어디에도 없는 프로젝트(새 모델
   const w = openWindow(ws); popups.length = 0; w.sync(ws);
   const ev = driftEvents(ws, w.normWs), maxEv = ev.find((e) => e.sig === "cc-effort-max:" + NEW + ":max!-"); // 고정된 모델을 지난 답에 맞춰 고쳤다는 안내(cc-open-fixed)는 따로 함께 뜬다
   ok(maxEv && !maxEv.ack && /max 가 아닌 강도로 열렸을 수 있어요/.test(maxEv.detailKo) && popups.some((p) => /max 가 아닌 강도로 열렸을 수 있어요/.test(p)), "★저장된 강도가 없어도 창을 열면 max 안내가 목록과 알림으로 뜸 " + JSON.stringify(ev.map((e) => e.sig)));
+}
+
+// ── 이 창에서 바꾼 순간(D-2026-12-21-cc-change-notice) ── 시각을 시험이 밀며(확장은 Date.now 로 시각을 본다) 창 기록 줄 · 공용 설정 파일 저장 · 0.75초 확인을 실제 순서로 돌린다
+const realNow = Date.now.bind(Date); let shift = 0; Date.now = () => realNow() + shift;
+const SHARED = path.join(CLAUDE, "settings.json");
+const setShared = (opus, at) => { write(SHARED, { model: "opus", modelSettings: { [OPUS]: { effortLevel: opus } } }); const d = new Date(at === undefined ? Date.now() : at); fs.utimesSync(SHARED, d, d); };
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+const logTime = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`; };
+const newWindowLog = (name) => { const f = path.join(T_HOME, name + ".log"); fs.writeFileSync(f, ""); return { f, req: (t, body) => fs.appendFileSync(f, `${logTime(t)} [info] Received message from webview: {"type":"request","channelId":"c1","requestId":"r1","request":${body}}\n`) }; };
+const APPLY = '{"type":"apply_settings","settings":"<object>"}', STEP = '{"type":"apply_settings","settings":"<object>","isEffortStep":true}', CLOSE = '{"type":"get_applied_settings"}', FOCUS = '{"type":"webview_focused"}';
+const pinOf = (ws) => JSON.parse(fs.readFileSync(path.join(ws, ".claude", "settings.local.json"), "utf8")).modelSettings[OPUS].effortLevel;
+const sigs = (ws, w) => driftEvents(ws, w.normWs).map((e) => e.sig.split("@")[0].replace(OPUS, "opus"));
+
+console.log("[4] 저장된 high 로 다시 열린 창에서 max 로 올림(2026-12-21 09:20 코덱드라이버 실측 순서)");
+{
+  const ws = mkProj("codec-0920"), SID = "flow-0920", log = newWindowLog("w0920");
+  write(path.join(ws, ".claude", "settings.local.json"), { model: OPUS, modelSettings: { [OPUS]: { effortLevel: "high" } } });
+  setShared("high", NOW - DAY);
+  conversation(ws, SID, [human(ws, Date.now() - 6 * 60 * MIN), answer(ws, Date.now() - 6 * 60 * MIN + 1, "max")]); // 지난밤 마지막 답 = max
+  const w = openWindow(ws); w.watchLog(log.f); log.req(Date.now(), FOCUS); popups.length = 0; w.sync(ws);
+  shift += 1000; append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 5, "high")); shift += 1000; w.sync(ws); // 안내를 지나쳐 보낸 첫 말이 저장된 high 로 나감
+  const first = sigs(ws, w);
+  ok(popups.length === 1 && /이 창은 이 프로젝트에 고정된 값인 'high'로 열렸을 수 있어요/.test(popups[0]) && first.join() === "cc-effort-change:opus:max>high", "★창을 열 때 한 번 알리고, 첫 답이 high 로 나가면 '직전 답은 max였는데 이번 답은 high' 노란 경고(종전에는 지난밤 잘못 적힌 'high 고름' 기록이 이 경고를 막았다) " + JSON.stringify(first));
+  // 09:20:41.410 첫 바꿈(공용 파일에 xhigh) → 42.789 이어 바꿈 = max(공용 파일이 시작 전 high 로) → 42.885 고르기 닫음
+  shift += 28000; const t0 = Date.now(); log.req(t0, APPLY); setShared("xhigh", t0 + 60); shift += 750;
+  const early = w.tick();
+  shift += 700; log.req(t0 + 1379, STEP); setShared("high", t0 + 1436); log.req(t0 + 1475, CLOSE);
+  const before = w.tick(); shift += 900; const did = w.tick(); w.sync(ws);
+  const ev = driftEvents(ws, w.normWs).filter((e) => e.sig.startsWith("cc-setting-change:")), picks = JSON.parse(fs.readFileSync(path.join(BR, "cc-intent.json"), "utf8"));
+  ok(early === false && before === false && did === true && ev.length === 1 && popups.length === 2 && /이 창에서 Claude 설정을 바꾸셨어요/.test(popups[1]) && /'opus-5-5 · high' 이고, max 는 저장되지 않아/.test(popups[1]), "★max 로 올린 순간 창 알림과 노란 경고 — 값을 단정하지 않고 확인할 곳과 저장된 값을 말함(고르는 도중에는 판단하지 않음)");
+  ok(pinOf(ws) === "high" && !(picks.effortByWorkspace || {})[w.normWs(ws)] && (picks.changesByWorkspace[w.normWs(ws)] || []).map((c) => c.kind).join() === "setting", "★'high 를 골랐다'고 적거나 고정하지 않음(종전에는 high 로 기록했다)");
+  shift += 5000; append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 5, "max")); shift += 1000; w.sync(ws);
+  const after = sigs(ws, w);
+  shift += 5000; append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 5, "max")); shift += 1000; w.sync(ws);
+  ok(after.length === 0 && sigs(ws, w).length === 0 && popups.length === 2, "★다음 답이 max 로 나가면 바꾼 순간의 경고는 사라지고, max 안내를 따로 다시 띄우지 않음(그 뒤 차례에도) " + JSON.stringify([after, sigs(ws, w)]));
+}
+
+console.log("[5] 이 창에서 강도를 바꿈 — 값을 아는 바꿈과, 고르다 멈춘 뒤 max");
+{
+  const ws = mkProj("pick-known"), SID = "flow-pick", log = newWindowLog("wpick");
+  setShared("xhigh", Date.now() - 5000);
+  const w = openWindow(ws); w.watchLog(log.f); log.req(Date.now(), FOCUS); popups.length = 0; w.tick();
+  shift += 1000; conversation(ws, SID, [human(ws, Date.now()), answer(ws, Date.now() + 5, "xhigh")]); shift += 1000; w.sync(ws);
+  const t1 = Date.now(); log.req(t1, APPLY); setShared("high", t1 + 60); log.req(t1 + 900, CLOSE); shift += 1800; const did = w.tick(); w.sync(ws);
+  const ev = driftEvents(ws, w.normWs);
+  ok(did && ev.length === 1 && ev[0].sig === `cc-effort-pick:${OPUS}:xhigh>high@${t1}` && ev[0].detailKo === popups[0] && popups.length === 1 && /이 창에서 강도를 'xhigh' → 'high' 로 바꾸셨어요\. 다음 답부터 'high' 가 적용되고, 이 프로젝트에도 저장했어요/.test(popups[0]) && pinOf(ws) === "high", "★바꾼 순간 창 알림과 노란 경고 하나 — 무엇에서 무엇으로 · 이 프로젝트에 저장도 됨(다시 열면 바뀐다는 경고는 겹쳐 뜨지 않음)");
+  ackAll(); shift += 2000; w.sync(ws);
+  const kept = driftEvents(ws, w.normWs);
+  shift += 5000; append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 5, "high")); shift += 1000; w.sync(ws);
+  ok(kept.length === 1 && kept[0].ack && sigs(ws, w).length === 0 && popups.length === 1, "★확인하면 다시 뜨지 않고, 다음 답이 그 값으로 나가면 사라짐(과다 경고 없음)");
+  // 고르기를 열어 둔 채 low 에서 10초 넘게 멈췄다가(그사이 low 로 고정) 이어서 max 로 감
+  const t2 = Date.now(); log.req(t2, APPLY); setShared("low", t2 + 60); shift += 750; const wait = w.tick(); shift += 10000; const paused = w.tick(); w.sync(ws); const pausedPin = pinOf(ws);
+  const t3 = Date.now(); log.req(t3, STEP); setShared("high", t3 + 60); log.req(t3 + 700, CLOSE); shift += 1700; const back = w.tick(); w.sync(ws);
+  ok(wait === false && paused && pausedPin === "low" && back && pinOf(ws) === "high" && sigs(ws, w).join() === "cc-setting-change:" + t3, "★고르다 멈춘 사이 고정했던 도중 값(low)은 max 로 이어 가면 고르기 전 값(high)으로 되돌리고, 값을 모르는 바꿈으로 알림 " + JSON.stringify([pausedPin, pinOf(ws), sigs(ws, w)]));
+}
+
+console.log("[6] 이 창에서 모델을 바꿈");
+{
+  const ws = mkProj("pick-model"), SID = "flow-pick-model", FABLE = "claude-fable-5-2";
+  setShared("xhigh");
+  const w = openWindow(ws); popups.length = 0;
+  shift += 1000; conversation(ws, SID, [human(ws, Date.now()), answer(ws, Date.now() + 5, "xhigh")]); shift += 1000; w.sync(ws);
+  append(SID, picked(ws, Date.now(), FABLE)); shift += 1000; w.sync(ws);
+  const ev = driftEvents(ws, w.normWs);
+  ok(ev.length === 1 && ev[0].sig.startsWith(`cc-model-pick:${OPUS}>${FABLE}@`) && popups.length === 1 && /이 창에서 모델을 'opus-5-5' → 'fable-5-2' 로 바꾸셨어요\. 다음 답부터 'fable-5-2' 가 적용돼요/.test(popups[0]), "★바꾼 순간 '바꾸셨어요 · 다음 답부터 적용' 하나(종전의 '고른 모델이 아직 안 먹었을 수 있어요 — 다시 선택'은 말하지 않음)");
+  shift += 5000; append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 5, "xhigh", FABLE)); shift += 1000; w.sync(ws);
+  ok(sigs(ws, w).length === 0 && JSON.parse(fs.readFileSync(path.join(ws, ".claude", "settings.local.json"), "utf8")).model === FABLE && popups.length === 1, "다음 답이 그 모델로 나가면 사라지고 저장된 모델도 따라감(바꾸신 것이므로 따로 알리지 않음)");
+}
+
+console.log("[7] max 가 아닌 강도도 '한 창에 한 번'(저장된 값을 하네스가 고칠 수 없는 경우 — 프로젝트별 고정 꺼짐)");
+{
+  pinOn = false;
+  const ws = mkProj("once-any"), SID = "flow-once";
+  write(path.join(ws, ".claude", "settings.local.json"), { model: OPUS, modelSettings: { [OPUS]: { effortLevel: "high" } } });
+  conversation(ws, SID, [human(ws, Date.now() - 5 * MIN), answer(ws, Date.now() - 5 * MIN + 1, "xhigh")]);
+  const w = openWindow(ws); popups.length = 0; w.sync(ws);
+  const open = driftEvents(ws, w.normWs), popped = popups.length; ackAll();
+  shift += 1000; append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 5, "xhigh")); shift += 1000; w.sync(ws);
+  const ev = driftEvents(ws, w.normWs);
+  ok(open.length === 1 && popped === 1 && /이 창이 'high'로 열렸을 수 있으니/.test(open[0].detailKo) && ev.length === 1 && ev[0].id === open[0].id && ev[0].ack && /다시 열면 'high'로 바뀔 수 있어요/.test(ev[0].detailKo) && popups.length === 1, "★열 때 한 번 — 확인한 뒤 첫 답이 나와도 같은 경고의 글만 바뀌고 다시 뜨지 않음(종전에는 첫 답 뒤 다른 경고로 또 떴다)");
+  pinOn = true;
 }
 
 console.log("cc-warn-flow: " + n + " passed");

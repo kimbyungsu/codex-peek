@@ -17,7 +17,7 @@ export type AutoEffortPlan =
   | { act: "none"; why: "no-answer" | "stale" | "unknown" | "protected" | "max" };
 
 // 강도 기억 계획(순수). actualMatches = 강도 기록이 바로 최신 답의 것인가(trailMatchesActual — 아니면 침묵).
-export function autoEffortPlan(inp: { trail: EffortTrail; actualMatches: boolean; layers: { local: SettingsLayer; project: SettingsLayer; user: SettingsLayer }; envValue?: string; pick: EffortPick | null; nowMs: number; freshMs: number }): AutoEffortPlan {
+export function autoEffortPlan(inp: { trail: EffortTrail; actualMatches: boolean; layers: { local: SettingsLayer; project: SettingsLayer; user: SettingsLayer }; envValue?: string; pick: EffortPick | null; changedHere?: boolean; nowMs: number; freshMs: number }): AutoEffortPlan {
   const last = inp.trail.last;
   if (!last || !inp.actualMatches) return { act: "none", why: "no-answer" };
   if (inp.nowMs - last.ts >= inp.freshMs) return { act: "none", why: "stale" };
@@ -28,8 +28,8 @@ export function autoEffortPlan(inp: { trail: EffortTrail; actualMatches: boolean
   if (!/^claude-/.test(key)) return { act: "none", why: "unknown" };
   const c = inp.trail.change;
   const changed = !!c && c.model === last.model && c.to === last.effort && inp.nowMs - c.ts < inp.freshMs;
-  // 이 창에서 고른 값이 그 변경을 설명하면 그것은 사용자의 선택(그 경우는 보통 이미 고정됨) — ccEffortDrifts 의 '내 선택' 판정과 같은 식
-  const mine = changed && !!inp.pick && normModelKey(inp.pick.model) === normModelKey(c!.model) && inp.pick.effort === c!.to && inp.pick.ts <= c!.ts;
+  // 이 창에서 바꾼 것이 그 변경을 설명하면 그것은 사용자의 선택(그 경우는 보통 이미 고정됨) — changedHere = 달라진 답 사이에 이 프로젝트에서 바꾼 기록이 있음(값을 모르는 바꿈도 · src/cc-change.ts)
+  const mine = changed && (inp.changedHere === true || (!!inp.pick && normModelKey(inp.pick.model) === normModelKey(c!.model) && inp.pick.effort === c!.to && inp.pick.ts <= c!.ts));
   const level = changed && !mine ? c!.from : last.effort;
   if (!PERSISTED.has(level)) return { act: "none", why: "max" };
   return { act: "write", key, level, basis: changed && !mine ? "before-change" : "last" };
