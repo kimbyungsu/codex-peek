@@ -41,14 +41,15 @@ const T9 = (en) => (ko, e) => (en ? e : ko);
 
 // ── 웹뷰 순수 함수 · 그리기 함수 ──
 const kindSrc = pick(out, "function scoutEmptyKind(d){"), mdhmSrc = pick(out, "function mdhm9(iso){"), boardSrc = pick(out, "function scoutEmptyBoard9(d, sec){");
+const stopSrc = ["function scoutStop9(d){", "function when9(iso){", "function scoutWhyNr9(arm, reason){"].map((h) => pick(out, h)).join("\n"), stopBoxSrc = pick(out, "function scoutStopBox9(d, s, kindTxt, lastAt){");
 const whySrc = pick(out, "function codexWhy9(g){"), boxSrc = pick(out, "function sessionDiagBox9(g){");
-const scoutEmptyKind = new Function(kindSrc + "\nreturn scoutEmptyKind;")();
+const scoutEmptyKind = new Function(kindSrc + "\n" + stopSrc + "\nreturn scoutEmptyKind;")();
 const NAMES = { self: ["기본 정찰(Claude)", "default scout (Claude)"], codex: ["Codex 정찰", "Codex scout"], deepseek: ["DeepSeek 정찰", "DeepSeek scout"] };
 function board(d, en) {
   const posted = [], went = [];
   const doc = { createElement: (t) => mkEl(t) };
   const rows = { scoutArmRow: mkEl("div") };
-  const fn = new Function("T", "armName", "armText", "document", "$", "gotoEl", "flashNode", "vscode", "UI_EN", kindSrc + "\n" + mdhmSrc + "\n" + boardSrc + "\nreturn scoutEmptyBoard9;")(
+  const fn = new Function("T", "armName", "armText", "document", "$", "gotoEl", "flashNode", "vscode", "UI_EN", kindSrc + "\n" + stopSrc + "\n" + mdhmSrc + "\n" + boardSrc + "\nreturn scoutEmptyBoard9;")(
     T9(en), (a) => NAMES[a][en ? 1 : 0], (a) => NAMES[a][en ? 1 : 0] + (en ? " (cost)" : "(비용)"), doc, (id) => rows[id] || null, (t) => went.push(["goto", t]), (t) => went.push(["flash", t]), { postMessage: (m) => posted.push(m) }, !!en);
   const sec = mkEl("div");
   const k = fn(d, sec);
@@ -72,8 +73,11 @@ console.log("[1] 빈 정찰 게시판의 갈래(scoutEmptyKind — 산출물의 
   ok(k4.kind === "no-git" && k4.lastFail === iso(-3) && k4b.kind === "no-git" && k4b.lastFail === "", "비-git: 방금 띄운 정찰이 실패로 끝났을 때만 그 시각(성공이면 없음)");
   const k5 = scoutEmptyKind({ scoutArm: ARM(true), scope: { note: "no-changes" }, scoutWait: { waiting: true, nextTryAt: iso(20) } });
   ok(k5.kind === "waiting" && k5.nextTryAt === iso(20), "담당이 잠시 거절 중이면 다음 시도 시각");
-  const k6 = scoutEmptyKind({ scoutArm: null, scope: { note: "" }, scoutAuto: { consecutiveMiss: 3 } });
-  ok(k6.kind === "auto" && k6.arm === "self" && k6.missed === 3, "그 밖=다음 코드 변경 턴에 하네스가 스스로(담당 정보가 없으면 self · 연속 결과 없음 수)");
+  const k6 = scoutEmptyKind({ scoutArm: null, scope: { note: "" }, scoutAuto: { consecutiveMiss: 1 } });
+  ok(k6.kind === "auto" && k6.arm === "self", "그 밖=다음 코드 변경 턴에 하네스가 스스로(담당 정보가 없으면 self)");
+  // [D-2026-12-21-scout-last-stage] 결과 없음이 2번 연달아면 하네스가 스스로 띄우지 않는다 — '다음 턴에 돌려요'(auto)도 '그 뒤 스스로 다시 돌려요'(waiting)도 아니다
+  const k7 = scoutEmptyKind({ scoutArm: ARM(true), scope: { note: "" }, scoutAuto: { consecutiveMiss: 2 }, scoutWait: { waiting: true, nextTryAt: iso(20) } });
+  ok(k7.kind === "stopped", "결과 없음이 2번 연달아면 '멈춤'(담당의 대기 시각보다 먼저)");
 }
 
 console.log("[2] 빈 정찰 게시판 그리기(scoutEmptyBoard9 — 가짜 문서로 실행)");
@@ -102,7 +106,7 @@ console.log("[2] 빈 정찰 게시판 그리기(scoutEmptyBoard9 — 가짜 문�
   ok(!!sb && nr.went.length === 2 && nr.went[0][1] === nr.rows.scoutArmRow && nr.went[1][0] === "flash" && nr2.buttons.length === 0 && nr.text.includes("이 PC 에서 Claude 프로그램을 찾지 못했어요"),
     "담당 준비 안 됨: '정찰 담당 설정 열기'가 검증 설정의 담당 줄로 가서 반짝임 · 위 경고 상자(2번 연속)가 같은 단추를 보이면 생략 · 까닭을 말함");
   const m2 = board({ scoutArm: ARM(true), scope: { note: "" }, scoutAuto: { consecutiveMiss: 2 } }, false);
-  ok(!m2.text.includes("하실 일은 없어요") && m2.text.includes("최근 2번은 결과 없이 끝났어요") && ko[4].text.includes("하실 일은 없어요"), "결과 없음이 2번 넘게 이어지면 '하실 일은 없어요'라고 하지 않음(위 경고 상자와 어긋나지 않게)");
+  ok(!m2.text.includes("하실 일은 없어요") && m2.text === "AI 정찰 결과가 아직 없어요 — 하네스가 스스로 다시 띄우는 것을 멈췄어요. 까닭과 다시 시도는 위 경고에 있어요." && ko[4].text.includes("하실 일은 없어요"), "결과 없음이 2번 이어지면 '하실 일은 없어요 · 다음 턴에 돌려요'라고 하지 않음(위 경고 상자와 어긋나지 않게)");
   // [구현 검증 1회차] 결과 없이 끝난 뒤 다시 누르면 '도는 중'이 되지만, 앞선 '결과 없음'과 할 일은 새 결과를 받을 때까지 남는다
   const rr = board({ scoutRunNow: { busy: true, at: iso(-1), code: null, arm: "self", fails: 2, failAt: iso(-5) }, scoutArm: ARM(true), scope: { note: "no-git" } }, false);
   ok(rr.k.kind === "running" && rr.k.lastFail === iso(-5) && rr.text.includes("지금 하네스가 정찰을 돌리는 중이에요") && rr.text.includes("앞서 돌린 정찰은 결과 없이 끝났어요") && rr.text.includes("「정찰이 왜 안 도는지 봐 줘」") && rr.buttons.length === 0,
@@ -111,9 +115,9 @@ console.log("[2] 빈 정찰 게시판 그리기(scoutEmptyBoard9 — 가짜 문�
 
 console.log("[3] '지금 정찰 돌리기' 실행(runScoutNowFromUi — 가짜 spawn · 의존 주입)");
 {
-  const fnSrc = pick(out, "function runScoutNowFromUi(ws, slotLang, shownRepo) {");
+  const fnSrc = pick(out, "function runScoutNowFromUi(ws, slotLang, shownRepo, retry = false) {");
   const BRIDGE = fs.mkdtempSync(path.join(os.tmpdir(), "screen-self-act-"));
-  for (const a of ["self", "codex"]) fs.writeFileSync(path.join(BRIDGE, "scope-scout-" + a + ".js"), "// runner");
+  for (const a of ["scope-scout-self", "scope-scout-codex", "scout-auto"]) fs.writeFileSync(path.join(BRIDGE, a + ".js"), "// runner");
   function host(o) {
     const log = { spawned: [], info: [], warn: [], refresh: 0, child: null };
     const vs = { window: { showInformationMessage: (x) => log.info.push(x), showWarningMessage: (x) => log.warn.push(x) }, commands: { executeCommand: (c) => { if (c === "codexBridge.refresh") log.refresh++; } } };
@@ -160,6 +164,11 @@ console.log("[3] '지금 정찰 돌리기' 실행(runScoutNowFromUi — 가짜 s
   ok(f1.fails === 1 && !!f1.failAt && f1b.busy === true && f1b.fails === 1 && f1b.failAt === f1.failAt && f2.fails === 2 && f2.code === 0 && /결과를 게시판에 저장하지 못했어요/.test(w2)
     && f3.fails === 0 && f3.failAt === "" && /정찰을 마쳤어요/.test(r.log.info[r.log.info.length - 1] || ""),
     "결과 없음은 연속 횟수 · 마지막 때로 남고 다시 누른 동안에도 그대로 · 종료 코드 0 이어도 새 결과가 없으면 '저장하지 못했어요'로 알리고 셈 · 새 결과를 받으면 지움");
+  // [D-2026-12-21-scout-last-stage] 경고 상자의 '다시 시도' — 자동 정찰과 같은 실행기를 --retry 로 띄움 · 누르는 사이 사정이 바뀌어 돌리지 않은 것(종료 코드 3·4·5)은 결과 없음으로 세지 않음
+  const t = host({}); t.H.run("D:/ws", "ko", "D:/repo", true); const tb = t.H.st().scoutRunNow.busy; t.log.child.emit("exit", 5); const t5 = t.H.st().scoutRunNow;
+  t.H.run("D:/ws", "ko", "D:/repo", true); t.log.child.emit("exit", 1);
+  ok(JSON.stringify(t.log.spawned[0].args) === JSON.stringify([path.join(BRIDGE, "scout-auto.js"), "--retry", "D:/ws", "D:/repo"]) && t.log.spawned[0].opts.detached === true && tb === true && t5 === null && /이미 돌고 있어요/.test(t.log.info[0] || "") && t.H.st().scoutRunNow.fails === 1 && /결과 없이 끝났어요/.test(t.log.warn[0] || ""),
+    "'다시 시도'는 자동 정찰의 실행기를 --retry 로 따로 띄움 · 이미 돌고 있어 돌리지 않았으면 세지 않고 알림 · 결과 없이 끝나면 그렇게 알림");
   try { fs.rmSync(BRIDGE, { recursive: true, force: true }); } catch { /* 무해 */ }
 }
 
@@ -289,7 +298,7 @@ console.log("[9] [묶음 검토] 정찰 탭 '최근 정찰' 칸 — 변경 기�
   const blk = at > 0 ? pick(ev, "safe(function(){", ev.lastIndexOf("safe(function(){", at)) : "";
   const draw = (d, en) => {
     const posted = [], recent = mkEl("div");
-    new Function("d", "T", "armName", "document", "recent9", "sec", "warnSlot9", "scoutHead9", "$", "gotoEl", "flashNode", "vscode", "UI_EN", "const safe=(f)=>f();\n" + blk + ");")(
+    new Function("d", "T", "armName", "document", "recent9", "sec", "warnSlot9", "scoutHead9", "$", "gotoEl", "flashNode", "vscode", "UI_EN", stopSrc + "\n" + mdhmSrc + "\n" + stopBoxSrc + "\nconst safe=(f)=>f();\n" + blk + ");")(
       d, T9(en), (a) => NAMES[a][en ? 1 : 0], { createElement: (t) => mkEl(t), createTextNode: (s) => Object.assign(mkEl("#text"), { textContent: s }) }, recent, mkEl("div"), null, mkEl("div"), () => null, () => {}, () => {}, { postMessage: (m) => posted.push(m) }, !!en);
     return { text: walk(recent), buttons: all(recent, (x) => x.tag === "button"), posted };
   };
@@ -314,6 +323,31 @@ console.log("[9] [묶음 검토] 정찰 탭 '최근 정찰' 칸 — 변경 기�
   ok(R1.text.includes("단추로 돌린 정찰이 연속 2번 결과 없이 끝났어요(마지막 ") && R1.text.includes(" — 다시 누를 수 있어요 · 계속 같으면 Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요") && !R1.text.includes("연속 0번")
     && R2.text.includes("단추로 돌린 정찰이 연속 2번 결과 없이 끝났어요(마지막 ") && R2.text.includes(" — 지금 다시 돌리는 중이에요") && R3.text.includes("연속 0번") && !R3.text.includes("단추로 돌린 정찰이"),
     "변경 기록 없는 폴더: 단추로 돌린 정찰이 결과 없이 끝나면 '결과 없음' 줄이 연속 횟수 · 마지막 때 · 할 일을 말하고 다시 돌리는 동안에도 남음(git 폴더는 종전대로 자동 정찰의 연속 횟수)");
+}
+
+console.log("[10] 정찰 멈춤 경고 상자(scoutStopBox9 — 사용자가 승인한 글 그대로 · D-2026-12-21-scout-last-stage)");
+{
+  const at = (d, h, m) => new Date(2026, 11, d, h, m).toISOString(), today = (h, m) => { const t = new Date(); t.setHours(h, m, 0, 0); return t.toISOString(); }, KT = (m) => (m.kind === "not-ready" ? "결과 없음(정찰 담당 준비 안 됨)" : "결과 없음(실행 실패 · " + m.reason + ")");
+  const MS = [{ ts: at(20, 17, 40), kind: "failed", reason: "정찰 담당 호출 실패" }, { ts: at(20, 17, 10), kind: "failed", reason: "정찰 시간 초과" }], NR = MS.map((m) => ({ ts: m.ts, kind: "not-ready" }));
+  const show = (o, en) => {
+    const posted = [], went = [], row = mkEl("div"), d = Object.assign({ workspace: "D:/w", scoutTarget: { repo: "D:/w/repo" }, scoutArm: { eff: "codex", ready: true }, scoutAuto: { consecutiveMiss: 2, stop: { since: at(20, 17, 40), misses: MS, retryFailAt: null } } }, o || {});
+    const F = new Function("T", "document", "$", "gotoEl", "flashNode", "vscode", "UI_EN", stopSrc + "\n" + mdhmSrc + "\n" + stopBoxSrc + "\nreturn (d, k, l) => { const s = scoutStop9(d); return s ? scoutStopBox9(d, s, k, l) : null; };")(T9(en), { createElement: (t) => mkEl(t) }, () => row, (t) => went.push(t), () => {}, { postMessage: (m) => posted.push(m) }, !!en);
+    const w = F(d, en ? () => "no result" : KT, at(19, 21, 5)); return w ? { lines: w.children.slice(0, -1).map((x) => x.textContent), buttons: all(w, (x) => x.tag === "button"), text: walk(w), posted, went, w } : null;
+  };
+  const S = (o) => ({ scoutAuto: { consecutiveMiss: 3, stop: { since: at(20, 17, 40), misses: MS, retryFailAt: null, ...o } } });
+  const a = show(), b0 = a.buttons[0]; b0.click(); a.buttons[1].click();
+  ok(JSON.stringify(a.lines) === JSON.stringify(["⚠ 정찰이 결과 없이 2번 연달아 끝나, 하네스가 스스로 다시 띄우는 것을 멈췄어요 (12/20 17:40부터)", "최근: 12/20 17:10 결과 없음(실행 실패 · 정찰 시간 초과) · 12/20 17:40 결과 없음(실행 실패 · 정찰 담당 호출 실패)",
+    "그동안 검증은 정찰 결과 없이 가요 — 하네스가 기계로 뽑은 후보 목록만 판정 없이 대신 넘겨요.", "하네스가 스스로 다시 띄우는 때: 정찰 담당이나 정찰 설정을 바꾸셨을 때 · 담당이 준비됐을 때 · 하네스를 새로 설치했을 때. 코드가 바뀌는 차례나 시간이 지난 것만으로는 다시 띄우지 않아요.", "마지막으로 결과를 받은 정찰: 12/19 21:05"])
+    && a.buttons.map((x) => x.className + ":" + x.textContent).join() === ":정찰 시작 중…,secondary:정찰 담당 설정 열기" && b0.disabled && b0.title === "누르면 지금 바로 정찰을 한 번 돌려요(담당: Codex — 사용량이 들어요). 결과가 나오면 이 경고가 사라지고 하네스가 다시 스스로 돌려요."
+    && JSON.stringify(a.posted) === JSON.stringify([{ type: "retryScout", ws: "D:/w", lang: "ko", repo: "D:/w/repo" }]) && a.went.length === 1, "★멈췄을 때: 승인한 글 다섯 줄 · [다시 시도](강조)와 [정찰 담당 설정 열기](보조) · 누르면 그 자리에서 꺼지고 다시 시도를 보냄 " + JSON.stringify(a.lines.slice(0, 1)));
+  const r = show({ scoutLive: { arm: "codex", startedAt: today(18, 2) } }), f = show(S({ retryFailAt: today(18, 5) }));
+  ok(r.text.includes("지금 다시 돌리는 중이에요(18:02 시작) — 끝나면 몇 초 뒤 여기에 떠요.") && r.buttons[0].textContent === "정찰 도는 중…" && r.buttons[0].disabled && f.lines[0].startsWith("⚠ 정찰이 결과 없이 3번 연달아 끝나") && f.text.includes("누르신 다시 시도도 결과 없이 끝났어요(18:05) — 하네스 쪽 문제일 수 있어요. Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요.") && f.buttons[0].textContent === "다시 시도" && !f.buttons[0].disabled,
+    "★도는 동안에는 누를 수 없고 시작한 때를 말함 · 다시 시도도 결과 없이 끝나면 그 사실과 Claude 에게 맡길 말을 보이고 또 누를 수 있음");
+  const n = show({ scoutArm: { eff: "codex", ready: false, reason: "cli-not-found" }, scoutAuto: { consecutiveMiss: 2, stop: { since: at(20, 17, 40), misses: NR, retryFailAt: null } } }), mix = show({ scoutArm: { eff: "deepseek", ready: false, reason: "no-key" } });
+  ok(JSON.stringify(n.lines.slice(0, 3)) === JSON.stringify(["⚠ 정찰 담당(Codex)이 준비되지 않아 정찰을 2번 연달아 돌리지 못했어요", "까닭: 이 PC 에서 Codex 프로그램을 찾지 못했어요", "담당을 준비하거나 다른 담당을 고르면 하네스가 다음 기회에 스스로 다시 돌려요."]) && n.buttons.map((x) => x.className + ":" + x.textContent).join() === ":정찰 담당 설정 열기"
+    && mix.lines[0].startsWith("⚠ 정찰이 결과 없이 2번 연달아 끝나") && mix.text.includes("까닭: DeepSeek 키가 없어요") && mix.buttons.length === 1, "★담당이 준비되지 않았으면 까닭과 담당 설정만(다시 시도 없음) · 실패로 멈춘 뒤 준비가 안 된 것이면 제목은 사실대로");
+  const e = [show({}, true), show(S({ retryFailAt: today(18, 5) }), true), show({ scoutArm: { eff: "codex", ready: false, reason: "cli-not-found" }, scoutAuto: { consecutiveMiss: 2, stop: { since: null, misses: NR } } }, true)];
+  ok(e.every((x) => !/[가-힣]/.test(x.text + x.buttons.map((y) => y.title).join()) ) && show({ scoutAuto: { consecutiveMiss: 1 } }) === null && show({ scoutAuto: null }) === null, "영문 화면에 한글 없음 · 1번이면 상자 없음");
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

@@ -1138,7 +1138,9 @@ function retryMapPrepFromUi(ws: string | null, slotLang: Lang, shownRepo: unknow
 // [구현 검증 1회차] 결과 없이 끝난 일은 연속 횟수와 마지막 때(fails · failAt)로 남겨, 다시 누른 동안에도 화면이 그 사실과 할 일을 계속 말하게 한다 — 게시판에 새 결과가 생겨야 지운다.
 // 종료 코드 0 이어도 게시판 서랍(readScoutMaps 와 같은 곳)에 새 결과가 없으면(보관 실패) 결과 없음으로 보고 그렇게 알린다(새 결과가 떴다고 말하지 않음).
 let scoutRunNow: { ws: string; busy: boolean; at: string; code: number | null; arm: string; fails: number; failAt: string } | null = null;
-function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown): void {
+// [D-2026-12-21-scout-last-stage] retry=정찰 탭 경고 상자의 '다시 시도'(하네스가 스스로 다시 띄우기를 멈춘 뒤 — 변경 기록(git)이 있는 폴더에도): 같은 길로, 자동 정찰과 같은 실행기(scout-auto.js --retry)를 띄운다.
+// 그 실행기가 작업 기록과 결과 없음 · 까닭을 스스로 적고, 결과는 다음 차례에 구현 담당에게 건네진다. 종료 코드 3·4·5 는 누르는 사이 사정이 바뀌어 돌리지 않은 것 — 결과 없음으로 세지 않는다.
+function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown, retry = false): void {
   const already = () => vscode.window.showInformationMessage(tE("정찰이 이미 돌고 있어요 — 끝나면 정찰 탭에 떠요.", "A scout is already running — the result appears on the Scout tab when it finishes."));
   if (scoutRunNow && scoutRunNow.busy) { already(); return; }
   try {
@@ -1155,7 +1157,7 @@ function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown): void
       return;
     }
     const arm = av.eff;
-    const runner = path.join(BRIDGE_DIR, "scope-scout-" + arm + ".js");
+    const runner = path.join(BRIDGE_DIR, retry ? "scout-auto.js" : "scope-scout-" + arm + ".js");
     if (!fs.existsSync(runner)) {
       vscode.window.showWarningMessage(tE("설치된 하네스에 정찰 실행 파일이 없어 정찰을 돌리지 못했어요 — " + runtimeRepairHint(false) + ".", "The installed harness lacks the scout runner, so the scout was not run — " + runtimeRepairHint(true) + "."));
       return;
@@ -1170,6 +1172,7 @@ function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown): void
     const finish = (code: number) => {
       if (settled) return;
       settled = true;
+      if (retry && [3, 4, 5].includes(code)) { scoutRunNow = prev9; if (code === 5) already(); vscode.commands.executeCommand("codexBridge.refresh"); return; } // 돌리지 않음 — 다시 그린 화면이 지금 사정을 말한다
       const after = newestMap(), saved = code === 0 && !!after && after !== before;
       const t9 = new Date().toISOString();
       scoutRunNow = { ws, busy: false, at: t9, code, arm, fails: saved ? 0 : fails0 + 1, failAt: saved ? "" : t9 };
@@ -1179,7 +1182,7 @@ function runScoutNowFromUi(ws: string, slotLang: Lang, shownRepo: unknown): void
       else vscode.window.showWarningMessage(tE("정찰이 결과 없이 끝났어요 — 정찰 탭에서 다시 누를 수 있어요.", "The scout ended without a result — you can press it again on the Scout tab."));
       vscode.commands.executeCommand("codexBridge.refresh");
     };
-    const child = spawn(process.execPath, [runner, repo9], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
+    const child = spawn(process.execPath, retry ? [runner, "--retry", ws, repo9] : [runner, repo9], { detached: true, stdio: "ignore", windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
     child.on("exit", (code) => finish(typeof code === "number" ? code : -1));
     child.on("error", () => finish(-1));
     child.unref();
@@ -6360,7 +6363,8 @@ function readScopeState(ws: string | null): ScopeState | null {
 type ScoutMapItem = { ts: string | null; arm: string; model: string | null; usageIn: number | null; usageOut: number | null };
 // [AUTO-LIVENESS §5-6] 정찰 자동 실행 기록 — 브릿지 scout-auto.js 가 대상 저장소별로 남긴 stats 파일(결과 없음 연속 횟수·마지막 전달·최근 20개) 판독.
 type ScoutAutoRec = { ts: string; kind: string; reason: string | null; highCount: number | null; arm: string | null; basisChanged?: number; basisUnknown?: boolean; fallback?: { sent: number; total: number } }; // [§13-9] 정찰 실패·건너뜀 때 기계 후보를 대신 보낸 수
-type ScoutAutoView = { consecutiveMiss: number; lastDelivered: { ts: string; arm: string | null; highCount: number } | null; recent: ScoutAutoRec[] };
+type ScoutAutoView = { consecutiveMiss: number; lastDelivered: { ts: string; arm: string | null; highCount: number } | null; recent: ScoutAutoRec[];
+  stop?: { since: string | null; misses: ScoutAutoRec[]; retryFailAt: string | null } }; // [D-2026-12-21-scout-last-stage] 결과 없음이 2번 연달아라 하네스가 스스로 다시 띄우기를 멈춘 상태(since=멈춘 때 · misses=결과 없이 끝난 것 최근 3개 · retryFailAt=누르신 다시 시도도 결과 없이 끝난 때)
 const SCOUT_AUTO_KINDS = ["delivered", "skip", "failed", "not-ready", "cap", "provider-wait"]; // provider-wait=[2단계 묶음 1-나] 담당 일시 거절이라 부르지 않음(결과 없음으로 세지 않음)
 function readScoutAutoExt(ws: string | null): ScoutAutoView | null {
   if (!ws) return null;
@@ -6371,12 +6375,15 @@ function readScoutAutoExt(ws: string | null): ScoutAutoView | null {
     let s: any = null; try { s = JSON.parse(fs.readFileSync(f, "utf8")); } catch { s = null; }
     if (!s || s.schema !== "scout-auto-stats-v1") return { consecutiveMiss: 0, lastDelivered: null, recent: [] }; // 아직 기록 없음(첫 자동 정찰 전)
     const str = (v: any) => (typeof v === "string" && v ? v : null);
-    const recent: ScoutAutoRec[] = (Array.isArray(s.recent) ? s.recent : []).filter((r: any) => r && typeof r.ts === "string" && SCOUT_AUTO_KINDS.includes(r.kind)).slice(0, 6)
-      .map((r: any) => ({ ts: r.ts, kind: r.kind, reason: str(r.reason) ? String(r.reason).slice(0, 200) : null, highCount: Number.isFinite(r.highCount) ? r.highCount : null, arm: str(r.arm), ...(Number.isInteger(r.basisChanged) && r.basisChanged >= 0 ? { basisChanged: r.basisChanged } : {}), ...(r.basisUnknown === true ? { basisUnknown: true } : {}),
+    const recOf = (r: any): ScoutAutoRec => ({ ts: r.ts, kind: r.kind, reason: str(r.reason) ? String(r.reason).slice(0, 200) : null, highCount: Number.isFinite(r.highCount) ? r.highCount : null, arm: str(r.arm), ...(Number.isInteger(r.basisChanged) && r.basisChanged >= 0 ? { basisChanged: r.basisChanged } : {}), ...(r.basisUnknown === true ? { basisUnknown: true } : {}),
         // [§13-9] 대신 전달 수 — 보낸 수 1 이상 · 목록 줄 수 이하 정수일 때만(깨진 기록이 이상한 줄을 그리지 않게)
-        ...(r.fallback && Number.isInteger(r.fallback.sent) && Number.isInteger(r.fallback.total) && r.fallback.sent >= 1 && r.fallback.total >= r.fallback.sent ? { fallback: { sent: r.fallback.sent, total: r.fallback.total } } : {}) })); // [묶음 C §8-4] 받을 때 자료 기준 뒤 손댄 파일 수
+        ...(r.fallback && Number.isInteger(r.fallback.sent) && Number.isInteger(r.fallback.total) && r.fallback.sent >= 1 && r.fallback.total >= r.fallback.sent ? { fallback: { sent: r.fallback.sent, total: r.fallback.total } } : {}) }); // [묶음 C §8-4] 받을 때 자료 기준 뒤 손댄 파일 수
+    const all = (Array.isArray(s.recent) ? s.recent : []).filter((r: any) => r && typeof r.ts === "string" && SCOUT_AUTO_KINDS.includes(r.kind)), recent = all.slice(0, 6).map(recOf);
+    const n = Math.max(0, Number(s.consecutiveMiss) || 0), missed = (r: any) => !!r && typeof r.ts === "string" && ["failed", "not-ready", "cap"].includes(r.kind) && r.refused !== true;
+    const kept = (Array.isArray(s.misses) ? s.misses : []).filter(missed), sinceOk = all.findIndex((r: any) => r.kind === "delivered"); // misses 칸이 없던 판의 기록이면 마지막 전달 뒤의 기록에서
+    const stop = n >= 2 ? { since: str(s.stopAt), misses: (kept.length ? kept : all.slice(0, sinceOk < 0 ? all.length : sinceOk).filter(missed)).slice(0, 3).map(recOf), retryFailAt: str(s.retryFailAt) } : null;
     const ld = s.lastDelivered && typeof s.lastDelivered.ts === "string" ? { ts: s.lastDelivered.ts, arm: str(s.lastDelivered.arm), highCount: Number(s.lastDelivered.highCount) || 0 } : null;
-    return { consecutiveMiss: Math.max(0, Number(s.consecutiveMiss) || 0), lastDelivered: ld, recent };
+    return { consecutiveMiss: n, lastDelivered: ld, recent, ...(stop ? { stop } : {}) };
   } catch { return null; }
 }
 // [§13-7 D-5] 정찰이 받은 자료(지도 메타 input)와 정찰 판정(judge) — 카드 '받은 자료'·'정찰 판정' 줄 재료(옛 지도는 칸 없음 = 줄 없음)
@@ -6894,6 +6901,7 @@ class Dashboard {
         if (m?.type === "grantEnrichSelf") { const wsG = boundCardWs(m.ws); const lgG = wsG ? boundCardSlot(m.lang) : null; if (wsG && lgG) grantEnrichSelfFromUi(wsG, lgG).then(() => this.post()); else this.post(); } // P8 — self 자동 보강 동의(1클릭·모달 고지)
         if (m?.type === "mapConsentAsk") { const wsC = boundCardWs(m.ws); const lgC = wsC ? boundCardSlot(m.lang) : null; if (wsC && lgC) startMapFromUi(wsC, lgC, m.repo).then(() => this.post()); else this.post(); } // [처음 설정 2026-11-08] 지도 동의·만들기
         if (m?.type === "mapPrepRetry") { const wsP = boundCardWs(m.ws); const lgP = wsP ? boundCardSlot(m.lang) : null; if (wsP && lgP) retryMapPrepFromUi(wsP, lgP, m.repo); this.post(); } // [지도 준비 멈춤 2026-11-08] 수동 복구와 같은 명령
+        if (m?.type === "retryScout") { const wsR = boundCardWs(m.ws); const lgR = wsR ? boundCardSlot(m.lang) : null; if (wsR && lgR) runScoutNowFromUi(wsR, lgR, m.repo, true); this.post(); return; } // [D-2026-12-21-scout-last-stage] 정찰 탭 경고 상자의 '다시 시도'
         if (m?.type === "runScoutNow") { const wsS = boundCardWs(m.ws); const lgS = wsS ? boundCardSlot(m.lang) : null; if (wsS && lgS) runScoutNowFromUi(wsS, lgS, m.repo); this.post(); return; } // [D-2026-12-19-screens-self-act] 정찰 탭 빈 게시판(변경 기록 없는 폴더)의 '지금 정찰 돌리기' — 직접 실행하던 실행기를 확장이 띄움 · 누른 즉시 '돌리는 중'
         if (m?.type === "retryEnrich") { const wsR = boundCardWs(m.ws); const lgR = wsR ? boundCardSlot(m.lang) : null; if (wsR && lgR) retryEnrichFromUi(wsR, lgR).then(() => this.post()); else this.post(); } // P8 — parked 재시도(open 복원+동일 진입점)
         // [경계 통일 2026-08-29] 승인 없이 바뀐 수칙 파일 — 창 하나에서 차이(추가/빠짐)를 보고 [이 변경을 승인] 또는 [승인 안 함 — 마지막 승인 목록으로 복구].
@@ -7478,6 +7486,7 @@ class Dashboard {
           //  DeepSeek 연결 점검은 정찰 담당에서 DeepSeek 을 고를 때로 옮겼다(아래 블록 머리말).
           // ⚠ 문구 정직성: 실측(D5)상 '키 없음=효과 미비'가 아니라 '정찰 미실행=효과 미비'가 사실 — 안내문은 그 사실 기준.
           if (ok && wantScoutOn && !prevScoutOn) {
+            try { const wsT = dashboardWorkspace(); if (wsT) require(path.join(BRIDGE_DIR, "scout-auto.js")).noteTouched(scoutTargetFor(wsT).repo); } catch { /* 구 설치본 — 다시 띄우기는 '다시 시도'로 */ } // [D-2026-12-21-scout-last-stage] 멈춰 있던 정찰을 껐다 켰으면 설정이 바뀐 것으로 — 다음 기회에 한 번 다시 띄운다
             // 대상 확인 스텝(2026-07-10 구조 해법 — 발원지 차단): 세션 폴더가 git이 아니고 대상 미지정이면,
             // '정찰이 이 폴더만 본다'는 사실을 켜는 순간에 확인시키고 원클릭 지정 경로를 준다(고지-only 아님).
             // P1: MAP 기동은 이 스텝 완료 후(await 직렬화 — 새 대상을 고르기 전에 이전 폴더에 MAP 생성 방지).
@@ -9524,11 +9533,54 @@ class Dashboard {
     var wait=d&&d.scoutWait&&d.scoutWait.waiting?(d.scoutWait.nextTryAt||""):"";
     if(av&&av.ready===false) return {kind:"not-ready", arm:arm, reason:av.reason||"", nonGit:nonGit};
     if(nonGit) return {kind:"no-git", arm:arm, lastFail:lf, wait:wait};
+    if(scoutStop9(d)) return {kind:"stopped", arm:arm}; // 스스로 다시 띄우지 않는 상태 — '다음 턴에 돌려요' · '그 뒤 스스로 다시 돌려요'라고 말하지 않는다
     if(wait) return {kind:"waiting", arm:arm, nextTryAt:wait};
-    return {kind:"auto", arm:arm, missed:(d&&d.scoutAuto&&Number(d.scoutAuto.consecutiveMiss))||0};
+    return {kind:"auto", arm:arm};
   }
   // 'M/D HH:MM'(최근 정찰 칸과 같은 꼴) — 읽을 수 없는 시각은 빈 글자(글에서 그 조각을 뺀다)
   function mdhm9(iso){ var t=new Date(iso||""); return isNaN(t.getTime())?"":(t.getMonth()+1)+"/"+t.getDate()+" "+String(t.getHours()).padStart(2,"0")+":"+String(t.getMinutes()).padStart(2,"0"); }
+  // [D-2026-12-21-scout-last-stage] 정찰이 결과 없이 2번 연달아 끝나 하네스가 스스로 다시 띄우기를 멈춘 상태(순수 — 시험이 꺼내 실행). 없으면 null.
+  // notReady=담당이 준비되지 않음(다시 시도로는 풀리지 않으므로 담당 설정을 앞세운다) · allNr=결과 없음이 모두 그 까닭 · running=지금 도는 정찰(누르신 다시 시도든 하네스가 띄운 것이든)
+  function scoutStop9(d){
+    var sa=d&&d.scoutAuto, n=sa?Number(sa.consecutiveMiss)||0:0; if(n<2) return null;
+    var st=sa.stop||{}, ms=st.misses||[], av=d.scoutArm, nr=!!(av&&av.ready===false), live=d.scoutLive, rn=d.scoutRunNow;
+    return {n:n, since:st.since||"", misses:ms, retryFailAt:st.retryFailAt||"", arm:(av&&av.eff)||"self", reason:(av&&av.reason)||"", notReady:nr, allNr:nr&&ms.length>0&&ms.every(function(m){return m.kind==="not-ready";}),
+      running:live?{at:live.startedAt||""}:(rn&&rn.busy?{at:rn.at||""}:null)};
+  }
+  function when9(iso){ var t=new Date(iso||""); return isNaN(t.getTime())?"":t.toDateString()===new Date().toDateString()?String(t.getHours()).padStart(2,"0")+":"+String(t.getMinutes()).padStart(2,"0"):mdhm9(iso); } // 오늘은 시각만
+  function scoutWhyNr9(arm, reason){ return reason==="no-key"?T("DeepSeek 키가 없어요","there is no DeepSeek key"):reason==="cli-not-found"?(arm==="codex"?T("이 PC 에서 Codex 프로그램을 찾지 못했어요","the Codex program was not found on this PC"):T("이 PC 에서 Claude 프로그램을 찾지 못했어요","the Claude program was not found on this PC")):""; }
+  // 멈춤 경고 상자(정찰 탭 맨 위 · 글은 사용자가 승인한 그대로 — docs/AUTO-NEED-STATE-2026-11-21.md §9) — s=scoutStop9 · kindTxt=정찰 한 줄의 결과를 말로 · lastAt=마지막으로 결과를 받은 때
+  function scoutStopBox9(d, s, kindTxt, lastAt){
+    var w=document.createElement("div"); w.className="mpline"; w.id="scoutMissWarn";
+    var line=function(cls,txt){ var e=document.createElement("div"); e.className=cls; e.textContent=txt; w.appendChild(e); };
+    var who=s.arm==="codex"?"Codex":s.arm==="deepseek"?"DeepSeek":"Claude", since=mdhm9(s.since), why=s.notReady?scoutWhyNr9(s.arm,s.reason):"";
+    if(s.allNr) line("mphead", T("⚠ 정찰 담당("+who+")이 준비되지 않아 정찰을 "+s.n+"번 연달아 돌리지 못했어요","⚠ The scout ("+who+") is not ready, so it could not run "+s.n+" times in a row"));
+    else {
+      line("mphead", T("⚠ 정찰이 결과 없이 "+s.n+"번 연달아 끝나, 하네스가 스스로 다시 띄우는 것을 멈췄어요"+(since?" ("+since+"부터)":""),"⚠ The scout ended without a result "+s.n+" times in a row, so the harness has stopped restarting it by itself"+(since?" (since "+since+")":"")));
+      if(s.misses.length) line("mpwhy", T("최근: ","Recent: ")+s.misses.slice().reverse().map(function(m){ return mdhm9(m.ts)+" "+kindTxt(m); }).join(" · "));
+    }
+    if(s.notReady){
+      if(why) line("mpwhy", T("까닭: ","Why: ")+why);
+      line("mpwhy", T("담당을 준비하거나 다른 담당을 고르면 하네스가 다음 기회에 스스로 다시 돌려요.","Once this scout is ready or you pick another one, the harness runs it again by itself at the next chance."));
+    } else {
+      line("mpwhy", T("그동안 검증은 정찰 결과 없이 가요 — 하네스가 기계로 뽑은 후보 목록만 판정 없이 대신 넘겨요.","Meanwhile verification goes on without a scout result — the harness hands over only the machine-picked candidate list, unjudged."));
+      line("mpwhy", T("하네스가 스스로 다시 띄우는 때: 정찰 담당이나 정찰 설정을 바꾸셨을 때 · 담당이 준비됐을 때 · 하네스를 새로 설치했을 때. 코드가 바뀌는 차례나 시간이 지난 것만으로는 다시 띄우지 않아요.","The harness restarts it by itself when you change the scout or its settings, when the scout becomes ready, or when the harness is newly installed. A turn that changes code, or time passing, does not restart it."));
+    }
+    if(lastAt) line("mperr", T("마지막으로 결과를 받은 정찰: ","Last scout whose result was received: ")+mdhm9(lastAt));
+    var tr=s.running?when9(s.running.at):"", tf=when9(s.retryFailAt);
+    if(s.running) line("mpwhy", T("지금 다시 돌리는 중이에요"+(tr?"("+tr+" 시작)":"")+" — 끝나면 몇 초 뒤 여기에 떠요.","Running it again now"+(tr?" (started "+tr+")":"")+" — the result appears here a few seconds after it finishes."));
+    if(tf) line("mpwhy", T("누르신 다시 시도도 결과 없이 끝났어요("+tf+") — 하네스 쪽 문제일 수 있어요. Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요.","The retry you pressed also ended without a result ("+tf+") — it may be a harness problem. Type “Check why the scout does not run” in the Claude chat."));
+    var bs=document.createElement("div"); bs.style.cssText="display:flex;flex-wrap:wrap;gap:8px"; w.appendChild(bs);
+    var btn=function(label, second){ var b=document.createElement("button"); b.type="button"; if(second) b.className="secondary"; b.textContent=label; bs.appendChild(b); return b; };
+    if(!s.notReady){
+      var rb=btn(s.running?T("정찰 도는 중…","Scout running…"):T("다시 시도","Retry"), false); rb.disabled=!!s.running;
+      rb.title=T("누르면 지금 바로 정찰을 한 번 돌려요(담당: "+who+" — 사용량이 들어요). 결과가 나오면 이 경고가 사라지고 하네스가 다시 스스로 돌려요.","Runs the scout once right now (scout: "+who+" — uses your quota). When a result comes, this warning goes away and the harness runs it by itself again.");
+      rb.addEventListener("click",function(){ rb.disabled=true; rb.textContent=T("정찰 시작 중…","Starting the scout…"); vscode.postMessage({type:"retryScout", ws:d.workspace||"", lang:UI_EN?"en":"ko", repo:(d.scoutTarget&&d.scoutTarget.repo)||""}); });
+    }
+    var sb=btn(T("정찰 담당 설정 열기","Open scout settings"), !s.notReady);
+    sb.addEventListener("click",function(){ var t9=$("scoutArmRow"); if(t9){ gotoEl(t9); flashNode(t9); } });
+    return w;
+  }
   // 빈 정찰 게시판 그리기(시험이 산출물에서 꺼내 가짜 문서로 실행) — 모든 갈래가 'AI 정찰 결과가 아직 없어요 — '로 시작한다. '지금 정찰 돌리기'는 변경 기록이 없는 폴더에만(사용자에게 약속한 범위)
   // · 누르기 전 확인 창 없이 담당 이름과 비용 구절(armText)을 글에 보인다. '정찰 담당 설정 열기'는 위 경고 상자(결과 없음 2번 연속)가 같은 단추를 이미 보이면 생략한다.
   function scoutEmptyBoard9(d, sec){
@@ -9536,7 +9588,7 @@ class Dashboard {
     var say=function(txt){ var e=document.createElement("div"); e.className="muted"; e.textContent=txt; sec.appendChild(e); return e; };
     var act=null;
     var btn=function(label){ if(!act){ act=document.createElement("div"); act.style.margin="4px 0 8px"; sec.appendChild(act); } var b=document.createElement("button"); b.type="button"; b.textContent=label; act.appendChild(b); return b; };
-    var missWarn=!!(d&&d.scoutAuto&&Number(d.scoutAuto.consecutiveMiss)>=2); // 위 경고 상자가 '정찰 담당 설정 열기'를 이미 보임
+    var missWarn=!!scoutStop9(d); // 위 경고 상자가 '정찰 담당 설정 열기'를 이미 보임
     if(k.kind==="running"){
       var t0=mdhm9(k.at);
       say(T("AI 정찰 결과가 아직 없어요 — 지금 하네스가 정찰을 돌리는 중이에요(담당: "+nm+(t0?" · "+t0+" 시작":"")+"). 끝나면 몇 초 뒤 여기에 떠요.","No AI scout result yet — the harness is running the scout now (scout: "+nm+(t0?" · started "+t0:"")+"). The result appears here a few seconds after it finishes."));
@@ -9544,7 +9596,7 @@ class Dashboard {
       return k;
     }
     if(k.kind==="not-ready"){
-      var why=k.reason==="no-key"?T("DeepSeek 키가 없어요","there is no DeepSeek key"):k.reason==="cli-not-found"?(k.arm==="codex"?T("이 PC 에서 Codex 프로그램을 찾지 못했어요","the Codex program was not found on this PC"):T("이 PC 에서 Claude 프로그램을 찾지 못했어요","the Claude program was not found on this PC")):"";
+      var why=scoutWhyNr9(k.arm, k.reason);
       say(T("AI 정찰 결과가 아직 없어요 — 정찰 담당인 "+nm+"이 준비되지 않아 하네스가 정찰을 돌리지 못해요"+(why?": "+why:"")+". ","No AI scout result yet — the "+nm+" is not ready, so the harness cannot run it"+(why?": "+why:"")+". ")
         +(k.nonGit?T("정찰 담당 설정에서 다른 담당을 고르면 이 자리에 '지금 정찰 돌리기' 단추가 나와요.","Pick another scout in the scout settings and a 'Run the scout now' button appears here.")
           :T("정찰 담당 설정에서 다른 담당을 고르면, 그다음 코드·설정 파일이 바뀌는 턴부터 하네스가 그 담당으로 돌려요.","Pick another scout in the scout settings and, from the next turn that changes code or config files, the harness runs that one.")));
@@ -9564,8 +9616,8 @@ class Dashboard {
       say(T("AI 정찰 결과가 아직 없어요 — 정찰 담당인 "+nm+"이 잠시 거절 중이라 하네스가 "+(t3?t3+"까지는":"다음 시도 시각까지는")+" 정찰을 부르지 않아요. 그 뒤 코드·설정 파일이 바뀌는 턴에 스스로 다시 돌려요 — 하실 일은 없어요.","No AI scout result yet — the "+nm+" is briefly refusing requests, so the harness does not call it until "+(t3?t3:"its next try time")+". After that it runs the scout by itself on a turn that changes code or config files — nothing for you to do."));
       return k;
     }
-    if(k.missed>=2) say(T("AI 정찰 결과가 아직 없어요 — 코드·설정 파일이 바뀌는 다음 턴에 하네스가 정찰을 다시 돌려요(담당: "+nm+"). 최근 "+k.missed+"번은 결과 없이 끝났어요 — 까닭은 위 안내와 '최근 정찰' 칸에 있어요.","No AI scout result yet — on the next turn that changes code or config files, the harness runs the scout again (scout: "+nm+"). The last "+k.missed+" runs ended without a result — the reasons are in the notice above and in 'Recent scout'."));
-    else say(T("AI 정찰 결과가 아직 없어요 — 코드·설정 파일이 바뀌는 다음 턴에 하네스가 정찰을 스스로 돌려요(담당: "+nm+"). 하실 일은 없어요 — 끝나면 몇 초 뒤 여기에 떠요.","No AI scout result yet — on the next turn that changes code or config files, the harness runs the scout by itself (scout: "+nm+"). Nothing for you to do — the result appears here a few seconds after it finishes."));
+    if(k.kind==="stopped"){ say(T("AI 정찰 결과가 아직 없어요 — 하네스가 스스로 다시 띄우는 것을 멈췄어요. 까닭과 다시 시도는 위 경고에 있어요.","No AI scout result yet — the harness has stopped restarting the scout by itself. The reason and the Retry button are in the warning above.")); return k; }
+    say(T("AI 정찰 결과가 아직 없어요 — 코드·설정 파일이 바뀌는 다음 턴에 하네스가 정찰을 스스로 돌려요(담당: "+nm+"). 하실 일은 없어요 — 끝나면 몇 초 뒤 여기에 떠요.","No AI scout result yet — on the next turn that changes code or config files, the harness runs the scout by itself (scout: "+nm+"). Nothing for you to do — the result appears here a few seconds after it finishes."));
     return k;
   }
   // [D-2026-12-19-screens-self-act] 세션·연결 탭 'Codex 대화 기록을 찾지 못했어요' 상자의 '이 폴더를 본 까닭'(순수 — 시험이 꺼내 실행). g=호스트 sessionDiag.
@@ -10159,8 +10211,11 @@ class Dashboard {
     else if(d.enrich&&d.enrich.stop&&d.enrich.stop.waiting&&(d.enrich.stop.issued||d.enrich.stop.due)) acts9.push({n:1, tab:"setup", el:"#enrichWaitWarn", elAlt:"#vsMapFold", attn:true, label:T("자동 보강 결과 없음 1시간+ — 실행이 '대기표 기다림'에서 끝나는 중(프로젝트 지도 담당에서 확인)","auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Project map roles)")+(d.enrich.stop.issued?"":T(" (쉬는 중 — 알림 보류)"," (resting — alert deferred)"))}); // [묶음 C §8-3] 쉬는 중이라 미뤄도 대시보드엔 보임
     // [묶음 C §8-2] 실행 멈춤 감시 항목(띄웠거나 쉬는 중이라 미룬 것) — 지도 카드의 그 상자로
     if(d.enrich&&d.enrich.stall) stallItems(d.enrich.stall).forEach(function(it){ acts9.push({n:1, tab:"setup", el:"#enrichStall-"+it.kind, elAlt:"#vsMapFold", attn:true, label:it.todo+(it.due?T(" (쉬는 중 — 알림 보류)"," (resting — alert deferred)"):"")}); });
-    // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음(실행 실패·준비 안 됨·결과 못 받음 — 사유를 남긴 건너뛰기는 세지 않음) — 정찰 카드의 경고 상자로 보낸다
-    if(d.scoutAuto&&d.scoutAuto.consecutiveMiss>=2) acts9.push({n:1, tab:"scout", el:"#scoutMissWarn", elAlt:"#scWarnSlot", attn:true, label:T("정찰 결과 "+d.scoutAuto.consecutiveMiss+"번 연속 없음 — 정찰 담당 상태 확인","no scout result "+d.scoutAuto.consecutiveMiss+" times in a row — check the scout")}); // [정찰 탭 2026-11-15 · UI-REDESIGN §6-1] 정찰 탭 맨 위 경고 상자
+    // [D-2026-12-21-scout-last-stage] 정찰이 결과 없이 2번 연달아 끝나 하네스가 스스로 다시 띄우기를 멈춤 — 정찰 탭 맨 위 경고 상자로 보낸다(desc=카드 둘째 줄)
+    var st9=scoutStop9(d);
+    if(st9) acts9.push({n:1, tab:"scout", el:"#scoutMissWarn", elAlt:"#scWarnSlot", attn:true,
+      label:st9.notReady?T("정찰 멈춤 — 정찰 담당 준비 안 됨","Scout stopped — the scout is not ready"):T("정찰 멈춤 — "+st9.n+"번 연달아 결과 없음","Scout stopped — no result "+st9.n+" times in a row"),
+      desc:st9.notReady?T("정찰 탭에서 정찰 담당 설정을 열어 주세요","Open the scout settings on the Scout tab"):T("정찰 탭에서 다시 시도하거나 정찰 담당을 확인하세요","Retry on the Scout tab or check the scout")});
     if(d.envelope&&d.envelope.btn) acts9.push({n:1, tab:"setup", el:"#envCard", label:T("검증 경계(수칙서) 승인 대기","verify-envelope approval pending")}); // el=수칙서 카드 실위치(2026-08-22 실보고 — 탭 상단 오착지 봉합·보관함 두 줄과 동일 계보)
     // [초인종 2026-08-20 사용자 실보고] 수칙서 후보(판단 대기)가 검증 설정 탭 안에만 있어 존재를 알 길이
     // 없었음 — 개요 합산에 편입+해당 위치로 이동(el=교차 패널 스크롤은 gotoEl 경유 규칙).
@@ -12031,7 +12086,7 @@ class Dashboard {
         const FAIL_WHY={"timeout":["정찰 시간 초과","the scout timed out"],"runner-gone":["정찰 실행이 도중에 끊김","the scout run stopped midway"],"runner-not-started":["정찰 실행이 시작되지 않음","the scout run never started"],
           "spawn-failed":["정찰 실행을 띄우지 못함","the scout run could not be launched"],"call-failed":["정찰 담당 호출 실패","the call to the scout failed"],"job-record-missing":["정찰 작업 기록이 사라짐","the scout job record went missing"],
           "cli-missing":["정찰 담당 명령줄을 찾지 못함","the scout CLI was not found"],"not-git":["변경 기록(git)이 없는 폴더","the folder has no change history (git)"],"probe-failed":["정찰 담당 연결 점검 실패","the scout connection check failed"],
-          "provider-unavailable":["정찰 담당을 쓸 수 없음","the scout is unavailable"]};
+          "provider-unavailable":["정찰 담당을 쓸 수 없음","the scout is unavailable"],"save-failed":["정찰 결과를 저장하지 못함","the scout result could not be saved"]};
         const failWhy=(k)=>{ const v=Object.prototype.hasOwnProperty.call(FAIL_WHY,String(k||""))?FAIL_WHY[k]:null; return v?T(v[0],v[1]):""; };
         const kindTxt=(r)=> r.kind==="delivered" ? T("실행 · 결과 전달","ran · result delivered")+(r.highCount!=null?T(" · 영향 높음 "+r.highCount+"건"," · "+r.highCount+" high-impact"):"")
             +(r.basisChanged>0?T(" · 받을 때 바뀐 파일 "+r.basisChanged+"개"," · "+r.basisChanged+" file(s) changed by delivery"):r.basisUnknown?T(" · 받을 때 상태 확인 못 함"," · state at delivery unchecked"):"") // [묶음 C §8-4] 자료를 모으기 시작한 뒤 손댄 코드·설정 파일
@@ -12041,14 +12096,9 @@ class Dashboard {
           : r.kind==="failed" ? (function(){ const w9=failWhy(r.reason); return T("결과 없음(실행 실패"+(w9?" · "+w9:"")+")","no result (run failed"+(w9?" · "+w9:"")+")"); })()
           : T("결과 없음(결과를 받지 않고 턴이 끝남)","no result (the turn ended without receiving it)");
         const row=(k,v)=>{ const r=document.createElement("div"); r.className="sbrow"; const b=document.createElement("b"); b.textContent=k; r.appendChild(b); r.appendChild(document.createTextNode(" "+v)); wrap.appendChild(r); return r; };
-        if(sa.consecutiveMiss>=2){
-          const w=document.createElement("div"); w.className="mpline"; w.id="scoutMissWarn";
-          const h=document.createElement("div"); h.className="mphead"; h.textContent=T("⚠ 정찰 결과가 "+sa.consecutiveMiss+"번 연속 나오지 않았어요 — 정찰 담당 준비를 확인하세요","⚠ No scout result "+sa.consecutiveMiss+" times in a row — check that the scout is ready"); w.appendChild(h);
-          const miss=[]; for(const r of (sa.recent||[])){ if(r.kind==="delivered") break; if(r.kind!=="skip") miss.push(fmt(r.ts)+" "+kindTxt(r)); }
-          if(miss.length){ const y=document.createElement("div"); y.className="mpwhy"; y.textContent=miss.slice(0,3).reverse().join(" · "); w.appendChild(y); }
-          const b=document.createElement("button"); b.type="button"; b.textContent=T("정찰 담당 설정 열기","Open scout settings");
-          b.addEventListener("click",()=>{ const t9=$("scoutArmRow"); if(t9){ gotoEl(t9); flashNode(t9); } }); w.appendChild(b);
-          if(sa.lastDelivered){ const l=document.createElement("div"); l.className="mperr"; l.textContent=T("마지막으로 결과를 받은 정찰: "+fmt(sa.lastDelivered.ts),"Last scout whose result was received: "+fmt(sa.lastDelivered.ts)); w.appendChild(l); }
+        const stop9=scoutStop9(d); // [D-2026-12-21-scout-last-stage] 하네스가 스스로 다시 띄우기를 멈춘 상태 — 아래 줄들도 '하네스가 돌려요 · 다음 턴에 다시 돌아요'라고 말하지 않는다
+        if(stop9){
+          const w=scoutStopBox9(d, stop9, kindTxt, sa.lastDelivered?sa.lastDelivered.ts:"");
           if(warnSlot9) warnSlot9.appendChild(w); else sec.insertBefore(w, scoutHead9.nextSibling); // [정찰 탭] 경고는 탭 맨 위(머리 바로 아래 — 목업 1판 3쇄 ② · 메뉴 점·개요 '정할 것'도 여기로)
         }
         const eff9=(d.scoutArm&&d.scoutArm.eff)||"self";
@@ -12058,6 +12108,7 @@ class Dashboard {
           ? (ready9
             ? T("이 폴더는 변경 기록(git)이 없어 하네스가 스스로 돌리지 않아요 — 「지금 정찰 돌리기」 단추로 돌려요 · 담당: ","this folder has no change history (git), so the harness does not run it by itself — run it with the “Run the scout now” button · scout: ")
             : T("이 폴더는 변경 기록(git)이 없어 하네스가 스스로 돌리지 않아요 — 정찰 담당이 준비되면 「지금 정찰 돌리기」 단추가 나와요 · 담당: ","this folder has no change history (git), so the harness does not run it by itself — the “Run the scout now” button appears once the scout is ready · scout: "))
+          : stop9 ? (stop9.notReady ? T("하네스가 스스로 다시 띄우는 것을 멈췄어요 — 까닭은 위 경고에 있어요 · 담당: ","the harness has stopped restarting it by itself — the reason is in the warning above · scout: ") : T("하네스가 스스로 다시 띄우는 것을 멈췄어요 — 까닭과 다시 시도는 위 경고에 있어요 · 담당: ","the harness has stopped restarting it by itself — the reason and the Retry button are in the warning above · scout: "))
           : T("코드·설정 파일이 바뀌었는데 정찰 결과가 최신이 아니면 하네스가 돌려요(검증 요청 직전 또는 턴 끝) · 담당: ","When code/config files change and the scout result is not current, the harness runs it (right before verification or at turn end) · scout: "))+armName(eff9));
         const smA=d.scoutMaps, lt=smA&&smA.latest&&smA.latest.ts?smA.latest:null;
         const fb9=(sa.recent||[])[0], fbT9=fb9?Date.parse(fb9.ts):NaN, fbNew9=!!(fb9&&fb9.kind!=="delivered"&&fb9.fallback&&Number.isFinite(fbT9)&&(!lt||fbT9>Date.parse(lt.ts))); // [§13-9] 대신 전달이 가장 최근 일인가(시각이 깨진 기록은 아님 — 구현 검증 3회차)
@@ -12090,7 +12141,7 @@ class Dashboard {
         if(typeof d.scoutMapStale==="number") row(T("그 뒤 바뀐 것","Changed since"), d.scoutMapStale>0
           ? (spTxt||T("바뀐 것 "+d.scoutMapStale+"건",d.scoutMapStale+" change(s)"))+(noGit9
             ? T(" — 이 폴더는 하네스가 스스로 다시 돌리지 않아요"," — the harness does not re-run it by itself in this folder")
-            : T(" — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요"," — runs again on the next turn that changes code/config files"))
+            : stop9 ? "" : T(" — 다음에 코드·설정 파일이 바뀌는 턴에 다시 돌아요"," — runs again on the next turn that changes code/config files"))
           : T("없음 — 지금 상태에 맞아요","nothing — it matches the current state"));
         row(T("최근 정찰 턴","Recent scout turns"), (sa.recent||[]).length ? sa.recent.slice(0,3).map(r=>fmt(r.ts)+" "+kindTxt(r)).join(" / ")
           : (d.scope&&d.scope.note==="no-git") ? T("아직 없음 — 이 폴더는 변경 기록(git)이 없어 자동 정찰이 돌지 않아요","none yet — this folder has no change history (git), so the automatic scout does not run") // [D-2026-12-19-screens-self-act] 비-git 은 자동 정찰이 돌지 않는다(쌓인다고 말하지 않음)
@@ -14302,6 +14353,10 @@ export function activate(context: vscode.ExtensionContext): void {
     // ★키는 '입력 상태 전부'가 아니라 '지금 상태바를 잡는 mode의 표시 요소'만 담는다. 예: 경보(error/warning)가 떠 있으면 연결/스니펫/flow는
     //   화면에 안 보이므로 키에서 제외 → 경보 툴팁을 읽는 중 phase.json(live)·링크 변화로 호버가 닫히지 않는다. pulse(별도 타이머)는 키 밖.
     const mode = (flowActive && live) ? "flow" : errs.length ? "error" : warns.length ? "warning" : !ws ? "noWs" : fullyLinked ? "linked" : "unlinked";
+    // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음 — 상태바에도 노랑(대시보드 정찰 카드 경고 상자·개요 '지금 할 일'과 같은 사실 · 사유 있는 건너뛰기는 세지 않음)
+    // [D-2026-12-21-scout-last-stage] 이 상태가 곧 '하네스가 스스로 다시 띄우기를 멈춤' — 담당이 준비되지 않았으면 다시 시도로는 풀리지 않으므로 담당 설정을 말한다
+    const scoutMiss = (() => { if (!ws || (mode !== "linked" && mode !== "unlinked")) return 0; try { const v = readScoutAutoExt(ws); return v && v.consecutiveMiss >= 2 ? v.consecutiveMiss : 0; } catch { return 0; } })();
+    const missNr = scoutMiss ? (() => { try { return scoutArmViewExt(ws as string).ready === false; } catch { return false; } })() : false;
     // 탐색(3트랙) 상태 줄 — 상태바만으로 '지금 어떤 흐름이 돌고 탐색 타이밍인지' 판단 가능해야(사용자 요청 2026-07-06).
     // 2트랙이면 빈 문자열(기존 표시 무변화=무회귀). 내부 리더는 전부 5s 캐시 재사용 — 렌더 경로 비용 최소.
     const scoutSb = (() => {
@@ -14322,14 +14377,14 @@ export function activate(context: vscode.ExtensionContext): void {
         const last = maps?.latest?.ts ? new Date(maps.latest.ts).toLocaleString() : "";
         const mapsTxt = n
           ? tE(` · 정찰 결과 ${n}장(마지막 ${last || "?"}${stale ? ` · 이후 파일 ${stale}개 더 바뀜 = 결과 낡음` : ""})`, ` · ${n} scout result(s) (last ${last || "?"}${stale ? `, ${stale} file(s) changed since = result stale` : ""})`)
+          : scoutMiss ? tE(" · 정찰 결과 없음", " · no scout results")
           : tE(" · 정찰 결과 없음 — 코드·설정 파일이 바뀐 턴에 하네스가 자동 실행(직접 실행도 가능)", " · no scout results — the harness runs one on a turn that changes code/config files (direct runs also work)");
         return tE("정찰(3트랙): ", "recon (3-track): ") + scout + mapsTxt;
       } catch { return ""; }
     })();
-    // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음 — 상태바에도 노랑(대시보드 정찰 카드 경고 상자·개요 '지금 할 일'과 같은 사실 · 사유 있는 건너뛰기는 세지 않음)
-    const scoutMiss = (() => { if (!ws || (mode !== "linked" && mode !== "unlinked")) return 0; try { const v = readScoutAutoExt(ws); return v && v.consecutiveMiss >= 2 ? v.consecutiveMiss : 0; } catch { return 0; } })();
-    const missSb = scoutMiss ? " $(warning) " + tE("정찰 결과 없음 " + scoutMiss + "번", "no scout result ×" + scoutMiss) : "";
-    const missLine = scoutMiss ? tE("⚠ 정찰 결과가 " + scoutMiss + "번 연속 나오지 않았어요 — 대시보드 정찰 탭에서 확인", "⚠ No scout result " + scoutMiss + " times in a row — check the Scout tab in the dashboard") : "";
+    const missSb = scoutMiss ? " $(warning) " + tE("정찰 멈춤", "scout stopped") : "";
+    const missLine = !scoutMiss ? "" : missNr ? tE("⚠ 정찰 멈춤 — 정찰 담당 준비 안 됨 · 대시보드 정찰 탭에서 정찰 담당 설정을 열어 주세요", "⚠ Scout stopped — the scout is not ready · open the scout settings on the dashboard's Scout tab")
+      : tE("⚠ 정찰이 " + scoutMiss + "번 연달아 결과 없이 끝나 하네스가 스스로 다시 띄우지 않는 중이에요 — 대시보드 정찰 탭에서 다시 시도할 수 있어요", "⚠ The scout ended without a result " + scoutMiss + " times in a row, so the harness is not restarting it by itself — you can retry on the dashboard's Scout tab");
     // 두뇌 '실제 답' 정보 줄(연결/미연결 툴팁 공용) — 앱 UI 표기가 서로 어긋나도 믿을 정본(대화 기록 실측).
     const ba = (mode === "linked" || mode === "unlinked") ? brainActualTexts(ws) : { cc: "", cx: "", sig: "" };
     let implActual = ba.cc;
@@ -14372,7 +14427,7 @@ export function activate(context: vscode.ExtensionContext): void {
       // (멱등 가드의 존재 이유). 대가: 툴팁의 '분 전' 표기는 다른 상태 변화가 있을 때 갱신(모델이 바뀌면 항상 즉시 갱신).
       ba: ba.sig || null,
       pend: (mode === "linked" || mode === "unlinked") ? pendKind : null, // §6-5 보강 안내도 표시 요소(바뀌면 즉시 갱신)
-      scoutMiss, // [AUTO-LIVENESS §5-6] 정찰 결과 없음 연속 횟수도 표시 요소
+      scoutMiss: scoutMiss ? scoutMiss + (missNr ? "!" : "") : 0, // [AUTO-LIVENESS §5-6] 정찰 멈춤(연속 횟수 · 담당 준비 여부)도 표시 요소
       llm: scoutLiveNow ? scoutLiveNow.arm : "none", // LLM 상시 줄+flow 병기의 정찰 라이브 상태 — 켜짐/꺼짐 전환 시 즉시 갱신
     });
     if (key === lastRenderKey) return; // 표시 동일 → status/flow 갱신 전체 skip(불필요 RPC·호버 닫힘 방지)

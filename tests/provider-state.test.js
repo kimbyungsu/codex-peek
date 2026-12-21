@@ -517,10 +517,10 @@ t("[17] 준비 점검 기록에 실패 성질 — 실행 파일 없음=설정 �
 t("[18] 읽는 쪽 배선 — 정찰 관문 · 보강 호출 직전 · 검증 대기 첫 요청 · 실행 진입부 routable", () => {
   const rd = (f) => fs.readFileSync(path.join(ROOT, "bridge", f), "utf8");
   const sa = rd("scout-auto.js");
-  assert.ok(/if \(!turn\.jobId\) \{\s*\n\s*const pg = providerWaitFor\(arm, deps\);/.test(sa), "정찰: 아직 띄운 작업이 없을 때만 판단(띄운 작업은 끝까지 따라감)");
+  assert.ok(/if \(!turn\.jobId && !carry\) \{\s*\n\s*const pg = providerWaitFor\(arm, deps\);/.test(sa), "정찰: 아직 띄운 작업이 없을 때만 판단(띄운 작업 · 앞서 띄워 넘겨받은 작업은 끝까지 따라감)");
   assert.ok(sa.includes('closeStage(ctx, "provider-wait"') && sa.includes('const MISS_KINDS = ["failed", "not-ready", "cap"];'), "정찰: '담당 일시 거절' 갈래로 마감 · 결과 없음으로 세지 않음");
   const me = rd("map-enrich.js");
-  const iGate = me.indexOf("const pg9 = enrichProviderGate(o, provider);"), iMk = me.indexOf("const mk = fencedUpdateEnrichJob(repo, env.fence, (j) => {\n    if (!j || j.phase !== \"open\") return null;\n    attemptId = j.attempts.length;");
+  const iGate = me.indexOf("const pg9 = env.humanRetry ? null : enrichProviderGate(o, provider);"), iMk = me.indexOf("const mk = fencedUpdateEnrichJob(repo, env.fence, (j) => {\n    if (!j || j.phase !== \"open\") return null;\n    attemptId = j.attempts.length;");
   assert.ok(iGate > 0 && iMk > iGate, "보강: 시도 기록을 만들기 전에 판단(시도·보류 없이 다음 실행이 다시 판단)");
   assert.ok(me.includes('return { outcome: "noop", reason: "provider-waiting", provider, nextTryAt: pg9.nextTryAt || null };'), "보강: 기다림 결과=noop provider-waiting");
   assert.ok(me.includes('const readiness = { selfReady: rv.self.routable === true, economyReady: rv.economy.routable === true, precisionReady: rv.precision.routable === true, autoReady: rv.auto.routable === true };'), "보강: 실행 진입부 준비=routable(일시 거절이 '준비 안 됨' 보류를 만들지 않음)");

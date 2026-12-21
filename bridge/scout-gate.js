@@ -55,7 +55,14 @@ function main(raw) {
   if (gate !== "plan") process.exit(0);
   // [묶음 (다) 2026-09-17] 정찰 담당 미준비(명령줄/키 없음)면 '따라 할 수 없는 실행 지시'로 막지 않는다 — 차단 직전(v2·legacy 두 지점)에서만
   // 판정해 신선한 지도의 정상 통과에는 잡음(관찰 기록)을 남기지 않는다. 세션 차단 상한도 소모하지 않는다(fail-open).
+  // [D-2026-12-21-scout-last-stage] 정찰이 연달아 결과 없이 끝나 멈춘 상태도 같다 — 여기서 정찰을 돌리게 하면 사용자가 누른 만큼만 쓴다는 약속이 깨진다
   const passIfScoutNotReady = (ws9, tool9) => {
+    let stop9 = null; try { stop9 = require("./scout-auto.js").stopOf(target); } catch { stop9 = null; }
+    if (stop9) {
+      logObservation(ws9, { ts: new Date().toISOString(), tool: tool9, passThrough: true, reason: tB("정찰이 " + stop9.n + "번 연달아 결과 없이 끝나 멈춘 상태 — 통과", "scout stopped after " + stop9.n + " runs without a result — pass") });
+      process.stderr.write(tB("[탐색 게이트 · plan] 정찰이 " + stop9.n + "번 연달아 결과 없이 끝나 하네스가 다시 띄우기를 멈춘 상태라 지도 요구 없이 통과합니다 — 다시 돌리기는 사용자가 대시보드 정찰 탭에서 합니다.\n", "[Recon gate · plan] the scout ended without a result " + stop9.n + " times in a row and the harness has stopped starting it — passing without demanding a map; the user reruns it from the dashboard's Scout tab.\n"));
+      process.exit(0);
+    }
     let rd9 = { ready: true }; try { rd9 = scoutArmReadiness(ws9); } catch { rd9 = { ready: true }; }
     if (rd9.ready) return;
     const whyR = rd9.reason === "no-key" ? tB("DeepSeek 키 없음", "no DeepSeek key") : tB((rd9.cli || "claude") + " 명령줄 없음", (rd9.cli || "claude") + " CLI not found");

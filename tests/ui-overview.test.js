@@ -142,8 +142,8 @@ function stage(lang) {
   mk("movedRulesFold", "details", ov);
   ["ovNavBadge", "vNavBadge", "scNavBadge", "tbWs", "ovMode", "tbChipTrack", "tbChipVm", "tbChip"].forEach((id) => mk(id, "span", main));
   const T = (ko, en) => (lang === "en" ? en : ko);
-  const b3 = outExt.indexOf("function decideActs(d){"), e3 = outExt.indexOf("function renderOverview(d){", b3);
-  const { decideActs, rulePendingOf } = new Function("T", outExt.slice(b3, e3) + "\nreturn { decideActs, rulePendingOf };")(T); // 제안 대기 한 출처(합산 함수 바로 뒤 · 같은 범위)
+  const b3 = outExt.indexOf("function decideActs(d){"), e3 = outExt.indexOf("function renderOverview(d){", b3), s3 = outExt.indexOf("function scoutStop9(d){"), st9 = outExt.slice(s3, outExt.indexOf("function when9(iso){", s3)); // 정찰 멈춤 판정은 정찰 탭과 같은 함수
+  const { decideActs, rulePendingOf } = new Function("T", st9 + outExt.slice(b3, e3) + "\nreturn { decideActs, rulePendingOf };")(T); // 제안 대기 한 출처(합산 함수 바로 뒤 · 같은 범위)
   const lv = outExt.slice(outExt.indexOf("function lblVM(vm){"), outExt.indexOf("\n", outExt.indexOf("function lblVM(vm){")));
   const lblVM = new Function("T", lv + "\nreturn lblVM;")(T);
   const moves = [];
@@ -397,7 +397,12 @@ console.log("[정찰 탭] 메뉴 점 · 개요 '정할 것' 이동 — 정찰 �
   s = stage("ko");
   const acts = decideActs(base({ contract: on, scoutAuto: { consecutiveMiss: 2, recent: [] } }));
   const sc = acts.filter((a) => a.el === "#scoutMissWarn");
-  ok(sc.length === 1 && sc[0].tab === "scout" && sc[0].elAlt === "#scWarnSlot" && /정찰 결과 2번 연속 없음/.test(sc[0].label), "개요 정할 것 → 정찰 탭 맨 위 경고 상자 " + JSON.stringify(sc));
+  ok(sc.length === 1 && sc[0].tab === "scout" && sc[0].elAlt === "#scWarnSlot" && sc[0].label === "정찰 멈춤 — 2번 연달아 결과 없음" && sc[0].desc === "정찰 탭에서 다시 시도하거나 정찰 담당을 확인하세요", "개요 정할 것 → 정찰 탭 맨 위 경고 상자 " + JSON.stringify(sc));
+  // [D-2026-12-21-scout-last-stage] 카드는 제목 안의 ' — '로 나누지 않고 둘째 줄을 따로 보인다 · 담당이 준비되지 않았으면 다시 시도 대신 담당 설정을 말함
+  s = stage("ko");
+  US.renderOverviewV2(base({ contract: on, scoutArm: { eff: "codex", ready: false, reason: "cli-not-found" }, scoutAuto: { consecutiveMiss: 2, recent: [] } }));
+  const texts = []; (function walk(x) { if (x.textContent) texts.push(x.textContent); (x.children || []).forEach(walk); })(s.byId.ovActionList);
+  ok(texts.includes("정찰 멈춤 — 정찰 담당 준비 안 됨") && texts.includes("정찰 탭에서 정찰 담당 설정을 열어 주세요"), "준비 안 됨으로 멈춘 카드 — 제목과 둘째 줄 " + JSON.stringify(texts));
 }
 
 console.log("[좁은 창] 지난 검증 기록 줄 — 지적 수를 숨기지 않음(2026-12-20 ⑥ 첫째 · 목업 Narrow: 칩 · 지적 수 · 시각 / 제목)");

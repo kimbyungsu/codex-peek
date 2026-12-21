@@ -45,7 +45,7 @@ const { renderPackageMarkdown } = require(path.join(__dirname, "scope-package-co
  * @typedef {Object} ScoutFailure
  * @property {false} ok
  * @property {string} provider
- * @property {{key:("not-git"|"provider-unavailable"|"call-failed"),detail:string}} error
+ * @property {{key:("not-git"|"provider-unavailable"|"call-failed"),detail:string,timedOut?:boolean}} error - timedOut=담당이 일을 시작했지만 시간 상한에 닿음(실행기가 화면의 까닭을 '시간 초과'로 가른다)
  * @property {string} [stderrPass]
  *
  * @typedef {ScoutSuccess|ScoutFailure} ScoutResult
@@ -56,7 +56,7 @@ const { renderPackageMarkdown } = require(path.join(__dirname, "scope-package-co
  * @property {boolean} [handlesOutFile] - --out을 어댑터가 직접 처리(deepseek=브릿지 위임)
  * @property {() => boolean} available
  * @property {() => {ok:boolean,key?:string,detail?:string}} probe - 가벼운 도달성 점검(지도 요청 아님)
- * @property {(inp:{preface:string,md:string,lang:string,repo:string,outFile:(string|null)}) => ({ok:true,map:string,usage?:({in:number,out:number,model?:(string|null)}|null),stderrPass?:string,rawStdout?:string}|{ok:false,key?:("provider-unavailable"|"call-failed"),detail?:string,stderrPass?:string})} invoke - 실패 key는 열거 한정(그 외는 runScout가 call-failed로 정규화·detail은 문자열화)
+ * @property {(inp:{preface:string,md:string,lang:string,repo:string,outFile:(string|null)}) => ({ok:true,map:string,usage?:({in:number,out:number,model?:(string|null)}|null),stderrPass?:string,rawStdout?:string}|{ok:false,key?:("provider-unavailable"|"call-failed"),detail?:string,timedOut?:boolean,stderrPass?:string})} invoke - 실패 key는 열거 한정(그 외는 runScout가 call-failed로 정규화·detail은 문자열화)
  */
 
 // 자기 팔(1-26): 사용자의 Claude Code 기본 모델 1회 호출 — 추가 과금 없음. 꾸러미'만' 근거(도구 전면 차단 —
@@ -84,7 +84,7 @@ const PROVIDERS = {
       // [A-2 · A4] 옛 방식·너무 오래됨 경보 — 세션 앵커로 확인된 프로젝트에만(anchoredClaudeWs — 작업 폴더 폴백 없음 · 구현 검증 A-2 확인 판 ab-1). 확인 불가면 건너뜀.
       try { const ws9 = CL.anchoredClaudeWs(); if (ws9) CH.reportHelperTier(ws9, r); } catch { /* 경보 실패=호출 결과 무영향 */ }
       const helper = { runner: r.runner, ok: !!r.ok, key: r.ok ? "" : String(r.key || ""), started: !!r.started }; // runScout 가 호출 번호로 실행 방식 기록(A5)
-      if (!r.ok) return { ok: false, key: "call-failed", detail: (r.key === "claude-too-old" || r.key === "cli-missing" || r.key === "claude-shell-only" || r.key === "refused" ? r.key + " " : "") + String(r.detail || ""), charsOut: 0, helper };
+      if (!r.ok) return { ok: false, key: "call-failed", detail: (r.key === "claude-too-old" || r.key === "cli-missing" || r.key === "claude-shell-only" || r.key === "refused" ? r.key + " " : "") + String(r.detail || ""), timedOut: r.key === "call-failed" && /^timeout\b/.test(String(r.detail || "")), charsOut: 0, helper }; // 'timeout …' 은 도우미 실행기가 시간 상한에 닿았을 때 스스로 적는 말
       // usage=null 유지(결과 봉투의 토큰 수는 아직 읽지 않음 — §6-12 후속)
       return { ok: true, map: String(r.output).trim(), usage: null, stderrPass: "", helper };
     },
@@ -110,7 +110,7 @@ const PROVIDERS = {
       const stderrPass = String(r.stderr || ""); // usage/오류 안내 통과 전달(키 원문은 브릿지가 애초에 안 찍음)
       CL.recordProviderCall(ek9.key, "scout", { ok: !r.error && r.status === 0, launched: true, configMissing: !!(ek9.keyMissing || ek9.unreadable), detail: ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + stderrPass.slice(-200), startedAt: startedAt9, secrets: ek9.secrets });
       if (!r.error && r.status === 0) { try { CL.noteReadinessFromCall("economy", ek9.fp, () => CL.economyConfigFp(), "scout", startedAt9); } catch { /* 증거 기록 실패=정찰 결과 무영향 */ } } // [1-나-2] 실제 호출 성공=준비 증거(같은 지문 최신 실패일 때만)
-      if (r.error || r.status !== 0) return { ok: false, key: "call-failed", detail: (r.error && r.error.message) || `exit=${r.status}`, stderrPass };
+      if (r.error || r.status !== 0) return { ok: false, key: "call-failed", detail: (r.error && r.error.message) || `exit=${r.status}`, timedOut: !!(r.error && r.error.code === "ETIMEDOUT"), stderrPass };
       const um = stderrPass.match(/\[usage\] in=(\d+) out=(\d+)(?: \((.+?)\))?/);
       return { ok: true, map: String(r.stdout || "").trim(), usage: um ? { in: Number(um[1]), out: Number(um[2]), model: um[3] || null } : null, stderrPass, rawStdout: String(r.stdout || "") };
     },
@@ -174,7 +174,7 @@ const PROVIDERS = {
         try { map = fs.readFileSync(outFile, "utf8").trim(); } catch { /* 아래 실패 판정으로 */ }
         const ok9 = !r.error && r.status === 0 && !!map;
         CL.recordProviderCall(pk9, "scout", { ok: ok9, launched: Number.isSafeInteger(r.pid) && r.pid > 0, spawnErrorCode: r.error && r.error.code, detail: ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200), startedAt: startedAt9 });
-        if (!ok9) return { ok: false, key: "call-failed", detail: ((r.error && r.error.message) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-300), charsOut: map.length };
+        if (!ok9) return { ok: false, key: "call-failed", detail: ((r.error && r.error.message) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-300), timedOut: !!(r.error && r.error.code === "ETIMEDOUT"), charsOut: map.length };
         // codex exec은 토큰 실측을 안 내놓는다 → usage null(정직 — self 팔과 동일 규약·문자수만 장부에)
         return { ok: true, map, usage: null, stderrPass: "" };
       } finally { try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch { /* 임시 잔재 — 무해 */ } }
@@ -243,7 +243,7 @@ function runScout(repo, providerId, opts) {
     const kRaw = call && typeof call.key === "string" ? call.key : "";
     const key = kRaw === "provider-unavailable" || kRaw === "not-git" || kRaw === "call-failed" ? kRaw : "call-failed";
     const detail = call && typeof call.detail === "string" ? call.detail : call && call.detail != null ? String(call.detail) : "";
-    return { ok: false, provider: providerId, error: { key, detail }, stderrPass: sp };
+    return { ok: false, provider: providerId, error: { key, detail, ...(call && call.timedOut === true ? { timedOut: true } : {}) }, stderrPass: sp };
   }
   // 성공 형태 검증(오형식 어댑터 정규화 — map은 문자열 필수·rawStdout은 주면 문자열): 반쪽 성공으로 진입 금지
   if (typeof call.map !== "string" || (call.rawStdout != null && typeof call.rawStdout !== "string")) {

@@ -84,10 +84,10 @@ console.log("[5] 그리기 자리 — 세 덩어리가 탭의 칸별 상자로")
 
 console.log("[6] 연결 — 개요 정할 것 · 고정 단추 · 상태 표시줄 · 사유 안내");
 {
-  ok(/acts9\.push\(\{n:1, tab:"scout", el:"#scoutMissWarn", elAlt:"#scWarnSlot", attn:true, label:T\("정찰 결과 "/.test(src) && !/el:"#scoutMissWarn", elAlt:"#vsMapFold"/.test(src), "정찰 결과 연속 없음 → 정찰 탭 맨 위 경고");
+  ok(/acts9\.push\(\{n:1, tab:"scout", el:"#scoutMissWarn", elAlt:"#scWarnSlot", attn:true,\s*label:st9\.notReady\?T\("정찰 멈춤 — 정찰 담당 준비 안 됨"/.test(src) && !/el:"#scoutMissWarn", elAlt:"#vsMapFold"/.test(src), "정찰 결과 연속 없음 → 정찰 탭 맨 위 경고");
   ok(/el:"#intentBox"/.test(src) && /el:"#mapPrepLine", elAlt:"#vsMapFold"/.test(src), "MAP 대기 선택 · 지도 준비 멈춤 연결은 그대로(지도 쪽)");
   ok(/var on9=\$\("scTurnOn"\); if\(on9\) on9\.addEventListener\("click", function\(\)\{ var s9=\$\("segScout"\); if\(s9\)\{ gotoEl\(s9\); flashNode\(s9\); \} \}\);/.test(src) && /var g9=\$\("scGuideOff"\); if\(g9\) g9\.addEventListener\("click", function\(\)\{ vscode\.postMessage\(\{type:"openReconGuide"\}\); \}\);/.test(src) && /var tg9=\$\("scoutTabGo"\); if\(tg9\) tg9\.addEventListener\("click", function\(\)\{ var b9=document\.querySelector\('\.tabbtn\[data-tab="scout"\]'\); if\(b9\) b9\.click\(\); \}\);/.test(src), "고정 단추: 켜기→검증 설정 '정찰도 함께' · 구조 안내 · 정찰 탭 이동");
-  ok(src.includes('"번 연속 나오지 않았어요 — 대시보드 정찰 탭에서 확인"') && !src.includes("지도 담당의 정찰 카드에서 확인"), "상태 표시줄 경고가 정찰 탭을 가리킴");
+  ok(src.includes('"번 연달아 결과 없이 끝나 하네스가 스스로 다시 띄우지 않는 중이에요 — 대시보드 정찰 탭에서 다시 시도할 수 있어요"') && src.includes('tE("정찰 멈춤", "scout stopped")') && !src.includes("지도 담당의 정찰 카드에서 확인"), "상태 표시줄 경고가 정찰 탭을 가리킴");
   ok(src.includes("(지금은 준비 안 됨 — 검증 설정 '정찰도 함께 돌릴까요' 줄의 사유 참조)") && !src.includes("정찰 카드의 사유 참조"), "준비 안 됨 사유 안내가 정찰 담당 줄의 새 자리를 가리킴");
 }
 

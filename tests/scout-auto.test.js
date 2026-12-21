@@ -40,6 +40,8 @@ function writeContract(ws, obj) { const f = CL.contractFileFor(ws, "ko"); fs.mkd
 let seq = 0;
 const newCtx = (sid) => ({ provider: "claude", sessionId: sid || "sess-a", turnAnchor: "anc" + (++seq) });
 const noSpawn = { spawnJob: () => {} };
+// 결과 없음 2번 뒤에는 하네스가 스스로 띄우지 않는다(D-2026-12-21-scout-last-stage) — 그 뒤에 띄우는 장면이 필요한 시험은 '정찰 설정이 바뀐' 상태로 부른다
+const changed = () => ({ ...noSpawn, marks: { arm: "self", set: "set" + (++seq), inst: "" } });
 
 console.log("[1] 지문·변경 판정");
 const repo = mkRepo();
@@ -167,7 +169,7 @@ console.log("[3c] 받음 집계 — 중간에 끊겼다가 다시 받음 · 다�
 {
   const r = mkRepo(); writeContract(r, { scoutMode: "on" });
   const fail2 = () => { SA.recordOutcome(r, { ts: new Date().toISOString(), kind: "failed", reason: "x" }); SA.recordOutcome(r, { ts: new Date().toISOString(), kind: "failed", reason: "y" }); };
-  const okJob = (ctx) => { SA.markTurnStart(r, ctx); fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n"); const g = SA.gate(r, ctx, "stop", noSpawn); const jf = SA.jobFileFor(g.jobId); const j0 = JSON.parse(fs.readFileSync(jf, "utf8")); fs.writeFileSync(jf, JSON.stringify({ ...j0, state: "succeeded", finishedAt: new Date().toISOString(), result: { highCount: 2, items: [], savedNote: "" } })); return g.jobId; };
+  const okJob = (ctx) => { SA.markTurnStart(r, ctx); fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n"); const g = SA.gate(r, ctx, "stop", changed()); const jf = SA.jobFileFor(g.jobId); const j0 = JSON.parse(fs.readFileSync(jf, "utf8")); fs.writeFileSync(jf, JSON.stringify({ ...j0, state: "succeeded", finishedAt: new Date().toISOString(), result: { highCount: 2, items: [], savedNote: "" } })); return g.jobId; };
   // 끊김: 턴을 '전달'로 닫은 직후(받음 집계 전) 멈춘 상황 재현
   fail2();
   const c1 = newCtx("sess-3c");
@@ -254,10 +256,10 @@ const mapText = "diff 요약\n\n① 직접 영향 후보\n\n- **[high] `a.js`** 
   const r = mkRepo(); writeContract(r, { scoutMode: "on" });
   // 성공 결과에는 실제 정찰처럼 수집기 기준을 붙인다(기준 없는 새 작업은 '확인할 수 없어요'가 붙음 — [14])
   const realBasis = () => { const c = fs.readFileSync(path.join(r, "a.js")); return { basisTs: new Date(Date.now() + 1000).toISOString(), head: git(r, ["rev-parse", "HEAD"]).stdout.trim(), seeds: ["a.js"], seedHashes: { "a.js": require("crypto").createHash("sha1").update(c).digest("hex") }, seedMissing: [], diffFiles: ["a.js"] }; };
-  const run = (ctx, scoutRes) => {
+  const run = (ctx, scoutRes, deps) => {
     SA.markTurnStart(r, ctx);
     fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n");
-    const g = SA.gate(r, ctx, "stop", noSpawn);
+    const g = SA.gate(r, ctx, "stop", deps || noSpawn);
     SA.runJobFile(SA.jobFileFor(g.jobId), { runScout: () => (scoutRes.ok ? { ...scoutRes, basis: realBasis() } : scoutRes) });
     return { g, w: SA.cmdWait(g.jobId) };
   };
@@ -269,7 +271,7 @@ const mapText = "diff 요약\n\n① 직접 영향 후보\n\n- **[high] `a.js`** 
   o = run(ctx, { ok: false, provider: "self", error: { key: "provider-unavailable", detail: "" } });
   ok(SA.readStats(r).consecutiveMiss === 2, "다른 턴에서 또 실패 → 결과 없음 2번 연속(L-4 노란 경고 기준)");
   ctx = newCtx("sess-w");
-  o = run(ctx, { ok: true, provider: "self", map: mapText, savedNote: "x.md", pkgChars: 10, mapChars: mapText.length });
+  o = run(ctx, { ok: true, provider: "self", map: mapText, savedNote: "x.md", pkgChars: 10, mapChars: mapText.length }, changed());
   ok(o.w.code === 0 && /^\[정찰 결과 · 참고용\]/.test(o.w.out) && /영향 높음 2건/.test(o.w.out) && /^- a\.js — 내보내는 값 변경$/m.test(o.w.out) && /^- src\/b\.ts — a\.js 를 읽음$/m.test(o.w.out) && !/c\.js/.test(o.w.out) && !/\*\*|\[high\]/.test(o.w.out.split("\n").slice(1).join("\n")), "결과 받기 → 영향 높음 항목만 전달(보통 항목 제외 · 지도 원문의 굵게·표식 없이)");
   // 실제 정찰 결과 모양(2026-11-09 첫 실측 — 같은 줄에서 나온 두 항목 · 같은 설명의 여러 시험 파일)
   const realItems = [
@@ -765,8 +767,8 @@ console.log("[12] 배선(소스 계약)");
   ok(lists.every((s) => s.includes('"scout-auto.js"')), "배포 목록 3곳에 scout-auto.js");
   ok(/function readScoutAutoExt\(ws: string \| null\): ScoutAutoView \| null/.test(ext) && /scoutAuto: readScoutAutoExt\(ws\),/.test(ext), "확장: 정찰 자동 실행 기록 판독 → 화면 자료");
   ok(/wrap\.id="scoutAutoBox"/.test(ext) && /T\("자동 정찰","Auto scout"\)/.test(ext) && /T\("마지막 정찰","Last scout"\)/.test(ext) && /T\("그 뒤 바뀐 것","Changed since"\)/.test(ext) && /T\("최근 정찰 턴","Recent scout turns"\)/.test(ext) && /T\("결과 없음","No result"\)/.test(ext), "정찰 카드: 목업의 다섯 줄(자동 정찰·마지막 정찰·그 뒤 바뀐 것·최근 정찰 턴·결과 없음)");
-  ok(/sa\.consecutiveMiss>=2/.test(ext) && /정찰 결과가 "\+sa\.consecutiveMiss\+"번 연속 나오지 않았어요/.test(ext) && /T\("정찰 담당 설정 열기","Open scout settings"\)/.test(ext), "2번 연속 결과 없음: 노란 경고 상자 + 정찰 담당 설정 열기");
-  ok(/d\.scoutAuto&&d\.scoutAuto\.consecutiveMiss>=2\) acts9\.push\(\{n:1, tab:"scout", el:"#scoutMissWarn", elAlt:"#scWarnSlot"/.test(ext), "개요 '지금 할 일'에 같은 사실(정찰 탭 맨 위 경고 상자로 이동 — UI-REDESIGN §6-1)");
+  ok(/const stop9=scoutStop9\(d\);/.test(ext) && /scoutStopBox9\(d, stop9, kindTxt, sa\.lastDelivered\?sa\.lastDelivered\.ts:""\)/.test(ext) && /T\("정찰 담당 설정 열기","Open scout settings"\)/.test(ext), "2번 연속 결과 없음: 노란 경고 상자 + 정찰 담당 설정 열기");
+  ok(/if\(st9\) acts9\.push\(\{n:1, tab:"scout", el:"#scoutMissWarn", elAlt:"#scWarnSlot"/.test(ext), "개요 '지금 할 일'에 같은 사실(정찰 탭 맨 위 경고 상자로 이동 — UI-REDESIGN §6-1)");
   ok(/const missSb = scoutMiss \?/.test(ext) && /pendSb \+ missSb;/.test(ext) && /\(file && !scoutMiss\) \? undefined/.test(ext), "상태바에도 '정찰 결과 없음 N번'(노랑)");
   ok(!/3트랙 자동 지시를 받은 "\+impl9\+"가/.test(ext) && /정찰 결과가 최신이 아닌 턴에 하네스가\(검증 요청 직전이나 턴 끝/.test(ext), "열람 전용 안내의 '누가 실행' 문장=하네스(§5-9)");
   const priv = rd("PRIVACY.md");
@@ -867,6 +869,55 @@ console.log("[14] [묶음 C §8-4] 받은 정찰 결과의 기준 상태 — 결
   }
   const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
   ok(/r\.basisChanged>0\?T\(" · 받을 때 바뀐 파일 "\+r\.basisChanged\+"개"/.test(ext) && /basisChanged: r\.basisChanged/.test(ext), "대시보드 '최근 정찰 턴'에 '받을 때 바뀐 파일 n개'");
+}
+
+console.log("[15] 마지막 단계 — 연달아 결과가 없으면 스스로 띄우기를 멈추고 사람의 다시 시도로(D-2026-12-21-scout-last-stage)");
+{
+  const M = (set) => ({ arm: "self", set, inst: "v1" }), FAIL = { ok: false, provider: "self", error: { key: "call-failed", detail: "x" } }, GOOD = { ok: true, provider: "self", map: mapText, savedNote: "x.md", pkgChars: 1, mapChars: mapText.length }, sid = "sess-last";
+  process.env.CLAUDE_CODE_SESSION_ID = sid;
+  // 한 프로젝트의 차례들 — turn(코드를 바꿨나, 그때의 값)은 새 차례를 열고 턴 끝 관문을 부른다 · end 는 마지막에 띄운 정찰을 끝낸다 · miss 는 띄움 → 실패 → 마감
+  const play = () => {
+    const r = mkRepo(); writeContract(r, { scoutMode: "on" });
+    const p = { r, spawned: [], stats: () => SA.readStats(r), stage: () => SA.readTurn(p.c).stage };
+    p.gate = (o) => SA.gate(r, p.c, "stop", { spawnJob: (f) => { p.spawned.push(f); }, marks: M("a"), okAt: 0, collectPackage: () => null, ...o });
+    p.turn = (edit, o) => {
+      p.c = newCtx(sid); fs.writeFileSync(path.join(tmpHome, "active", sid + ".json"), JSON.stringify({ claudeSession: sid, ts: new Date().toISOString(), constraintAnchor: p.c.turnAnchor, constraintSourceHash: "h1", workspace: r }));
+      SA.markTurnStart(r, p.c); if (edit) fs.writeFileSync(path.join(r, "a.js"), "module.exports = " + Math.random() + ";\n"); return p.gate(o);
+    };
+    p.end = (res, d) => SA.runJobFile(p.spawned[p.spawned.length - 1], { runScout: () => res, refusing: false, ...d });
+    p.miss = (o) => { p.turn(true, o); p.end(FAIL); p.gate(o); };
+    return p;
+  };
+  const a = play(); a.miss(); a.miss(); const two = a.stats(), g3 = a.turn(true), after = a.stats();
+  ok(a.spawned.length === 2 && two.consecutiveMiss === 2 && two.stopAt === two.misses[0].ts && two.misses.length === 2 && g3.action === "pass" && /2번 연달아 결과 없이 끝나 하네스가 스스로 다시 띄우기를 멈춘 상태/.test(g3.notice) && /^\[정찰 결과 없음\]/.test(g3.note) && a.stage().by === "stopped" && after.consecutiveMiss === 2 && after.recent.length === 2,
+    "★두 번 연달아 결과가 없으면 코드가 바뀐 차례에도 스스로 띄우지 않음 — 막지 않고, 더 세지 않고, 검증 요청에 그 사정을 실음");
+  const dir = CL.buildScoutDirective(a.r, CL.loadContract(a.r)) || "", pg = cp.spawnSync(process.execPath, [path.join(ROOT, "bridge", "scout-gate.js")], { cwd: a.r, input: JSON.stringify({ tool_name: "ExitPlanMode", tool_input: {}, cwd: a.r, session_id: "s-plan" }), encoding: "utf8", windowsHide: true, env: { ...process.env, CODEX_BRIDGE_HOME: tmpHome, CLAUDE_PROJECT_DIR: a.r } });
+  ok(/스스로 다시 띄우기를 멈춘 상태라/.test(dir) && !/을 직접 돌리고/.test(dir) && pg.status === 0 && /지도 요구 없이 통과합니다/.test(pg.stderr), "멈춘 동안 차례 시작 안내는 하네스가 돌린다고 말하지 않고, 계획 확정 관문도 정찰을 돌리게 하지 않음 " + JSON.stringify([pg.status, dir.slice(0, 40)]));
+  const again = a.turn(true, { marks: M("b") }); a.end(FAIL); a.gate({ marks: M("b") }); a.turn(true, { marks: M("b") });
+  ok(again.action === "hold" && a.spawned.length === 3 && a.stats().consecutiveMiss === 3 && a.stats().stopAt === two.stopAt && a.stage().by === "stopped", "★정찰 설정이 바뀌면 한 번 다시 띄우고, 그것도 결과가 없으면 다시 멈춤(멈춘 때는 처음 그대로)");
+
+  const T0 = "2026-12-21T01:00:00.000Z", S = (n, o, x) => ({ consecutiveMiss: n, open: { at: T0, kind: "failed", ...M("a"), ...o }, ...x }), H = (st, o) => SA.healSignal(st, { marks: M("a"), ready: true, okAt: 0, ...o }), later = Date.parse(T0) + 1000, NR = { kind: "not-ready" };
+  ok(H(S(1), { okAt: later }) === "recovered" && H(S(2), { okAt: later }) === "" && H(S(1)) === "" && H({ consecutiveMiss: 1 }) === "", "★담당이 다른 기능에서 다시 답을 낸 것은 한 번 없었을 때만 다시 띄울 까닭(멈춘 뒤에는 검증이 차례마다 담당을 부르므로 까닭이 아님)");
+  ok(H(S(2), { marks: { ...M("a"), arm: "codex" } }) === "arm" && H(S(2), { marks: M("b") }) === "settings" && H(S(2), { marks: { ...M("a"), inst: "v2" } }) === "install" && H(S(2, {}, { touchedAt: "2026-12-21T02:00:00.000Z" })) === "settings" && H(S(2, NR)) === "ready" && H(S(2, NR), { ready: false }) === "" && H({ consecutiveMiss: 2 }) === "install",
+    "멈춘 뒤 다시 띄우는 까닭: 담당 바뀜 · 설정 바뀜(껐다 켬 포함) · 새로 설치 · 담당이 준비됨(규칙이 없던 판의 연속 기록은 한 번)");
+
+  const b = play(); b.turn(true); b.end(FAIL, { refusing: true }); b.gate(); const sb = b.stats(); b.turn(true); b.end({ ...FAIL, error: { ...FAIL.error, timedOut: true } }, { refusing: true }); b.gate();
+  ok(sb.consecutiveMiss === 0 && !!sb.open && sb.recent[0].refused === true && b.stats().consecutiveMiss === 1 && b.stats().misses[0].reason === "timeout", "★담당이 다른 기능도 거절하는 중의 실패(사용 한도 등)는 세지 않음 · 시간 초과는 셈");
+
+  // 한 번 없었던 뒤: 코드가 안 바뀐 차례라도 담당이 회복되면 뒤에서 띄우고(그 차례는 기다리게 하지 않음), 결과는 다음 차례에 건넨다
+  const c = play(); c.miss(); const idle = c.turn(false), n1 = c.spawned.length, at = Date.now() + 5000, bg = c.turn(false, { okAt: at }), same = c.turn(false, { okAt: at }); c.end(GOOD); const held = c.stats().consecutiveMiss, id = c.stats().pending.jobId, give = c.turn(false), w = SA.cmdWait(id), stC = c.stage();
+  const pf = path.join(tmpHome, "proofs", "sess-last.json"); fs.writeFileSync(pf, JSON.stringify({ v: 1, status: "success", startedAt: new Date(Date.now() - 60000).toISOString(), ts: new Date().toISOString() }));
+  ok(idle.action === "pass" && n1 === 1 && bg.action === "pass" && same.action === "pass" && c.spawned.length === 2 && held === 1 && give.action === "hold" && /^\[정찰 결과 대기\]/.test(give.text) && w.code === 0 && c.stats().consecutiveMiss === 0 && !c.stats().open && stC.by === "delivered" && SA.proofPredatesStage(c.c, pf) === false,
+    "★담당이 회복되면 코드가 안 바뀐 차례에도 뒤에서 한 번 띄우고(도는 동안 또 띄우지 않음) 다음 차례에 건넴 — 건넨 뒤에야 연속 0 · 그 차례에 이미 받은 검증은 물리지 않음 " + JSON.stringify([n1, c.spawned.length, held, give.action, stC && stC.by]));
+
+  const d = play(); d.miss(); d.miss(); const rdy = { readiness: { ready: true, eff: "self" } }, bad = SA.runRetry(d.r, d.r, { ...rdy, runScout: () => FAIL }), f = d.stats(), good = SA.runRetry(d.r, d.r, { ...rdy, runScout: () => GOOD }), g = d.stats(), next = d.turn(false);
+  ok(bad === 1 && f.consecutiveMiss === 3 && f.retryFailAt === f.misses[0].ts && good === 0 && g.consecutiveMiss === 0 && !g.stopAt && !g.retryFailAt && next.action === "hold" && /^\[정찰 결과 대기\]/.test(next.text), "★사용자가 누른 다시 시도: 실패하면 그 사실이 남고, 결과가 나오면 바로 멈춤이 풀리며 결과는 다음 차례에 구현 담당에게 건넴");
+  const e = play(), two9 = mkRepo(); writeContract(two9, { scoutMode: "off" }); SA.launch({ ws: e.r, target: e.r }, "self", { spawnJob: () => {} }, {});
+  ok(SA.runRetry(e.r, e.r, rdy) === 5 && SA.runRetry(d.r, "D:/other-repo", rdy) === 3 && SA.runRetry(two9, two9, rdy) === 3 && SA.runRetry(d.r, d.r, { readiness: { ready: false, eff: "codex" } }) === 4, "누르는 사이 정찰이 이미 돌고 있거나 · 대상이 바뀌었거나 · 정찰을 껐거나 · 담당이 준비 안 됐으면 돌리지 않음");
+
+  const h = play(); h.turn(true); h.end(GOOD); const jid = SA.readTurn(h.c).jobId, plan = SA.cmdWait(jid, true), before = [h.stage(), h.stats().lastDelivered];
+  const cli = cp.spawnSync(process.execPath, [path.join(ROOT, "bridge", "codex-bridge.js"), "scout", "wait", jid], { cwd: h.r, encoding: "utf8", windowsHide: true, env: { ...process.env, CODEX_BRIDGE_HOME: tmpHome } });
+  ok(plan.code === 0 && typeof plan.commit === "function" && before[0] === null && before[1] === null && cli.status === 0 && /^\[정찰 결과 · 참고용\]/m.test(cli.stdout) && /정찰 단계가 끝났습니다/.test(cli.stdout) && h.stage().by === "delivered" && !!h.stats().lastDelivered, "★결과를 다 보여 준 뒤에야 '건넸다'고 적음 — 실제 명령으로 받으면 보여 준 뒤 기록됨");
 }
 
 try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }

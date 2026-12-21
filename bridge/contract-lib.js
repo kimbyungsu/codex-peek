@@ -3252,6 +3252,11 @@ function buildScoutDirective(ws, c) {
     : st.state === "unknown"
     ? (en ? "freshness cannot be fully judged (non-git target too large to scan completely) — if you changed files here, refreshing the map is recommended" : "신선도를 전수 판정할 수 없다(비-git 대상이 커서 스캔 상한 도달) — 이 폴더의 파일을 바꿨다면 지도 갱신을 권고")
     : (en ? staleWhyEn : staleWhyKo);
+  // [D-2026-12-21-scout-last-stage] 정찰이 연달아 결과 없이 끝나 하네스가 스스로 띄우기를 멈춘 상태면 '하네스가 돌린다'고 말하지 않는다(다시 돌리기는 사용자 몫)
+  const stop9 = (() => { try { return require("./scout-auto.js").stopOf(target); } catch { return null; } })();
+  if (stop9 && rdV.ready) return en
+    ? "[Recon notice · once per state] " + why + ". But the scout ended without a result " + stop9.n + " times in a row, so the harness has stopped starting it by itself: even if code/config files change this turn it is not run (only the machine candidate list is handed over, unjudged). The user reruns it from the dashboard's Scout tab. The scout result is advisory and blocks nothing."
+    : "[정찰 안내 · 이 상태에 1회만] " + why + ". 다만 정찰이 " + stop9.n + "번 연달아 결과 없이 끝나 하네스가 스스로 다시 띄우기를 멈춘 상태라, 이번 턴에 코드·설정 파일이 바뀌어도 정찰을 돌리지 않는다(기계 후보 목록만 판정 없이 전달). 다시 돌리기는 사용자가 대시보드 정찰 탭에서 한다. 정찰 결과는 참고용이며 아무것도 막지 않는다.";
   // [AUTO-LIVENESS §5-5 · 2026-11-09] '갱신하라' 지시를 '하네스가 돌린다' 안내로 바꿨다 — 코드·설정 파일이 바뀐 턴에서 정찰 결과가 최신이 아니면
   // 검증 요청 직전(ask-start)이나 턴 끝(Stop)에 하네스가 지금 고른 담당으로 직접 실행한다(bridge/scout-auto.js). 그래서 실행 명령 대신
   // 담당 이름·건너뛰기 명령만 알린다(지시 불이행이라는 개념이 사라짐). 담당 반영 규칙(명시 deepseek·강등 사유)은 이름 표기로 남긴다.

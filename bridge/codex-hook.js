@@ -640,6 +640,7 @@ function scoutGate(j, ws, sid, c, s) {
   let target=ws, st=null;
   try { target=resolveScoutRepo(ws,c).repo; st=scoutMapStatus(target); } catch { return false; }
   if(!st || st.state==="fresh") return false;
+  try { if(require("./scout-auto.js").stopOf(target)) return false; } catch { /* 판독 실패=기존 경로 */ } // [D-2026-12-21-scout-last-stage] 연달아 결과가 없어 멈춘 정찰은 여기서도 돌리게 하지 않는다(다시 돌리기는 사용자 몫)
   try { const rd9=require("./contract-lib.js").scoutArmReadiness(ws,c); if(rd9 && !rd9.ready) return false; } catch { /* 판독 실패=기존 경로 */ } // [묶음 (다)] 담당 미준비(명령줄/키 없음)=따라 할 수 없는 지시로 막지 않음
   const n=bump(SCOUT_ATTEMPT_DIR,sid,j.turn_id||s.turnId||""); if(n>MAX_SCOUT_ATTEMPTS)return false;
   let health=""; try{health=scoutHealthLine(target,loadLang()==="en")||"";}catch{}

@@ -2296,14 +2296,6 @@
     "auto-enrichment: no results for over an hour — runs keep ending while waiting for a fresh queue (check Project map roles)"
    ],
    [
-    "정찰 결과 ",
-    null
-   ],
-   [
-    "번 연속 없음 — 정찰 담당 상태 확인",
-    "no scout result "
-   ],
-   [
     "검증 경계(수칙서) 승인 대기",
     "verify-envelope approval pending"
    ],
@@ -5536,20 +5528,8 @@
     "no result (the turn ended without receiving it)"
    ],
    [
-    "⚠ 정찰 결과가 ",
-    null
-   ],
-   [
-    "번 연속 나오지 않았어요 — 정찰 담당 준비를 확인하세요",
-    "⚠ No scout result "
-   ],
-   [
     "정찰 담당 설정 열기",
     "Open scout settings"
-   ],
-   [
-    "마지막으로 결과를 받은 정찰: ",
-    null
    ],
    [
     "자동 정찰",
@@ -8952,18 +8932,6 @@
     "No AI scout result yet — the "
    ],
    [
-    "AI 정찰 결과가 아직 없어요 — 코드·설정 파일이 바뀌는 다음 턴에 하네스가 정찰을 다시 돌려요(담당: ",
-    null
-   ],
-   [
-    "). 최근 ",
-    null
-   ],
-   [
-    "번은 결과 없이 끝났어요 — 까닭은 위 안내와 '최근 정찰' 칸에 있어요.",
-    "No AI scout result yet — on the next turn that changes code or config files, the harness runs the scout again (scout: "
-   ],
-   [
     "AI 정찰 결과가 아직 없어요 — 코드·설정 파일이 바뀌는 다음 턴에 하네스가 정찰을 스스로 돌려요(담당: ",
     null
    ],
@@ -9326,6 +9294,130 @@
    [
     "줄",
     " + "
+   ],
+   [
+    "⚠ 정찰 담당(",
+    null
+   ],
+   [
+    ")이 준비되지 않아 정찰을 ",
+    null
+   ],
+   [
+    "번 연달아 돌리지 못했어요",
+    "⚠ The scout ("
+   ],
+   [
+    "⚠ 정찰이 결과 없이 ",
+    null
+   ],
+   [
+    "번 연달아 끝나, 하네스가 스스로 다시 띄우는 것을 멈췄어요",
+    null
+   ],
+   [
+    "최근: ",
+    "Recent: "
+   ],
+   [
+    "까닭: ",
+    "Why: "
+   ],
+   [
+    "담당을 준비하거나 다른 담당을 고르면 하네스가 다음 기회에 스스로 다시 돌려요.",
+    "Once this scout is ready or you pick another one, the harness runs it again by itself at the next chance."
+   ],
+   [
+    "그동안 검증은 정찰 결과 없이 가요 — 하네스가 기계로 뽑은 후보 목록만 판정 없이 대신 넘겨요.",
+    "Meanwhile verification goes on without a scout result — the harness hands over only the machine-picked candidate list, unjudged."
+   ],
+   [
+    "하네스가 스스로 다시 띄우는 때: 정찰 담당이나 정찰 설정을 바꾸셨을 때 · 담당이 준비됐을 때 · 하네스를 새로 설치했을 때. 코드가 바뀌는 차례나 시간이 지난 것만으로는 다시 띄우지 않아요.",
+    "The harness restarts it by itself when you change the scout or its settings, when the scout becomes ready, or when the harness is newly installed. A turn that changes code, or time passing, does not restart it."
+   ],
+   [
+    "마지막으로 결과를 받은 정찰: ",
+    "Last scout whose result was received: "
+   ],
+   [
+    "지금 다시 돌리는 중이에요",
+    null
+   ],
+   [
+    " 시작)",
+    null
+   ],
+   [
+    " — 끝나면 몇 초 뒤 여기에 떠요.",
+    "Running it again now"
+   ],
+   [
+    "누르신 다시 시도도 결과 없이 끝났어요(",
+    null
+   ],
+   [
+    ") — 하네스 쪽 문제일 수 있어요. Claude 대화에 「정찰이 왜 안 도는지 봐 줘」라고 적어 주세요.",
+    "The retry you pressed also ended without a result ("
+   ],
+   [
+    "누르면 지금 바로 정찰을 한 번 돌려요(담당: ",
+    null
+   ],
+   [
+    " — 사용량이 들어요). 결과가 나오면 이 경고가 사라지고 하네스가 다시 스스로 돌려요.",
+    "Runs the scout once right now (scout: "
+   ],
+   [
+    "AI 정찰 결과가 아직 없어요 — 하네스가 스스로 다시 띄우는 것을 멈췄어요. 까닭과 다시 시도는 위 경고에 있어요.",
+    "No AI scout result yet — the harness has stopped restarting the scout by itself. The reason and the Retry button are in the warning above."
+   ],
+   [
+    "정찰 멈춤 — 정찰 담당 준비 안 됨",
+    "Scout stopped — the scout is not ready"
+   ],
+   [
+    "정찰 멈춤 — ",
+    null
+   ],
+   [
+    "번 연달아 결과 없음",
+    "Scout stopped — no result "
+   ],
+   [
+    "정찰 탭에서 정찰 담당 설정을 열어 주세요",
+    "Open the scout settings on the Scout tab"
+   ],
+   [
+    "정찰 탭에서 다시 시도하거나 정찰 담당을 확인하세요",
+    "Retry on the Scout tab or check the scout"
+   ],
+   [
+    "부터)",
+    null
+   ],
+   [
+    "다시 시도",
+    "Retry"
+   ],
+   [
+    "정찰 결과를 저장하지 못함",
+    "the scout result could not be saved"
+   ],
+   [
+    "하네스가 스스로 다시 띄우는 것을 멈췄어요 — 까닭은 위 경고에 있어요 · 담당: ",
+    "the harness has stopped restarting it by itself — the reason is in the warning above · scout: "
+   ],
+   [
+    "하네스가 스스로 다시 띄우는 것을 멈췄어요 — 까닭과 다시 시도는 위 경고에 있어요 · 담당: ",
+    "the harness has stopped restarting it by itself — the reason and the Retry button are in the warning above · scout: "
+   ],
+   [
+    "정찰 도는 중…",
+    "Scout running…"
+   ],
+   [
+    "정찰 시작 중…",
+    "Starting the scout…"
    ]
   ]
  }

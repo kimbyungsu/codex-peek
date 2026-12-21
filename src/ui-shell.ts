@@ -178,7 +178,8 @@ export function ovCards(d: any, acts: any[]): void {
   acts.forEach((a9: any) => {
     if (!a9.tab) return; // 미확인 경보는 경보 띠 자체가 이 칸 맨 위에 카드로 들어온다(placeAlertBanners) — 같은 경보를 두 번 보이지 않는다
     const lbl = String(a9.label || ""); const k = lbl.indexOf(" — ");
-    const title0 = k >= 0 ? lbl.slice(0, k) : lbl; const desc = k >= 0 ? lbl.slice(k + 3) : "";
+    const own = typeof a9.desc === "string"; // 둘째 줄을 따로 준 카드는 제목 안의 " — "로 나누지 않는다
+    const title0 = !own && k >= 0 ? lbl.slice(0, k) : lbl; const desc = own ? a9.desc : k >= 0 ? lbl.slice(k + 3) : "";
     const title = a9.n > 1 ? title0 + T(" · " + a9.n + "건", " · " + a9.n) : title0;
     const isAlert = !a9.tab;
     const sev = isAlert && integErr ? "bad" : "act";
