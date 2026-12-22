@@ -328,7 +328,7 @@ function maybeSpawnBootstrap(ws, slot, expectRepo, by) {
   if (!sig.consent) return { spawned: false, reason: "pending-consent", repo: sig.repo, changedFrom }; // 무동의 자동 생성 0(1차 #1)
   try {
     fs.mkdirSync(RUN_DIR, { recursive: true });
-    const child = spawn(process.execPath, [__filename, "run", sig.repo, ...(byOf(by) ? ["--by", by] : [])], { detached: true, stdio: "ignore", windowsHide: true });
+    const child = spawn(process.execPath, [__filename, "run", sig.repo, ...(byOf(by) ? ["--by", by] : [])].concat(["--ws", ws, ...(slot === "ko" || slot === "en" ? ["--slot", slot] : [])]), { detached: true, stdio: "ignore", windowsHide: true });
     child.unref();
     return { spawned: true, mode: needInit ? "init" : "ensure", repo: sig.repo, changedFrom };
   } catch (e) {
@@ -496,7 +496,8 @@ function ensureQueue(repo, PM) {
 }
 
 // ── 자식 본체 — 상태별 처리. done은 산출물 전부 확인된 경우에만(1차 #4). ───────────────
-function runChild(repo, manual, by) {
+// who = { ws, slot } 이 준비를 시킨 창 폴더와 언어 칸 — 끝낸 뒤의 정식 지도 전환이 그 폴더의 3트랙 설정으로 판단한다(D-2026-12-22-map-order-ws)
+function runChild(repo, manual, by, who) {
   const cl = childClaim(repo, manual, by);
   if (!cl) return 3;
   const claim = cl.rec; // 선점 실패 = 타 자식 작업 중/손상(자동 경로 정지) — 스캔 전 종료
@@ -557,7 +558,7 @@ function runChild(repo, manual, by) {
     // C-7(P3b 자동화 계층): bootstrap 완결 직후 auto-eligible이면 권위 전환을 자동 시도 — 신규 프로젝트의
     // 자연 경로(미이관 0=동의할 내용 없음일 때만 내부에서 진행·N>0/조건 미충족=쓰기 0 무해). 실패해도
     // bootstrap 성공은 불변(대시보드 관측·수동 명령이 재시도).
-    if (okRs) { try { const CO = require(path.join(__dirname, "map-cutover.js")); CO.runCutover(repo, { auto: true, confirmWindowsReloaded: false, confirmUnmigrated: null }); } catch { /* 무해 — 후속 경로가 재시도 */ } }
+    if (okRs) { try { const CO = require(path.join(__dirname, "map-cutover.js")); CO.runCutover(repo, { auto: true, confirmWindowsReloaded: false, confirmUnmigrated: null, ws: who && who.ws, slot: who && who.slot }); } catch { /* 무해 — 후속 경로가 재시도 */ } }
     return okRs ? 0 : 1; // 기록 실패·소유 상실=성공 위장 금지
   };
   try {
@@ -689,7 +690,7 @@ module.exports = { maybeSpawnBootstrap, hookTick, bootstrapStatusFor, bootstrapR
 if (require.main === module) {
   const mode = process.argv[2];
   const repo = process.argv[3] ? path.resolve(process.argv[3]) : null;
-  if (mode === "run" && repo) { const bi = process.argv.indexOf("--by"); process.exit(runChild(repo, false, bi > 0 ? process.argv[bi + 1] : null)); }
+  if (mode === "run" && repo) { const val = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; }; process.exit(runChild(repo, false, val("--by"), { ws: val("--ws"), slot: val("--slot") })); }
   if (mode === "run-manual" && repo) process.exit(require(path.join(__dirname, "map-runtime.js")).runCli(repo, "bootstrap")); // 단일 경로(6차 #3) — 종료 코드·잔존 잠금 안내가 진입점마다 갈리면 안 됨
   if (mode === "status" && repo) { const st = bootstrapStatusFor(repo); console.log(st.state + (st.rs && st.rs.error ? " — " + st.rs.error : "")); process.exit(0); }
   console.error("usage: " + SELF_CMD + " run|run-manual|status <repo>");

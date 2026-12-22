@@ -587,7 +587,7 @@ sec("[7] 대시보드 — 개요 합산·한꺼번에 올리기 칸 전달·카�
 t("개요 '지금 정할 것'에 옛 규칙·결정 제안이 합류하지 않음(순수 함수 실행) · 한꺼번에 올리기 계획에 칸 전달 · 옛 제안 처리기 없음·남은 처리기·카드 결선", () => {
   const outSrc = fs.readFileSync(path.join(ROOT, "out", "extension.js"), "utf8");
   const b3 = outSrc.indexOf("function decideActs(d){"), e3 = outSrc.indexOf("function renderOverview(d){", b3);
-  const acts = new Function("var T=function(a,b){return a;};\n" + outSrc.slice(b3, e3) + "\nreturn decideActs;")();
+  const acts = new Function("var T=function(a,b){return a;};\n" + outSrc.slice(outSrc.indexOf("function scoutStop9(d){"), outSrc.indexOf("function when9(iso){")) + outSrc.slice(b3, e3) + "\nreturn decideActs;")();
   const a = acts({ userWords: { seats: [{ id: "x" }, { id: "y" }], held: [] } }); // 옛 실행본이 남긴 모양의 자료가 와도
   assert.strictEqual(a.length, 0, "옛 제안은 '지금 정할 것'에 없음 " + JSON.stringify(a));
   assert.strictEqual(acts({ userWords: null }).length, 0);

@@ -506,7 +506,7 @@ console.log("[6] C-7 자동화 계층 — auto 모드·deployed-self·배선 계
   ok(ext.includes("autoCutoverAssess") && /aa\.state === "auto"[^]{0,200}auto: true/.test(ext), "대시보드 legacy 관측=auto 시도 배선(기존 프로젝트 경로)");
   ok(ext.includes("mapCutoverCard") && ext.includes('type === "cutoverConfirm"') && ext.includes("확인했고 전환 진행"), "원클릭 카드+확인 모달 배선(CLI 타이핑 제거)");
   // [PERF-UI-RULES-FIXES-2026-10-30 §2 P3] 자동 전환은 정기 처리(mapCutoverUpkeep)로 옮겼다 — 성공하면 화면 캐시를 무효화하고 같은 차례 화면이 어댑터를 다시 읽는다(실행 확인=tests/perf-upkeep.test.js [5])
-  ok(/code9 !== 0\) return null;\s*mapLedgerBump\+\+/.test(ext) && ext.includes("mapLedger: readMapLedger(ws, up.cutRepo)") && /function readMapLedgerUncached\(ws: string, cutRepo[^]{0,4000}const av = MA\.approvedViewFor\(targetRepo\)/.test(ext), "auto 성공=같은 차례 화면에서 어댑터 재판독(marker 후 legacy 공급·캐시 창 제거 — 2차 blocker③·3차 blocked 선강등 포함)");
+  ok(/code9 !== 0\) return null;\s*mapLedgerBump\+\+/.test(ext) && ext.includes("mapLedger: readMapLedger(ws, up.cutRepo)") && /function readMapLedgerUncached\(ws: string, cutRepo[^]{0,4100}const av = MA\.approvedViewFor\(targetRepo\)/.test(ext), "auto 성공=같은 차례 화면에서 어댑터 재판독(marker 후 legacy 공급·캐시 창 제거 — 2차 blocker③·3차 blocked 선강등 포함)");
   ok(ext.includes("repo: targetRepo }; // 2차 blocker④") || /mapCutoverCard = \{ n: aa\.n[^]{0,80}repo: targetRepo/.test(ext), "카드에 대상 repo 결속");
   ok(/normWs\(targetC7\) !== normWs\(m\.repo\)/.test(ext) && ext.includes("정찰 대상이 바뀌었어요"), "핸들러=전송 repo와 현재 재해석 대조(불일치=기록 0 — 2차 blocker④)");
   ok(ext.includes("function writeDeployManifest") && ext.includes("settleManagedManifest(src, ver)"), "확장 배포 경로도 manifest 기록+조기 반환 시 사후 보충 · 다른 말을 하는 기록은 고쳐 씀(3차 blocker① — 기록 조건은 4차 단언이 강제)");
@@ -610,6 +610,24 @@ console.log("[6] C-7 자동화 계층 — auto 모드·deployed-self·배선 계
   }
   ok(/autoNoticePendingFor\(targetRepo\)/.test(ext) && /np\.pending/.test(ext) && ext.includes("ackAutoCutoverNotice"), "v2 관측 시 notice 소비(알림 1회+ack) — bootstrap 침묵 자동 전환 고지 전달(4차 blocker②)");
   ok(ext.includes("Confirmed — proceed") && ext.includes("Confirm & switch"), "카드·모달 ko/en 쌍");
+}
+
+console.log("[창 폴더 ≠ 지도 대상] 일을 시킨 창 폴더의 3트랙 설정으로 전환(D-2026-12-22-map-order-ws · 새로 설치한 PC 에서 지도가 초안에서 멈춤)");
+{
+  const inner = mkWs("inner", { track3: false }), outer = fs.mkdtempSync(path.join(os.tmpdir(), "p3bc_outer_")), other = mkWs("other", { track3: false });
+  const put = (ws, o) => fs.writeFileSync(CL.contractFileFor(ws, "ko"), JSON.stringify({ workspace: ws, ...o }));
+  put(outer, { scoutMode: "on", scoutRepo: inner });
+  MBoot.grantConsent(inner, "test");
+  ok(MR.initTopologyForBootstrap(inner).st === "created" && CO.autoCutoverAssess(inner).key === "off" && CO.autoCutoverAssess(inner, { ws: outer }).state === "auto", "★대상 폴더에 따로 저장된 설정이 없어도 창 폴더가 3트랙이면 전환 대상(종전: 꺼짐으로 보고 영영 멈춤)");
+  ok(CO.autoCutoverAssess(other, { ws: outer }).key === "off", "그 창 폴더의 정찰 대상이 아닌 저장소는 전환하지 않음");
+  put(outer, { scoutMode: "off", scoutRepo: inner });
+  ok(CO.autoCutoverAssess(inner, { ws: outer }).key === "off", "창 폴더가 2트랙이면 전환하지 않음");
+  put(outer, { scoutMode: "on", scoutRepo: inner });
+  const r9 = cp.spawnSync(process.execPath, [path.join(ROOT, "bridge", "map-bootstrap.js"), "run", inner, "--by", "button", "--ws", outer, "--slot", "ko"], { encoding: "utf8", env: { ...process.env } });
+  ok(r9.status === 0 && MB.authorityStateFor(inner).st === "v2", "★지도 준비 실행이 띄운 창 폴더를 받아 정식 지도까지 끝냄(잠금 안 재검사 포함) " + r9.status);
+  const cli = mkWs("innercli", { track3: false }); put(outer, { scoutMode: "on", scoutRepo: cli }); MR.initTopologyForBootstrap(cli);
+  const r8 = cp.spawnSync(process.execPath, [path.join(ROOT, "scripts", "scope-map.js"), cli, "cutover", "--auto"], { encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: outer } });
+  ok(r8.status === 0 && MB.authorityStateFor(cli).st === "v2", "손으로 부르는 명령은 이 대화가 연 폴더로 판단 " + r8.status);
 }
 
 console.log("[안 1 실행형] 알림기·카드 조각을 메모리에서 실제로 돌려 문구 분기와 버튼 동작을 고정");

@@ -147,7 +147,7 @@ console.log("[7] 확장 연결 — 개요에만 · 버튼 처리 · 동의 창 �
   ok(/m\?\.type === "mapConsentAsk"\) \{ const wsC = boundCardWs\(m\.ws\); const lgC = wsC \? boundCardSlot\(m\.lang\) : null; if \(wsC && lgC\) startMapFromUi\(wsC, lgC, m\.repo\)/.test(src), "지도 버튼 메시지는 보이던 프로젝트·언어 칸으로만(지도 카드 공통 규칙)");
   const fn = src.slice(src.indexOf("async function startMapFromUi("), src.indexOf("// probe용 codex 실행 해석"));
   ok(fn.length > 200 && /trySpawnMapBootstrap\(ws, grant, slotLang, t9\.repo \|\| undefined\);/.test(fn), "지도 만들기는 보이던 언어 칸으로 · 확인한 저장소일 때만(expectRepo)");
-  ok(/function trySpawnMapBootstrap\(ws: string, grantRepos: string\[\], slot\?: Lang, expectRepo\?: string\): void \{/.test(src) && /mb\.parentSignals\(ws, slot\)/.test(src) && /const r9 = mb\.maybeSpawnBootstrap\(ws, slot, expectRepo, "button"\);[^\n]*\n    if \(r9 && r9\.reason === "target-changed"\) vscode\.window\.showWarningMessage/.test(src), "기동 함수가 언어 칸·확인한 저장소(·시작 주체=단추 — C-5)를 지도 준비 판정까지 넘기고, 대상이 바뀌었으면 알림(지도 준비 쪽 결속은 map-prep-stop [7])");
+  ok(/function trySpawnMapBootstrap\(ws: string, grantRepos: string\[\], slot\?: Lang, expectRepo\?: string\): any \{/.test(src) && /mb\.parentSignals\(ws, slot\)/.test(src) && /const r9 = mb\.maybeSpawnBootstrap\(ws, slot, expectRepo, "button"\);[^\n]*\n    if \(r9 && r9\.reason === "target-changed"\) vscode\.window\.showWarningMessage/.test(src), "기동 함수가 언어 칸·확인한 저장소(·시작 주체=단추 — C-5)를 지도 준비 판정까지 넘기고, 대상이 바뀌었으면 알림(지도 준비 쪽 결속은 map-prep-stop [7])");
   ok(/const lead = stage === "onboard" \? tE\("정찰 대상 저장소", "The scout target repository"\) : tE\("새로 고른 정찰 대상 저장소", "The newly chosen scout target repository"\);/.test(src), "시작 안내에서 띄우는 동의 창은 '새로 고른' 없이");
   ok(/mapSetup: \(\(\) => \{\n      if \(!ws\) return null;\n      try \{\n        if \(loadContract\(ws\)\.scoutMode !== "on"\) return null;\n        const t9 = mapConsentTargetExt\(ws\);/.test(src) && /pidState\(rsd9\.pid\) !== "dead"/.test(src), "자료 mapSetup — 3트랙에서만 · 3트랙 켤 때와 같은 동의 판독 · 만드는 중=살아 있는 지도 준비");
 }
@@ -164,11 +164,12 @@ console.log("[8] 지도 버튼 실제 실행 — 동의 창을 기다리는 사�
   // 상황: lang=지금 언어 칸, target[lang]=그 칸의 정찰 대상, consented=동의 여부 · dialog=창이 떠 있는 동안 일어나는 일
   const run = async (o) => {
     const st = { lang: "ko", target: { ko: "A", en: "B" }, consented: { A: false, B: true }, ...o.state };
-    const calls = { spawn: [], warn: [], ask: 0 };
+    const calls = { spawn: [], warn: [], ask: 0, told: 0 };
     const env = {
       mapConsentTargetExt: (ws, lang) => { const r = st.target[lang]; return { repo: r, consented: !!st.consented[r] }; },
       askMapConsentExt: async () => { calls.ask++; if (o.dialog) o.dialog(st); return o.answer !== false; },
       trySpawnMapBootstrap: (ws, grant, slot, expect) => calls.spawn.push({ ws, grant: grant.slice(), slot, expect, repoBySlot: st.target[slot] }),
+      tellMapMakeResult: async () => { calls.told++; },
       loadLangExt: () => st.lang, normWs: norm, tE: (ko) => ko,
       vscode: { window: { showWarningMessage: (m) => calls.warn.push(m) }, commands: { executeCommand: () => {} } },
     };
@@ -178,6 +179,7 @@ console.log("[8] 지도 버튼 실제 실행 — 동의 창을 기다리는 사�
   };
   const ok1 = await run({});
   ok(ok1.ask === 1 && ok1.spawn.length === 1 && ok1.spawn[0].grant.join() === "A" && ok1.spawn[0].slot === "ko" && ok1.spawn[0].repoBySlot === "A" && ok1.spawn[0].expect === "A", "동의 → 그 저장소에 동의 기록·그 언어 칸·확인한 저장소(A)로만 기동");
+  ok(ok1.told === 1, "띄운 뒤 결과를 말하는 함수로 이어짐");
   const lang = await run({ dialog: (st) => { st.lang = "en"; } });
   ok(lang.spawn.length === 0 && lang.warn.length === 1, "창 대기 중 다른 창이 언어를 바꿈 → 기동 0 · 알림(재현: 종전엔 B 기동)");
   const tgt = await run({ dialog: (st) => { st.target.ko = "B"; } });
@@ -188,6 +190,29 @@ console.log("[8] 지도 버튼 실제 실행 — 동의 창을 기다리는 사�
   ok(has.ask === 0 && has.spawn.length === 1 && has.spawn[0].grant.length === 0 && has.spawn[0].slot === "ko" && has.spawn[0].expect === "A", "이미 동의 → 창 없이 그 언어 칸·확인한 저장소로 기동(동의 기록 새로 안 함)");
   const moved = await run({ shown: "C" });
   ok(moved.ask === 0 && moved.spawn.length === 0 && moved.warn.length === 1, "화면이 보이던 저장소와 지금 저장소가 다름 → 창도 기동도 없음");
+}
+
+console.log("[9] 지금 만들기를 누르면 늘 결과를 말함(tellMapMakeResult 실물 · D-2026-12-22-map-order-ws)");
+{
+  const outJs = fs.readFileSync(path.join(ROOT, "out", "extension.js"), "utf8").replace(/\r\n?/g, "\n");
+  const cut = (h) => { const a = outJs.indexOf(h); let i = outJs.indexOf("{", a), dep = 0; for (; i < outJs.length; i++) { if (outJs[i] === "{") dep++; else if (outJs[i] === "}" && --dep === 0) break; } return outJs.slice(a, i + 1); };
+  const body = cut("function mapDraftWhy(") + "\n" + cut("async function tellMapMakeResult(");
+  // 상황: v2=지금 정식 지도인가 · up=정기 처리와 같은 함수가 하는 일(true=바꾸고 전환 알림) · aa=전환 판정 · stop=지도 준비 멈춤
+  const press = async (o, r) => {
+    const st = { v2: !!o.v2 }, said = [], noticed = new Set();
+    const env = { MAP_MAKE_WAIT_MS: 3000, normWs: (x) => x, autoCutoverNotified: noticed, path, BRIDGE_DIR: "/b", mapAdapters: () => ({ approvedViewFor: () => ({ source: st.v2 ? "v2" : "legacy" }) }),
+      require: (p) => (/map-bootstrap/.test(p) ? { parentSignals: () => ({ rs: { st: "ok", data: { phase: "done", doneAt: new Date().toISOString() } } }), bootstrapRunStop: () => (o.stop ? { state: "bootstrap-failed" } : null) } : { autoCutoverAssess: () => o.aa || { state: "no", key: "no-draft" } }),
+      mapCutoverUpkeepUncached: (repo) => { if (o.up) { st.v2 = true; noticed.add(repo); said.push("(전환 알림)"); } }, tE: (ko) => ko, vscode: { window: { showInformationMessage: (m) => said.push(m), showWarningMessage: (m) => said.push(m) } } };
+    await new Function(...Object.keys(env), body + "\nreturn tellMapMakeResult;")(...Object.values(env))("w", "r", "ko", r, Date.now() - 1000);
+    return said;
+  };
+  const ready = { spawned: false, reason: "ready" };
+  ok((await press({ up: true }, ready)).join() === "(전환 알림)", "★초안이 이미 있으면 그 자리에서 정식 지도로 바꾸고 한 번만 알림(종전: 아무 일도 없어 보임)");
+  ok((await press({ v2: true }, ready)).join() === "지도가 이미 최신이라 새로 만들 것이 없어요.", "이미 최신이면 그렇다고 말함");
+  ok((await press({ aa: { state: "no", key: "unfinished" } }, ready)).join() === "지도 초안은 만들어졌는데 아직 쓰지 못하고 있어요 — 까닭: 끝나지 않은 지도 수정이 남아 있어요", "초안에서 막히면 까닭을 말함");
+  ok(/^지도 준비가 멈췄어요/.test((await press({ stop: true }, { spawned: true })).join()) && /스스로 다시 해요/.test((await press({}, { spawned: false, reason: "spawn-failed" })).join()), "만들다 실패하거나 띄우지 못해도 말함");
+  const st = step(OB.obModel({ ...base, mapCurrent: { source: "none" }, mapSetup: { ...base.mapSetup, draft: { ko: "초안 파일을 읽을 수 없어요", en: "x" } } }), "ob5");
+  ok(st.done === false && st.head === "지도 초안은 만들어졌는데 아직 쓰지 못하고 있어요" && st.rest === "까닭: 초안 파일을 읽을 수 없어요" && st.act.go === "vsMapFold", "처음 설정 상자: 초안에서 멈추면 '아직 없어요' 대신 까닭을 보임");
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

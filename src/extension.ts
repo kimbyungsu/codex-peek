@@ -283,7 +283,7 @@ interface BridgeState {
   mapExcerpt: any | null; // 묶음 3(D3) — 발췌 범위 옵션 뷰(bridge/enrich-excerpt-cfg.js mapExcerptView 산출: raw·eff·source·presetKey + 프리셋·범위 상수). 3트랙에서만·null=2트랙/ws 없음/구 설치본
   mapReadiness: any | null; // P7 — readiness 뷰(contract-lib mapReadinessView 산출·precision 지문은 호스트 주입)
   enrich: any | null; // P8 — 자동 보강 상태(동의·장부 요약 — 표시 전용·정본은 실행기 장부)
-  mapSetup: { consented: boolean; building: boolean; repo: string; ws: string; slot: string } | null; // [처음 설정 2026-11-08] 3트랙 지도 만들기 동의·만드는 중(시작 안내 '프로젝트 지도' 단계) · null=2트랙
+  mapSetup: { consented: boolean; building: boolean; repo: string; ws: string; slot: string; draft?: MapDraftWhy | null } | null; // [처음 설정 2026-11-08] 3트랙 지도 만들기 동의·만드는 중(시작 안내 '프로젝트 지도' 단계) · null=2트랙
   mapPrep: { state: string; error: string; since: string; repo: string; ws: string; slot: string } | null; // [지도 준비 멈춤 2026-11-08] 자동 지도 준비가 사람 손 없이는 다시 돌지 않는 상태(map-bootstrap bootstrapRunStop) · null=살아 있음
   intent: any | null; // P9 — 정책 충돌 선택·조사 정보·손상 복구(3트랙에서만)
   provenance: any | null; // 경위 v2 2차 — 왜-이렇게-됐나 색인 자동 등재 목록·유효 거부 표식(트랙 무관·표시 전용)
@@ -1012,9 +1012,12 @@ function enrichRunDeferredNow(repo9: string, now9: number): boolean {
     if (!(jr9 && jr9.st === "ok" && jr9.job && jr9.job.phase === "parked")) return false;
     let qMapId = "";
     try { const q = JSON.parse(fs.readFileSync(MB9.queueFileFor(repo9), "utf8")); qMapId = String((q && q.mapId) || ""); } catch { qMapId = ""; }
+    if (parkedReopenNow(jr9.job)) return false;
     return !shouldSpawnWhenParked(String(jr9.job.mapId || ""), qMapId, parkedRecheckAt.get(repo9), now9);
   } catch { return false; }
 }
+// 담당 호출이 실패해 멈춘 작업을 지금 다시 열 수 있는가 — 담당 기록이 '받을 수 있음(ok)'일 때만(기록 없음은 종전 간격대로)
+function parkedReopenNow(job: any): boolean { try { const p = enrichProvStateExt(job); return p === "ok" && enrichCallReopen(job, p) === "reopen-now"; } catch { return false; } }
 function maybeSpawnEnrichExt(ws: string | null, trigger: string, slotLang?: Lang): void {
   try {
     if (!ws) return;
@@ -1052,7 +1055,9 @@ function maybeSpawnEnrichExt(ws: string | null, trigger: string, slotLang?: Lang
     // 재과금은 실행기의 jobKey 비교가 그대로 막는다(비용 계약 불변).
     // probe 직후는 준비 상태가 방금 바뀐 '새 신호'라 보류 재확인 스로틀(30분)을 우회한다(2026-08-12
     // 사용자 실보고 — 미준비 보류가 준비 회복 후에도 최대 30분 남아 보임). 재과금은 실행기 판정이 막는다.
-    if (jr9.st === "ok" && jr9.job.phase === "parked" && !trigger.startsWith("link:") && trigger !== "probe") {
+    // [D-2026-12-22-map-order-ws ③] 담당 회복이 검증 · 정찰의 성공으로 기록된 경우도 같은 새 신호다 — 실행기가 지금 한 번 다시 열 작업이면 30분을 기다리지 않는다
+    // (한 번 연 뒤에는 마지막 재개가 자동이라 후보에서 빠진다 · 5분 간격 제한은 그대로).
+    if (jr9.st === "ok" && jr9.job.phase === "parked" && !trigger.startsWith("link:") && trigger !== "probe" && !parkedReopenNow(jr9.job)) {
       let qMapId = "";
       try { const q = JSON.parse(fs.readFileSync(MB9.queueFileFor(repo9), "utf8")); qMapId = String((q && q.mapId) || ""); } catch { qMapId = ""; }
       if (!shouldSpawnWhenParked(String(jr9.job.mapId || ""), qMapId, parkedRecheckAt.get(repo9), Date.now())) return;
@@ -1116,7 +1121,7 @@ function retryMapPrepFromUi(ws: string | null, slotLang: Lang, shownRepo: unknow
       return;
     }
     mapPrepRetryBusy = true;
-    const child = spawn(process.execPath, [path.join(BRIDGE_DIR, "scope-map.js"), repo9, "bootstrap"], { windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", CODEX_PEEK_BOOTSTRAP_BY: "button" } }); // [C-5] 시작 주체=단추(지도 준비 다시 시도)
+    const child = spawn(process.execPath, [path.join(BRIDGE_DIR, "scope-map.js"), repo9, "bootstrap"], { windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", CODEX_PEEK_BOOTSTRAP_BY: "button", CLAUDE_PROJECT_DIR: ws } }); // [C-5] 시작 주체=단추(지도 준비 다시 시도)
     let out = "";
     const take = (b: Buffer) => { if (out.length < 8000) out += b.toString("utf8"); };
     child.stdout?.on("data", take); child.stderr?.on("data", take);
@@ -1216,7 +1221,10 @@ async function startMapFromUi(ws: string, slotLang: Lang, shownRepo: unknown): P
       }
       grant.push(t9.repo);
     }
-    trySpawnMapBootstrap(ws, grant, slotLang, t9.repo || undefined); // 보이던 언어 칸 계약으로 대상을 고르고, 그 대상이 확인한 저장소일 때만 기동
+    const at9 = Date.now();
+    const r9 = trySpawnMapBootstrap(ws, grant, slotLang, t9.repo || undefined); // 보이던 언어 칸 계약으로 대상을 고르고, 그 대상이 확인한 저장소일 때만 기동
+    vscode.commands.executeCommand("codexBridge.refresh"); // 만드는 중이면 상자가 바로 그렇게 보이게
+    await tellMapMakeResult(ws, String(t9.repo || ""), slotLang, r9, at9);
   } catch { /* 표시 갱신만 — 지도 담당 줄이 상태를 그대로 말함 */ }
   vscode.commands.executeCommand("codexBridge.refresh");
 }
@@ -3045,7 +3053,7 @@ async function askMapConsentExt(repo: string | null, stage: "before-save" | "aft
 // 해석하지 못한 경우(구 브릿지 등)라 기동이 해석한 저장소에 기록(종전 동작). 기록이 없는 저장소는 자동 생성 관문(pending-consent)이 그대로 막는다.
 // slot(선택): 대상 저장소를 고를 언어 칸 — 시작 안내 버튼은 보이던 칸을 넘긴다(동의 창을 기다리는 사이 다른 창이 언어를 바꿔도 그 칸 계약으로 · Codex 1회차 f-4eb51b23) · 없으면 종전 그대로 지금 칸
 // expectRepo(선택): 부르는 쪽이 확인한 대상 저장소 — 지도 준비가 읽은 대상이 다르면 기동하지 않고 알림(확인~판독 사이 대상 바뀜 · Codex 확인 2회차 f-e641e7c2 · ab-1)
-function trySpawnMapBootstrap(ws: string, grantRepos: string[], slot?: Lang, expectRepo?: string): void {
+function trySpawnMapBootstrap(ws: string, grantRepos: string[], slot?: Lang, expectRepo?: string): any {
   try {
     const mb = require(path.join(BRIDGE_DIR, "map-bootstrap.js"));
     if (typeof mb.maybeSpawnBootstrap !== "function") throw new Error("old-runtime");
@@ -3055,9 +3063,53 @@ function trySpawnMapBootstrap(ws: string, grantRepos: string[], slot?: Lang, exp
     }
     const r9 = mb.maybeSpawnBootstrap(ws, slot, expectRepo, "button"); // [C-5] 시작 주체=단추
     if (r9 && r9.reason === "target-changed") vscode.window.showWarningMessage(tE("정찰 대상이 방금 바뀌어 지도 만들기를 하지 않았어요 — 화면을 새로 고친 뒤 다시 눌러 주세요.", "The scout target just changed, so the map was not created — refresh and press again."));
+    return r9 || null; // 단추로 부른 쪽이 결과를 말한다(tellMapMakeResult)
   } catch {
     vscode.window.showWarningMessage(tE("프로젝트 지도 자동 생성 모듈이 아직 배포되지 않았어요(구버전 브릿지) — 브릿지 업데이트 후 다시 켜거나 수동으로: " + bridgeCmd("scope-map.js") + " <저장소> bootstrap. 그 외 3트랙 기능은 정상 동작합니다.", "The Project Map auto-creation module is not deployed yet (old bridge runtime) — update the bridge and re-enable, or run manually: " + bridgeCmd("scope-map.js") + " <repo> bootstrap. All other 3-track features keep working."));
   }
+}
+// [D-2026-12-22-map-order-ws] 지도 초안은 있는데 정식 지도로 쓰지 못하는 까닭 — 전환 판정(map-cutover.js autoCutoverAssess)을 말로. null=초안 없음 · 까닭 모름(옛 실행부) · 정식 지도.
+export type MapDraftWhy = { ko: string; en: string };
+export function mapDraftWhy(aa: any): MapDraftWhy | null {
+  const w = (ko: string, en: string): MapDraftWhy => ({ ko, en });
+  if (!aa) return null;
+  if (aa.state === "card") return w("옛 기록 " + aa.n + "건을 옮길지 확인이 필요해요(프로젝트 지도 탭)", aa.n + " old record(s) need your confirmation (Project Map tab)");
+  if (aa.state === "auto") return w("다른 작업이 지도를 쓰는 중이에요 — 하네스가 곧 다시 해 봐요", "another task is writing the map — the harness retries shortly");
+  switch (String(aa.key || "")) {
+    case "draft": return w("초안 파일을 읽을 수 없어요", "the draft file cannot be read");
+    case "unfinished": return w("끝나지 않은 지도 수정이 남아 있어요", "an unfinished map change is still pending");
+    case "install": return w("하네스 설치가 덜 끝났어요", "the harness installation is incomplete");
+    case "other": return w("안전 점검을 통과하지 못했어요", "a safety check did not pass");
+    default: return null;
+  }
+}
+// 처음 설정의 '동의하고 만들기 / 지금 만들기'를 누르면 늘 결과를 말한다(종전에는 대상이 바뀐 경우만 알려, 초안이 이미 있으면 눌러도 아무 일도 없어 보였다).
+// 만드는 중이면 끝나기를 기다렸다가, 아직 초안이면 정기 처리와 같은 함수로 정식 지도로 바꿔 보고 지금 상태를 말한다. 3분 안에 끝나지 않으면 상자의 '만드는 중이에요'가 대신 말한다.
+const MAP_MAKE_WAIT_MS = 3 * 60 * 1000;
+async function tellMapMakeResult(ws: string, repo: string, slot: Lang, r9: any, at9: number): Promise<void> {
+  if (!r9 || r9.reason === "target-changed" || !repo) return; // 이미 알림
+  const key = normWs(repo), told = autoCutoverNotified.has(key);
+  const MB9: any = require(path.join(BRIDGE_DIR, "map-bootstrap.js")), CO9: any = require(path.join(BRIDGE_DIR, "map-cutover.js"));
+  const usable = (): boolean => { try { return mapAdapters()!.approvedViewFor(repo).source === "v2"; } catch { return false; } };
+  const had = usable();
+  if (r9.spawned || r9.reason === "running") {
+    for (;;) {
+      if (Date.now() - at9 > MAP_MAKE_WAIT_MS) return;
+      const sg = MB9.parentSignals(ws, slot), d = sg && sg.rs && sg.rs.st === "ok" ? sg.rs.data : null;
+      if (d && d.phase !== "running" && (!r9.spawned || (Date.parse(d.doneAt || "") || 0) >= at9)) break;
+      await new Promise((res) => setTimeout(res, 700));
+    }
+  }
+  if (!usable()) mapCutoverUpkeepUncached(repo, ws);
+  if (usable()) {
+    if (!told && autoCutoverNotified.has(key)) return; // 전환 알림(notifyAutoCutover)이 이미 말함 — 같은 일을 두 번 알리지 않는다
+    vscode.window.showInformationMessage(had && !r9.spawned ? tE("지도가 이미 최신이라 새로 만들 것이 없어요.", "The map is already up to date — nothing new to create.") : tE("프로젝트 지도를 쓸 준비가 됐어요.", "The project map is ready to use."));
+    return;
+  }
+  const why = mapDraftWhy(typeof CO9.autoCutoverAssess === "function" ? CO9.autoCutoverAssess(repo, { ws, slot }) : null);
+  if (why) vscode.window.showWarningMessage(tE("지도 초안은 만들어졌는데 아직 쓰지 못하고 있어요 — 까닭: " + why.ko, "The map draft exists but cannot be used yet — why: " + why.en));
+  else if (typeof MB9.bootstrapRunStop === "function" && MB9.bootstrapRunStop(repo)) vscode.window.showWarningMessage(tE("지도 준비가 멈췄어요 — 검증 설정의 '프로젝트 지도 담당'에서 까닭과 다시 시도를 볼 수 있어요.", "Map preparation stopped — see the reason and retry under 'Project map roles' in the verify setup."));
+  else vscode.window.showWarningMessage(tE("지도를 아직 만들지 못했어요 — 다음 차례에 하네스가 스스로 다시 해요.", "The map could not be created yet — the harness tries again by itself on the next turn."));
 }
 // [구현검증 7차 지적 2 → 8차 지적 3·4 재구성] 기본 원칙/정찰 오버라이드 파일의 strict 판독 — 한 번 읽은 '동일
 // 바이트'에서 신뢰(ok)와 데이터(o)를 함께 산출한다(별도 probe·로더의 시차로 '신뢰=참+기본값으로 축소된 데이터'가
@@ -4594,7 +4646,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
         const sig9 = typeof MB9.parentSignals === "function" ? MB9.parentSignals(ws) : null;
         const rsd9 = sig9 && sig9.rs && sig9.rs.st === "ok" ? sig9.rs.data : null;
         const building = !!(rsd9 && rsd9.phase === "running" && typeof MB9.pidState === "function" && MB9.pidState(rsd9.pid) !== "dead");
-        return { consented: !!t9.consented, building, repo: String(t9.repo || (sig9 && sig9.repo) || ""), ws, slot: loadLangExt() };
+        return { consented: !!t9.consented, building, repo: String(t9.repo || (sig9 && sig9.repo) || ""), ws, slot: loadLangExt(), draft: (readMapLedger(ws, up.cutRepo) || {} as any).mapDraft || null };
       } catch { return null; }
     })(),
     mapPrep: (() => {
@@ -6513,6 +6565,7 @@ type MapLedgerView = {
   // P3b B-1: 확정층 판독 출처·차단 사유 — legacy=기존 그대로 / v2=Project MAP(결속 원문) / blocked=사유만
   mapSource: "legacy" | "v2" | "blocked"; mapBlockedReason: string | null; mapStale: number; mapRetired: number;
   mapFrozenProbe: { state: string; unmigratedTotal: number | null } | null; // P3b B-1 — v2에서만(경보 축=동결 지문·배지 축=미이관 수)
+  mapDraft: MapDraftWhy | null; // [D-2026-12-22-map-order-ws] 초안에서 멈춘 까닭(처음 설정 상자 · 지도 탭)
   mapCutoverCard: { n: number; rows: Array<{ sig24: string; text: string; why: string }>; repo: string } | null; // C-7 — legacy+미이관 N>0일 때 원클릭 전환 카드 재료(repo=대상 결속 — 2차 blocker④)
   mapAutoCutoverDone: boolean; // C-7 — 이번 세션 자동 전환 관측(카드의 '리로드 필요' 표시 재료)
   mapAutoCutoverLedger: "present" | "absent" | "unknown"; // 전환 당시 옛 장부 파일 유무 — 카드 문구 분기(모름=강한 문구)
@@ -6585,6 +6638,7 @@ function readMapLedgerUncached(ws: string, cutRepo: string | null = null): MapLe
   let mapBlockedReason: string | null = null;
   let mapStale = 0, mapRetired = 0;
   let mapFrozenProbe: { state: string; unmigratedTotal: number | null } | null = null;
+  let mapDraft: MapDraftWhy | null = null;
   let mapCutoverCard: { n: number; rows: Array<{ sig24: string; text: string; why: string }>; repo: string } | null = null;
 
   let mapAutoCutoverDone = false; // 3차 blocker⑤: 이번 세션에서 자동 전환 관측 — 카드에 리로드 필요 표시
@@ -6607,7 +6661,8 @@ function readMapLedgerUncached(ws: string, cutRepo: string | null = null): MapLe
           try {
             const CO = require(path.join(BRIDGE_DIR, "map-cutover.js"));
             if (typeof CO.autoCutoverAssess === "function") {
-              const aa = CO.autoCutoverAssess(targetRepo);
+              const aa = CO.autoCutoverAssess(targetRepo, { ws });
+              mapDraft = mapDraftWhy(aa);
               if (aa.state === "card") mapCutoverCard = { n: aa.n, rows: (aa.rows || []).slice(0, 5), repo: targetRepo }; // 2차 blocker④: 대상 결속
             }
           } catch { /* 구 런타임 — 자동화 없음(수동 CLI 존치) */ }
@@ -6653,7 +6708,7 @@ function readMapLedgerUncached(ws: string, cutRepo: string | null = null): MapLe
     mapApproved: mp.approved.length, mapTotalItems: mp.totalItems,
     // P3b B-1: blocked=원문 미리보기 숨김+사유만(정본 §B — 진단 전용 표시는 P9 위임)
     mapText: mapSource === "blocked" ? "" : mapMd.slice(0, MAP_LEDGER_TEXT_CAP), mapTruncated: mapSource !== "blocked" && mapMd.length > MAP_LEDGER_TEXT_CAP,
-    mapSource, mapBlockedReason, mapStale, mapRetired, mapFrozenProbe, mapCutoverCard, mapAutoCutoverDone, mapAutoCutoverLedger,
+    mapSource, mapBlockedReason, mapStale, mapRetired, mapFrozenProbe, mapDraft, mapCutoverCard, mapAutoCutoverDone, mapAutoCutoverLedger,
     aliasGroups: computeAliasCandidates(derived).map((g) => ({ n: g.texts.length, texts: g.texts.slice(0, 4).map((x) => String(x || "").slice(0, 160)) })), // [E11]
   };
 }
@@ -6673,9 +6728,9 @@ function readMapLedger(ws: string | null, cutRepo: string | null = null): MapLed
 function mapCutoverUpkeep(ws: string | null, contract: any): string | null {
   if (!ws || !contract || contract.scoutMode !== "on") return null; // 2트랙 — 지도 장부 카드와 같은 문턱
   const targetRepo = scoutTargetFor(ws).repo;
-  return cachedRead("mcut|" + normWs(ws) + "|" + normWs(targetRepo) + "|" + mapLedgerBump, 5000, () => mapCutoverUpkeepUncached(targetRepo));
+  return cachedRead("mcut|" + normWs(ws) + "|" + normWs(targetRepo) + "|" + mapLedgerBump, 5000, () => mapCutoverUpkeepUncached(targetRepo, ws));
 }
-function mapCutoverUpkeepUncached(targetRepo: string): string | null {
+function mapCutoverUpkeepUncached(targetRepo: string, ws: string): string | null { // ws=이 일을 시킨 창 폴더 — 전환이 그 폴더의 3트랙 설정으로 판단한다(D-2026-12-22-map-order-ws)
   const MA = mapAdapters();
   if (!MA || typeof MA.approvedViewFor !== "function") return null; // 구 런타임 — 자동화 없음(종전과 같음)
   let av: any; let CO: any;
@@ -6684,10 +6739,10 @@ function mapCutoverUpkeepUncached(targetRepo: string): string | null {
   if (av && av.source === "legacy") { // C-7 자동화 계층: 동의할 내용이 없으면 자동 전환(판단 필요=원클릭 카드는 화면 몫)
     try {
       if (typeof CO.autoCutoverAssess !== "function") return null;
-      const aa = CO.autoCutoverAssess(targetRepo);
+      const aa = CO.autoCutoverAssess(targetRepo, { ws });
       if (aa.state === "auto") {
         let code9 = -1;
-        try { code9 = CO.runCutover(targetRepo, { auto: true, confirmWindowsReloaded: false, confirmUnmigrated: null }); } catch { code9 = -1; }
+        try { code9 = CO.runCutover(targetRepo, { auto: true, confirmWindowsReloaded: false, confirmUnmigrated: null, ws }); } catch { code9 = -1; }
         if (code9 !== 0) return null;
         mapLedgerBump++; // 2차 blocker③: 성공 즉시 화면 캐시 무효화 — 같은 차례 화면부터 전환 뒤 확정층(v2)을 다시 읽는다
         // 3차 blocker⑤: quiescence 생략 자동 전환의 필수 사후 조치 — 전 창 리로드 고지(대상당 1회 알림+카드 표시 재료)
@@ -7303,7 +7358,7 @@ class Dashboard {
             }
             try {
               const CO = require(path.join(BRIDGE_DIR, "map-cutover.js"));
-              const code = CO.runCutover(targetC7, { confirmWindowsReloaded: true, confirmUnmigrated: m.n, auto: false });
+              const code = CO.runCutover(targetC7, { confirmWindowsReloaded: true, confirmUnmigrated: m.n, auto: false, ws: dashboardWorkspace() || undefined });
               if (code === 0) vscode.window.showInformationMessage(tE("전환 완료 — 모든 VS Code 창을 리로드하세요.", "Cutover complete — reload every VS Code window."));
               else vscode.window.showErrorMessage(tE("전환이 진행되지 않았어요(조건 변동 가능 — 카드가 갱신됩니다). 코드 " + code, "Cutover did not proceed (conditions may have changed — the card refreshes). Code " + code));
             } catch (e: any) { vscode.window.showErrorMessage(tE("전환 실행 실패: ", "Cutover run failed: ") + String(e?.message || e)); }
@@ -10395,7 +10450,7 @@ class Dashboard {
     var cur=d.mapCurrent, health=cur&&cur.source==="v2"?cur.health:null, status=$("mapCurrentStatus"), healthBox=$("mapCurrentHealth");
     var sourceText=!cur?T("현재 확인할 자료가 없습니다.","No current data is available.")
       :cur.source==="v2"?T("프로젝트 지도를 읽어 현재 근거 상태를 확인했습니다.","Project Map was read and its current evidence state was checked.")
-      :(cur.source==="none"||cur.source==="legacy")?T("아직 프로젝트 지도 기준으로 전환되지 않았습니다.","This repository has not yet switched to the Project Map baseline.")
+      :(cur.source==="none"||cur.source==="legacy")?T("아직 프로젝트 지도 기준으로 전환되지 않았습니다.","This repository has not yet switched to the Project Map baseline.")+(d.mapSetup&&d.mapSetup.draft?T(" 까닭: "+d.mapSetup.draft.ko," Why: "+d.mapSetup.draft.en):"")
       :cur.source==="blocked"?T("지도를 읽을 수 없어 확인이 필요합니다.","The map could not be read and needs attention.")
       :T("이번 판독에서는 현재 지도 상태를 확인할 수 없습니다.","The current map state could not be determined in this read.");
     if(status) status.textContent=sourceText+(health&&health.total<5?T(" 유효 항목이 5개 미만이라 비율은 숨기고 건수만 표시합니다."," With fewer than 5 valid items, ratios are hidden and only counts are shown."):"");
@@ -13019,7 +13074,7 @@ const autoCutoverNotified = new Set<string>(); // C-7: 자동 전환 리로드 �
 // 어느 쪽도 리로드 면제를 말하지 않는다(장부 유무는 리로드 필요 여부를 판정하는 값이 아님). 모름=강한 문구.
 function notifyAutoCutover(ledger: string): void {
   const msg = ledger === "absent"
-    ? tE("프로젝트 지도 전환 완료 — 전환 당시 옛 장부 파일은 없었습니다. 전환을 반영하려면 이 저장소를 여는 VS Code 창을 리로드하세요.", "Project Map cutover complete — no legacy ledger file existed at cutover time. Reload every VS Code window opening this repository to apply it.")
+    ? tE("프로젝트 지도를 쓸 준비가 됐어요. 전환 당시 옛 장부 파일은 없었습니다. 전환을 반영하려면 이 저장소를 여는 VS Code 창을 리로드하세요.", "The project map is ready to use. No legacy ledger file existed at cutover time. Reload every VS Code window opening this repository to apply it.")
     : tE("프로젝트 지도 자동 전환됨 — 이 저장소를 여는 모든 VS Code 창을 리로드하세요(리로드 전 창의 옛 방식 기록은 권위에 반영되지 않고 동결 감시가 경보합니다).", "Project Map switched automatically — reload every VS Code window opening this repository (pre-reload windows' old-style writes are non-authoritative and trigger the freeze probe alert).");
   const reload = tE("지금 리로드", "Reload now");
   void vscode.window.showInformationMessage(msg, reload).then((pick) => { if (pick === reload) void vscode.commands.executeCommand("workbench.action.reloadWindow"); });

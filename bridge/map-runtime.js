@@ -502,7 +502,7 @@ function runCli(repoArg, cmdArg, extraArgs, opts) {
     const nVal = rawN !== null && /^\d+$/.test(String(rawN)) ? parseInt(rawN, 10) : null;
     if (idx >= 0 && nVal === null) { console.error(tB("--confirm-unmigrated 는 정확한 수(정수)를 요구한다", "--confirm-unmigrated requires an exact integer")); return 2; }
     const CO = require(path.join(__dirname, "map-cutover.js"));
-    return CO.runCutover(repo, { confirmWindowsReloaded: ex.includes("--confirm-windows-reloaded"), confirmUnmigrated: nVal, auto: ex.includes("--auto") }); // --auto=C-7 자동화 계층(미이관 0만 진행·N>0=exit 3)
+    return CO.runCutover(repo, { confirmWindowsReloaded: ex.includes("--confirm-windows-reloaded"), confirmUnmigrated: nVal, auto: ex.includes("--auto"), ws: require(path.join(__dirname, "contract-lib.js")).configWs() }); // ws=이 대화가 연 폴더(D-2026-12-22-map-order-ws) · --auto=C-7 자동화 계층(미이관 0만 진행·N>0=exit 3)
   }
   if (cmd === "inventory") {
     const { importsByDir, cov } = collectInventory(repo);
@@ -584,7 +584,7 @@ function runCli(repoArg, cmdArg, extraArgs, opts) {
     const MB = require(path.join(__dirname, "map-bootstrap.js"));
     MB.grantConsent(repo, "manual-cli");
     // [AUTO-LIVENESS §8-0 C-5] 시작 주체 — 대시보드 '지도 준비 다시 시도' 단추가 띄운 실행이면 환경 표시(CODEX_PEEK_BOOTSTRAP_BY=button) · 아니면 직접 실행
-    const code = MB.runChild(repo, true, process.env.CODEX_PEEK_BOOTSTRAP_BY === "button" ? "button" : "cli");
+    const code = MB.runChild(repo, true, process.env.CODEX_PEEK_BOOTSTRAP_BY === "button" ? "button" : "cli", { ws: require(path.join(__dirname, "contract-lib.js")).configWs() });
     const st = MB.bootstrapStatusFor(repo);
     console.log(tB("bootstrap 결과: ", "bootstrap result: ") + st.state + (st.rs && st.rs.error ? " — " + st.rs.error : ""));
     if (code === 3) {
@@ -626,7 +626,7 @@ function runCli(repoArg, cmdArg, extraArgs, opts) {
   if (["legacy-scan", "binding-confirm", "binding-rebind", "binding-list", "binding-discard"].includes(cmd)) {
     // P3a 바인딩 CLI(§C-4·§D — 수동 전용·2트랙 게이트 최선행·repo 쓰기는 confirm/rebind의 bindings.json뿐)
     const CL3 = require(path.join(__dirname, "contract-lib.js"));
-    if (CL3.normScoutMode(CL3.loadContract(repo)) !== "on") { console.error(tB("3트랙(정찰)이 꺼져 있음 — 바인딩 명령은 3트랙 프로젝트 전용(2트랙 무접촉 계약)", "3-track is off — binding commands are 3-track only (two-track no-touch contract)")); return 2; }
+    if (!CL3.mapScoutOn(repo, CL3.configWs())) { console.error(tB("3트랙(정찰)이 꺼져 있음 — 바인딩 명령은 3트랙 프로젝트 전용(2트랙 무접촉 계약)", "3-track is off — binding commands are 3-track only (two-track no-touch contract)")); return 2; }
     const MB = require(path.join(__dirname, "map-bindings.js"));
     if (cmd === "legacy-scan") {
       const r = MB.scanLegacy(repo);
@@ -644,7 +644,7 @@ function runCli(repoArg, cmdArg, extraArgs, opts) {
     if (["propose", "classify", "apply", "recover", "abort", "gc", "pipeline-status", "recover-corruption"].includes(cmd)) {
     // P2 pipeline CLI(§A 비활성 계약: 수동 전용·2트랙 게이트 최선행)
     const CL2 = require(path.join(__dirname, "contract-lib.js"));
-    if (CL2.normScoutMode(CL2.loadContract(repo)) !== "on") { console.error(tB("3트랙(정찰)이 꺼져 있음 — pipeline 명령은 3트랙 프로젝트 전용(2트랙 무접촉 계약)", "3-track is off — pipeline commands are 3-track only (two-track no-touch contract)")); return 2; }
+    if (!CL2.mapScoutOn(repo, CL2.configWs())) { console.error(tB("3트랙(정찰)이 꺼져 있음 — pipeline 명령은 3트랙 프로젝트 전용(2트랙 무접촉 계약)", "3-track is off — pipeline commands are 3-track only (two-track no-touch contract)")); return 2; }
     const MP = require(path.join(__dirname, "map-pipeline.js"));
     const rt0 = readTopoExFor(repo);
     const mapIdArgRaw = ((extraArgs || []).find((x) => x.startsWith("--map=")) || "").slice(6) || null;

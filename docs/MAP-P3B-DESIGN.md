@@ -251,6 +251,8 @@ receipt 기록 성공+marker 기록 실패=정확히 §B-1 재개 대상 상태(
   loadContract(repo)(대상 repo의 계약 슬롯) — 'workspace A→scoutRepo B' 구성에서 B에 계약이 없으면
   cutover가 거부되는 **과보호 방향**을 수용 위험으로 명문(기존 binding·pipeline CLI 전부 같은 관례 —
   cutover만 다른 판정을 신설하면 관례 이원화. 해소가 필요해지면 --workspace 옵션을 후속 개정으로).
+  **개정(2026-12-22 · D-2026-12-22-map-order-ws)**: 다음 날 얹힌 자동 전환(C-7)이 이 거부를 그대로 물려받아, 대상 저장소에 따로 저장된 설정이 없는 PC 에서는 지도가 초안에서 조용히 영영
+  멈췄다. 이제 cutover · binding · pipeline 이 모두 한 함수(contract-lib `mapScoutOn`)로 판단한다 — 저장소 자신의 설정이 켜져 있거나, 일을 시킨 창 폴더가 3트랙이고 그 정찰 대상이 이 저장소면 된다.
 
 ### C-3. 재개 경로 (§B-1 + 2차 #4·3차 #2 수용 — strict lock+전수 조건 결속)
 재개 marker 보충도 **withMapLock 안**에서: 잠금 안 재검사(marker 여전히 부재·유효 receipt 여전히 정확

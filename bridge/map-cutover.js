@@ -234,22 +234,22 @@ function resumeEligibilityFor(repo) {
 
 // ── 공통 안전 조건(신규 C-2 재검사·재개 C-3 공용 — '승인 조건'과 분리) ──────────────────────────
 function safetyChecks(repo, opts) {
-  const o = opts || {};
-  if (CL.loadContract(repo).scoutMode !== "on") return { fail: t("3트랙(정찰)이 꺼져 있음 — 이 명령은 3트랙 전용(파일 생성 0)", "3-track (recon) is off — this command is 3-track only (no files created)") };
+  const o = opts || {}; // ws·slot = 이 일을 시킨 창 폴더와 그 언어 칸(mapScoutOn) · key = 화면이 말로 옮길 까닭의 종류
+  if (!CL.mapScoutOn(repo, o.ws, o.slot)) return { key: "off", fail: t("3트랙(정찰)이 꺼져 있음 — 이 명령은 3트랙 전용(파일 생성 0)", "3-track (recon) is off — this command is 3-track only (no files created)") };
   const rt = MR.readTopoExFor(repo);
-  if (rt.st !== "ok") return { fail: "topology " + rt.st };
+  if (rt.st !== "ok") return { key: rt.st === "absent" ? "no-draft" : "draft", fail: "topology " + rt.st };
   const ve = PM.validateTopology(rt.topo);
-  if (ve.length) return { fail: t("topology 스키마 위반: ", "topology schema violation: ") + ve[0] };
-  if (!UUID_RE.test(String(rt.topo.mapId))) return { fail: "mapId UUID 위반" };
+  if (ve.length) return { key: "draft", fail: t("topology 스키마 위반: ", "topology schema violation: ") + ve[0] };
+  if (!UUID_RE.test(String(rt.topo.mapId))) return { key: "draft", fail: "mapId UUID 위반" };
   const bar = MR.pipelineBarrier(repo);
-  if (bar.blocked) return { fail: t("활성 pipeline WAL — recoverWal 선행(", "active pipeline WAL — run recoverWal first (") + bar.reason + ")" };
+  if (bar.blocked) return { key: "unfinished", fail: t("활성 pipeline WAL — recoverWal 선행(", "active pipeline WAL — run recoverWal first (") + bar.reason + ")" };
   const mf = AD.adapterManifest();
   const want = AD.REQUIRED_SURFACES.map((x) => x.id).sort().join(",");
   const got = (mf.surfaces || []).map((x) => x.id).sort().join(",");
-  if (want !== got) return { fail: t("manifest 표면 집합 불일치(누락/잉여): ", "manifest surface set mismatch: ") + got };
+  if (want !== got) return { key: "install", fail: t("manifest 표면 집합 불일치(누락/잉여): ", "manifest surface set mismatch: ") + got };
   const notReady = (mf.surfaces || []).filter((x) => x.ready !== true).map((x) => x.id);
-  if (notReady.length) return { fail: t("manifest ready=false 표면: ", "manifest surfaces not ready: ") + notReady.join(",") };
-  if (!o.skipDeploy) { const dg = deployGenerationCheck(); if (!dg.ok) return { fail: t("배포 사본 세대 검사 실패(", "deployed copy generation check failed (") + dg.key + ": " + dg.detail + t(") — " + CL.runtimeRepairHint(false) + " 후 재시도", ") — " + CL.runtimeRepairHint(true) + ", then retry") }; }
+  if (notReady.length) return { key: "install", fail: t("manifest ready=false 표면: ", "manifest surfaces not ready: ") + notReady.join(",") };
+  if (!o.skipDeploy) { const dg = deployGenerationCheck(); if (!dg.ok) return { key: "install", fail: t("배포 사본 세대 검사 실패(", "deployed copy generation check failed (") + dg.key + ": " + dg.detail + t(") — " + CL.runtimeRepairHint(false) + " 후 재시도", ") — " + CL.runtimeRepairHint(true) + ", then retry") }; }
   return { ok: true, topo: rt.topo, raw: rt.raw };
 }
 
@@ -284,7 +284,7 @@ function v2TailFor(repo, flags, report) {
 }
 
 // ── 본체 ─────────────────────────────────────────────────────────────────────────────────────────
-// flags: { confirmWindowsReloaded: boolean, confirmUnmigrated: number|null }
+// flags: { confirmWindowsReloaded: boolean, confirmUnmigrated: number|null, ws?: 이 일을 시킨 창 폴더, slot?: 그 언어 칸 }
 function runCutover(repo, flags, _testHooks) { // _testHooks.afterSnapshot: 테스트 전용 주입점(스냅샷 직후·잠금 진입 직전 — 프로덕션 분기 없음: E절 TOCTOU 반례용)
   const report = [];
   // C-7: auto 모드는 침묵(출력 0 — detach/폴 경로의 로그 오염 방지·관측은 autoCutoverAssess와 대시보드 소관).
@@ -293,7 +293,8 @@ function runCutover(repo, flags, _testHooks) { // _testHooks.afterSnapshot: 테�
   const say = (msg) => { if (!quiet) console.error(msg); };
   const out = (lines) => { if (quiet) return; for (const l of [].concat(lines)) console.log(l); };
   // C-1 0: scoutMode 게이트 최선행(파일 생성 0)
-  if (CL.loadContract(repo).scoutMode !== "on") { say(t("3트랙(정찰)이 꺼져 있음 — 이 명령은 3트랙 전용(파일 생성 0)", "3-track (recon) is off — this command is 3-track only (no files created)")); return 2; }
+  const who = { ws: flags && flags.ws, slot: flags && flags.slot }; // 잠금 안 재검사까지 같은 폴더로 판단
+  if (!CL.mapScoutOn(repo, who.ws, who.slot)) { say(t("3트랙(정찰)이 꺼져 있음 — 이 명령은 3트랙 전용(파일 생성 0)", "3-track (recon) is off — this command is 3-track only (no files created)")); return 2; }
   // C-1 1: 권위 분기
   const auth = MB.authorityStateFor(repo);
   if (auth.st === "v2") {
@@ -320,7 +321,7 @@ function runCutover(repo, flags, _testHooks) { // _testHooks.afterSnapshot: 테�
   // 계산 후 확정(N>0이면 auto는 쓰기 0으로 물러나 exit 3 — 원클릭 카드 소관). 수동 경로는 플래그 필수 유지.
   if (!flags.confirmWindowsReloaded && !flags.auto) { say(t("작성자 정지 확인 필요: ", "Writer-quiescence confirmation required: ") + t(QUIESCENCE_KO, QUIESCENCE_EN)); return 2; }
   // C-1 0·2·3·4·7 안전 조건 1차(잠금 밖)
-  const pre = safetyChecks(repo);
+  const pre = safetyChecks(repo, who);
   if (pre.fail) { say(pre.fail); return 1; }
   const topo = pre.topo;
 
@@ -332,7 +333,7 @@ function runCutover(repo, flags, _testHooks) { // _testHooks.afterSnapshot: 테�
       const el2 = resumeEligibilityFor(repo);
       if (!el2.eligible) return { fail: t("잠금 안 재검사: 재개 조건 변동(유효 " + el2.valid + "·손상 " + el2.corrupt + "·marker " + (el2.markerAbsent ? "부재" : "존재") + ") — 중단", "in-lock recheck: resume conditions changed (valid " + el2.valid + " · corrupt " + el2.corrupt + " · marker " + (el2.markerAbsent ? "absent" : "present") + ") — aborted") };
       const rcpt = el2.receipt; // 잠금 안 재판독본이 정본(잠금 밖 resume 객체는 판별 트리거일 뿐)
-      const sc = safetyChecks(repo);
+      const sc = safetyChecks(repo, who);
       if (sc.fail) return { fail: t("잠금 안 재검사 실패: ", "in-lock recheck failed: ") + sc.fail };
       if (rcpt.authorityObject.mapId !== sc.topo.mapId) return { fail: "receipt.mapId ≠ 현재 topology.mapId" };
       const text = JSON.stringify(rcpt.authorityObject, null, 1);
@@ -392,7 +393,7 @@ function runCutover(repo, flags, _testHooks) { // _testHooks.afterSnapshot: 테�
 
   // C-2: 잠금 안 재검사(0~5·7)+바이트 불변 → frozen-fp → receipt → marker → read-back → C-5 배너
   const lk = MR.withMapLock(repo, () => {
-    const sc = safetyChecks(repo);
+    const sc = safetyChecks(repo, who);
     if (sc.fail) return { fail: t("잠금 안 재검사 실패: ", "in-lock recheck failed: ") + sc.fail };
     const auth2 = MB.authorityStateFor(repo);
     if (auth2.st !== "legacy") return { fail: t("잠금 안 재검사: 권위 상태 변경(" + auth2.st + ") — 중단", "in-lock recheck: authority changed (" + auth2.st + ") — aborted") };
@@ -480,16 +481,17 @@ function ackAutoCutoverNotice(repo) {
 }
 
 // C-7: 자동 전환 판정(쓰기 0 — 소비처: bootstrap 완료 훅·대시보드 관측). 반환:
-// { state:"auto" } | { state:"card", n, rows } | { state:"no"(이미 v2/blocked/조건 미충족), reason? }
-function autoCutoverAssess(repo) {
+// { state:"auto" } | { state:"card", n, rows } | { state:"no"(이미 v2/blocked/조건 미충족), reason?, key? } · opts={ ws, slot }(이 일을 시킨 창 폴더)
+function autoCutoverAssess(repo, opts) {
+  const who = { ws: opts && opts.ws, slot: opts && opts.slot };
   try {
-    if (CL.loadContract(repo).scoutMode !== "on") return { state: "no", reason: "2track" };
+    if (!CL.mapScoutOn(repo, who.ws, who.slot)) return { state: "no", reason: "2track", key: "off" };
     const auth = MB.authorityStateFor(repo);
     if (auth.st !== "legacy") return { state: "no", reason: auth.st };
-    const sc = safetyChecks(repo);
-    if (sc.fail) return { state: "no", reason: sc.fail };
+    const sc = safetyChecks(repo, who);
+    if (sc.fail) return { state: "no", reason: sc.fail, key: sc.key || "other" };
     const um = unmigratedRowsFor(repo, sc.topo.mapId);
-    if (!um.ok) return { state: "no", reason: um.err };
+    if (!um.ok) return { state: "no", reason: um.err, key: "other" };
     if (um.n > 0) return { state: "card", n: um.n, rows: um.rows.slice(0, 20) };
     return { state: "auto" };
   } catch (e) { return { state: "no", reason: String((e && e.message) || e).slice(0, 80) }; }

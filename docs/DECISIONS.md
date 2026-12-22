@@ -1078,3 +1078,19 @@
 - 결과(⑦ 묶음 4 — 2026-10-13): 옛 코드 쓰기 차단(D-c) — 대시보드가 수칙서·제안 목록에 쓰기 직전(승인·한꺼번에 처리·빼기·초안 승인/취소/복구, 확인 창 뒤 도장 직전 포함) 이 창이 읽어 둔 브릿지 코드가 설치본과 다르면 쓰지 않고 '창을 다시 로드' 요구 · 수칙 라이브러리는 읽힌 순간의 자기 파일 지문을 기억해 첫 관측 전에 바뀐 경우도 잡음 · 이것으로 정정 설계 7묶음 전부 구현 완료.
 - 정본: docs/RULE-SUPPLY-CORRECTION-2026-10-06.md · bridge/classify.js · bridge/contract-lib.js(DECISION_CREATE_ORIGINS) · bridge/codex-bridge.js(classify 명령) · src/extension.ts(사용자 말 카드). 대체: docs/RULE-SUPPLY-REDESIGN-2026-10-04.md §3-4 · D-2026-10-05-classify-auto 의 '규칙 칸·결정 기록 제안을 대시보드에서 승인' 부분.
 - 찾는말: 규칙 칸 자리 제거, 결정 기록 자리 제거, 수칙서 후보만, 붙여 넣은 글, 수칙 문안 다시 쓰기, 대화 후보 나열 중단, 정정 설계, DECISION_CREATE_ORIGINS
+
+## D-2026-12-22-verify-readonly-explicit — 평소 검증도 Codex 에게 '파일 읽기 전용 · 통신 차단'을 직접 말한다
+- 날짜: 2026-12-22 · 종류: 사용자 보고(다른 PC 에서 인터넷 허용으로 검증한 뒤 평소 검증이 시작되지 않음 · 20:35 '진행해') · 상태: 유효
+- 상황: --net 검증은 그 1회에만 권한 프로필(netverify)을 끼워 보내고 어디에도 저장하지 않는다. 그런데 Codex 는 대화마다 마지막 권한 이름을 적어 두어, 권한을 말하지 않고 그 대화를 다시 열면 netverify 를 찾다가 'Could not load saved permission profile'로 열지 못했다(codex-cli 0.179.0 격리 재현). 이 실패는 담당의 일시 거절로도 기록돼 같은 Codex 를 쓰는 정찰 · 자동 보강까지 미뤄졌다. 또 사용자의 config.toml 이 전체 허용이면 검증자가 쓰기와 통신이 열린 채 돌았다.
+- 결정: 새 대화와 이어 열기 모두 평소 요청에는 --sandbox read-only 를 resume 앞에 붙인다(정찰과 같은 말). --net 이면 종전 프로필만 쓴다. 이미 막힌 대화도 다음 평소 요청 한 번으로 풀린다.
+- 택하지 않은 것: ① netverify 를 사용자의 config.toml 에 저장하기(남의 설정을 고치고, 다시 열 때 통신이 열린 채가 된다) ② 실패하면 --net 을 붙여 다시 보내기('이번 한 번만'이라는 약속이 깨진다) ③ --net 은 늘 새 대화로 보내기(검증 대화의 기억을 잃는다).
+- 정본: bridge/codex-bridge.js `function readOnlyArgs` · `function netArgs` · tests/net-args.test.js '[실제 검증 실행]'
+- 찾는말: netverify, Could not load saved permission profile, 인터넷 허용 뒤 검증이 안 열림, --net 뒤 실패, 검증자 권한, 읽기 전용
+
+## D-2026-12-22-map-order-ws — 지도 일(전환 · 바인딩 · 지도 수정)은 지도 대상 저장소가 아니라 일을 시킨 창 폴더의 3트랙 설정으로 판단하고, 지도 만들기 단추는 늘 결과를 말한다
+- 날짜: 2026-12-22 · 종류: 사용자 보고(새 PC 에서 '지금 만들기'가 반응 없음 · 왜 초기 단계에서 바로 돌지 않는가 · 20:35 '진행해' — 화면 글은 만들기 전에 보여 드림) · 상태: 유효 · 대체: docs/MAP-P3B-DESIGN.md C-2 의 '2트랙 판정 관례'
+- 상황: 창으로 연 폴더와 지도 대상 저장소가 다르고 대상에 따로 저장된 설정이 없으면, 초안을 만드는 쪽은 창 폴더 설정(3트랙)을, 정식 지도로 바꾸는 쪽은 대상 저장소 설정(없음=2트랙)을 읽어 초안에서 영영 멈췄다. 처음 설정 상자는 '아직 없어요 · 지금 만들기'로 남고, 눌러도 할 일이 없다며 말없이 끝났으며, 그동안 검증 자료에 지도가 실리지 않았다.
+- 결정: ① 판단은 한 함수(mapScoutOn)로 — 저장소 자신이 3트랙이거나, 일을 시킨 창 폴더가 3트랙이고 그 정찰 대상이 이 저장소면 된다. 지도 준비 실행 · 정기 처리 · 확인 카드는 창 폴더를 넘기고, 손으로 부르는 명령은 그 대화가 연 폴더를 쓴다. 이미 멈춘 PC 도 정기 처리가 스스로 바꾼다. ② '지금 만들기'는 끝까지 기다려 결과를 말하고, 초안이 남아 있으면 그 자리에서 바꿔 본다. ③ 초안에서 막히면 처음 설정 상자와 지도 탭이 까닭을 말한다. ④ 담당 호출 실패로 멈춘 자동 보강은 담당 회복이 기록돼 있으면 30분 재확인 간격을 기다리지 않는다(한 번 다시 여는 규칙은 D-2026-12-20 그대로).
+- 택하지 않은 것: ① 창 폴더의 설정을 대상 저장소에도 저장해 두기(사용자가 고르지 않은 설정이 생기고, 껐을 때 어긋난다) ② 전환의 3트랙 확인을 없애기(2트랙은 아무것도 만들지 않는다는 약속).
+- 정본: bridge/contract-lib.js `function mapScoutOn` · bridge/map-cutover.js `function safetyChecks` · `function runCutover` · `function autoCutoverAssess` · bridge/map-bootstrap.js `function maybeSpawnBootstrap` · `function runChild` · bridge/map-runtime.js `function runCli` · src/extension.ts `function mapDraftWhy` · `function tellMapMakeResult` · `function mapCutoverUpkeepUncached` · `function parkedReopenNow` · src/ui-onboard.ts ob5 · tests/p3b-cutover.test.js '[창 폴더 ≠ 지도 대상]' · tests/ui-onboard.test.js [9] · tests/enrich-visibility.test.js [4]
+- 찾는말: 지금 만들기 반응 없음, 지도 만들기 무반응, 지도가 초안에서 멈춤, 처음 설정이 안 끝남, 새 PC 설치, 2track, scoutRepo 전환, 지도가 검증에 안 실림

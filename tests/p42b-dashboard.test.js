@@ -66,7 +66,7 @@ t("개요 합산 — 결정 장부 열린 항목이 '지금 정할 것'에 합�
   const b3 = outSrc.indexOf("function decideActs(d){");
   const e3 = outSrc.indexOf("function renderOverview(d){", b3);
   assert.ok(b3 > 0 && e3 > b3, "compiled decideActs extractable");
-  const acts = new Function("var T=function(a,b){return a;};\n" + outSrc.slice(b3, e3) + "\nreturn decideActs;")();
+  const acts = new Function("var T=function(a,b){return a;};\n" + outSrc.slice(outSrc.indexOf("function scoutStop9(d){"), outSrc.indexOf("function when9(iso){")) + outSrc.slice(b3, e3) + "\nreturn decideActs;")();
   const sum = (d) => acts(d).reduce((s, a) => s + a.n, 0);
   assert.strictEqual(sum({ decisions: { open: 2, items: [] } }), 2, "two open decisions → 2");
   assert.strictEqual(sum({ decisions: { open: 0, items: [] } }), 0);

@@ -2726,6 +2726,19 @@ function resolveScoutRepo(ws, c) {
   } catch { return { repo: ws, source: "ws" }; }
 }
 
+// [D-2026-12-22-map-order-ws] 이 저장소의 지도 일(전환 · 바인딩 · 지도 수정)을 해도 되는가 — 3트랙은 '일을 시킨 창 폴더(ws)'의 설정이다: 그 폴더가 3트랙이고 그 정찰 대상이 이 저장소면 된다.
+// 저장소 자신에 3트랙 설정이 있으면 종전대로 된다. 저장소 설정만 보던 때는 창 폴더와 지도 대상이 다르고 대상에 따로 저장된 설정이 없으면(새로 설치한 PC) 지도가 초안에서 영영 멈췄다.
+function mapScoutOn(repo, ws, lang) {
+  if (normScoutMode(loadContract(repo)) === "on") return true;
+  if (!ws) return false;
+  try {
+    const c = loadContract(ws, lang === "ko" || lang === "en" ? lang : undefined);
+    if (normScoutMode(c) !== "on") return false;
+    const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+    return normWs(real(resolveScoutRepo(ws, c).repo)) === normWs(real(repo));
+  } catch { return false; }
+}
+
 // ── 정찰 대상 어긋남 자기진단(구조 해법 2026-07-10) ──────────────────────────
 // 배경(실사고): 세션 폴더≠개발 레포인데 scoutRepo 미설정이면 정찰 축 전체(지도·지시·장부·확인신호)가 조용히
 // 엉뚱한 폴더를 본다 — '설정을 아는 사용자'가 아니라 아무것도 모르는 사용자의 환경에서도 축이 스스로 어긋남을
@@ -7792,6 +7805,7 @@ module.exports.humanTurnPhase = humanTurnPhase; // [D-2026-12-15-live-count-basi
 module.exports.USER_REQUEST_TTL_MS = USER_REQUEST_TTL_MS;
 module.exports.claudeRedeliveredPromptKind = claudeRedeliveredPromptKind; // [2026-12-14] 선택 창 답 재전송·자동 이어 가기 = 사람이 보내지 않은 말
 module.exports.pendingAskOf = pendingAskOf;
+module.exports.mapScoutOn = mapScoutOn;
 module.exports.folderChangeOf = folderChangeOf;
 module.exports.folderChangeNotice = folderChangeNotice;
 module.exports.folderChangeRefusal = folderChangeRefusal;

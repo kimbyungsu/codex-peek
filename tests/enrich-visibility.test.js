@@ -212,6 +212,11 @@ console.log("[4] 발동 게이트 — 보류라도 새 입력이면 실행기에
 
   const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
   ok(/shouldSpawnWhenParked\(String\(jr9\.job\.mapId \|\| ""\), qMapId, parkedRecheckAt\.get\(repo9\), Date\.now\(\)\)/.test(ext), "게이트가 그 판단 함수를 실제로 사용");
+  // [D-2026-12-22-map-order-ws ③] 담당 회복이 검증·정찰의 성공으로 기록되면 30분을 기다리지 않는다 — 한 번 연 뒤 · 거절 중 · 기록 없음은 종전 간격
+  const cutF = (h) => { const a = outSrc.indexOf(h); let i = outSrc.indexOf("{", a), dep = 0; for (; i < outSrc.length; i++) { if (outSrc[i] === "{") dep++; else if (outSrc[i] === "}" && --dep === 0) break; } return outSrc.slice(a, i + 1); };
+  const reopen = (state, job) => new Function("enrichProvStateExt", outSrc.match(/const ENRICH_CALL_REOPEN_REASONS = [^\n]*/)[0] + "\n" + cutF("function enrichCallReopen(") + "\n" + cutF("function parkedReopenNow(") + "\nreturn parkedReopenNow;")(() => state)(job);
+  const J = { phase: "parked", parkedReason: "precision-failed", attempts: [{ failureStage: "call", provider: "precision" }] };
+  ok(reopen("ok", J) === true && reopen("transient", J) === false && reopen("unknown", J) === false && reopen("ok", { ...J, resumes: [{ kind: "auto-retry" }] }) === false && /trigger !== "probe" && !parkedReopenNow\(jr9\.job\)\)/.test(ext), "★담당이 회복된 기록이 있으면 멈춘 작업을 다음 정기 확인에서 바로 다시 엶(거절 중 · 기록 없음 · 이미 한 번 연 것은 아님)");
   ok(/parkedRecheckAt\.set\(repo9, Date\.now\(\)\)/.test(ext), "통과 시 재판단 시각 갱신");
   ok(!/phase === "parked" && !trigger\.startsWith\("link:"\)\) return;/.test(ext), "무조건 차단(구 계약) 잔재 0");
   // 실행기 쪽 계약(같은 jobKey만 보류 유지)이 그대로인지 — 게이트 완화의 안전 근거
@@ -274,7 +279,7 @@ console.log("[6] 상시 표출(2026-08-16 사용자 결정) — '사람 조치�
   const b3 = outSrc.indexOf("function decideActs(d){");
   const e3 = outSrc.indexOf("function renderOverview(d){", b3);
   ok(b3 > 0 && e3 > b3, "컴파일 산출물에서 합산 함수 추출 가능(웹뷰 순수 함수)");
-  const acts = new Function("var T=function(a,b){return a;};\n" + outSrc.slice(b3, e3) + "\nreturn decideActs;")();
+  const acts = new Function("var T=function(a,b){return a;};\n" + outSrc.slice(outSrc.indexOf("function scoutStop9(d){"), outSrc.indexOf("function when9(iso){")) + outSrc.slice(b3, e3) + "\nreturn decideActs;")();
   const sum = (d) => acts(d).reduce((s, a) => s + a.n, 0);
   ok(sum({ integrity: [{ ack: false, kind: "enrich-parked" }], enrich: { humanAction: "action" } }) === 1, "★미확인 enrich-parked 경보+사람 조치 항목=합계 1(이중 집계 금지 — R11 반례)");
   ok(sum({ integrity: [{ ack: true, kind: "enrich-parked" }], enrich: { humanAction: "action" } }) === 1, "경보 확인 후에도 사람 조치 항목은 유지=합계 1(사용자 결정의 핵심)");

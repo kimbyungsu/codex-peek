@@ -9418,6 +9418,26 @@
    [
     "정찰 시작 중…",
     "Starting the scout…"
+   ],
+   [
+    " 까닭: ",
+    null
+   ],
+   [
+    "지도 초안은 만들어졌는데 아직 쓰지 못하고 있어요",
+    "The map draft exists but cannot be used yet"
+   ],
+   [
+    "까닭: ",
+    null
+   ],
+   [
+    "프로젝트 지도",
+    "Project map"
+   ],
+   [
+    "프로젝트 지도 담당 ›",
+    "Project map roles ›"
    ]
   ]
  }

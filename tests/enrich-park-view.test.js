@@ -540,7 +540,7 @@ console.log("[6c] 개요 — 자동 보강 멈춤 항목 문구=카드 단계 ·
 {
   const da = pick(outSrc, "function decideActs(");
   ok(da.length > 0, "컴파일 산출물에서 개요 판정 함수 추출 가능");
-  const mkDA = (T) => new Function("T", webSrc + "\n" + require("./_rf-prelude.js").pendingPrelude(outSrc) + da + "\nreturn decideActs;")(T); // 합산 함수가 부르는 제안 대기 한 출처(산출물 실물)
+  const mkDA = (T) => new Function("T", webSrc + "\n" + require("./_rf-prelude.js").pendingPrelude(outSrc) + pick(outSrc, "function scoutStop9(d){") + "\n" + da + "\nreturn decideActs;")(T); // 합산 함수가 부르는 제안 대기 한 출처(산출물 실물)
   const DA = mkDA((ko) => ko), DAE = mkDA((ko, en) => en);
   const P = { phase: "parked", parkedReason: "precision-failed", nextAuto: "none", todo: "retry-changed", streak: 1, inputSince: "changed", lastFailure: { code: "schema-invalid", stage: "validation" } };
   const dOf = (job, rd, raw, ha, ex) => ({ integrity: [], enrich: { humanAction: ha, job, selfAuto: false, paidMode: "precision", ...(ex || {}) }, mapMode: { raw, mode: raw || "self" }, mapReadiness: rd || {} });

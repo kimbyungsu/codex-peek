@@ -609,7 +609,7 @@ console.log("[5] 구현 검증 1·2판 지적 — 회수 권리 사슬 · 빈 �
       const w = mkRepo(tag);
       let calls = 0;
       const dead = () => { calls++; return { ok: false, detail: "spawn 실패" }; }; // 호출 단계 실패 — 자동 재시도 대상이 아니라 이후 실행은 보류 반환으로 끝난다
-      const run = () => ME.runEnrich(w, { ws: w, slot: "ko", mode: "precision", readiness: READY7, adapters: { precision: dead }, trigger: "test" });
+      const run = () => ME.runEnrich(w, { ws: w, slot: "ko", mode: "precision", readiness: READY7, adapters: { precision: dead }, providerView: () => ({ state: "transient" }), trigger: "test" }); // 담당이 아직 거절 중(받을 수 있으면 한 번 다시 여는 것은 p8-enrich-run ⑤)
       const openW = () => openKL(w, w);
       const r1 = blockFirstNotify(w, run);
       ok(r1 && r1.outcome === "parked" && openW().length === 0 && ME.readEnrichStop(w, w, "job") === null && calls === 1, "(전제 " + tag + ") 보류 저장 직후 첫 경보가 미뤄짐: " + JSON.stringify(r1));
@@ -652,7 +652,7 @@ console.log("[5] 구현 검증 1·2판 지적 — 회수 권리 사슬 · 빈 �
       const w = mkRepo("firstslot");
       let calls = 0;
       const dead = () => { calls++; return { ok: false, detail: "spawn 실패" }; };
-      const run = () => ME.runEnrich(w, { ws: w, slot: "ko", mode: "precision", readiness: READY7, adapters: { precision: dead }, trigger: "test" });
+      const run = () => ME.runEnrich(w, { ws: w, slot: "ko", mode: "precision", readiness: READY7, adapters: { precision: dead }, providerView: () => ({ state: "transient" }), trigger: "test" }); // 담당이 아직 거절 중(받을 수 있으면 한 번 다시 여는 것은 p8-enrich-run ⑤)
       const r1 = run();
       const evW = () => evs("enrich-parked").filter((e) => e.repoKey === ME.repoKeyFor(w));
       ok(r1.outcome === "parked" && evW().length === 1 && evW()[0].stopScope === "job" && !!ME.readEnrichStop(w, w, "job") && ME.readEnrichStop(w, w) === null, "★처음 작업 실패로 보류를 저장한 경보는 작업 단계 칸(시작 단계 칸 아님)");

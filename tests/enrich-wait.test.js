@@ -341,9 +341,9 @@ console.log("[9b] 목업 대조 고침(2026-11-09) — 기다림 줄을 제목+�
     const MB = require(path.join(ROOT, "bridge", "map-bootstrap.js"));
     ok(JSON.stringify(MB.BY_KINDS) === JSON.stringify(["hook", "window", "button", "cli"]), "시작 주체는 네 값");
     ok(/\[__filename, "run", sig\.repo, \.\.\.\(byOf\(by\) \? \["--by", by\] : \[\]\)\]/.test(mb) && /const r = maybeSpawnBootstrap\(ws, undefined, undefined, "hook"\);/.test(mb), "훅 진입=hook · 떨어진 실행에 --by 로 넘김");
-    ok(/attempts: 1, \.\.\.\(byOf\(by\) \? \{ by \} : \{\}\) \};/.test(mb) && /const bi = process\.argv\.indexOf\("--by"\); process\.exit\(runChild\(repo, false, bi > 0 \? process\.argv\[bi \+ 1\] : null\)\);/.test(mb), "상태 기록 by 칸 · 명령줄 --by 판독(모르는 값은 byOf 가 버림)");
+    ok(/attempts: 1, \.\.\.\(byOf\(by\) \? \{ by \} : \{\}\) \};/.test(mb) && /process\.exit\(runChild\(repo, false, val\("--by"\), \{ ws: val\("--ws"\), slot: val\("--slot"\) \}\)\);/.test(mb), "상태 기록 by 칸 · 명령줄 --by 판독(모르는 값은 byOf 가 버림)");
     const rt = fs.readFileSync(path.join(ROOT, "bridge", "map-runtime.js"), "utf8");
-    ok(rt.includes("MB.runChild(repo, true, process.env.CODEX_PEEK_BOOTSTRAP_BY === \"button\" ? \"button\" : \"cli\")"), "직접 실행=cli · 단추가 띄운 실행=button");
+    ok(rt.includes("MB.runChild(repo, true, process.env.CODEX_PEEK_BOOTSTRAP_BY === \"button\" ? \"button\" : \"cli\","), "직접 실행=cli · 단추가 띄운 실행=button");
     const extS = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
     ok((extS.split("MB9.maybeSpawnBootstrap(ws, lang, undefined, \"window\")").length - 1) === 2 && extS.includes("mb.maybeSpawnBootstrap(ws, slot, expectRepo, \"button\")") && extS.includes("CODEX_PEEK_BOOTSTRAP_BY: \"button\""), "확장: 자동 깨우기 둘=window · 만들기 단추·다시 시도 단추=button");
   }
