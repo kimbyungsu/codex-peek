@@ -16,9 +16,9 @@
 ## 2. 지금 당장 쓰는 법 (보류 해제는 이 한 줄)
 
 ```
-node "C:\Users\MASTER\.codex-bridge\codex-bridge.js" verifier-provider claude   # Claude를 검증자로
-node "C:\Users\MASTER\.codex-bridge\codex-bridge.js" verifier-provider codex    # 되돌리기
-node "C:\Users\MASTER\.codex-bridge\codex-bridge.js" verifier-provider          # 현재값 확인
+node "<브릿지 홈>/codex-bridge.js" verifier-provider claude   # Claude를 검증자로
+node "<브릿지 홈>/codex-bridge.js" verifier-provider codex    # 되돌리기
+node "<브릿지 홈>/codex-bridge.js" verifier-provider          # 현재값 확인
 ```
 전환 후 일반 검증 흐름(ask-start → ask-wait)은 그대로다. 실행 중이던 검증 작업은 시작 시점 값으로
 동결되므로 도중 전환에 오염되지 않는다.
