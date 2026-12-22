@@ -208,6 +208,7 @@ console.log("[9] 지금 만들기를 누르면 늘 결과를 말함(tellMapMakeR
   };
   const ready = { spawned: false, reason: "ready" };
   ok((await press({ up: true }, ready)).join() === "(전환 알림)", "★초안이 이미 있으면 그 자리에서 정식 지도로 바꾸고 한 번만 알림(종전: 아무 일도 없어 보임)");
+  ok((await press({ v2: true, up: true }, { spawned: true })).join() === "(전환 알림)", "준비 실행이 먼저 정식 지도로 바꿔 두었어도 전환 알림 하나만(같은 말을 두 번 하지 않음)");
   ok((await press({ v2: true }, ready)).join() === "지도가 이미 최신이라 새로 만들 것이 없어요.", "이미 최신이면 그렇다고 말함");
   ok((await press({ aa: { state: "no", key: "unfinished" } }, ready)).join() === "지도 초안은 만들어졌는데 아직 쓰지 못하고 있어요 — 까닭: 끝나지 않은 지도 수정이 남아 있어요", "초안에서 막히면 까닭을 말함");
   ok(/^지도 준비가 멈췄어요/.test((await press({ stop: true }, { spawned: true })).join()) && /스스로 다시 해요/.test((await press({}, { spawned: false, reason: "spawn-failed" })).join()), "만들다 실패하거나 띄우지 못해도 말함");

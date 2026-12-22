@@ -3100,7 +3100,7 @@ async function tellMapMakeResult(ws: string, repo: string, slot: Lang, r9: any, 
       await new Promise((res) => setTimeout(res, 700));
     }
   }
-  if (!usable()) mapCutoverUpkeepUncached(repo, ws);
+  mapCutoverUpkeepUncached(repo, ws); // 아직 초안이면 바꾸고, 준비 실행이 먼저 바꿔 두었으면 그 전환 알림(창 다시 불러오기)을 지금 전한다 — 다음 정기 처리가 같은 말을 한 번 더 하지 않게
   if (usable()) {
     if (!told && autoCutoverNotified.has(key)) return; // 전환 알림(notifyAutoCutover)이 이미 말함 — 같은 일을 두 번 알리지 않는다
     vscode.window.showInformationMessage(had && !r9.spawned ? tE("지도가 이미 최신이라 새로 만들 것이 없어요.", "The map is already up to date — nothing new to create.") : tE("프로젝트 지도를 쓸 준비가 됐어요.", "The project map is ready to use."));
