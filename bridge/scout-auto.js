@@ -298,10 +298,10 @@ function noteTouched(target) {
   const r = withLock(f, () => { const s = readStats(target); if (!s.open && missCount(s) < MISS_STOP) return false; s.touchedAt = nowIso(); return CL.atomicWrite(f, JSON.stringify(s)); });
   return !!(r && r.ok && r.result);
 }
-// 사용자가 누른 다시 시도가 결과를 냄 — 화면 약속대로 멈춤을 바로 풀고, 결과는 다음 기회에 구현 담당에게 건넨다(pending 그대로)
+// 사용자가 누른 다시 시도가 결과를 냄 — 화면 약속대로 멈춤을 바로 풀고, 결과는 다음 기회에 구현 담당에게 건넨다(pending 그대로 — 이미 나와 있던 결과를 다시 쓸 때도 받으라고 한 차례 수는 이어서 센다)
 function recordFound(target, jobId) {
   const f = statsFileFor(target);
-  const r = withLock(f, () => { const s = readStats(target); clearMisses(s); s.pending = (s.deliveredJobs || []).includes(jobId) ? null : { jobId, by: "button", at: nowIso(), turns: 0 }; s.target = target; return CL.atomicWrite(f, JSON.stringify(s)); });
+  const r = withLock(f, () => { const s = readStats(target); clearMisses(s); s.pending = (s.deliveredJobs || []).includes(jobId) ? null : s.pending && s.pending.jobId === jobId ? s.pending : { jobId, by: "button", at: nowIso(), turns: 0 }; s.target = target; return CL.atomicWrite(f, JSON.stringify(s)); });
   return !!(r && r.ok && r.result);
 }
 

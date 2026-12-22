@@ -926,6 +926,10 @@ console.log("[15] 마지막 단계 — 연달아 결과가 없으면 스스로 �
   const q = play(); q.miss(); q.miss(); q.turn(false, { marks: M("b") }); q.end(GOOD); const had = q.stats().pending.jobId, held9 = q.stats().consecutiveMiss; let ran = 0;
   const press = SA.runRetry(q.r, q.r, { ...rdy, runScout: () => { ran++; return FAIL; } }), s9 = q.stats(), nx = q.turn(false);
   ok(held9 === 2 && press === 6 && ran === 0 && s9.consecutiveMiss === 0 && !s9.stopAt && s9.pending.jobId === had && nx.action === "hold" && nx.jobId === had, "★이미 나온 결과를 아직 건네기 전에 다시 시도를 누르면 새로 돌리지 않고 멈춤을 풀며, 그 결과를 다음 차례에 건넴(잃지 않음) " + JSON.stringify([press, ran, nx.action]));
+  // 결과를 받지 않고 끝난 차례로 멈춘 뒤 다시 시도로 그 결과를 다시 씀 — 받으라고 한 차례 수는 이어서 세어 두 차례에서 그친다
+  const u = play(), capOut = () => { let gg; for (let i = 0; i < 5; i++) { gg = u.gate(); if (gg.action === "pass") break; } return gg; }; u.miss(); u.turn(true); u.end(GOOD); capOut(); const tb9 = u.stats().pending.turns, st9 = !!u.stats().stopAt;
+  const p9 = SA.runRetry(u.r, u.r, { ...rdy, runScout: () => FAIL }), ta9 = u.stats().pending.turns, h9 = u.turn(false); capOut(); const t3rd = u.turn(false);
+  ok(st9 && tb9 === 1 && p9 === 6 && ta9 === 1 && h9.action === "hold" && t3rd.action === "pass" && u.stats().pending === null, "★다시 시도로 앞 결과를 다시 써도 그 결과를 받으라고 하는 것은 모두 두 차례까지 " + JSON.stringify([tb9, p9, ta9, h9.action, t3rd.action]));
   const e = play(), two9 = mkRepo(); writeContract(two9, { scoutMode: "off" }); SA.launch({ ws: e.r, target: e.r }, "self", { spawnJob: () => {} }, {});
   ok(SA.runRetry(e.r, e.r, rdy) === 5 && SA.runRetry(d.r, "D:/other-repo", rdy) === 3 && SA.runRetry(two9, two9, rdy) === 3 && SA.runRetry(d.r, d.r, { readiness: { ready: false, eff: "codex" } }) === 4, "누르는 사이 정찰이 이미 돌고 있거나 · 대상이 바뀌었거나 · 정찰을 껐거나 · 담당이 준비 안 됐으면 돌리지 않음");
 
