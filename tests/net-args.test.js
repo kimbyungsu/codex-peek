@@ -41,5 +41,23 @@ ok(parsed.flags.includes("--net") && parsed.flags.includes("--allow-new") && par
 ok((src.match(/net \? netArgs\(\) : \[\]/g) || []).length === 2, "resume + 새 세션 두 호출 모두 주입");
 ok((src.match(/net \? netNote\(langSnap\) : ""/g) || []).length === 3, "세 경로(resume·new·claude) 모두 프롬프트에 netNote 첨부");
 
+console.log("[실제 검증 실행] 평소 요청은 늘 읽기 전용을 직접 말함 — 새 대화 · 이어 열기 · --net 뒤의 평소 요청(D-2026-12-22-verify-readonly-explicit)");
+{
+  const os = require("os"), cp = require("child_process");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "net-args-")), HOME = path.join(tmp, "bridge"), CH = path.join(tmp, "codex"), ws = path.join(tmp, "ws"), got = path.join(tmp, "args.jsonl"), fake = path.join(tmp, "fake-codex.js"), ID = "12345678-1234-4123-8123-123456789abc", dir = path.join(CH, "sessions", "2026", "12", "22");
+  for (const d of [HOME, dir, ws]) fs.mkdirSync(d, { recursive: true });
+  // 가짜 Codex: 받은 인자를 적고, 대화 기록과 통과 답을 남긴다(실제 호출 없음)
+  fs.writeFileSync(fake, `const fs=require("fs");process.stdin.resume();process.stdin.on("end",()=>{const a=process.argv.slice(2),f=${JSON.stringify(path.join(dir, "rollout-2026-12-22T10-00-00-" + ID + ".jsonl"))};fs.appendFileSync(${JSON.stringify(got)},JSON.stringify(a)+"\\n");if(!fs.existsSync(f))fs.writeFileSync(f,JSON.stringify({type:"session_meta",timestamp:new Date().toISOString(),payload:{id:${JSON.stringify(ID)},cwd:process.cwd()}})+"\\n");process.stdout.write(JSON.stringify({type:"thread.started",thread_id:${JSON.stringify(ID)}})+"\\n");fs.writeFileSync(a[a.indexOf("-o")+1],"본문\\n[지적 목록 v2]\\n[지적 목록 끝]\\n검증: 통과\\n");});`);
+  const env = { ...process.env, CODEX_BRIDGE_HOME: HOME, CODEX_HOME: CH, CODEX_BIN: fake, CLAUDE_PROJECT_DIR: ws, CLAUDE_CODE_SESSION_ID: "net-args-session" };
+  const ask = (...x) => cp.spawnSync(process.execPath, [path.join(__dirname, "..", "bridge", "codex-bridge.js"), "ask", "--allow-new", ...x], { cwd: ws, env, encoding: "utf8", windowsHide: true });
+  const rs = [ask("목표: 하나"), ask("--net", "목표: 둘"), ask("목표: 셋")], calls = fs.existsSync(got) ? fs.readFileSync(got, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  const sb = (c) => { const i = c.indexOf("--sandbox"); return i > 0 && c[i + 1] === "read-only" && !c.some((x) => /netverify/.test(x)) ? i : -1; };
+  ok(calls.length === 3 && rs.every((r) => r.status === 0), "세 번 모두 가짜 Codex 까지 닿아 끝남 " + JSON.stringify([calls.length, rs.map((r) => r.status), rs.map((r) => String(r.stderr).slice(-160)).filter(Boolean)[0] || ""]).slice(0, 300));
+  ok(calls.length === 3 && !calls[0].includes("resume") && sb(calls[0]) > 0, "★새 대화: --sandbox read-only 를 직접 말함");
+  ok(calls.length === 3 && calls[1].includes("resume") && !calls[1].includes("--sandbox") && calls[1].includes("default_permissions=netverify"), "--net: 종전 그대로(읽기 전용 + 통신 허용 프로필만)");
+  ok(calls.length === 3 && calls[2].includes("resume") && sb(calls[2]) > 0 && sb(calls[2]) < calls[2].indexOf("resume"), "★--net 바로 뒤의 평소 이어 열기: resume 앞에서 읽기 전용을 직접 말함(저장된 netverify 를 찾다 실패하지 않게)");
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* 정리 실패 무해 */ }
+}
+
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

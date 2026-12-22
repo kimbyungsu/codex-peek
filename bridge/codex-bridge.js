@@ -2668,6 +2668,10 @@ function netArgs() {
     "-c", "permissions.netverify.network.mode=limited",
   ];
 }
+// [D-2026-12-22-verify-readonly-explicit] 평소 검증의 권한 — 늘 '파일 읽기 전용 · 통신 차단'을 직접 말한다(정찰과 같은 말 · resume 보다 앞에 둔다). 말하지 않으면 Codex 가 두 곳에서 빌려 온다:
+//  ① 그 대화의 마지막 권한 이름 — 앞 검증이 --net 이었으면 어디에도 저장되지 않는 netverify 를 찾다가 대화를 열지 못한다(0.179 실측 · 직접 말하면 열리고 통신도 다시 닫힘)
+//  ② 사용자의 config.toml — 전체 허용으로 해 둔 사용자의 검증자가 쓰기 · 통신이 열린 채 돈다.
+function readOnlyArgs() { return ["--sandbox", "read-only"]; }
 // --net일 때 프롬프트 끝에 붙는 안내 — 검증자가 통신 가능함을 알고, Windows 인증서 함정(schannel)을 우회하게 한다(실측: openssl 백엔드는 성공).
 function netNote(lang) {
   return lang === "en"
@@ -5449,7 +5453,7 @@ async function cmdAsk(rest) {
     const callStartIso9 = new Date().toISOString();
     recordDeliveryBeforeCall(link.codexSession, attCarrier, callStartIso9, rolloutFile9, askId, ws); // 전문 판=pending 기록(호출 실패=다음 판 재전송)
     attempt.markCallStart(); // duration=모델 호출 직전부터(7차 [보완])
-    const { answer, error, status, stderr } = runCodex(["resume", link.codexSession, ...mArgs, ...(net ? netArgs() : [])], promptText);
+    const { answer, error, status, stderr } = runCodex([...(net ? [] : readOnlyArgs()), "resume", link.codexSession, ...mArgs, ...(net ? netArgs() : [])], promptText);
     if (error || !answer || (typeof status === "number" && status !== 0)) {
       try { writePhase("claude-working", { session: phaseSessionFor(ws), workspace: ws }); } catch { /* best-effort */ } // ask 실패 → 진행표시 codex-verifying 잔존 방지(Claude로 복귀)
       // [회차 환급 2026-09-04] 답이 한 글자도 오지 않은 실패(스폰·네트워크)는 왕복이 아니다 — 방금 예약한 서수를 되돌린다(캠페인당 VERIFY_REFUND_MAX회 유계).
@@ -5533,7 +5537,7 @@ async function cmdAsk(rest) {
   const promptText = withContract(prompt + (net ? netNote(langSnap) : ""), ws, langSnap, attCarrier, profileSnap, contractSnap, askId); // 프롬프트 조립은 측정 밖(1차 blocker①)
   const callStartIso9 = new Date().toISOString();
   attempt.markCallStart(); // duration=모델 호출 직전부터(7차 [보완])
-  const { answer, error, status, stderr, detected } = await runCodexNewSessionAsync([...mArgs, ...(net ? netArgs() : [])], promptText, since, exec,
+  const { answer, error, status, stderr, detected } = await runCodexNewSessionAsync([...(net ? [] : readOnlyArgs()), ...mArgs, ...(net ? netArgs() : [])], promptText, since, exec,
     (id) => { updateAskActive(ws, activeRec && activeRec.token, { sessionId: id }); onDetect(id); },
     (pid) => { updateAskActive(ws, activeRec && activeRec.token, { childPid: Number.isInteger(pid) ? pid : null }); }); // 탐지=작업폴더(코덱스 session_meta.cwd와 일치)
   // cwd 일치 우선, 못 찾으면 원래 방식(무회귀) — 최종 식별용 폴백.
@@ -5928,7 +5932,7 @@ function main() {
 }
 
 // saveLinks는 export하지 않는다 — links 기록은 updateLinks(CAS+P-1 손상 거부) 단일 관문만(검증 지적: 우회 통로 봉인).
-module.exports = { resolveClaudeVerifier, modelArgs, evidenceInfoLine, resolveCitedPath, rejudgeTailFor, HOLD_EXIT_CODE, v2StaticDirective, v2DynamicData, recordDeliveryBeforeCall, postflightDelivery, applyPostflightHold, postflightHeld, implementerRebuttalsFor, latestAskJobIdFor, armScopeDemotedJudge, cmdRoundJudge, cmdDecisions, readCanonicalEnvJob, corruptAskJobFiles, withContract, assertContractInjectionFits, checkCitedEvidence, resolveCitedPath, flagEvidence, flagVerdict, flagLedgerConfirms, updateLinks, loadLinks, recordLink, clearStaleVerifier, verifierLinkForMode, resolveLink, modelPrefFor, threadIdFromJsonLine, LINKS_FILE, ASK_JOBS_DIR, verifyTimeoutMin, minimumCallerTimeoutMs, askRequest, askJobFile, readAskJob, activeAskJob, citedResolvedBasenames, citedFilesUnseen, citedFilesUnseenExact, citedUnverifiable, citedScan, citedFileView, CITED_FILE_MAX_BYTES, psLiteralForeachVariants, templateScriptCommands, maskNonCode, toolReadParts, scriptOwnerScan, outputContainsFileLine, callMentionedFiles, scriptLiteralLines, shouldSuppressUnseenRepeat, shouldSuppressUnseenAcked, maybeDispatchChallenge, newestRolloutSinceForWs, readFirstJsonLine, parseLastTurn, netArgs, netNote, writeProof, unretrievedSameTurnJob, linksFileState, reserveVerifyBudgetGate, budgetNoticeLines, patchAskJobFile, beginVerifyAttempt, mapAttachSurface, machineFindingsLayer, findingDispositionGate, cmdFindingJudge, campaignSnapFor, v2DirectiveFor, projectResolvedAcks, currentCampaignIdFor, breakdownNoticeFor, computeEnvelopeCandidatesFor, candidatesGenOptsFor, judgeGenFor, envelopeSliceFor, integrityReviewLine, resolveCodex, parseConstraintHandling, memReceiptLine, acquireAskJobLock, releaseAskJobLock, askJobCancelIntentFile };
+module.exports = { resolveClaudeVerifier, modelArgs, evidenceInfoLine, resolveCitedPath, rejudgeTailFor, HOLD_EXIT_CODE, v2StaticDirective, v2DynamicData, recordDeliveryBeforeCall, postflightDelivery, applyPostflightHold, postflightHeld, implementerRebuttalsFor, latestAskJobIdFor, armScopeDemotedJudge, cmdRoundJudge, cmdDecisions, readCanonicalEnvJob, corruptAskJobFiles, withContract, assertContractInjectionFits, checkCitedEvidence, resolveCitedPath, flagEvidence, flagVerdict, flagLedgerConfirms, updateLinks, loadLinks, recordLink, clearStaleVerifier, verifierLinkForMode, resolveLink, modelPrefFor, threadIdFromJsonLine, LINKS_FILE, ASK_JOBS_DIR, verifyTimeoutMin, minimumCallerTimeoutMs, askRequest, askJobFile, readAskJob, activeAskJob, citedResolvedBasenames, citedFilesUnseen, citedFilesUnseenExact, citedUnverifiable, citedScan, citedFileView, CITED_FILE_MAX_BYTES, psLiteralForeachVariants, templateScriptCommands, maskNonCode, toolReadParts, scriptOwnerScan, outputContainsFileLine, callMentionedFiles, scriptLiteralLines, shouldSuppressUnseenRepeat, shouldSuppressUnseenAcked, maybeDispatchChallenge, newestRolloutSinceForWs, readFirstJsonLine, parseLastTurn, readOnlyArgs, netArgs, netNote, writeProof, unretrievedSameTurnJob, linksFileState, reserveVerifyBudgetGate, budgetNoticeLines, patchAskJobFile, beginVerifyAttempt, mapAttachSurface, machineFindingsLayer, findingDispositionGate, cmdFindingJudge, campaignSnapFor, v2DirectiveFor, projectResolvedAcks, currentCampaignIdFor, breakdownNoticeFor, computeEnvelopeCandidatesFor, candidatesGenOptsFor, judgeGenFor, envelopeSliceFor, integrityReviewLine, resolveCodex, parseConstraintHandling, memReceiptLine, acquireAskJobLock, releaseAskJobLock, askJobCancelIntentFile };
 // [2026-10-09 실사고] 내보내기를 실행보다 먼저 채운다 — 실행 도중 이 파일을 다시 불러오는 모듈(선별 실행기의 Codex 팔 resolveCodex 등)이
 // 빈 내보내기를 받아 '선별 실패'로 끝나던 순서 결함(Codex↔Codex 에서 selector-preview 가 늘 실패) 봉합. 개별 명령의 setImmediate 대기는 이중 안전망으로 남긴다.
 if (require.main === module) main(); // CLI로 직접 실행할 때만. require 시엔 테스트용 export만.
