@@ -172,7 +172,7 @@ console.log("[5] cmdAsk 배선 — lease가 예산 게이트보다 먼저(소스
   const src = fs.readFileSync(path.resolve(__dirname, "../bridge/codex-bridge.js"), "utf8");
   const iLease = src.indexOf("acquireSessionLease(link.codexSession");
   const iGate = src.indexOf("reserveVerifyBudgetGate(ws, durableEnv", iLease); // 정의부가 아니라 lease 뒤의 '호출' 지점
-  const iResume = src.indexOf('runCodex(["resume", link.codexSession');
+  const iResume = src.search(/runCodex\(\[[^\n]*"resume", link\.codexSession/); // 이어 열기 호출 — resume 앞에 평소 검증의 읽기 전용 지정이 온다(D-2026-12-22-verify-readonly-explicit)
   ck("배선 실재", iLease > 0 && iGate > 0 && iResume > 0);
   ck("순서: lease → 예산 게이트 → resume", iLease < iGate && iGate < iResume);
   ck("busy 거부는 exit 3(왕복 미소모 경로)", src.includes("+ staleHint, 3);"));
