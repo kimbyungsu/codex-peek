@@ -10,7 +10,11 @@ declare function $(id: string): any;
 declare function decideActs(d: any): any[];
 declare function rulePendingOf(d: any): { n: number; kinds: Array<{ kind: string; n: number }> }; // extension.ts 웹뷰 스크립트(decideActs 바로 뒤) — 수칙서 제안 대기 한 출처
 declare function obModel(d: any): any;
-declare function vGoRound(camp: string | null, no: number | null): void;
+declare function vGoInstr(camp: string | null, isNow: boolean): void;
+declare function instrWhen(ts: number | null, T: any, now?: number): string; // src/ui-instr.ts(같은 웹뷰에 함수 원문으로 들어감)
+declare function instrLine(s: any, past: boolean, T: any): { head: string; tone: string; tail: string[] };
+declare function instrCardText(c: any, T: any, when: string): { title: string; judge: string; why: string; foot: string };
+declare const vscode: any;
 declare function lblVM(vm: string): string;
 declare function gotoEl(t: any): void;
 declare function flashNode(n: any): void;
@@ -78,7 +82,7 @@ export function uiVerdictChip(v: string | null): any {
   return el("span", "ovchip " + m[0], T(m[1], m[2]));
 }
 
-// 개요 전체 — 맨 위 한 줄 상태 · 정할 것 카드 · 지난 검증 기록 · 이 프로젝트
+// 개요 전체 — 맨 위 한 줄 상태 · 정할 것 카드 · 검증(지금 지시 · 지난 지시) · 이 프로젝트
 export function renderOverviewV2(d: any): void {
   const acts = decideActs(d);
   let tot = 0; acts.forEach((a: any) => { tot += a.n; });
@@ -103,7 +107,8 @@ export function renderOverviewV2(d: any): void {
   const sb = $("scNavBadge"); if (sb) { const sm = d && d.contract && d.contract.scoutMode === "on" && d.scoutAuto ? Number(d.scoutAuto.consecutiveMiss) || 0 : 0; sb.textContent = String(sm); sb.style.display = sm >= 2 ? "" : "none"; }
   ovHeadline(d, vm, cap, live, tot, obLeft);
   ovCards(d, acts);
-  ovRecentRows(d);
+  renderInstrAlerts(d);
+  ovInstrRows(d);
   ovProjectRows(d);
   ovMovedRules(d);
   ovMemoryBody(d);
@@ -234,46 +239,72 @@ export function syncCardsSec(): void {
 export function placeAlertBanners(): void {
   const ov = $("tab-overview"), sec = $("ovCardsSec"), home = $("bannerHome"); if (!ov || !sec || !home) return;
   const onOv = ov.classList.contains("active");
-  ["integrityBanner", "bridgeStaleBanner"].forEach((id) => {
+  ["instrAlerts", "integrityBanner", "bridgeStaleBanner"].forEach((id) => {
     const b = $(id); if (!b) return;
     if (onOv) { if (b.parentNode !== sec) sec.insertBefore(b, $("ovActionList")); }
-    else if (b.parentNode === sec) home.parentNode.insertBefore(b, home); // 원래 순서(경보 → 브릿지) 그대로 표식 앞에
+    else if (b.parentNode === sec) home.parentNode.insertBefore(b, home); // 원래 순서(끝난 실패 → 경보 → 브릿지) 그대로 표식 앞에
     if (!b.__seen && typeof MutationObserver !== "undefined") { b.__seen = true; new MutationObserver(() => syncCardsSec()).observe(b, { attributes: true, attributeFilter: ["style"] }); } // 경보 띠가 켜지고 꺼질 때 칸 자리도 따라감
   });
   syncCardsSec();
 }
 
-// 지난 검증 기록 — 최근 30회 막대 + 최근 3건(첫 지적 제목)
-export function ovRecentRows(d: any): void {
-  const strip = $("ovStrip"), sum = $("ovStripSum"), box = $("ovRecent"); if (!box) return;
-  const R = d.recentVerifs || null;
-  const rows = R && Array.isArray(R.rows) ? R.rows : [];
-  const c = R && R.counts ? R.counts : { pass: 0, notes: 0, hold: 0, fail: 0, none: 0 };
-  if (strip) {
-    strip.replaceChildren();
-    const look: Record<string, string[]> = { "pass": ["10px", "var(--chPass)"], "pass-notes": ["15px", "var(--chNotes)"], "inconclusive": ["19px", "var(--chHold)"], "fail": ["24px", "var(--chFail)"] };
-    rows.forEach((r: any) => { const lk = look[r.verdict] || ["6px", "var(--u-line2)"]; const b = el("i"); b.style.height = lk[0]; b.style.background = lk[1]; strip.appendChild(b); });
-  }
-  const parts = [T("통과 ", "pass ") + c.pass, T("보완 ", "notes ") + c.notes];
-  if (c.hold) parts.push(T("보류 ", "hold ") + c.hold);
-  parts.push(T("실패 ", "fail ") + c.fail);
-  if (c.none) parts.push(T("표지 없음 ", "no verdict ") + c.none);
-  const head = T("최근 " + rows.length + "회", "Last " + rows.length);
-  if (sum) sum.textContent = rows.length ? head + " · " + parts.join(" · ") : T("아직 검증 기록이 없어요", "No verification yet");
-  if (strip) strip.setAttribute("aria-label", rows.length ? head + " — " + parts.join(", ") : "");
-  box.replaceChildren();
-  rows.slice(-3).reverse().forEach((r: any) => {
-    const row = el("button", "vrow"); row.type = "button";
-    const cw = el("span"); cw.appendChild(uiVerdictChip(r.verdict)); row.appendChild(cw);
-    const quiet = !r.title;
-    const title = r.title || (r.verdict === "pass" ? T("지적 없음", "No findings") : T("지적 기록 없음", "No findings recorded"));
-    row.appendChild(el("span", "vt" + (quiet ? " quiet" : ""), title));
-    // 장부만으로 등급을 알 수 없는 지적이 섞이면(tagsUncertain) 막는 지적 수를 말하지 않고 지적 수만
-    row.appendChild(el("span", "vm", r.blockers > 0 && !r.tagsUncertain ? T("막는 지적 " + r.blockers + "건", r.blockers + " blocking") : (r.findings > 0 ? T("지적 " + r.findings + "건", r.findings + " finding(s)") : "")));
-    row.appendChild(el("span", "va", uiAgo(r.ts)));
-    row.addEventListener("click", () => { if (typeof vGoRound === "function") vGoRound(r.campaignId || null, r.round || null); else uiGoTab("verify", "#conv"); }); // 그 회차로 바로(묶음 4 · src/ui-verify.ts)
-    box.appendChild(row);
+// 개요 '검증' 칸(시안 2026-11-21 · D-2026-12-22-instruction-end) — 지금 지시(회차 흐름)와 지난 지시 3건. 회차마다의 줄과 막대는 통계 화면에 있다
+export function ovInstrRows(d: any): void {
+  const box = $("ovNow"), past = $("ovPast"), list = $("ovRecent"); if (!box || !list) return;
+  const v = d.instr || null, now = v && v.now ? v.now : null, rows: any[] = v && Array.isArray(v.past) ? v.past : [];
+  box.replaceChildren(); list.replaceChildren();
+  if (past) past.style.display = rows.length ? "" : "none";
+  const go = (camp: string, isNow: boolean) => { if (typeof vGoInstr === "function") vGoInstr(camp, isNow); else uiGoTab("verify", "#vRoundsSec"); };
+  if (!now) { box.appendChild(el("p", "onnote", T("아직 검증 기록이 없어요", "No verification yet"))); return; }
+  const top = el("div", "ontop"), tx = el("div", "ontx");
+  tx.appendChild(el("div", "onk", v.nowIsCurrent ? T("지금 지시", "Current instruction") : T("가장 최근 지시", "Latest instruction")));
+  const L = instrLine(now, false, T), h = el("div", "onh");
+  h.appendChild(el("b", "it " + L.tone, L.head));
+  const ended = now.state !== "running" && now.state !== "working";
+  h.appendChild(el("span", null, L.tail.concat(ended && now.at ? [uiAgo(now.at)] : []).map((x: string) => " · " + x).join("")));
+  tx.appendChild(h); top.appendChild(tx);
+  const b = el("button", "secondary", T("이동 ›", "Go ›")); b.type = "button"; b.addEventListener("click", () => go(now.campaignId, true)); top.appendChild(b);
+  box.appendChild(top);
+  const flow: any[] = now.flow || [], name: Record<string, string[]> = { "pass": ["pass", "통과", "pass"], "pass-notes": ["notes", "보완", "notes"], "inconclusive": ["inconc", "보류", "hold"], "fail": ["fail", "실패", "fail"] };
+  const fl = el("div", "onflow");
+  const chip = (cls: string, text: string) => { if (fl.childNodes.length) fl.appendChild(el("span", "onar", "→")); fl.appendChild(el("span", "ovchip " + cls, text)); };
+  const cut = Math.max(0, flow.length - 8); // 상한 없음으로 길게 이어진 지시는 최근 8회만(전부는 '이동'으로)
+  if (cut) chip("none", T("앞 " + cut + "회", cut + " earlier"));
+  flow.slice(cut).forEach((r: any) => { const m = name[r.verdict] || ["none", "판정 없음", "no verdict"]; chip(m[0], T(r.no + "회 " + m[1], r.no + " " + m[2])); });
+  if (now.runRound) chip("wait", T(now.runRound + "회 검증 중", now.runRound + " verifying"));
+  else if (now.next) chip("wait", T(now.next + "회 준비 중", now.next + " preparing"));
+  if (fl.childNodes.length) box.appendChild(fl);
+  box.appendChild(el("p", "onnote", T("'이동'은 실시간 검증의 회차별 결과로 갑니다(회차를 누르면 그 회차의 지적과 Codex 답).", "'Go' opens Results by round in Live verification (click a round for its findings and the Codex answer).")));
+  rows.forEach((r: any) => {
+    const row = el("button", "vrow irow"); row.type = "button";
+    const P = instrLine(r, true, T), t = el("span", "vt");
+    t.appendChild(el("b", "it " + P.tone, P.head)); t.appendChild(el("span", null, P.tail.map((x: string) => " · " + x).join("")));
+    row.appendChild(t); row.appendChild(el("span", "va", instrWhen(r.at || r.startedAt, T))); row.appendChild(el("span", "ig", "›"));
+    row.addEventListener("click", () => go(r.campaignId, false));
+    list.appendChild(row);
   });
+}
+
+// '실패로 끝난 지시' 경고 카드(같은 시안) — 경보 띠 자리 맨 위. '확인함'은 그 지시의 경고만 닫는다. 아직 고칠 수 있는 실패는 종전처럼 경보 띠 줄로 나온다
+export function renderInstrAlerts(d: any): void {
+  const box = $("instrAlerts"); if (!box) return;
+  const cards: any[] = d.instr && Array.isArray(d.instr.cards) ? d.instr.cards : [];
+  box.replaceChildren();
+  box.style.display = cards.length ? "" : "none";
+  cards.slice(0, 5).forEach((c) => {
+    const X = instrCardText(c, T, instrWhen(c.at, T));
+    const a = el("article", "ovcard " + (c.sev === "error" ? "bad" : "act"));
+    const i = el("span", "oc-ic"); i.innerHTML = '<svg class="ic" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 14.5 13.5h-13zM8 6.5V10M8 12v.01"></path></svg>'; a.appendChild(i);
+    const tx = el("div", "oc-text"); tx.appendChild(el("h3", null, X.title));
+    if (X.judge) { const p = el("p", null, T("구현 담당 판단: ", "Implementer's call: ")); p.appendChild(el("b", null, X.judge)); if (X.why) p.appendChild(el("span", null, T(" — 이유: ", " — reason: ") + X.why)); tx.appendChild(p); }
+    tx.appendChild(el("p", null, X.foot)); a.appendChild(tx);
+    if (c.details && c.details.length) a.title = c.details.join("\n");
+    const bs = el("div", "oc-btns");
+    const g = el("button", "secondary", T("이동 ›", "Go ›")); g.type = "button"; g.addEventListener("click", () => { if (typeof vGoInstr === "function") vGoInstr(c.campaignId, false); }); bs.appendChild(g);
+    const k = el("button", "secondary", T("확인함 ✓", "Acknowledged ✓")); k.type = "button"; k.addEventListener("click", () => vscode.postMessage({ type: "ackIntegrity", ids: c.ids })); bs.appendChild(k);
+    a.appendChild(bs); box.appendChild(a);
+  });
+  if (cards.length > 5) box.appendChild(el("p", "onnote", T("이런 경고가 " + (cards.length - 5) + "건 더 있어요 — 위의 것을 확인하시면 이어서 보여요.", (cards.length - 5) + " more alert(s) like this — acknowledge the ones above to see them.")));
 }
 
 // 이 프로젝트 — 지도 · 수칙 · 실린 기억 · 보관함(눌러서 펼치거나 그 화면으로)
@@ -361,7 +392,7 @@ export function bindShellOnce(): void {
   placeAlertBanners();
 }
 
-const WEBVIEW_FNS = [uiAgo, uiGoTab, renderShellTop, uiVerdictChip, renderOverviewV2, liveRunning, ovHeadline, blReveal, ovCards, syncCardsSec, placeAlertBanners, ovRecentRows, ovProjectRows, ovMovedRules, ovMemoryBody, bindShellOnce];
+const WEBVIEW_FNS = [uiAgo, uiGoTab, renderShellTop, uiVerdictChip, renderOverviewV2, liveRunning, ovHeadline, blReveal, ovCards, syncCardsSec, placeAlertBanners, ovInstrRows, renderInstrAlerts, ovProjectRows, ovMovedRules, ovMemoryBody, bindShellOnce];
 export function overviewScript(): string { return WEBVIEW_FNS.map((f) => f.toString()).join("\n"); }
 
 // ── 골격·개요 CSS(테마 규칙 뒤에 붙어 앞 규칙을 덮는다) ──
@@ -425,10 +456,26 @@ export function uiShellCss(): string {
   .linkbtn{padding:0;border:0;background:transparent;color:var(--u-link);font-size:12px}
   .linkbtn:hover{text-decoration:underline;background:transparent}
   .ovbox{border:1px solid var(--u-line);border-radius:8px;background:var(--u-surface);overflow:hidden}
-  .ovstrip{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px;padding:12px 14px}
-  #ovStrip{display:flex;align-items:flex-end;gap:3px;height:24px}
-  #ovStrip i{display:block;width:5px;border-radius:1.5px}
-  #ovStripSum{font-size:12px;color:var(--u-fg2)}
+  /* 검증 칸(시안 2026-11-21) — 지금 지시 상자 · 지난 지시 상자 */
+  #ovNow{padding:14px 16px}
+  #ovPast{margin-top:10px}
+  .ontop{display:flex;align-items:center;gap:12px}
+  .ontx{flex:1 1 auto;min-width:0}
+  .ontop button{flex:none;height:32px;padding:0 14px;font-weight:500}
+  .onk{font-size:12px;line-height:18px;color:var(--u-fg3)}
+  .onh{font-size:16px;line-height:24px;font-weight:600;color:var(--u-fg)}
+  .it{font-weight:600}
+  .it.ok{color:var(--chPass)} .it.bad{color:var(--u-bad)} .it.act{color:var(--u-act)} .it.prog{color:var(--u-prog)}
+  .onflow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+  .onar{color:var(--u-fg3)}
+  .ovchip.wait{color:var(--u-prog);border:1px dashed var(--u-prog-line);box-sizing:border-box}
+  .onnote{margin:10px 0 0;font-size:12px;line-height:18px;color:var(--u-fg3)}
+  .onnote:first-child{margin-top:0}
+  .onpasth{padding:10px 14px;font-size:12px;line-height:18px;color:var(--u-fg3)}
+  .vrow.irow{grid-template-columns:minmax(0,1fr) 110px 12px}
+  .irow .ig{color:var(--u-fg3);text-align:right}
+  #instrAlerts{display:flex;flex-direction:column;gap:10px}
+  main > #instrAlerts{margin:4px 0 14px}
   .vrow{display:grid;grid-template-columns:52px minmax(0,1fr) auto 64px;gap:12px;align-items:center;width:100%;min-height:44px;box-sizing:border-box;padding:6px 14px;border:0;border-top:1px solid var(--u-line);border-radius:0;background:transparent;color:var(--u-fg);text-align:left}
   .vrow:hover{background:var(--u-hover)}
   .vrow .vt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -460,14 +507,13 @@ export function uiShellCss(): string {
     .shell{padding:24px 16px 40px}
     .vrow{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"c m" "t t"}
     .vrow > :nth-child(1){grid-area:c}
-    /* [2026-12-20 ⑥ 첫째 · 화면 개편 목업 '좁은 창'(Narrow)] 개요 지난 검증 기록 줄만(#ovRecent — 같은 vrow 를 쓰는 통계 줄은 위 종전 규칙 그대로): 첫 줄 = 판정 칩 · 지적 수 · 시각, 둘째 줄 = 제목. 지적이 없으면 지적 수 칸을 빼고 칩 · 시각만 */
-    #ovRecent .vrow{display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;row-gap:4px}
-    #ovRecent .vrow > :nth-child(1){order:1}
-    #ovRecent .vrow .vm{order:2}
-    #ovRecent .vrow .vm:empty{display:none}
-    #ovRecent .vrow .vm:not(:empty)::after{content:" ·"}
-    #ovRecent .vrow .va{order:3;text-align:left}
-    #ovRecent .vrow .vt{order:4;flex-basis:100%;white-space:normal}
+    /* 개요 지난 지시 줄(.irow) — 위 통계 줄의 두 줄 배치를 쓰지 않는다: 글은 접히고 시각은 둘째 줄, 오른쪽 끝에 '›' */
+    .vrow.irow{grid-template-columns:minmax(0,1fr) 12px;grid-template-areas:"t g" "w g"}
+    .vrow.irow > :nth-child(1){grid-area:t}
+    .vrow.irow .vt{white-space:normal}
+    .vrow.irow .va{grid-area:w;text-align:left}
+    .vrow.irow .ig{grid-area:g}
+    .ontop{flex-wrap:wrap}
     .prow{grid-template-columns:72px minmax(0,1fr) 16px}
     .prow .pbar{display:none}
     .prow .pgap{display:none}

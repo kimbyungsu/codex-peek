@@ -292,6 +292,15 @@ async function main() {
     fs.writeFileSync(lf, JSON.stringify({ pid: 2147483000, ts: new Date().toISOString(), token: "dead" }));
     const r2 = await CU.runCuration(WS, { force: true, pageRunner: fake(out(sameAnswer())) });
     assert.ok(r2.st === "ok" && r2.candidateIds.length === 0, "죽은 소유자 회수 후 실행 " + JSON.stringify(r2));
+    // [D-2026-12-22-alert-close-on-success] 정리 제안이 끝까지 되면 정리 제안의 경고만 닫히고, 같은 종류를 쓰는 칸 다시 보기의 경고는 남는다. 재료 실패 경고가 실행 실패 경고를 지우지도 않는다
+    const open9 = () => CL.readIntegrityEvents().filter((e) => e.kind === "curation-failed" && !e.ack);
+    assert.strictEqual(open9().length, 0, "앞 시험의 실행 실패 경고=이 성공으로 닫힘");
+    CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: "", workspace: WS, kind: "curation-failed", severity: "warning", detail: "옛 경고" }); // 어느 일인지 적히지 않은 옛 경고
+    for (const [task, step] of [["reseat", "run"], ["curate", "run"], ["curate", "input"]]) CU.alarm(WS, "curation-failed", "시험", "test", { task, step });
+    assert.strictEqual(open9().length, 4, "일 · 단계가 다르면 서로 지우지 않음 · 표시 없는 옛 경고도 갈아끼우지 않음");
+    assert.strictEqual((await CU.runCuration(WS, { force: true, pageRunner: fake(out(sameAnswer())) })).st, "ok");
+    assert.deepStrictEqual(open9().map((e) => e.task), [undefined, "reseat"], "정리 제안의 성공=정리 제안 경고만 닫힘(옛 경고는 확인함까지 남음)");
+    CL.ackIntegrityEvents(open9().map((e) => e.id));
     assert.ok(!fs.existsSync(lf), "정상 종료=잠금 해제");
     assert.ok(fs.readdirSync(path.dirname(lf)).some((f) => f.startsWith(path.basename(lf) + ".stale-")), "죽은 잠금은 격리(rename)");
   });

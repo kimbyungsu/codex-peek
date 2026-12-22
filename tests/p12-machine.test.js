@@ -321,7 +321,8 @@ console.log("[7] 배선 소스 계약 — 양 분기·flagVerdict machine·같�
   ok(/safeBacklogAutoFile\(f\.file\)/.test(src), "file 민감 방어 — 비경로 비밀형 거부 배선(2차 blocker③)");
   ok(/if \(m && m\.parse && m\.parse\.present && m\.parse\.ok\) verdictLine = m\.parse\.tailVerdictLine \|\| "";/.test(fs.readFileSync(path.join(ROOT, "bridge", "contract-lib.js"), "utf8")), "footer 'Codex 선언'도 tail 결속(2차 blocker①)");
   const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
-  ok(/machine-verdict/.test(ext) && /기계 판독 강등·정정/.test(ext), "확장 경보 분류 — machine-verdict를 '근거 의심'과 분리(2차 [주의])");
+  const gM = require(path.join(ROOT, "out", "alert-kinds.js")).alertGroups([{ id: "m", kind: "machine-verdict", severity: "warning" }, { id: "e", kind: "evidence-unseen", severity: "warning" }]);
+  ok(ext.includes("const groups = alertGroups(iev);") && gM.length === 2 && gM.some((g) => g.ko === "기계 판독 강등·정정 1건" && g.ids.join() === "m") && gM.some((g) => g.ko === "근거 의심 1건" && g.ids.join() === "e"), "확장 경보 분류 — machine-verdict를 '근거 의심'과 분리(2차 [주의])");
   ok(/machine\.reasonKey !== "no-verdict-line"/.test(src), "자동 등록 게이트 — 블록 뒤 판정 존재 시에만(형태 깨진 답 무부작용)");
   ok((askBody.match(/formatForClaude\(answer, langSnap, profileSnap, mfl\.machine, rejudgeTailFor\(rejudgeSnap, langSnap\)\)/g) || []).length === 1, "footer — 실효 판정으로 처리 의무 선택+동결 규약 첨부(공유 꼬리 1곳)");
   ok((askBody.match(/flagVerdict\(answer, ws, [^,]+, modeSnap, mfl\.machine, attempt, providerName, askId, attCarrier\)/g) || []).length === 1, "flagVerdict에 machine+attempt(+공급자 라벨)+askId·동봉 실물 전달(공유 꼬리 1곳 — 기억 권위 C-2 갱신 2026-08-14)");

@@ -216,7 +216,7 @@ t("소스 계약 — 이어 쓰기/새 세션 배선 순서·판정 하단 상�
   const iD = src.indexOf('attCarrier.delivery = { session: link.codexSession, rolloutFile: rolloutFile9 };');
   const iW = src.indexOf("withContract(prompt + (net ? netNote(langSnap) : \"\"), ws, langSnap, attCarrier, profileSnap, contractSnap, askId); // 프롬프트 조립은 측정 밖(1차 blocker①)\n    const callStartIso9");
   const iR = src.indexOf("recordDeliveryBeforeCall(link.codexSession, attCarrier, callStartIso9, rolloutFile9, askId, ws);");
-  const iC = src.indexOf('runCodex(["resume", link.codexSession');
+  const iC = src.indexOf('runCodex([...(net ? [] : readOnlyArgs()), "resume", link.codexSession');
   const iP = src.indexOf("postflightDelivery(link.codexSession, attCarrier, callStartIso9, rolloutFile9);");
   assert.ok(iD > 0 && iW > iD && iR > iW && iC > iR && iP > iC, "resume: delivery input → assemble → pending record → call → postflight");
   assert.ok(src.includes('attCarrier.delivery = { session: "", rolloutFile: "", first: true };') && src.includes("recordDeliveryBeforeCall(id, attCarrier, callStartIso9, rfN, askId, ws); postflightDelivery(id, attCarrier, callStartIso9, rfN);"), "new session: first message + record after id known");

@@ -35,7 +35,7 @@ export type LiveRounds = {
 };
 // 검증 횟수를 세는 기준 = 이 대화에서 사람이 마지막으로 보낸 말과, 그 말로 쓴 회차. 살아 있는 횟수는 언제나 이것 하나다(앞 말의 남은 횟수는 더해지지 않음).
 // null = 모름(Codex 가 구현 담당이면 말이 아니라 차례 번호로 세므로 없음)
-export type LiveBasis = { saidAt: number; used: number; cap: number } | null; // cap = 그 말의 상한(0=없음 · 아래 칸은 앞 말의 상한일 수 있다)
+export type LiveBasis = { campaignId: string; saidAt: number; used: number; cap: number } | null; // cap = 그 말의 상한(0=없음 · 아래 칸은 앞 말의 상한일 수 있다)
 export type JobHead = { id: string; state: string; workspace: string; campaignId: string; verifyRound: number | null; verifyBudget: number | null; startedAt: number | null; finishedAt: number | null; deadlineAt: number | null; selected: number | null };
 export type Answer = { out: string; block: { ok: boolean; findings: any[] } | null };
 
@@ -84,6 +84,7 @@ export type LiveInput = {
   answerOf: (jobId: string) => Answer | null;                         // 답 원문(고른 지시의 작업만 부른다)
   normTitle: (t: string) => string;                                   // 지적 제목 정규화(장부 titleNorm 과 같은 규칙)
   fallbackCap: number | null;                                         // 지금 설정의 상한(기록이 없을 때만)
+  pick?: { campaignId: string; count: number; budget: number } | null; // 사용자가 고른 지난 지시(개요 '지난 지시' 줄 · D-2026-12-22-instruction-end) — 있으면 그 지시의 회차 칸을 만든다
 };
 
 export function liveRounds(inp: LiveInput): LiveRounds {
@@ -112,20 +113,21 @@ export function liveRounds(inp: LiveInput): LiveRounds {
     .sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0))[0] || null;
   // 지금 지시 = 진행 중 검증 작업의 지시 → 캠페인 회차 기록의 지시 → 마지막 검증 기록의 지시
   const lastRow = rows.slice().reverse().find((o) => typeof o.campaignId === "string" && o.campaignId);
-  const campaignId = active ? active.campaignId : inp.camp ? inp.camp.campaignId : lastRow ? String(lastRow.campaignId) : null;
+  const campaignId = inp.pick ? inp.pick.campaignId : active ? active.campaignId : inp.camp ? inp.camp.campaignId : lastRow ? String(lastRow.campaignId) : null;
   if (!campaignId) return Object.assign(empty, { typicalMs, verifier });
 
   const mine = rows.filter((o) => o.campaignId === campaignId);
-  const campOk = !!(inp.camp && inp.camp.campaignId === campaignId);
+  const camp = inp.pick || inp.camp;
+  const campOk = !!(camp && camp.campaignId === campaignId);
   const budgetOf = (v: any) => (Number.isInteger(v) && v >= 0 ? v : null);
   const lastMine = mine[mine.length - 1];
-  const cap = campOk ? budgetOf(inp.camp!.budget) : active && budgetOf(active.verifyBudget) !== null ? budgetOf(active.verifyBudget) : lastMine && budgetOf(lastMine.budget) !== null ? budgetOf(lastMine.budget) : inp.fallbackCap;
+  const cap = campOk && budgetOf(camp!.budget) !== null ? budgetOf(camp!.budget) : active && budgetOf(active.verifyBudget) !== null ? budgetOf(active.verifyBudget) : lastMine && budgetOf(lastMine.budget) !== null ? budgetOf(lastMine.budget) : inp.fallbackCap;
   const running = active && active.campaignId === campaignId && Number.isInteger(active.verifyRound) && active.verifyRound! > 0
     ? { round: active.verifyRound!, startedAt: active.startedAt, state: active.state, selected: active.selected } : null;
 
   const byRound = new Map<number, any>(); // 회차마다 마지막 기록
   for (const o of mine) if (Number.isInteger(o.verifyRound) && o.verifyRound > 0) byRound.set(o.verifyRound, o);
-  const counted = campOk && Number.isInteger(inp.camp!.count) ? inp.camp!.count : 0;
+  const counted = campOk && Number.isInteger(camp!.count) ? camp!.count : 0;
   let maxNo = Math.max(counted, running ? running.round : 0, ...[...byRound.keys()], 0);
   if (cap !== null && cap > 0) maxNo = Math.max(maxNo, cap);
 

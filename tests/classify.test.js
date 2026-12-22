@@ -297,6 +297,22 @@ t("호출 실패·답 손상=말은 대기열에 남고 재시도 횟수만 증�
   const ev = CL.readIntegrityEvents().filter((e) => e.kind === "classify-failed" && e.workspace === P.ws);
   assert.ok(ev.length >= 1, "경보");
 });
+t("[D-2026-12-22-alert-close-on-success] 분류 실패 경고 — 걸렸던 말이 분류되면 스스로 닫힘 · 여러 번 실패해 보류된 말이 있으면 뒤의 다른 말이 분류돼도 남고, 그 말까지 분류되면 닫힘", async () => {
+  const P = project("alarm-close");
+  const open = () => CL.readIntegrityEvents().filter((e) => e.kind === "classify-failed" && !e.ack && e.workspace === P.ws);
+  const bad = () => CF.runClassify(P.ws, { pageRunner: fakeRunner({ ok: false, key: "call-failed" }) }), good = () => CF.runClassify(P.ws, { pageRunner: fakeRunner({ results: [] }) });
+  say(P, "닫힘 시험용 첫 문장입니다 계속 지켜 주세요");
+  await bad(); assert.strictEqual(open().length, 1);
+  assert.strictEqual((await good()).st, "ok"); assert.strictEqual(open().length, 0, "★같은 말이 다시 분류됨=닫힘");
+  CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: "", workspace: P.ws, kind: "classify-failed", severity: "warning", detail: "옛 경고" }); // 무엇이 실패했는지 적히지 않은 옛 경고
+  const b = say(P, "보류될 둘째 문장입니다 계속 지켜 주세요");
+  for (let i = 0; i < CF.CLASSIFY_RETRY_MAX; i++) await bad();
+  assert.strictEqual(statusOf(P, b.id), "held");
+  const c = say(P, "나중에 하신 셋째 문장입니다 계속 지켜 주세요");
+  await bad(); assert.deepStrictEqual(open().map((e) => (e.words || []).slice().sort()), [[], [b.id, c.id].sort()], "새 경고가 앞 경고의 말을 이어 받음(한 건) · 옛 경고는 갈아끼우지 않음");
+  assert.strictEqual((await good()).st, "ok"); assert.strictEqual(open().length, 2, "★보류된 말이 남아 있으면 뒤의 다른 말이 분류돼도 안 닫힘");
+  assert.ok(CF.heldWordAction(P.ws, b.id, "requeue").ok); assert.strictEqual((await good()).st, "ok"); assert.deepStrictEqual(open().map((e) => e.detail), ["옛 경고"], "보류된 말까지 분류됨=닫힘 · 옛 경고는 확인함까지 남음");
+});
 t("[AFTER-0.1.104-FIXES 묶음 A-3] 도우미 모델이 거절하고 다른 모델 재시도로도 못 풀면 — 실패 이유 refused·말은 대기열에 남음·실행 기록과 영수증에 거절 칸·경보는 '안전상 이유로 거절'로 풀어 씀", async () => {
   const P = project("refused");
   const a = say(P, "거절 시험용 지속 기준 문장입니다 계속 지켜 주세요");

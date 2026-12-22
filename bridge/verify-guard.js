@@ -8,7 +8,7 @@ const fs = require("fs");
 const path = require("path");
 const cp = require("child_process");
 const crypto = require("crypto");
-const { transcriptTailLines, loadContract, BRIDGE, BRIDGE_DIR, atomicWrite, appendIntegrityEvent, supersedeIntegrity, writePhase, maybeCleanupState, loadLang, verifyTimeoutMin, claudeCampaignAnchor, verifyCampaignProgress, readResidual, addResidual, removeResidualItems, residualPending, judgeRequiredPending, effectiveRuleCheck, ruleCheckSame, ruleCheckRecord, ruleCheckVerdict, ruleCheckInstruction, appendRuleCheckRow, readClaudeAnchorFile, writeClaudeAnchorRuleCheck } = require("./contract-lib.js");
+const { transcriptTailLines, loadContract, BRIDGE, BRIDGE_DIR, atomicWrite, appendIntegrityEvent, supersedeIntegrity, writePhase, maybeCleanupState, loadLang, verifyTimeoutMin, claudeCampaignAnchor, verifyCampaignProgress, finishCampaign, settleReverified, readResidual, addResidual, removeResidualItems, residualPending, judgeRequiredPending, effectiveRuleCheck, ruleCheckSame, ruleCheckRecord, ruleCheckVerdict, ruleCheckInstruction, appendRuleCheckRow, readClaudeAnchorFile, writeClaudeAnchorRuleCheck } = require("./contract-lib.js");
 const { capHandoffInstruction, capHandoffContext, lastAssistantText, stopCloseoutCheck } = require("./verify-cap-handoff.js");
 try { maybeCleanupState(); } catch { /* 오래된 상태파일 정리는 best-effort — 검증 흐름 방해 금지 */ } // 매 턴 끝(Stop 훅)에 들르되 실제 청소는 하루 1회
 const PROOFS_DIR = path.join(BRIDGE_DIR, "proofs");
@@ -259,7 +259,7 @@ process.stdin.on("end", () => {
   if (residual) {
     const rp = residualPending(ws, lastUserTs);
     if (rp.consumed.length && !removeResidualItems(ws, rp.consumed.map((x) => x.campaignId))) residualOk = false;
-    else if (rp.items.length) residualOk = false;
+    else { if (rp.items.length) residualOk = false; if (rp.consumed.length) settleReverified(ws, claudeSession, rp.consumed.map((x) => x.campaignId)); } // [D-2026-12-22-alert-close-on-success] 소비가 확정된 지시의 '실패로 끝남' 경고를 닫는다
     if (residualOk) { residual = null; try { supersedeIntegrity(claudeSession, "verify-residual-now", ws); } catch { /* best-effort */ } }
     else residual = { items: rp.items.length ? rp.items : residual.items };
   }
@@ -302,19 +302,22 @@ process.stdin.on("end", () => {
     try { return require("./classify.js").classifyStopGate(ws, { turnAnchor: String(anchorObj.constraintAnchor), repoKey: String(anchorObj.constraintRepoKey || ""), provider: "claude", sessionId: claudeSession || "" }, { lang: loadLang() }); } catch { return null; }
   };
   const blockClassify = (cg) => { process.stdout.write(JSON.stringify({ decision: "block", reason: cg.block })); process.exit(0); };
-  const recordRuleCheck = (closedBy) => { if (eff.mode !== "required" || !lastReply || (check.verdict && check.verdict.skipped)) return; try { appendRuleCheckRow(ws, { ts: new Date().toISOString(), host: "claude", session: claudeSession || "", turnAnchor: String(rcTurnAnchor), rulesFp: eff.rulesFp, rulesN: eff.rulesN, marks: closedBy === "check" && check.verdict ? check.verdict.marks : [], closedBy }); } catch { /* 가시성 채널 — 종료를 막지 않음 */ } };
+  const recordRuleCheck = (closedBy) => { if (eff.mode !== "required" || !lastReply || (check.verdict && check.verdict.skipped)) return; try { appendRuleCheckRow(ws, { ts: new Date().toISOString(), host: "claude", session: claudeSession || "", turnAnchor: String(rcTurnAnchor), rulesFp: eff.rulesFp, rulesN: eff.rulesN, marks: closedBy === "check" && check.verdict ? check.verdict.marks : [], closedBy }); if (closedBy === "check") supersedeIntegrity(claudeSession, "rule-check-missed", ws, { match: (e) => String(e.session || "") === String(claudeSession || "") }); } catch { /* 가시성 채널 — 종료를 막지 않음 */ } }; // 점검을 지킨 차례가 다시 나오면 같은 대화의 누락 경고를 닫는다(D-2026-12-22-alert-close-on-success)
+  const anchor = claudeCampaignAnchor(claudeSession);
+  const camp9 = anchor.ok ? String(anchor.campaignId || "") : ""; // 이 지시의 번호 — 끝 상태 기록 · 경보가 같은 번호를 싣는다(D-2026-12-22-instruction-end)
+  const endCampaign = (state, extra) => { try { finishCampaign(ws, camp9, state, extra); } catch { /* 표시 전용 */ } };
   // 검증 불필요 또는 검증됨 → 통과 + 이번 턴 재검증 카운터 리셋.
   if ((!needVerify || verified) && residualOk && judgeOk && checkOk) {
     { const cg = classifyGate(); if (cg) blockClassify(cg); }
     recordRuleCheck("check");
     clearAttempts(attemptKey);
     try { writePhase("done", { session: claudeSession, workspace: ws }); } catch { /* 진행표시 best-effort */ } // 턴 정상 종료(완료)
+    endCampaign("done");
     process.exit(0);
   }
 
   // Stop 반복 횟수는 검증 왕복 수가 아니다. 실제 왕복은 모델 호출 직전 캠페인 영수증 N/M이 권위이며,
   // 여기의 안전밸브는 '아무 진행도 없는 같은 상태'에서만 누적한다. 새 예약·실제 수정이 생기면 epoch가 바뀌어 리셋된다.
-  const anchor = claudeCampaignAnchor(claudeSession);
   const progress = anchor.ok ? verifyCampaignProgress(ws, anchor.campaignId, c.verifyBudget) : { tracked: false, count: 0, budget: c.verifyBudget || 0, source: anchor.reason || "no-anchor" };
   const progressEpoch = crypto.createHash("sha1").update(JSON.stringify({ campaignId: anchor.campaignId || "", count: progress.count || 0, budget: progress.budget || 0, sinceTs, editedReal, planned, checkOk, ruleCheck: [eff.mode, eff.rulesFp || "", eff.rulesN].join("|"), residual: residual ? residual.items.map((x) => x.campaignId).join(",") : "", judge: judgePending.map((x) => x.askId).join(",") })).digest("hex");
   const en = loadLang() === "en"; // 차단 사유는 Claude(모델)가 읽는 지시문 — 전역 언어를 따른다
@@ -341,7 +344,7 @@ process.stdin.on("end", () => {
       const evLines = (handoffCtx && Array.isArray(handoffCtx.evidence) ? handoffCtx.evidence : []).map((e) => `${e.key} ${e.title}`);
       wroteOk = addResidual(ws, { campaignId: String(anchor.campaignId || ""), sourceAsk: (handoffCtx && handoffCtx.source) || "", evidence: evLines, ts: new Date().toISOString() });
       // [2회차 blocker①] 노랑 경보 기록도 성공 조건 — appendIntegrityEvent는 atomicWrite 결과를 반환하므로 반환값을 검사(예외만 잡으면 false를 놓침)
-      if (wroteOk) { let evOk = false; try { evOk = appendIntegrityEvent({ ts: new Date().toISOString(), session: claudeSession || "", workspace: ws, kind: "verify-residual-now", severity: "warning",
+      if (wroteOk) { let evOk = false; try { evOk = appendIntegrityEvent({ ts: new Date().toISOString(), session: claudeSession || "", workspace: ws, campaignId: camp9, kind: "verify-residual-now", severity: "warning",
         detail: `마감 기록 판단 "즉시 재검증" — 다음 턴 첫 검증이 통과할 때까지 완료 보고가 차단됩니다(요청문에 캠페인 id ${anchor.campaignId} 포함).`,
         detailKo: `마감 기록 판단 "즉시 재검증" — 다음 턴 첫 검증이 통과할 때까지 완료 보고가 차단됩니다(요청문에 캠페인 id ${anchor.campaignId} 포함).`,
         detailEn: `Closeout record call "Verify now" — completion reports stay blocked until the next turn's first verification passes (its request must include campaign id ${anchor.campaignId}).` }, { supersedeSameKindWs: true }) === true; } catch { evOk = false; } wroteOk = evOk; }
@@ -349,8 +352,9 @@ process.stdin.on("end", () => {
     if (wroteOk) {
     recordRuleCheck("check");
     clearAttempts(attemptKey);
-    try { supersedeIntegrity(claudeSession, "verify-handoff-missing", ws); } catch { /* best-effort */ }
+    try { supersedeIntegrity(claudeSession, "verify-handoff-missing", ws, { match: (e) => !e.campaignId || e.campaignId === camp9 }); } catch { /* best-effort */ } // 다른 지시의 누락은 이 마감으로 풀리지 않는다
     try { writePhase(capCloseout.needsUserDecision ? "held" : "cap-settled", { session: claudeSession, workspace: ws, round: progress.count }); } catch { /* best-effort */ }
+    endCampaign(capCloseout.needsUserDecision ? "held" : "cap-settled", { residualRisk: capCloseout.residualRisk, armed: capCloseout.residualRisk === "now", closeoutId: capCloseout.row && capCloseout.row.id });
     process.exit(0);
     }
     residualWriteFailed = true; // 마커를 못 남기면 마감을 수락하지 않는다(아래 차단문이 재출력 요구·카운터로 유한)
@@ -361,10 +365,11 @@ process.stdin.on("end", () => {
       // 상한 인계까지 저장 실패로 조용히 사라지면 사용자는 빨강의 의미도, 다음 선택도 받지 못한다.
       // 무한 차단은 피하되 상한 인계 누락만은 별도 빨강으로 남긴다.
       if (capOpen) {
-        const ko = (handoffCtx && handoffCtx.passNoFindings) ? `검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증·안내 횟수 기록도 실패). 다음 턴 첫 검증이 이 잔여를 닫으면 해소됩니다.` : `검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았고, 종료 안내 횟수도 기록하지 못했습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`;
-        const enMsg = (handoffCtx && handoffCtx.passNoFindings) ? `Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified (and the stop-reminder count could not be stored). The next turn's first verification clears this.` : `Verification cap ${round} was reached without the required accept/rebut/park/user-decision closeout record being submitted, and the stop-reminder count could not be stored. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`;
-        try { appendIntegrityEvent({ ts: new Date().toISOString(), session: claudeSession || "", workspace: ws, kind: (handoffCtx && handoffCtx.passNoFindings) ? "verify-incomplete" : "verify-handoff-missing", severity: "error", detail: en ? enMsg : ko, detailKo: ko, detailEn: enMsg }); } catch { /* best-effort */ }
+        const ko = (handoffCtx && handoffCtx.passNoFindings) ? `검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증·안내 횟수 기록도 실패). 이 경고는 '확인함'으로 닫습니다.` : `검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았고, 종료 안내 횟수도 기록하지 못했습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`;
+        const enMsg = (handoffCtx && handoffCtx.passNoFindings) ? `Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified (and the stop-reminder count could not be stored). Dismiss this alert with 'Acknowledged'.` : `Verification cap ${round} was reached without the required accept/rebut/park/user-decision closeout record being submitted, and the stop-reminder count could not be stored. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`;
+        try { appendIntegrityEvent({ ts: new Date().toISOString(), session: claudeSession || "", workspace: ws, campaignId: camp9, kind: (handoffCtx && handoffCtx.passNoFindings) ? "verify-incomplete" : "verify-handoff-missing", severity: "error", detail: en ? enMsg : ko, detailKo: ko, detailEn: enMsg }); } catch { /* best-effort */ }
         try { writePhase("incomplete", { session: claudeSession, workspace: ws }); } catch { /* best-effort */ }
+        endCampaign("incomplete", { budget: progress.budget });
       }
       process.exit(0); // 저장 실패 등 카운트 불가 + 재진입 → 통과(무한 차단 방지)
     }
@@ -380,6 +385,7 @@ process.stdin.on("end", () => {
         { const cg = classifyGate(); if (cg) blockClassify(cg); }
         clearAttempts(attemptKey);
         try { writePhase("done", { session: claudeSession, workspace: ws }); } catch { /* best-effort */ }
+        endCampaign("done");
         process.exit(0);
       }
     }
@@ -392,6 +398,7 @@ process.stdin.on("end", () => {
       const en9 = residualWriteFailed ? `The "Verify now" marker for campaign ${ids9} could not be written, so enforcement is not armed — check the disk; finishing the reply again retries the write with the submitted closeout record.` : `The "Verify now" call (campaign ${ids9}) was not carried out before the turn ended — it keeps blocking next turns.`;
       try { appendIntegrityEvent({ ts: new Date().toISOString(), session: claudeSession || "", workspace: ws, kind: "verify-residual-now", severity: "error", detail: ko9, detailKo: ko9, detailEn: en9 }, { supersedeSameKindWs: true }); } catch { /* best-effort */ }
       try { writePhase("incomplete", { session: claudeSession, workspace: ws }); } catch { /* best-effort */ }
+      endCampaign("incomplete", { budget: progress.budget });
       clearAttempts(attemptKey);
       process.exit(0); // 마커는 유지(소비 없이 사라지지 않음)
     }
@@ -400,17 +407,19 @@ process.stdin.on("end", () => {
         ts: new Date().toISOString(),
         session: claudeSession || "",
         workspace: ws,
+        campaignId: camp9,
         kind: capOpen ? ((handoffCtx && handoffCtx.passNoFindings) ? "verify-incomplete" : "verify-handoff-missing") : "verify-incomplete", // 통과·지적 0=인계 누락이 아니라 잔여 미검증(보류 계열)
         severity: "error",
         // detailKo/detailEn 동시 저장 — 확장 표시부가 현재 언어를 고름. detail은 구버전 판독 폴백.
         detail: en
-          ? (capOpen ? `${(handoffCtx && handoffCtx.passNoFindings) ? `Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified. The next turn's first verification clears this.` : `Verification cap ${round} was reached, but the required accept/rebut/park/user-decision closeout record was not submitted. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`}` : `Verify mode:${c.verifyMode} — stop reminders repeated without progress, and this turn ended without completed verification (this turn's result is UNVERIFIED).`)
-          : (capOpen ? `${(handoffCtx && handoffCtx.passNoFindings) ? `검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증). 다음 턴 첫 검증이 이 잔여를 닫으면 해소됩니다.` : `검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`}` : `검증 모드:${c.verifyMode} — 진행 변화 없이 종료 차단 안내가 반복된 뒤 검증 미완료 상태로 이 턴이 종료됨(이 턴 결과는 미검증).`),
-        detailKo: capOpen ? `${(handoffCtx && handoffCtx.passNoFindings) ? `검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증). 다음 턴 첫 검증이 이 잔여를 닫으면 해소됩니다.` : `검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`}` : `검증 모드:${c.verifyMode} — 진행 변화 없이 종료 차단 안내가 반복된 뒤 검증 미완료 상태로 이 턴이 종료됨(이 턴 결과는 미검증).`,
-        detailEn: capOpen ? `${(handoffCtx && handoffCtx.passNoFindings) ? `Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified. The next turn's first verification clears this.` : `Verification cap ${round} was reached, but the required accept/rebut/park/user-decision closeout record was not submitted. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`}` : `Verify mode:${c.verifyMode} — stop reminders repeated without progress, and this turn ended without completed verification (this turn's result is UNVERIFIED).`,
+          ? (capOpen ? `${(handoffCtx && handoffCtx.passNoFindings) ? `Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified. Dismiss this alert with 'Acknowledged'.` : `Verification cap ${round} was reached, but the required accept/rebut/park/user-decision closeout record was not submitted. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`}` : `Verify mode:${c.verifyMode} — stop reminders repeated without progress, and this turn ended without completed verification (this turn's result is UNVERIFIED).`)
+          : (capOpen ? `${(handoffCtx && handoffCtx.passNoFindings) ? `검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증). 이 경고는 '확인함'으로 닫습니다.` : `검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`}` : `검증 모드:${c.verifyMode} — 진행 변화 없이 종료 차단 안내가 반복된 뒤 검증 미완료 상태로 이 턴이 종료됨(이 턴 결과는 미검증).`),
+        detailKo: capOpen ? `${(handoffCtx && handoffCtx.passNoFindings) ? `검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증). 이 경고는 '확인함'으로 닫습니다.` : `검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`}` : `검증 모드:${c.verifyMode} — 진행 변화 없이 종료 차단 안내가 반복된 뒤 검증 미완료 상태로 이 턴이 종료됨(이 턴 결과는 미검증).`,
+        detailEn: capOpen ? `${(handoffCtx && handoffCtx.passNoFindings) ? `Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified. Dismiss this alert with 'Acknowledged'.` : `Verification cap ${round} was reached, but the required accept/rebut/park/user-decision closeout record was not submitted. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`}` : `Verify mode:${c.verifyMode} — stop reminders repeated without progress, and this turn ended without completed verification (this turn's result is UNVERIFIED).`,
       });
     } catch { /* 이벤트 기록 실패는 종료를 막지 않음 */ }
     try { writePhase("incomplete", { session: claudeSession, workspace: ws }); } catch { /* best-effort */ } // 검증 미완 종료
+    endCampaign("incomplete", { budget: progress.budget });
     clearAttempts(attemptKey); // 카운터 키와 일치(세션키 없을 때 no-op 방지)
     process.exit(0);
   }

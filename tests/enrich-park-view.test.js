@@ -750,7 +750,7 @@ console.log("[6f] 경보 기준(§6 · 사용자 결정 2026-11-01 '할 일 있�
   const gated = gate(EV, fromView(evCard), false);
   ok(ha9 === null && gated.severity === "info" && gated.pending === "scheduled", "★검증 지적 순서 재현: 카드 사진=자동 재점검 진행 중(사람 몫 없음) → 같은 갱신의 경보도 같은 말(다시 시도 예정 안내) (" + JSON.stringify({ ha9, sev: gated.severity, p: gated.pending }) + ")");
   ok(mkAct({ jr: { st: "ok", job: PNR }, rv: { precision: { ok: false, reason: "probe-failed" } } })("W") === true, "다음 갱신(새 사진=재점검 실패)에는 카드 없는 경로도 같은 판정 함수로 사람 몫=경고");
-  ok(/st9\.integrity = readVisibleIntegrity\(ws, enrichAlertActFromView\(st9\.enrich\)\);\s*return st9;/.test(ext) && /integrity: \[\] as IntegrityEvent\[\],/.test(ext) && !/integrity: readVisibleIntegrity\(ws\)/.test(ext),
+  ok(/st9\.integrity = readVisibleIntegrity\(ws, enrichAlertActFromView\(st9\.enrich\)\);\s*st9\.instr = readInstrView\(ws, st9\.integrity, [^\n]*\);\s*st9\.integrity = withInstrText\(st9\.integrity, st9\.instr\);\s*return st9;/.test(ext) && /integrity: \[\] as IntegrityEvent\[\],/.test(ext) && !/integrity: readVisibleIntegrity\(ws\)/.test(ext),
     "대시보드 상태: 경보 칸은 객체 완성 뒤 같은 갱신의 카드 판정(st9.enrich)으로 채움 · 경보를 따로 다시 읽는 칸 없음");
   ok(/function readVisibleIntegrity\(ws: string \| null, actIn\?: EnrichAlertAct\)/.test(ext) && /let act9: EnrichAlertAct \| undefined = actIn;/.test(ext), "보이는 경보 함수: 넘겨받은 판정이 있으면 그대로(따로 읽지 않음)");
   { const body9 = pick(outSrc, "function enrichJobAlertActionable("); ok((body9.match(/return enrichAlertActFromView\(/g) || []).length === 4 && !/return (true|false|"running"|"scheduled");/.test(body9), "카드 없는 경로의 판정도 결론은 전부 같은 함수(enrichAlertActFromView)로"); }
@@ -765,7 +765,7 @@ console.log("[6f] 경보 기준(§6 · 사용자 결정 2026-11-01 '할 일 있�
   const runBanner = (integrity, Tf) => {
     const ib = mkEl9("div");
     const el = (tag, cls, text) => { const e = mkEl9(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    new Function("document", "$", "T", "d", "el", "vscode", "safe", outSrc.slice(iB, jB))({ createElement: mkEl9, createTextNode: (t) => Object.assign(mkEl9("#text"), { textContent: String(t) }) }, (id) => (id === "integrityBanner" ? ib : null), Tf || ((ko) => ko), { integrity }, el, { postMessage() {} }, (f) => f());
+    new Function("document", "$", "T", "d", "el", "vscode", "safe", "alertGroups", outSrc.slice(iB, jB))({ createElement: mkEl9, createTextNode: (t) => Object.assign(mkEl9("#text"), { textContent: String(t) }) }, (id) => (id === "integrityBanner" ? ib : null), Tf || ((ko) => ko), { integrity }, el, { postMessage() {} }, (f) => f(), require(path.join(ROOT, "out", "alert-kinds.js")).alertGroups);
     return ib;
   };
   const evR = gate(EV, "running", false), evS = gate(EV, "scheduled", false);

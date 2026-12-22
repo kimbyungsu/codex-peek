@@ -252,7 +252,7 @@ console.log("[8] 경보 supersede ws 격리(3축 감사 blocker) — 다른 프�
   const left2 = CL2.readIntegrityEvents();
   ok(!left2.some((e) => e.kind === "verdict-nonclean"), "workspace 없는 구 이벤트 — 기존 동작대로 supersede 대상(잔존 경보 고아화 방지)");
   const src2 = fs.readFileSync(path.join(ROOT, "bridge", "codex-bridge.js"), "utf8");
-  ok((src2.match(/supersedeIntegrity\(session, "(verdict-missing|machine-verdict|verdict-nonclean)", ws\)/g) || []).length === 3, "flagVerdict의 supersede 3곳 전부 ws 격리 전달");
+  ok((src2.match(/supersedeIntegrity\(session, "(verdict-missing|machine-verdict|verdict-nonclean)", ws[,)]/g) || []).length === 3, "flagVerdict의 supersede 3곳 전부 ws 격리 전달");
 }
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);

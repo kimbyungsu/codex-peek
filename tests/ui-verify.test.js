@@ -294,10 +294,17 @@ console.log("[6] 개요 줄 → 그 회차 · 버튼 · 기록 제목 · 영문"
 {
   let s = stage("ko");
   UV.renderVerifyV2(base());
-  UV.vGoRound(C1, 1);
-  ok(s.byId.vRounds.children[0].className.includes("sel") && JSON.stringify(s.moves.pop()) === JSON.stringify(["verify", "#vRoundsSec"]), "지금 보이는 지시의 회차면 그 회차를 고르고 회차 칸으로");
-  UV.vGoRound("cl:old:2026-11-01T00:00:00.000Z", 2);
-  ok(JSON.stringify(s.moves.pop()) === JSON.stringify(["verify", "#conv"]), "다른 지시면 전체 대화로");
+  const posted = []; global.vscode = { postMessage: (m) => posted.push(m) };
+  UV.vGoInstr(C1, true);
+  ok(posted.length === 0 && JSON.stringify(s.moves.pop()) === JSON.stringify(["verify", "#vRoundsSec"]), "지금 지시의 '이동'=회차별 결과로(고르는 말은 보내지 않음)");
+  UV.vGoInstr("cl:old:2026-11-01T00:00:00.000Z", false);
+  ok(JSON.stringify(posted.pop()) === JSON.stringify({ type: "pickInstr", id: "cl:old:2026-11-01T00:00:00.000Z" }) && JSON.stringify(s.moves.pop()) === JSON.stringify(["verify", "#vRoundsSec"]), "지난 지시면 확장에 그 지시를 알리고 회차 칸으로");
+  const old = LR({ campaignId: "cl:old:2026-11-01T00:00:00.000Z", running: null, cap: 2, rounds: [R(1, { status: "done", verdict: "fail", findings: 1, blockers: 1 }), R(2, { status: "done", verdict: "pass" })] });
+  UV.renderVerifyV2(base({ pickedRounds: old, liveRounds: LR({ basis: { campaignId: C1, saidAt: 1, used: 3, cap: 5 } }) }));
+  ok(s.byId.vRounds.children.length === 2 && /^고른 지난 지시 · .* 시작지금 지시로 돌아가기$/.test(txt(s.byId.vCampMeta)) && txt(s.byId.vBasis) === "" && /한 지시에 5회까지/.test(txt(s.byId.vCapLink)) && txt(s.byId.vHeadline) === "Codex가 검증하고 있어요", "고른 지난 지시의 칸 · 맨 위 상태와 상한 링크는 지금 지시 그대로 " + txt(s.byId.vCampMeta));
+  s.byId.vCampMeta.children[0].click(); ok(JSON.stringify(posted.pop()) === JSON.stringify({ type: "pickInstr", id: null }), "'지금 지시로 돌아가기'");
+  UV.renderVerifyV2(base());
+
   UV.bindVerifyOnce();
   s.byId.vConvBtn.click();
   ok(s.byId.vConvBox.open === true && s.byId.vConvBtn.getAttribute("aria-expanded") === "true", "전체 대화 버튼=대화 상자 펼침");
@@ -323,7 +330,7 @@ console.log("[7] 웹뷰에 넣는 함수 원문 — 이 파일 밖 값 참조 �
 {
   const script = UV.verifyScript();
   ok(!/ui_recent_1|ui_live_1|ui_shell_1|require\(|exports\./.test(script), "가져온 모듈 참조 없음");
-  const names = ["vDur", "vCapOf", "vHeadline", "vTick", "vSteps", "vStatusLine", "vRoundLabel", "vTagLabel", "vStateLabel", "vRounds", "vRoundDetail", "vGoRound", "vSyncRec", "renderVerifyV2", "bindVerifyOnce"];
+  const names = ["vDur", "vCapOf", "vHeadline", "vTick", "vSteps", "vStatusLine", "vRoundLabel", "vTagLabel", "vStateLabel", "vRounds", "vRoundDetail", "vGoInstr", "vSyncRec", "renderVerifyV2", "bindVerifyOnce"];
   const fns = new Function(script + "\nreturn { " + names.join(", ") + " };")();
   const s = stage("ko");
   fns.renderVerifyV2(base());

@@ -103,11 +103,13 @@ t("① 관문 판정 — 이번 차례 미판단만 · 같은 상태 3번 막고
   const ctx3 = Object.assign({}, ctx2, { sessionId: "cs-u3" });
   const fx = CF.stopGateFileFor("claude", "cs-u3");
   fs.writeFileSync(fx, "{ broken");
+  CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: "old", workspace: P.ws, kind: "classify-undecided", severity: "warning", detail: "옛 경고" }); // 어느 결과인지 적히지 않은 옛 경고
   //  (같은 종류의 미확인 경보는 새 경보가 갈아끼우므로 개수가 아니라 세션별 경보로 확인)
   const bySess = (sid) => events("classify-undecided").filter((e) => e.session === sid);
   assert.strictEqual(CF.classifyStopGate(P.ws, ctx3, { lang: "ko" }), null, "★손상된 횟수 기록=막지 않음");
   const evA1 = bySess("cs-u3");
   assert.ok(evA1.length === 1 && evA1[0].detailKo.includes("횟수 기록 판독 실패"), "경보 1건 " + JSON.stringify(evA1));
+  assert.strictEqual(bySess("old").length, 1, "표시 없는 옛 경고는 새 경고가 갈아끼우지 않음");
   for (let i = 0; i < 4; i++) assert.strictEqual(CF.classifyStopGate(P.ws, ctx3, { lang: "ko" }), null, "갈아 둔 기록으로 계속 통과");
   assert.ok(JSON.parse(fs.readFileSync(fx, "utf8")).gaveUp === true, "읽을 수 있는 '놓아줌' 기록으로 갈아 둠");
   assert.ok(bySess("cs-u3").length === 1 && bySess("cs-u3")[0].id === evA1[0].id, "경보 재발행 없음");
@@ -208,12 +210,12 @@ t("④ 대시보드 경보 줄 — '분류 결과 판단 없이 끝난 차례'(�
   const mkEl = (tag) => { const o = { tag, children: [], style: {}, attrs: {}, textContent: "", className: "", title: "", innerHTML: "", appendChild(c) { this.children.push(c); return c; }, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, insertBefore(c) { this.children.unshift(c); }, replaceChildren() { this.children = []; }, addEventListener() {}, remove() {} }; return o; };
   const el = (tag, cls, text) => { const e = mkEl(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const ib = mkEl("div");
-  new Function("document", "$", "T", "d", "el", "vscode", "safe", src.slice(i, j))({ createElement: mkEl, createTextNode: (x) => Object.assign(mkEl("#text"), { textContent: String(x) }) }, (id) => (id === "integrityBanner" ? ib : null), (ko) => ko, { integrity: [{ id: "c1", ack: false, severity: "warning", kind: "classify-undecided", workspace: "w", detail: "x" }] }, el, { postMessage() {} }, (f) => f());
+  new Function("document", "$", "T", "d", "el", "vscode", "safe", "alertGroups", src.slice(i, j))({ createElement: mkEl, createTextNode: (x) => Object.assign(mkEl("#text"), { textContent: String(x) }) }, (id) => (id === "integrityBanner" ? ib : null), (ko) => ko, { integrity: [{ id: "c1", ack: false, severity: "warning", kind: "classify-undecided", workspace: "w", detail: "x" }] }, el, { postMessage() {} }, (f) => f(), require(path.join(ROOT, "out", "alert-kinds.js")).alertGroups);
   const all = []; const w = (x) => { all.push(x.textContent || ""); (x.children || []).forEach(w); }; w(ib);
   const txt = all.join(" | ");
   assert.ok(txt.includes("사용자 말 분류 결과 판단 없이 끝난 차례 1건") && !txt.includes("근거 의심") && /확인함/.test(txt), "경보 줄 " + txt.slice(0, 200));
-  const ts = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
-  assert.ok(/const nClsUnd = warns\.filter\(\(e\) => e\.kind === "classify-undecided"\)\.length;/.test(ts) && /: nClsUnd \? tE\("분류 결과 판단 누락","User-words results undecided"\)/.test(ts) && /nEnrich - nHookChk - nClsUnd(?: - \w+)*;/.test(ts), "상태 표시줄 분리"); // [설계 A-1] 뒤에 다른 분리 항목(nHelper 등)이 붙어도 됨
+  const bar = require(path.join(ROOT, "out", "alert-bar.js")).alertBar([{ id: "c1", ack: false, severity: "warning", kind: "classify-undecided", detail: "x" }], { now: null, nowIsCurrent: true, working: false, past: [], cards: [] }, (ko) => ko);
+  assert.ok(bar.label === "분류 결과 판단 누락" && bar.n === 1 && /분류 결과 판단 없이 끝난 차례 1건/.test(bar.head) && !/근거 의심/.test(bar.head), "상태 표시줄 분리 " + JSON.stringify(bar)); // 두 화면이 같은 표(alert-kinds)로 센다
 });
 
 (async () => {

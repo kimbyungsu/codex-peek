@@ -7,6 +7,7 @@ const Module = require("module");
 const ROOT = path.join(__dirname, "..");
 const UR = require(path.join(ROOT, "out", "ui-recent.js"));
 const US = require(path.join(ROOT, "out", "ui-shell.js"));
+const UI = require(path.join(ROOT, "out", "ui-instr.js"));
 const src = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8").replace(/\r\n?/g, "\n");
 const outExt = fs.readFileSync(path.join(ROOT, "out", "extension.js"), "utf8");
 
@@ -132,12 +133,12 @@ function stage(lang) {
   const byId = {};
   const mk = (id, tag = "div", parent) => { const e = mkEl(tag); e.id = id; byId[id] = e; if (parent) parent.appendChild(e); return e; };
   const main = mk("shell", "main");
-  mk("integrityBanner", "div", main); mk("bridgeStaleBanner", "div", main); mk("bannerHome", "span", main);
-  byId.integrityBanner.style.display = "none"; byId.bridgeStaleBanner.style.display = "none";
+  mk("instrAlerts", "div", main); mk("integrityBanner", "div", main); mk("bridgeStaleBanner", "div", main); mk("bannerHome", "span", main);
+  byId.instrAlerts.style.display = "none"; byId.integrityBanner.style.display = "none"; byId.bridgeStaleBanner.style.display = "none";
   const ov = mk("tab-overview", "div", main); ov.className = "tab-panel active";
   ["ovHeadline", "ovSubline", "ovVerify", "ovDecide"].forEach((id) => mk(id, "div", ov));
   const sec = mk("ovCardsSec", "section", ov); mk("ovActionEmpty", "div", sec); mk("ovActionList", "div", sec);
-  ["ovStrip", "ovStripSum", "ovRecent", "ovMapRow", "ovMap", "ovRulesSum", "ovMemSum", "ovBacklogSum", "movedRulesSum", "movedRulesList", "ovMemory", "ovRecentAll", "ovBacklogRow"].forEach((id) => mk(id, "div", ov));
+  ["ovNow", "ovPast", "ovRecent", "ovMapRow", "ovMap", "ovRulesSum", "ovMemSum", "ovBacklogSum", "movedRulesSum", "movedRulesList", "ovMemory", "ovRecentAll", "ovBacklogRow"].forEach((id) => mk(id, "div", ov));
   const bar = mk("ovMapBar", "span", ov); bar.appendChild(mkEl("i"));
   mk("movedRulesFold", "details", ov);
   ["ovNavBadge", "vNavBadge", "scNavBadge", "tbWs", "ovMode", "tbChipTrack", "tbChipVm", "tbChip"].forEach((id) => mk(id, "span", main));
@@ -148,6 +149,7 @@ function stage(lang) {
   const lblVM = new Function("T", lv + "\nreturn lblVM;")(T);
   const moves = [];
   Object.assign(global, {
+    instrWhen: UI.instrWhen, instrLine: UI.instrLine, instrCardText: UI.instrCardText, vGoInstr: (c, isNow) => moves.push(["instr", c, isNow]), vscode: { postMessage: (m) => moves.push(["post", m]) },
     T, lblVM, decideActs, rulePendingOf, $: (id) => byId[id] || null,
     el: (tag, cls, text) => { const e = mkEl(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; },
     gotoEl: (t) => moves.push(["goto", t && t.id]), flashNode: (t) => moves.push(["flash", t && t.id]), markAttn() {}, attnUntil: 0, ATTN_MS: 6000,
@@ -214,11 +216,11 @@ console.log("[3] 정할 것 카드 — 합계와 같은 목록 · 경보 띠는 
   ok(other === 0 && shown === 1 && JSON.stringify(s.moves[0]) === JSON.stringify(["goto", "blGroupLater"]), "★가려진 묶음으로 가는 단추만 분류를 되돌림 · 다른 카드는 고른 분류 그대로 " + JSON.stringify([other, shown, s.moves]));
   s.byId.integrityBanner.style.display = "";
   US.placeAlertBanners();
-  ok(s.byId.ovCardsSec.children.map((c) => c.id).join() === "ovActionEmpty,integrityBanner,bridgeStaleBanner,ovActionList", "개요에서는 경보 띠 두 개가 제목 아래 카드 칸 맨 위(카드 목록 앞) " + s.byId.ovCardsSec.children.map((c) => c.id).join());
+  ok(s.byId.ovCardsSec.children.map((c) => c.id).join() === "ovActionEmpty,instrAlerts,integrityBanner,bridgeStaleBanner,ovActionList", "개요에서는 끝난 실패 카드 · 경보 띠 두 개가 제목 아래 카드 칸 맨 위(카드 목록 앞) " + s.byId.ovCardsSec.children.map((c) => c.id).join());
   s.byId["tab-overview"].className = "tab-panel";
   US.placeAlertBanners();
   const main = s.byId.shell.children;
-  ok(main.indexOf(s.byId.integrityBanner) === 0 && main.indexOf(s.byId.bridgeStaleBanner) === 1 && main.indexOf(s.byId.bannerHome) === 2, "다른 화면에서는 원래 자리(본문 맨 위·원래 순서)");
+  ok(main.indexOf(s.byId.instrAlerts) === 0 && main.indexOf(s.byId.integrityBanner) === 1 && main.indexOf(s.byId.bridgeStaleBanner) === 2 && main.indexOf(s.byId.bannerHome) === 3, "다른 화면에서는 원래 자리(본문 맨 위·원래 순서)");
   s.byId["tab-overview"].className = "tab-panel active";
   US.placeAlertBanners();
   ok(s.byId.ovCardsSec.style.display === "", "경보 띠만 있어도 카드 칸이 보임");
@@ -235,36 +237,35 @@ console.log("[3] 정할 것 카드 — 합계와 같은 목록 · 경보 띠는 
   ok(s3.moves.some((m) => m[0] === "goto" && m[1] === "decisionsSec"), "카드 '이동'=그 자리로(결정 장부)");
 }
 
-console.log("[4] 지난 검증 기록 — 막대·요약·최근 3건");
+console.log("[4] 검증 칸 — 지금 지시(회차 흐름) · 지난 지시 3줄 · 끝난 실패 카드(시안 2026-11-21 · D-2026-12-22-instruction-end)");
 {
-  const s = stage("ko");
-  const rows = [
-    { ts: Date.now() - 300 * 60000, verdict: "pass", findings: 0, blockers: 0, title: "" },
-    { ts: Date.now() - 120 * 60000, verdict: "fail", findings: 2, blockers: 1, title: "설정이 사라짐" },
-    { ts: Date.now() - 60 * 60000, verdict: "inconclusive", findings: 0, blockers: 0, title: "" },
-    { ts: Date.now() - 41 * 60000, verdict: "pass", findings: 0, blockers: 0, title: "" },
-    { ts: Date.now() - 3 * 60000, verdict: "pass-notes", findings: 2, blockers: 0, title: "릴리스 노트 문구" },
-  ];
-  US.renderOverviewV2(base({ recentVerifs: { rows, counts: { pass: 2, notes: 1, hold: 1, fail: 1, none: 0 } } }));
-  ok(s.byId.ovStrip.children.length === 5 && s.byId.ovStrip.children[1].style.background === "var(--chFail)" && s.byId.ovStrip.children[1].style.height === "24px", "막대=기록 수 · 판정 색(그래프 색과 같은 칸)");
-  ok(txt(s.byId.ovStripSum) === "최근 5회 · 통과 2 · 보완 1 · 보류 1 · 실패 1", "요약(보류는 있을 때만) " + txt(s.byId.ovStripSum));
-  const rr = s.byId.ovRecent.children;
-  ok(rr.length === 3, "최근 3건");
-  const cells = (r) => r.children.map((c) => c.textContent);
-  ok(JSON.stringify(cells(rr[0])) === JSON.stringify(["보완", "릴리스 노트 문구", "지적 2건", "3분 전"]), "맨 위=가장 최근 · 보완 칩 · 첫 지적 제목 · 지적 수 " + cells(rr[0]).join("|"));
-  ok(JSON.stringify(cells(rr[1])) === JSON.stringify(["통과", "지적 없음", "", "41분 전"]) && /quiet/.test(rr[1].children[1].className), "통과=지적 없음(흐린 글자)");
-  ok(cells(rr[2])[0] === "보류" && cells(rr[2])[1] === "지적 기록 없음", "보류 칩 · 제목 없으면 '지적 기록 없음'");
-  ok(rr[0].children[0].children[0].className === "ovchip notes", "판정 칩 4색 고정(D-2026-08-09) 칸");
-  const s2 = stage("ko");
-  US.renderOverviewV2(base({ recentVerifs: { rows: [{ ts: Date.now() - 120 * 60000, verdict: "fail", findings: 2, blockers: 1, title: "설정이 사라짐" }], counts: { pass: 0, notes: 0, hold: 0, fail: 1, none: 0 } } }));
-  ok(cells(s2.byId.ovRecent.children[0])[2] === "막는 지적 1건", "막는 지적이 있으면 그 수를 먼저");
-  const s2u = stage("ko");
-  US.renderOverviewV2(base({ recentVerifs: { rows: [{ ts: Date.now() - 120 * 60000, verdict: "fail", findings: 2, blockers: 1, tagsUncertain: true, title: "막는 지적" }], counts: { pass: 0, notes: 0, hold: 0, fail: 1, none: 0 } } }));
-  ok(cells(s2u.byId.ovRecent.children[0])[2] === "지적 2건", "등급을 모르는 지적이 섞이면 막는 지적 수를 말하지 않고 지적 수만");
-  const s3 = stage("ko");
-  US.renderOverviewV2(base());
-  ok(txt(s3.byId.ovStripSum) === "아직 검증 기록이 없어요" && s3.byId.ovRecent.children.length === 0, "기록 없음");
+  const flow = (...v) => v.map((x, i) => ({ no: i + 1, verdict: x }));
+  const I = (o) => Object.assign({ campaignId: "cl:s:2026-12-22T01:00:00.000Z", state: "pass", startedAt: Date.now() - 3600000, at: Date.now() - 10 * 60000, used: 3, cap: 5, flow: flow("fail", "pass-notes", "pass"), next: null, runRound: null, last: "pass", lastRound: 3, reverified: false, open: false }, o || {});
+  const V = (o) => Object.assign({ now: I(), nowIsCurrent: true, working: false, past: [], cards: [] }, o || {});
+  let s = stage("ko");
+  const pastTs = new Date(); pastTs.setDate(pastTs.getDate() - 1); pastTs.setHours(23, 10, 0, 0);
+  US.renderOverviewV2(base({ instr: V({ past: [I({ campaignId: "cl:s:p1", state: "fail-cap", used: 5, at: pastTs.getTime(), open: true, last: "fail" }), I({ campaignId: "cl:s:p2", used: 2 })] }) }));
+  const box = s.byId.ovNow, cls = (e, c) => all(e).filter((x) => x.classList.contains(c));
+  ok(txt(cls(box, "onk")[0]) === "지금 지시" && txt(cls(box, "onh")[0]) === "통과로 끝남 · 3회 사용(상한 5) · 10분 전" && cls(box, "it")[0].className === "it ok", "위 상자=지금 지시 · 끝 상태 · 쓴 회차와 상한 · 언제 " + txt(cls(box, "onh")[0]));
+  ok(txt(cls(box, "onflow")[0]) === "1회 실패→2회 보완→3회 통과" && cls(box, "ovchip").map((x) => x.className).join() === "ovchip fail,ovchip notes,ovchip pass", "회차 흐름 칩=실제 판정 " + txt(cls(box, "onflow")[0]));
+  const rows = s.byId.ovRecent.children;
+  ok(s.byId.ovPast.style.display === "" && rows.length === 2 && rows[0].children.map(txt).join("|") === "실패로 끝남 · 5회 다 씀 · 확인 전|어제 23:10|›" && /^통과로 끝남 · 2회\|/.test(rows[1].children.map(txt).join("|")), "아래 상자=지난 지시마다 한 줄 " + rows.map((r) => r.children.map(txt).join("|")).join(" / "));
+  all(box).find((x) => x.tagName === "BUTTON").click(); rows[0].click();
+  ok(JSON.stringify(s.moves) === JSON.stringify([["instr", "cl:s:2026-12-22T01:00:00.000Z", true], ["instr", "cl:s:p1", false]]), "'이동'=지금 지시 · 줄=그 지난 지시의 회차별 결과 " + JSON.stringify(s.moves));
+  s = stage("ko"); US.renderOverviewV2(base({ instr: V({ now: I({ state: "working", used: 2, flow: flow("fail", "pass-notes"), next: 3 }) }) }));
+  ok(txt(cls(s.byId.ovNow, "onflow")[0]) === "1회 실패→2회 보완→3회 준비 중" && cls(s.byId.ovNow, "wait").length === 1 && s.byId.ovPast.style.display === "none", "다음 회차 전=점선 칩 '3회 준비 중' · 지난 지시가 없으면 아래 상자 없음");
+  s = stage("ko"); US.renderOverviewV2(base());
+  ok(txt(s.byId.ovNow) === "아직 검증 기록이 없어요" && s.byId.ovRecent.children.length === 0, "기록 없음");
+  // 끝난 실패 카드 — 구현 담당의 판단과 이유 · 확인함은 그 지시의 경고만 · 합계 1건
+  s = stage("ko");
+  const card = { campaignId: "cl:s:p1", sev: "error", state: "fail-cap", used: 5, cap: 5, at: pastTs.getTime(), risk: "ignore", armed: false, reason: "남은 지적은 문구 하나", ids: ["e1", "e2"], details: [], ko: "실패로 끝난 지시", en: "instruction ended in failure" };
+  US.renderOverviewV2(base({ instr: V({ cards: [card] }), integrity: [{ id: "e1", kind: "verdict-nonclean", severity: "error", ack: false }, { id: "e2", kind: "verify-incomplete", severity: "error", ack: false }] }));
+  const a = s.byId.instrAlerts.children[0], bt = all(a).filter((x) => x.tagName === "BUTTON");
+  ok(s.byId.instrAlerts.children.length === 1 && txt(a.children[1]) === "지시가 실패로 끝났어요 · 5/5 다 씀 · 어제 23:10구현 담당 판단: 무시 가능 — 이유: 남은 지적은 문구 하나이 경고는 '확인함'을 눌러야 닫혀요 — 다른 지시가 통과해도 남아요." && txt(s.byId.ovHeadline) === "정할 것이 1건 있어요", "카드=끝난 지시 · 판단과 이유 · 닫는 길 · 경보 둘이어도 한 건 " + txt(a.children[1]) + " / " + txt(s.byId.ovHeadline));
+  s.moves.length = 0; bt.forEach((b) => b.click());
+  ok(bt.map(txt).join() === "이동 ›,확인함 ✓" && JSON.stringify(s.moves) === JSON.stringify([["instr", "cl:s:p1", false], ["post", { type: "ackIntegrity", ids: ["e1", "e2"] }]]), "이동=그 지시 · 확인함=그 지시의 경고만 " + JSON.stringify(s.moves));
 }
+
 
 console.log("[5] 이 프로젝트 — 지도·수칙·실린 기억·보관함");
 {
@@ -308,7 +309,7 @@ console.log("[7] 웹뷰에 들어가는 함수 원문 — 이 파일의 다른 �
 {
   const script = US.overviewScript();
   ok(!/exports\.|require\(|ui_theme_1|ui_shell_1|\bVERDICT_CHIPS\b|\bUI_ICONS\b/.test(script), "모듈 값 참조 없음(웹뷰에서 그대로 돎)");
-  const names = ["uiAgo", "uiGoTab", "renderShellTop", "uiVerdictChip", "renderOverviewV2", "ovHeadline", "ovCards", "syncCardsSec", "placeAlertBanners", "ovRecentRows", "ovProjectRows", "ovMovedRules", "ovMemoryBody", "bindShellOnce"];
+  const names = ["uiAgo", "uiGoTab", "renderShellTop", "uiVerdictChip", "renderOverviewV2", "ovHeadline", "ovCards", "syncCardsSec", "placeAlertBanners", "ovInstrRows", "renderInstrAlerts", "ovProjectRows", "ovMovedRules", "ovMemoryBody", "bindShellOnce"];
   ok(names.every((n) => script.includes("function " + n + "(")), "필요한 함수가 모두 들어감");
   const fns = new Function(script + "\nreturn { " + names.join(", ") + " };")();
   const s = stage("ko");
@@ -322,8 +323,8 @@ console.log("[7] 웹뷰에 들어가는 함수 원문 — 이 파일의 다른 �
 console.log("[8] 화면 틀 — 메뉴·상단·개요 칸");
 {
   const ov = src.slice(src.indexOf('<div id="tab-overview" class="tab-panel active">'), src.indexOf("</div><!-- /tab-overview -->"));
-  for (const id of ["ovHeadline", "ovSubline", "ovCardsSec", "ovActionList", "ovStrip", "ovStripSum", "ovRecent", "ovRecentAll", "ovMapRow", "ovMap", "ovMapBar", "ovRulesRow", "ovRulesSum", "ovRulesFlow", "ovMemRow", "ovMemSum", "ovMemory", "ovBacklogRow", "ovBacklogSum", "rfCore", "rfArchive", "rfProposals", "rfCurator", "rfGoSetup"]) ok(ov.includes('id="' + id + '"'), "개요 칸 " + id);
-  ok(ov.indexOf('id="ovHeadline"') < ov.indexOf('id="ovCardsSec"') && ov.indexOf('id="ovCardsSec"') < ov.indexOf('id="ovStrip"') && ov.indexOf('id="ovStrip"') < ov.indexOf('id="ovMapRow"'), "순서=지금 상태 → 정할 것 → 지난 검증 기록 → 이 프로젝트(목업 Main·OverviewAction)");
+  for (const id of ["ovHeadline", "ovSubline", "ovCardsSec", "ovActionList", "ovNow", "ovPast", "ovRecent", "ovRecentAll", "ovMapRow", "ovMap", "ovMapBar", "ovRulesRow", "ovRulesSum", "ovRulesFlow", "ovMemRow", "ovMemSum", "ovMemory", "ovBacklogRow", "ovBacklogSum", "rfCore", "rfArchive", "rfProposals", "rfCurator", "rfGoSetup"]) ok(ov.includes('id="' + id + '"'), "개요 칸 " + id);
+  ok(ov.indexOf('id="ovHeadline"') < ov.indexOf('id="ovCardsSec"') && ov.indexOf('id="ovCardsSec"') < ov.indexOf('id="ovNow"') && ov.indexOf('id="ovNow"') < ov.indexOf('id="ovPast"') && ov.indexOf('id="ovPast"') < ov.indexOf('id="ovMapRow"'), "순서=지금 상태 → 정할 것 → 검증(지금 지시 · 지난 지시) → 이 프로젝트(목업 Main·OverviewAction)");
   ok(/<details id="ovRulesRow">[\s\S]*id="ovRulesFlow"[\s\S]*<\/details>/.test(ov) && /<details id="ovMemRow">[\s\S]*id="ovMemory"[\s\S]*<\/details>/.test(ov), "수칙 4칸·실린 기억 원문은 줄을 눌러 펼침(정보 보존)");
   ok(src.includes('<span id="bannerHome" hidden></span>'), "경보 띠 원래 자리 표식");
   ok(/recentVerifs: readRecentVerifs\(ws\),/.test(src) && /const key = normWs\(ws\) \+ "\|" \+ fileCacheKey\(VERDICTS_FILE\) \+ "\|" \+ \(fFile \? fileCacheKey\(fFile\) : "-"\);\n  return cachedRead\("vl\|" \+ key/.test(src) && /cachedRead\("rv\|" \+ L\.key/.test(src), "상태 자료=두 장부(두 파일이 안 바뀌면 다시 읽지 않음 · 실시간 검증과 같은 판독)");
@@ -378,6 +379,15 @@ console.log("[9] 실제 장부 → 상태 자료(가짜 VS Code 위에서 확장
   const st = (posted.filter((m) => m && m.type === "data").pop() || {}).data || {};
   const rv = st.recentVerifs || { rows: [] };
   ok(rv.rows.length === 2 && rv.rows[0].verdict === "fail" && rv.rows[0].title === "실제 장부의 막는 지적" && rv.rows[0].blockers === 1 && rv.rows[1].verdict === "pass", "실제 파일 두 개를 묶어 이 폴더 것만(다른 폴더 제외) " + JSON.stringify(rv.rows.map((r) => r.verdict + ":" + r.title)));
+  // [D-2026-12-22-instruction-end] 지시 요약 · 고른 지난 지시 · 상태 표시줄의 '확인함'(갈래만)
+  const send = (m) => { onMessage(m); return (posted.filter((x) => x && x.type === "data").pop() || {}).data || {}; };
+  ok(st.instr && st.instr.now && st.instr.now.campaignId === "cA" && st.instr.now.flow.map((r) => r.verdict).join() === "fail,pass" && st.instr.now.cap === 3 && st.pickedRounds === null, "실제 장부 → 지금 지시의 회차 흐름 " + JSON.stringify(st.instr && st.instr.now));
+  const pk = send({ type: "pickInstr", id: "cA" }).pickedRounds, back = send({ type: "pickInstr", id: null }).pickedRounds;
+  ok(pk && pk.campaignId === "cA" && pk.cap === 3 && pk.rounds.filter((r) => r.status === "done").length === 2 && back === null, "지난 지시를 고르면 그 지시의 회차 칸을 보내고 · 돌아가기로 거둠 " + JSON.stringify(pk && [pk.campaignId, pk.cap, pk.rounds.length]));
+  fs.writeFileSync(path.join(bridge, "integrity.json"), JSON.stringify({ events: [{ id: "f", kind: "verdict-nonclean", severity: "error", ack: false, workspace: ws, ts: t2, detail: "실패" }, { id: "c", kind: "classify-failed", severity: "warning", ack: false, workspace: ws, ts: t2, detail: "분류" }] }));
+  commands["codexBridge.ackHere"]("warning:clsFail");
+  const left = JSON.parse(fs.readFileSync(path.join(bridge, "integrity.json"), "utf8")).events.filter((e) => !e.ack).map((e) => e.id);
+  ok(left.includes("f") && !left.includes("c"), "상태 표시줄에서 분류 경고만 확인하면 검증 실패 경고는 남음 " + JSON.stringify(left));
   ok(/class="tabbtn active" data-tab="overview"><span class="sb-ico"><svg class="ic"/.test(html) && html.includes('id="tbChip"') && html.includes("function renderOverviewV2(d)"), "실제 화면 HTML 에 새 메뉴·상단 칩·개요 함수");
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
 }
@@ -405,18 +415,16 @@ console.log("[정찰 탭] 메뉴 점 · 개요 '정할 것' 이동 — 정찰 �
   ok(texts.includes("정찰 멈춤 — 정찰 담당 준비 안 됨") && texts.includes("정찰 탭에서 정찰 담당 설정을 열어 주세요"), "준비 안 됨으로 멈춘 카드 — 제목과 둘째 줄 " + JSON.stringify(texts));
 }
 
-console.log("[좁은 창] 지난 검증 기록 줄 — 지적 수를 숨기지 않음(2026-12-20 ⑥ 첫째 · 목업 Narrow: 칩 · 지적 수 · 시각 / 제목)");
+console.log("[좁은 창] 지난 지시 줄 — 글이 접히고 시각은 아래 줄 · '›'는 오른쪽(2026-12-20 ⑥ 첫째의 자리를 새 줄이 이어받음)");
 {
   const css = US.uiShellCss();
   const m = css.indexOf("@media (max-width:700px)");
   const narrow = m >= 0 ? css.slice(m) : "";
-  ok(narrow && !/\.vrow \.vm\{display:none\}/.test(narrow), "좁은 창에서 지적 수 칸을 통째로 숨기지 않음");
-  ok(/\.vrow \.vm:empty\{display:none\}/.test(narrow) && /\.vrow \.vm:not\(:empty\)::after\{content:" ·"\}/.test(narrow), "지적이 없을 때만 그 칸을 빼고, 있으면 시각 앞에 ' ·'");
-  const ord = (sel) => { const r = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{[^}]*order:(\\d)"); const x = r.exec(narrow); return x ? Number(x[1]) : NaN; };
-  ok(ord(".vrow > :nth-child(1)") === 1 && ord(".vrow .vm") === 2 && ord(".vrow .va") === 3 && ord(".vrow .vt") === 4 && /\.vrow \.vt\{[^}]*flex-basis:100%/.test(narrow), "첫 줄 = 판정 칩 · 지적 수 · 시각, 둘째 줄 = 제목");
-  // [검증 1회차 보완] 같은 vrow 를 쓰는 검증 통계 줄(모델별 막대 · 도넛 범례)의 칸 순서는 그대로 — 새 순서 규칙은 개요 기록 줄(#ovRecent)에만
-  ok(narrow.split("\n").filter((l) => /order:/.test(l) || /flex-wrap:wrap/.test(l)).every((l) => l.trim().startsWith("#ovRecent ")) && /\n\s*\.vrow\{grid-template-columns:auto minmax\(0,1fr\);grid-template-areas:"c m" "t t"\}\n\s*\.vrow > :nth-child\(1\)\{grid-area:c\}/.test(narrow), "좁은 창의 새 줄 규칙은 개요 기록 줄에만 · 다른 vrow(통계 줄)는 종전 규칙 그대로");
+  ok(narrow && !/\.vrow \.vm\{display:none\}/.test(narrow), "좁은 창에서 통계 줄의 지적 수 칸을 통째로 숨기지 않음");
+  ok(/\.vrow\.irow\{grid-template-columns:minmax\(0,1fr\) 12px;grid-template-areas:"t g" "w g"\}/.test(narrow) && /\.vrow\.irow \.vt\{white-space:normal\}/.test(narrow), "첫 줄 = 끝 상태(길면 접힘), 둘째 줄 = 시각");
+  ok(/\n\s*\.vrow\{grid-template-columns:auto minmax\(0,1fr\);grid-template-areas:"c m" "t t"\}\n\s*\.vrow > :nth-child\(1\)\{grid-area:c\}/.test(narrow) && narrow.split("\n").filter((l) => /\.irow/.test(l)).every((l) => l.trim().startsWith(".vrow.irow") || l.trim().startsWith("/*")), "새 줄 규칙은 지난 지시 줄에만 · 다른 vrow(통계 줄)는 종전 규칙 그대로");
 }
+
 
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

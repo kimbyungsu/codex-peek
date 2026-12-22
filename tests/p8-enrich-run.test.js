@@ -1562,6 +1562,12 @@ console.log("[10] 진행 장부 자기치유 — 깨진 작업·동의·확인 �
     ok(ev.length === 1 && /작업 기록이 깨져/.test(ev[0].detailKo) && /보존: /.test(ev[0].detailKo), "무결성 채널에 격리 알림 1건(보존 파일명 포함)");
     const rows = fs.readFileSync(ME.ROUTE_LOG, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
     ok(rows.some((x) => x.route === "quarantine" && x.reason === "job-damaged" && x.outcome === "quarantined"), "라우팅 로그에 격리 행");
+    // [D-2026-12-22-alert-close-on-success] 두 장부가 함께 깨지면 경고도 둘 다 남고(뒤의 것이 앞의 것을 지우지 않음), 동의를 다시 켠 뒤 다음 실행이 장부를 정상으로 읽으면 닫힘
+    const run9 = () => { ME.runEnrich(ws, base(ws, { adapters: { self: goodAdapter(nodeId) } })); return quarantineEvents(ws).map((e) => e.ledger).sort().join(); };
+    fs.writeFileSync(ME.jobFileFor(ws), "{ this is not json"); fs.writeFileSync(ME.consentFileFor(ws), "{ this is not json");
+    const both = run9(), off = run9().includes("consent"); ME.grantEnrichConsent(ws, { ws, slot: "ko", selfAuto: true, paidMode: null });
+    fs.writeFileSync(path.join(ws, "src", "a.js"), "// a\n// again\n"); MB.ensureQueue(ws, PM); run9(); // 새 일감 → 새 작업 기록
+    ok(both === "consent,job" && off && run9() === "", "치운 장부 경고 — 서로 지우지 않음 · 동의가 꺼진 채로는 안 닫힘 · 다시 켜고 정상으로 읽으면 닫힘 " + both);
   }
   { // 작업 기록이 JSON 은 맞지만 규칙 위반(미지 필드)인 경우도 같은 규칙
     const { ws, nodeId } = setup("q-job2");
@@ -1647,6 +1653,9 @@ console.log("[10] 진행 장부 자기치유 — 깨진 작업·동의·확인 �
   }
   { // 순수 헬퍼 경계 + 잠금 안 재판독(ab-2) + 잠금 존중(ab-6)
     const { ws } = setup("q-helper");
+    const two = [setup("q-repo-a").ws, setup("q-repo-b").ws]; // 같은 창에서 정찰 대상 저장소를 바꾼 경우
+    for (const r9 of two) { fs.mkdirSync(path.dirname(ME.consentFileFor(r9)), { recursive: true }); fs.writeFileSync(ME.consentFileFor(r9), "{ broken"); ME.quarantineLedger(r9, "consent", ws, ""); }
+    ok(new Set(quarantineEvents(ws).map((e) => e.repoKey)).size === 2, "다른 저장소의 치운 장부 경고를 덮어쓰지 않음");
     ok(ME.quarantineLedger(ws, "bogus", ws, "").ok === false, "모르는 종류=거부");
     const qa = ME.quarantineLedger(ws, "job", ws, "");
     ok(qa.ok === true && qa.absent === true && qa.skipped === undefined, "파일 없음=absent(3판 보완 — 정상 파일의 skipped 와 구분)");

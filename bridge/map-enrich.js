@@ -850,7 +850,7 @@ function quarantineLedger(repo, kind, wsLabel, detail, opts) {
       seeded = consentGenFloor(repo);
       if (seeded > 0 && !CL.atomicWrite(file, JSON.stringify({ schema: "enrich-consent-v1", genCounter: seeded, grants: [] }, null, 1))) seedFailed = true; // 실패=격리는 유지·재개는 수동 재시도로
     }
-    if (!(opts && opts.notify === false)) notifyEnrichQuarantined(wsLabel, kind, path.basename(to), detail);
+    if (!(opts && opts.notify === false)) notifyEnrichQuarantined(wsLabel, kind, path.basename(to), detail, { repoKey: CL.repoKeyOf(repo) });
     return { ok: true, to, ...(seeded > 0 ? { seeded } : {}), ...(seedFailed ? { seedFailed: true } : {}) };
   };
   if (opts && opts.locked) return body();
@@ -918,11 +918,16 @@ function notifyEnrichQuarantined(wsLabel, kind, keptName, detail, extra) {
       : kind === "consent"
         ? `The auto-enrichment consent record was corrupt and was set aside — re-enable auto-enrichment in the dashboard (kept: ${keptName}).`
         : `The auto-enrichment verification queue was corrupt and was set aside — ${extra && extra.noJob ? "no job ledger to prove which proposals belonged to it, so nothing was cleared" : `${extra && Number.isInteger(extra.expired) ? extra.expired : 0} waiting item(s) were cleared and may be proposed again on the next run${extra && extra.failed ? ` (${extra.failed} could not be cleared)` : ""}`} (kept: ${keptName}).`;
-    CL.appendIntegrityEvent({ ts: new Date().toISOString(), workspace: wsLbl, kind: "enrich-quarantined", severity: "warning", detailKo: ko, detailEn: en, detail: ko + (detail ? ` [${String(detail).slice(0, 80)}]` : "") }, { supersedeSameKindWs: true });
+    CL.appendIntegrityEvent({ ts: new Date().toISOString(), workspace: wsLbl, kind: "enrich-quarantined", severity: "warning", ledger: kind, ...(extra && extra.repoKey ? { repoKey: extra.repoKey } : {}), detailKo: ko, detailEn: en, detail: ko + (detail ? ` [${String(detail).slice(0, 80)}]` : "") }, { supersedeSameKindWs: true, match: (e) => e.ledger === kind && String(e.repoKey || "") === String((extra && extra.repoKey) || "") }); // 다른 장부(동의를 다시 켜 달라는 것 등) · 다른 저장소의 경고는 지우지 않는다
   } catch { /* 알림 실패가 실행기를 막지 않는다 */ }
 }
 function jobKeyOf(mapId, authorityHash, decisionContextHash) {
   return sha1(String(mapId) + "|" + String(authorityHash) + (decisionContextHash ? "|" + decisionContextHash : ""));
+}
+// 치웠던 그 장부를 다음 실행이 정상으로 읽었다 — '기록이 깨져 옆으로 치웠어요' 경보를 닫는다(D-2026-12-22-alert-close-on-success). 장부가 아직 없으면 그대로 둔다.
+// 동의 장부는 치우면서 빈 장부를 심으므로 읽히는 것만으로는 부족하다 — 동의가 다시 들어 있을 때만(그 경보가 청한 일 = 자동 보강 다시 켜기).
+function closeQuarantineAlert(wsLabel, repo, kind) {
+  try { const rk = CL.repoKeyOf(repo); CL.supersedeIntegrity("", "enrich-quarantined", String(wsLabel || ""), { match: (e) => e.ledger === kind && (!e.repoKey || e.repoKey === rk) }); } catch { /* 표시 전용 */ }
 }
 
 // ── 검증 확인 대기 장부(enrich-deferred-v1) ────────────────────────────────────
@@ -1934,7 +1939,7 @@ function runEnrich(repo, opts) {
     // 그 안의 동의 재대조가 damaged 를 consent-stale park 로만 남겼다 — 첫머리에서 치워야 사용자 동작 없이 자기치유된다.
     for (const kind9 of ["job", "consent", "deferred"]) {
       const st9 = LEDGER_READ_OF[kind9](repo);
-      if (st9.st !== "damaged") continue;
+      if (st9.st !== "damaged") { if (st9.st === "ok" && (kind9 !== "consent" || st9.grants.some((g) => g.selfAuto || g.paidMode))) closeQuarantineAlert(String(o.ws || repo), repo, kind9); continue; }
       const q9 = quarantineLedger(repo, kind9, String(o.ws || repo), st9.detail, { notify: kind9 !== "deferred" });
       if (!q9.ok) return park(null, kind9 + "-damaged", { detail: q9.reason }); // 잠금 실패 등=종전처럼 정지(무한 반복 없음)
       if (q9.skipped) continue; // 잠금 안 재판독에서 정상=다른 창이 그 사이 고쳐 둔 것
@@ -1942,7 +1947,7 @@ function runEnrich(repo, opts) {
       if (kind9 === "deferred" && q9.to) {
         const jobNow9 = readEnrichJob(repo); // 소유 판정 재료(작업 기록이 방금 격리됐으면 absent → 정리 0)
         const ex9 = expireOrphanedVerifierPending(repo, queue.mapId, MP, PM, jobNow9.st === "ok" ? jobNow9.job : null);
-        notifyEnrichQuarantined(String(o.ws || repo), "deferred", path.basename(q9.to), st9.detail, ex9);
+        notifyEnrichQuarantined(String(o.ws || repo), "deferred", path.basename(q9.to), st9.detail, Object.assign({}, ex9, { repoKey: CL.repoKeyOf(repo) }));
         log({ route: "quarantine", reason: "orphans-expired", outcome: "quarantined", detail: ex9.expired + "/" + ex9.failed });
       }
     }

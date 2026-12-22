@@ -14,7 +14,7 @@ const {
   registerCodexImplementer, codexImplementerSnapshot, codexRoleRevision, writeCodexActive, readCodexActive, atomicWrite, writePhase, resolveScoutRepo, scoutMapStatus,
   scoutHealthLine, maybeCleanupState, configWs, readImplementerRecordLocked, durableProofGate, readCodexTurnStrict, contractReadState,
   patchContractFields, activeAskJobFor, phaseBusy, contractLockIssue, withRoleLock, implementerRecordOf, validLinksShape, scoutArmView,
-  verifyCampaignProgress, effectiveVerifyBudget, writeConstraintTurnSnapshot,
+  verifyCampaignProgress, effectiveVerifyBudget, writeConstraintTurnSnapshot, finishCampaign, settleReverified,
   wsKeyFor, previewGateDecision, implementerEnvelopeInject, constraintRepoKeyFor, readResidual, addResidual, removeResidualItems, residualPending, judgeRequiredPending,
   implementerEnvelopeInjectParts, codexStaticParts, codexDeliveryPlan, codexDeliveryStatusLine, readCodexDirectiveReset, recordCodexDirective, applyClaudeTurnBudget, buildVerifyDirectiveSlim, claudeStaticBlock, normCodexVerifyProfile,
   effectiveRuleCheck, ruleCheckSame, ruleCheckRecord, ruleCheckFp8, ruleCheckVerdict, ruleCheckInstruction, appendRuleCheckRow, writeCodexRuleCheck, latestRuleCheckRow,
@@ -79,7 +79,7 @@ function stopCapAlarm(sid, rec) {
   if (fs.existsSync(stopAlarmSentFile(id))) return true;
   try { if (readIntegrityEvents().some((e) => e && e.id === id)) { try { fs.mkdirSync(STOP_ALARM_SENT_DIR, { recursive: true }); save(stopAlarmSentFile(id), { id, ts: new Date().toISOString() }); } catch { /* 표식 실패=장부가 근거 */ } return true; } } catch { /* 판독 실패=기록 시도 */ }
   let ok = false;
-  try { ok = appendIntegrityEvent({ id, ts: new Date().toISOString(), session: sid, workspace: typeof rec.ws === "string" ? rec.ws : "", kind: "stop-block-loop-cap", severity: "error", detail: t(rec.capKo, rec.capEn || rec.capKo), detailKo: rec.capKo, detailEn: rec.capEn || rec.capKo }) === true; } catch { ok = false; }
+  try { ok = appendIntegrityEvent({ id, ts: new Date().toISOString(), session: sid, workspace: typeof rec.ws === "string" ? rec.ws : "", ...(rec.turnKey ? { campaignId: "cc:" + sid + ":" + rec.turnKey } : {}), kind: "stop-block-loop-cap", severity: "error", detail: t(rec.capKo, rec.capEn || rec.capKo), detailKo: rec.capKo, detailEn: rec.capEn || rec.capKo }) === true; } catch { ok = false; }
   if (ok) { try { fs.mkdirSync(STOP_ALARM_SENT_DIR, { recursive: true }); save(stopAlarmSentFile(id), { id, ts: new Date().toISOString() }); } catch { /* 표식 실패=차례 기록(alerted)·장부가 근거 */ } }
   return ok;
 }
@@ -108,6 +108,7 @@ function stopGuardAllows(g, reason) {
     try { save(f, o); } catch { /* 표식 저장 실패=다음 판단이 보낸 경보 표식·장부로 중복 없이 확인 */ }
   }
   try { writePhase("incomplete", { session: g.sid, workspace: g.ws }); } catch { /* 표시 전용 */ }
+  if (key && g.ws) { try { finishCampaign(g.ws, "cc:" + g.sid + ":" + key, "incomplete", { why: "stop-loop" }); } catch { /* 표시 전용 */ } }
   return false;
 }
 // 최외곽 처리부 판단(전처리 미지 예외) — Stop 이면 막기 사유(internal-error)를, 아니면 null. 같은 차례 반복은 공통 안전장치가 상한(안전장치 자체 실패=막기 유지).
@@ -691,7 +692,7 @@ function onStop(j, ws, sid, c) {
   const vmCc=c.codexVerifyMode; // C-C 슬롯 스위치(모드별 분리 2026-07-15) — CL-C의 verifyMode와 독립
   const vmOff=vmCc==="off"; // [RULE-COMPLIANCE] off 모드=Claude 경로(verifyOff)와 같은 경계 — 검증·잔여 마커·판단 관문·상한을 보지 않고 자가점검만
   let residual=vmOff?null:readResidual(ws); let residualOk=true;
-  if(residual){const rp=residualPending(ws,Number(s.startedAt||0)); if(rp.consumed.length&&!removeResidualItems(ws,rp.consumed.map((x)=>x.campaignId))) residualOk=false; else if(rp.items.length) residualOk=false; if(residualOk){residual=null;try{supersedeIntegrity(sid,"verify-residual-now",ws);}catch{}} else residual={items:rp.items.length?rp.items:residual.items};}
+  if(residual){const rp=residualPending(ws,Number(s.startedAt||0)); if(rp.consumed.length&&!removeResidualItems(ws,rp.consumed.map((x)=>x.campaignId))) residualOk=false; else { if(rp.items.length) residualOk=false; if(rp.consumed.length) settleReverified(ws,sid,rp.consumed.map((x)=>x.campaignId)); } if(residualOk){residual=null;try{supersedeIntegrity(sid,"verify-residual-now",ws);}catch{}} else residual={items:rp.items.length?rp.items:residual.items};}
   const needed=vmCc==="always" || ((vmCc==="code"||vmCc==="plancode")&&edited) || (vmCc==="plancode"&&planned);
   const judgePending=vmOff?[]:judgeRequiredPending(ws); const judgeOk=judgePending.length===0; // [판단 관문 — 장치화 2026-08-30] Claude 경로(verify-guard)와 같은 정본 마커
   const lastReply=lastCodexAssistantText(rolloutForSession(j,sid));
@@ -704,8 +705,10 @@ function onStop(j, ws, sid, c) {
   if(anchorRC&&!ruleCheckSame(prevRC,eff)){ writeCodexRuleCheck(sid,ws,ruleCheckRecord(eff,turnIdRC)); if(eff.mode==="required"&&lastReply) check=eff.must?{ok:false,why:"rules-changed",verdict:null}:{ok:true,why:"",verdict:{skipped:"not-needed"}}; }
   else if(eff.mode==="required"&&lastReply){ const v=ruleCheckVerdict(lastReply,eff); check=v.ok?{ok:true,why:"",verdict:v}:{ok:false,why:v.reason,verdict:v}; }
   const checkOk=check.ok;
-  const recordRuleCheck=(closedBy)=>{ if(eff.mode!=="required"||!lastReply||(check.verdict&&check.verdict.skipped)) return; try{appendRuleCheckRow(ws,{ts:new Date().toISOString(),host:"codex",session:sid,turnAnchor:turnIdRC,rulesFp:eff.rulesFp,rulesN:eff.rulesN,marks:closedBy==="check"&&check.verdict?check.verdict.marks:[],closedBy});}catch{/* 가시성 채널 */} };
-  if(!needed&&residualOk&&judgeOk&&checkOk){ const cg9=clsGate9(); if(cg9){block(cg9.block);return;} recordRuleCheck("check");try{writePhase("done",{session:sid,workspace:ws});}catch{} return;} // 잔여 미소비·자가점검 누락이면 검증 불필요 턴이라도 아래 차단 흐름으로
+  const recordRuleCheck=(closedBy)=>{ if(eff.mode!=="required"||!lastReply||(check.verdict&&check.verdict.skipped)) return; try{appendRuleCheckRow(ws,{ts:new Date().toISOString(),host:"codex",session:sid,turnAnchor:turnIdRC,rulesFp:eff.rulesFp,rulesN:eff.rulesN,marks:closedBy==="check"&&check.verdict?check.verdict.marks:[],closedBy}); if(closedBy==="check") supersedeIntegrity(sid,"rule-check-missed",ws,{match:(e)=>String(e.session||"")===String(sid||"")});}catch{/* 가시성 채널 */} }; // 점검을 지킨 차례가 다시 나오면 같은 대화의 누락 경고를 닫는다(D-2026-12-22-alert-close-on-success)
+  const camp9=(()=>{ const tid=String(j.turn_id||s.turnId||""); return tid?"cc:"+sid+":"+tid:""; })(); // 이 지시의 번호 — 끝 상태 기록 · 경보가 같은 번호를 싣는다(D-2026-12-22-instruction-end)
+  const endCampaign=(state,extra)=>{ try{finishCampaign(ws,camp9,state,extra);}catch{/* 표시 전용 */} };
+  if(!needed&&residualOk&&judgeOk&&checkOk){ const cg9=clsGate9(); if(cg9){block(cg9.block);return;} recordRuleCheck("check");try{writePhase("done",{session:sid,workspace:ws});}catch{} endCampaign("done"); return;} // 잔여 미소비·자가점검 누락이면 검증 불필요 턴이라도 아래 차단 흐름으로
   // 신선도에서 lastActionAt 제거(P-6 자기무효화 해소) — 검증 결과를 '회수하는' 도구 호출이 proof를 낡게
   // 만들지 않는다. 실제 파일 변경(dirty mtime)과 턴 시작만 본다. 커밋 은닉·회수 정당성은 durableProofGate의
   // HEAD OID·영수증 결속이 담당한다.
@@ -716,9 +719,9 @@ function onStop(j, ws, sid, c) {
   // '반영중' 고아 잔존(모드 불일치 없이도) ②자동 전환 가드(phaseBusy)가 정상 완료 직후를 활성 턴으로 오인해
   // 다음 Claude 질문을 최대 25분 오차단(구현검증 1차 지적 2)의 원인. 검증 답 회수~Stop 사이의 '반영중'은
   // cmdAsk가 그대로 기록하므로 표시 흐름은 유지된다.
-  if(gate.ok&&residualOk&&judgeOk&&checkOk){ const cg9=clsGate9(); if(cg9){block(cg9.block);return;} recordRuleCheck("check");try{writePhase("done",{session:sid,workspace:ws});}catch{} return;}
+  if(gate.ok&&residualOk&&judgeOk&&checkOk){ const cg9=clsGate9(); if(cg9){block(cg9.block);return;} recordRuleCheck("check");try{writePhase("done",{session:sid,workspace:ws});}catch{} endCampaign("done"); return;}
   const turnId=String(j.turn_id||s.turnId||"");
-  const campaignId=turnId ? "cc:"+sid+":"+turnId : "";
+  const campaignId=camp9;
   const progress=verifyCampaignProgress(ws,campaignId,effectiveVerifyBudget(c));
   const progressEpoch=crypto.createHash("sha1").update(JSON.stringify({campaignId,count:progress.count||0,budget:progress.budget||0,since,edited,planned,checkOk,ruleCheck:[eff.mode,eff.rulesFp||"",eff.rulesN].join("|"),roleRevision:role.revision,residual:residual?residual.items.map((x)=>x.campaignId).join(","):"",judge:judgePending.map((x)=>x.askId).join(",")})).digest("hex");
   const round=progress.tracked&&progress.budget>=1?`${progress.count}/${progress.budget}`:(progress.budget===0?t("무제한","unlimited"):t("미집계","untracked"));
@@ -731,11 +734,12 @@ function onStop(j, ws, sid, c) {
   if(capReached&&capCloseout.ok&&checkOk&&judgeOk){ { const cg9=clsGate9(); if(cg9){block(cg9.block);return;} } // [⑤ 3단계] 마감 수락 전에 · [RULE-COMPLIANCE] 마감 턴도 규칙 자가점검 · [묶음 3 · 검증 1회차 f-a812cc41] 판단 관문과 AND — 앞 캠페인 잔여 재검증은 상한 턴에 소비 불가라 다음 턴으로 이어짐(Claude 경로 주석 참조)
     let wroteOk=true;
     if(capCloseout.residualRisk==="now"){ const evLines=(handoffCtx&&Array.isArray(handoffCtx.evidence)?handoffCtx.evidence:[]).map((e)=>`${e.key} ${e.title}`); wroteOk=addResidual(ws,{campaignId,sourceAsk:(handoffCtx&&handoffCtx.source)||"",evidence:evLines,ts:new Date().toISOString()}); }
-    if(wroteOk&&capCloseout.residualRisk==="now"){ const ko=`마감 기록 판단 "즉시 재검증" — 다음 턴 첫 검증이 통과할 때까지 완료 보고가 차단됩니다(요청문에 캠페인 id ${campaignId} 포함).`; const en=`Closeout record call "Verify now" — completion reports stay blocked until the next turn's first verification passes (its request must include campaign id ${campaignId}).`; let evOk=false; try{ evOk=appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,kind:"verify-residual-now",severity:"warning",detail:t(ko,en),detailKo:ko,detailEn:en},{supersedeSameKindWs:true})===true; }catch{ evOk=false; } wroteOk=evOk; } // [2회차 blocker①] 노랑 경보 기록도 성공 조건(반환값 검사)
+    if(wroteOk&&capCloseout.residualRisk==="now"){ const ko=`마감 기록 판단 "즉시 재검증" — 다음 턴 첫 검증이 통과할 때까지 완료 보고가 차단됩니다(요청문에 캠페인 id ${campaignId} 포함).`; const en=`Closeout record call "Verify now" — completion reports stay blocked until the next turn's first verification passes (its request must include campaign id ${campaignId}).`; let evOk=false; try{ evOk=appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,campaignId,kind:"verify-residual-now",severity:"warning",detail:t(ko,en),detailKo:ko,detailEn:en},{supersedeSameKindWs:true})===true; }catch{ evOk=false; } wroteOk=evOk; } // [2회차 blocker①] 노랑 경보 기록도 성공 조건(반환값 검사)
     if(wroteOk){
       recordRuleCheck("check");
-      try{supersedeIntegrity(sid,"verify-handoff-missing",ws);}catch{}
+      try{supersedeIntegrity(sid,"verify-handoff-missing",ws,{match:(e)=>!e.campaignId||e.campaignId===campaignId});}catch{} // 다른 지시의 누락은 이 마감으로 풀리지 않는다
       try{writePhase(capCloseout.needsUserDecision?"held":"cap-settled",{session:sid,workspace:ws,round:progress.count});}catch{}
+      endCampaign(capCloseout.needsUserDecision?"held":"cap-settled",{residualRisk:capCloseout.residualRisk,armed:capCloseout.residualRisk==="now",closeoutId:capCloseout.row&&capCloseout.row.id});
       return;
     }
     residualWriteFailed=true; // 마커 미기록=마감 미수락(fail-closed)
@@ -743,34 +747,34 @@ function onStop(j, ws, sid, c) {
   const n=bump(ATTEMPT_DIR,sid,turnId,progressEpoch);
   if(n===null){
     if(capOpen){
-      const ko=(handoffCtx&&handoffCtx.passNoFindings)?`검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증). 다음 턴 첫 검증이 이 잔여를 닫으면 해소됩니다.`:`검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았고, 종료 안내 횟수도 기록하지 못했습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`;
-      const en=(handoffCtx&&handoffCtx.passNoFindings)?`Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified. The next turn's first verification clears this.`:`Verification cap ${round} was reached without the required accept/rebut/park/user-decision closeout record being submitted, and the stop-reminder count could not be stored. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`;
-      try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,kind:(handoffCtx&&handoffCtx.passNoFindings)?"verify-incomplete":"verify-handoff-missing",severity:"error",detail:t(ko,en),detailKo:ko,detailEn:en});}catch{}
+      const ko=(handoffCtx&&handoffCtx.passNoFindings)?`검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증). 이 경고는 '확인함'으로 닫습니다.`:`검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았고, 종료 안내 횟수도 기록하지 못했습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`;
+      const en=(handoffCtx&&handoffCtx.passNoFindings)?`Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified. Dismiss this alert with 'Acknowledged'.`:`Verification cap ${round} was reached without the required accept/rebut/park/user-decision closeout record being submitted, and the stop-reminder count could not be stored. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`;
+      try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,campaignId,kind:(handoffCtx&&handoffCtx.passNoFindings)?"verify-incomplete":"verify-handoff-missing",severity:"error",detail:t(ko,en),detailKo:ko,detailEn:en});}catch{}
     }
     // [2026-12-01] 되풀이 횟수를 저장하지 못해 더 막지 못하고 내보내는 자리. 결속된 검증이 있고(또는 검증 대상이 아니고) 자가점검만 남은 턴을
     // '검증 미완'으로 적지 않는다 — 반복 상한 해제(아래)와 같은 기록(장부 '미기재' · 노랑 1건)을 남기고 끝 상태는 정상 완료.
     if(verifiedNow&&residualOk&&judgeOk&&!residualWriteFailed){
       { const cg9=clsGate9(); if(cg9){block(cg9.block);return;} } // 반복 상한 해제 갈래와 같은 순서 — 사용자 말 분류 결과의 판단 대기가 남았으면 정상 완료로 적지 않는다(그 관문은 자기 횟수 상한을 따로 가짐)
       if(eff.mode==="required"&&!checkOk){ recordRuleCheck("attempt-cap"); try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,kind:"rule-check-missed",severity:"warning",detail:"이 턴이 규칙 자가점검 블록 없이 끝났습니다(되풀이 횟수를 저장하지 못해 안내 없이 종료) — 장부에 '미기재'로 남았습니다.",detailKo:"이 턴이 규칙 자가점검 블록 없이 끝났습니다(되풀이 횟수를 저장하지 못해 안내 없이 종료) — 장부에 '미기재'로 남았습니다.",detailEn:"This turn ended without the rule self-check block (the repeat count could not be stored, so it ended without a reminder) — recorded as 'missing' on the ledger."},{supersedeSameKindWs:true});}catch{} }
-      try{writePhase("done",{session:sid,workspace:ws});}catch{} return;
+      try{writePhase("done",{session:sid,workspace:ws});}catch{} endCampaign("done"); return;
     }
-    try{writePhase("incomplete",{session:sid,workspace:ws});}catch{} return;
+    try{writePhase("incomplete",{session:sid,workspace:ws});}catch{} endCampaign("incomplete",{budget:progress.budget}); return;
   }
   if(n>MAX_VERIFY_ATTEMPTS){
     if(eff.mode==="required"&&!checkOk){ recordRuleCheck("attempt-cap"); try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,kind:"rule-check-missed",severity:"warning",detail:"이 턴이 규칙 자가점검 블록 없이 끝났습니다(반복 차단 상한 해제) — 장부에 '미기재'로 남았습니다.",detailKo:"이 턴이 규칙 자가점검 블록 없이 끝났습니다(반복 차단 상한 해제) — 장부에 '미기재'로 남았습니다.",detailEn:"This turn ended without the rule self-check block (repeat-block cap released) — recorded as 'missing' on the ledger."},{supersedeSameKindWs:true});}catch{}
-      if(verifiedNow&&residualOk&&judgeOk&&!residualWriteFailed){ const cg9=clsGate9(); if(cg9){block(cg9.block);return;} try{writePhase("done",{session:sid,workspace:ws});}catch{} return; } } // [RULE-COMPLIANCE §3 C] 자가점검만 실패=노랑 1건으로 종료(거짓 빨강 금지)
-    if((residual&&!residualOk)||residualWriteFailed){ const ids9=residualWriteFailed?campaignId:residual.items.map((x)=>x.campaignId).join(", "); const ko=residualWriteFailed?`"즉시 재검증" 판단(캠페인 ${ids9})의 마커 기록에 실패해 실행 강제를 걸지 못한 채 턴이 끝났습니다 — 디스크를 확인한 뒤 응답을 다시 마치면 제출된 마감 기록으로 저장을 재시도합니다.`:`"즉시 재검증" 판단(캠페인 ${ids9})이 이행되지 않은 채 턴이 끝났습니다 — 다음 턴에도 계속 차단됩니다.`; const en=residualWriteFailed?`The "Verify now" marker for campaign ${ids9} could not be written, so enforcement is not armed — check the disk; finishing the reply again retries the write with the submitted closeout record.`:`The "Verify now" call (campaign ${ids9}) was not carried out before the turn ended — it keeps blocking next turns.`; try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,kind:"verify-residual-now",severity:"error",detail:t(ko,en),detailKo:ko,detailEn:en},{supersedeSameKindWs:true});}catch{} try{writePhase("incomplete",{session:sid,workspace:ws});}catch{} return; }
+      if(verifiedNow&&residualOk&&judgeOk&&!residualWriteFailed){ const cg9=clsGate9(); if(cg9){block(cg9.block);return;} try{writePhase("done",{session:sid,workspace:ws});}catch{} endCampaign("done"); return; } } // [RULE-COMPLIANCE §3 C] 자가점검만 실패=노랑 1건으로 종료(거짓 빨강 금지)
+    if((residual&&!residualOk)||residualWriteFailed){ const ids9=residualWriteFailed?campaignId:residual.items.map((x)=>x.campaignId).join(", "); const ko=residualWriteFailed?`"즉시 재검증" 판단(캠페인 ${ids9})의 마커 기록에 실패해 실행 강제를 걸지 못한 채 턴이 끝났습니다 — 디스크를 확인한 뒤 응답을 다시 마치면 제출된 마감 기록으로 저장을 재시도합니다.`:`"즉시 재검증" 판단(캠페인 ${ids9})이 이행되지 않은 채 턴이 끝났습니다 — 다음 턴에도 계속 차단됩니다.`; const en=residualWriteFailed?`The "Verify now" marker for campaign ${ids9} could not be written, so enforcement is not armed — check the disk; finishing the reply again retries the write with the submitted closeout record.`:`The "Verify now" call (campaign ${ids9}) was not carried out before the turn ended — it keeps blocking next turns.`; try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,kind:"verify-residual-now",severity:"error",detail:t(ko,en),detailKo:ko,detailEn:en},{supersedeSameKindWs:true});}catch{} try{writePhase("incomplete",{session:sid,workspace:ws});}catch{} endCampaign("incomplete",{budget:progress.budget}); return; }
     if(capOpen){
-      const ko=(handoffCtx&&handoffCtx.passNoFindings)?`검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증). 다음 턴 첫 검증이 이 잔여를 닫으면 해소됩니다.`:`검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`;
-      const en=(handoffCtx&&handoffCtx.passNoFindings)?`Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified. The next turn's first verification clears this.`:`Verification cap ${round} was reached, but the required accept/rebut/park/user-decision closeout record was not submitted. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`;
-      try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,kind:(handoffCtx&&handoffCtx.passNoFindings)?"verify-incomplete":"verify-handoff-missing",severity:"error",detail:t(ko,en),detailKo:ko,detailEn:en});}catch{}
+      const ko=(handoffCtx&&handoffCtx.passNoFindings)?`검증 상한 ${round} 도달 — 마지막 판정은 통과였고 열린 지적도 없지만, 통과 이후의 수정이 검증되지 않은 채 턴이 끝났습니다(잔여 수정=미검증). 이 경고는 '확인함'으로 닫습니다.`:`검증 상한 ${round}에 도달했지만 마지막 지적의 수용·반박·보관함·사용자 판단 분류(마감 기록)가 제출되지 않았습니다. 이 빨강은 그냥 지나치면 안 됩니다. 구현 담당이 마감 기록을 제출한 뒤에만 작업을 닫으세요.`;
+      const en=(handoffCtx&&handoffCtx.passNoFindings)?`Verification cap ${round} reached — the last verdict passed with no open findings, but edits made after that pass ended the turn unverified. Dismiss this alert with 'Acknowledged'.`:`Verification cap ${round} was reached, but the required accept/rebut/park/user-decision closeout record was not submitted. Do not ignore this red alert: treat the work as closed only after the implementer submits the closeout record.`;
+      try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,campaignId,kind:(handoffCtx&&handoffCtx.passNoFindings)?"verify-incomplete":"verify-handoff-missing",severity:"error",detail:t(ko,en),detailKo:ko,detailEn:en});}catch{}
     } else if(capReached){ // [묶음 3 · 검증 2회차 f-566d1887] 유효한 마감 기록은 있는데 다른 종료 조건(판단 관문 등)으로 반복 차단 상한에 닿음 — '마감 누락'이 아니라 일반 미완 경보(Claude 경로와 같은 종류)
       const sub9=!!(capCloseout&&capCloseout.ok); // [2026-12-01] 마감 기록 없이도 여기 올 수 있다(상한 회차에서 검증이 결속된 턴) — 낸 적 없는 기록을 '제출됐다'고 적지 않는다
       const ko=sub9?`검증 상한 ${round} — 마감 기록은 제출됐지만 판단 관문 등 다른 종료 조건이 처리되지 않은 채 반복 차단 상한으로 이 턴이 끝났습니다(이 턴 결과는 미완).`:`검증 상한 ${round} — 마감 기록이 필요 없는 턴(검증이 결속됐거나 검증 대상이 아님)인데 판단 관문 등 다른 종료 조건이 처리되지 않은 채 반복 차단 상한으로 이 턴이 끝났습니다(이 턴 결과는 미완).`;
       const en=sub9?`Verification cap ${round} — the closeout record was submitted, but another end condition (such as the judgment gate) was left unhandled and this turn ended at the repeat-block limit (this turn's result is incomplete).`:`Verification cap ${round} — this turn needs no closeout record (a verification is bound to it, or it is not subject to verification), but another end condition (such as the judgment gate) was left unhandled and this turn ended at the repeat-block limit (this turn's result is incomplete).`;
-      try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,kind:"verify-incomplete",severity:"error",detail:t(ko,en),detailKo:ko,detailEn:en});}catch{}
+      try{appendIntegrityEvent({ts:new Date().toISOString(),session:sid,workspace:ws,campaignId,kind:"verify-incomplete",severity:"error",detail:t(ko,en),detailKo:ko,detailEn:en});}catch{}
     }
-    try{writePhase("incomplete",{session:sid,workspace:ws});}catch{} return;
+    try{writePhase("incomplete",{session:sid,workspace:ws});}catch{} endCampaign("incomplete",{budget:progress.budget}); return;
   }
   if(!judgeOk){block(t(`[판단 관문 · 실제 회차 ${round}] 구현자 판단이 기록되지 않은 판정이 ${judgePending.length}건 있어 이 턴을 끝낼 수 없습니다: ${judgePending.map((x)=>`${x.askId} [${x.reason}]`).join(", ")}. 기록: node "${path.join(BRIDGE_DIR,"codex-bridge.js")}" round-judge <askId> <close-oos|re-verify|escalate --decision <id>> --note "근거" — escalate(사용자 방향 질문)는 먼저 decisions raise 로 결정 장부 항목을 만들어야 합니다.`,`[Judgment gate · actual round ${round}] ${judgePending.length} verdict(s) still need the implementer's judgment: ${judgePending.map((x)=>`${x.askId} [${x.reason}]`).join(", ")}. Record: node "${path.join(BRIDGE_DIR,"codex-bridge.js")}" round-judge <askId> <close-oos|re-verify|escalate --decision <id>> --note "..." — escalate needs a decision made first with decisions raise.`));return;}
   if(capReached&&capCloseout&&capCloseout.ok&&!checkOk){block(ruleCheckInstruction(loadLang()==="en"?"en":"ko",eff,check.verdict,check.why));return;} // [RULE-COMPLIANCE] 마감 기록은 맞는데 자가점검 없음

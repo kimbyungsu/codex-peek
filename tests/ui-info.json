@@ -4220,18 +4220,6 @@
     "none yet — appears when a task uses every verification round"
    ],
    [
-    "검증 못 받은 마지막 수정: 지금 다시 검증해야 함(다음 응답은 그 검증이 통과해야 끝나요)",
-    "last unverified edit: must be verified again now (the next reply can finish only after that verification passes)"
-   ],
-   [
-    "검증 못 받은 마지막 수정: 다음 작업의 첫 검증에서 함께 확인",
-    "last unverified edit: checked together in the next task's first verification"
-   ],
-   [
-    "검증 못 받은 마지막 수정: 확인할 코드 수정 없음(문구뿐)",
-    "last unverified edit: no code change to check (wording only)"
-   ],
-   [
     "구현 Codex",
     "implementer Codex"
    ],
@@ -6344,114 +6332,6 @@
     "updates on its own when the result is in"
    ],
    [
-    "검증 실패 ",
-    null
-   ],
-   [
-    "건",
-    "verify failed "
-   ],
-   [
-    "구현 Codex 세션 고정 전 ",
-    null
-   ],
-   [
-    "건",
-    "Codex implementer not pinned yet "
-   ],
-   [
-    "Codex 세션 없음 ",
-    null
-   ],
-   [
-    "건",
-    "no Codex session "
-   ],
-   [
-    "Codex 구현 훅 미작동 ",
-    null
-   ],
-   [
-    "건",
-    "Codex implementer hook inactive "
-   ],
-   [
-    "검증 미완 ",
-    null
-   ],
-   [
-    "건",
-    "unverified "
-   ],
-   [
-    "Codex 훅 확인 중 — 끝나기 전엔 모든 턴 검증이 보장되지 않음",
-    "Checking Codex hooks — verify-every-turn not guaranteed until done"
-   ],
-   [
-    "사용자 말 분류 결과 판단 없이 끝난 차례 ",
-    null
-   ],
-   [
-    "건",
-    "turn(s) ended without deciding user-words results "
-   ],
-   [
-    "도우미가 쓰는 Claude Code 오래됨 ",
-    null
-   ],
-   [
-    "건",
-    "helper Claude Code outdated "
-   ],
-   [
-    "Codex 보류·불가 ",
-    null
-   ],
-   [
-    "건",
-    "Codex hold/unable "
-   ],
-   [
-    "판정 표지 없음 ",
-    null
-   ],
-   [
-    "건",
-    "no verdict line "
-   ],
-   [
-    "기계 판독 강등·정정 ",
-    null
-   ],
-   [
-    "건",
-    "machine reading demoted/corrected "
-   ],
-   [
-    "근거 의심 ",
-    null
-   ],
-   [
-    "건",
-    "evidence doubt "
-   ],
-   [
-    "자동 보강 알림 ",
-    null
-   ],
-   [
-    "건",
-    "auto-enrich notices "
-   ],
-   [
-    "두뇌 설정 어긋남 ",
-    null
-   ],
-   [
-    "건",
-    "brain setting drift "
-   ],
-   [
     "검증 무결성 경보 — ",
     "Verification integrity alert — "
    ],
@@ -7392,48 +7272,8 @@
     "Later · "
    ],
    [
-    "통과 ",
-    "pass "
-   ],
-   [
-    "보완 ",
-    "notes "
-   ],
-   [
-    "보류 ",
-    "hold "
-   ],
-   [
-    "실패 ",
-    "fail "
-   ],
-   [
-    "표지 없음 ",
-    "no verdict "
-   ],
-   [
-    "최근 ",
-    null
-   ],
-   [
-    "회",
-    "Last "
-   ],
-   [
     "아직 검증 기록이 없어요",
     "No verification yet"
-   ],
-   [
-    "지적 없음",
-    "No findings"
-   ],
-   [
-    "지적 기록 없음",
-    "No findings recorded"
-   ],
-   [
-    "막는 지적 ",
-    null
    ],
    [
     "건",
@@ -8392,10 +8232,6 @@
     "enrichment · auto-enrich retry"
    ],
    [
-    "건",
-    null
-   ],
-   [
     "분",
     null
    ],
@@ -8470,10 +8306,6 @@
    [
     "번",
     " · awaiting "
-   ],
-   [
-    "지적 ",
-    null
    ],
    [
     "건 중 ",
@@ -8674,14 +8506,6 @@
    [
     "고친 실수",
     "fixed mistakes"
-   ],
-   [
-    "설치 어긋남 ",
-    null
-   ],
-   [
-    "건",
-    "install mismatch "
    ],
    [
     "건 — ",
@@ -9092,14 +8916,6 @@
     "The harness asks Codex again where it saves conversations and looks there"
    ],
    [
-    "설치 작업 중 표시 남음 ",
-    null
-   ],
-   [
-    "건",
-    "install-in-progress mark left "
-   ],
-   [
     "지금 정찰 돌리기",
     "Run the scout now"
    ],
@@ -9438,6 +9254,390 @@
    [
     "프로젝트 지도 담당 ›",
     "Project map roles ›"
+   ],
+   [
+    "즉시 재검증(다시 검증 예약됨) — 다음 응답은 그 검증이 통과해야 끝나요. 차단이 계속 반복되면 미완으로 끝나고 다음 턴으로 이어져요. 통과하면 경고가 스스로 닫혀요.",
+    "Verify again now (re-verification scheduled) — the next reply finishes only after it passes. If the block keeps repeating, the turn ends unverified and it carries over. The alert closes itself when it passes."
+   ],
+   [
+    "즉시 재검증 — 뒤에 다시 검증해 통과했어요.",
+    "Verify again now — re-verified later and passed."
+   ],
+   [
+    "즉시 재검증(예약 안 됨) — 다른 종료 조건이 남아 다시 검증 예약이 걸리지 않았어요. 다음 응답을 막지 않고, 경고는 '확인함'으로 닫아요.",
+    "Verify again now (not scheduled) — another end condition remained, so no re-verification was scheduled. The next reply is not blocked; close the alert with 'Acknowledged'."
+   ],
+   [
+    "다음 지시 — 구현 담당 판단: 다음 작업 검증 때 함께 보면 된다고 봄. 하네스가 자동으로 붙이지는 않아요.",
+    "With the next instruction — the implementer judged it can be checked with the next task's verification. The harness does not add it automatically."
+   ],
+   [
+    "무시 가능",
+    "Can be ignored"
+   ],
+   [
+    "이 종류 ",
+    null
+   ],
+   [
+    "건 확인함 ✓",
+    "Acknowledge these "
+   ],
+   [
+    "오늘 ",
+    null
+   ],
+   [
+    "어제 ",
+    null
+   ],
+   [
+    "회 다 씀",
+    "all "
+   ],
+   [
+    "회",
+    null
+   ],
+   [
+    "회 사용(상한 ",
+    null
+   ],
+   [
+    "회 사용(상한 없음)",
+    null
+   ],
+   [
+    "회 사용",
+    null
+   ],
+   [
+    "통과(보완)",
+    "pass (notes)"
+   ],
+   [
+    "마지막 판정 ",
+    null
+   ],
+   [
+    "판정 없음",
+    "no verdict"
+   ],
+   [
+    "진행 중 — ",
+    null
+   ],
+   [
+    "회차 검증 중",
+    "In progress — verifying round "
+   ],
+   [
+    "상한 ",
+    null
+   ],
+   [
+    "진행 중",
+    "In progress"
+   ],
+   [
+    "아직 검증 안 함",
+    "not verified yet"
+   ],
+   [
+    "통과로 끝남",
+    "Ended with a pass"
+   ],
+   [
+    "통과 뒤 수정분 확인 없이 끝남",
+    "Ended with edits made after the pass unchecked"
+   ],
+   [
+    "실패로 끝남",
+    "Ended in failure"
+   ],
+   [
+    "실패로 끝남 — 검증 없이 멈춤",
+    "Ended in failure — stopped without verification"
+   ],
+   [
+    "실패 판정 뒤 끝남",
+    "Ended after a fail verdict"
+   ],
+   [
+    "보류 판정 뒤 끝남",
+    "Ended after a hold verdict"
+   ],
+   [
+    "판정 없이 끝남",
+    "Ended without a verdict"
+   ],
+   [
+    "끝나기 전에 새 말로 넘어감",
+    "Moved on to a new message before it ended"
+   ],
+   [
+    "끝 상태 기록 없음",
+    "no end record"
+   ],
+   [
+    "뒤에 다시 검증해 통과",
+    "re-verified later and passed"
+   ],
+   [
+    "확인 전",
+    "not acknowledged"
+   ],
+   [
+    " 다 씀",
+    null
+   ],
+   [
+    " 씀",
+    null
+   ],
+   [
+    "회 씀",
+    null
+   ],
+   [
+    "통과 뒤 수정분을 확인하지 못하고 끝났어요",
+    "The instruction ended with edits made after the pass unchecked"
+   ],
+   [
+    "지시가 실패로 끝났어요 — 검증 없이 멈춤",
+    "The instruction ended in failure — stopped without verification"
+   ],
+   [
+    "지시가 실패로 끝났어요",
+    "The instruction ended in failure"
+   ],
+   [
+    "이 경고는 '확인함'을 눌러야 닫혀요 — 다른 지시가 통과해도 남아요.",
+    "This alert closes only with 'Acknowledged' — it stays even if another instruction passes."
+   ],
+   [
+    "즉시 재검증",
+    "verify again now"
+   ],
+   [
+    "다음 지시",
+    "with the next instruction"
+   ],
+   [
+    "무시 가능",
+    "can be ignored"
+   ],
+   [
+    "다음 턴에 이 지시를 담아 다시 검증해요 — 통과하면 스스로 닫혀요.",
+    "The next turn verifies this instruction again — the alert closes itself when that passes."
+   ],
+   [
+    "다른 종료 조건이 남아 다시 검증 예약이 걸리지 않았어요 — '확인함'으로 닫아요.",
+    "Another end condition remained, so no re-verification was scheduled — close this with 'Acknowledged'."
+   ],
+   [
+    "구현 담당은 다음 작업 검증 때 함께 보면 된다고 봤어요 — 하네스가 자동으로 붙이지는 않아요.",
+    "The implementer judged it can be checked with the next task's verification — the harness does not add it automatically."
+   ],
+   [
+    "구현 담당이 어떻게 할지 적지 않은 채 강제로 끝났어요(종료 차단이 계속 반복됨) — '확인함'으로 닫아요.",
+    "It was forced to end before the implementer wrote what to do with it (the stop block kept repeating) — close this with 'Acknowledged'."
+   ],
+   [
+    "검증 없이 강제로 끝났어요(종료 차단이 계속 반복됨) — '확인함'으로 닫아요.",
+    "It was forced to end without verification (the stop block kept repeating) — close this with 'Acknowledged'."
+   ],
+   [
+    "지금 지시 ",
+    "Current instruction "
+   ],
+   [
+    "다른 대화의 지시 ",
+    "Another conversation's instruction "
+   ],
+   [
+    "앞 지시 ",
+    "Earlier instruction "
+   ],
+   [
+    "검증 실패",
+    "verify failed"
+   ],
+   [
+    "결론 보류",
+    "no conclusion"
+   ],
+   [
+    " — 다시 검증하는 중",
+    " — verifying again"
+   ],
+   [
+    " — 구현 담당이 고치는 중",
+    " — the implementer is fixing it"
+   ],
+   [
+    "같은 지시의 다음 회차가 통과하면 스스로 사라져요",
+    "it clears itself when this instruction's next round passes"
+   ],
+   [
+    "회차가 '",
+    null
+   ],
+   [
+    "예요",
+    null
+   ],
+   [
+    "였어요",
+    null
+   ],
+   [
+    " · 지금 무시하려면 '확인함'",
+    " · to dismiss it now, use 'Acknowledged'"
+   ],
+   [
+    "통과",
+    "pass"
+   ],
+   [
+    "보류",
+    "hold"
+   ],
+   [
+    "실패",
+    "fail"
+   ],
+   [
+    "이동 ›",
+    "Go ›"
+   ],
+   [
+    "통과",
+    "pass"
+   ],
+   [
+    "보류",
+    "hold"
+   ],
+   [
+    "실패",
+    "fail"
+   ],
+   [
+    "앞 ",
+    null
+   ],
+   [
+    "회",
+    null
+   ],
+   [
+    "판정 없음",
+    "no verdict"
+   ],
+   [
+    "회 ",
+    null
+   ],
+   [
+    "회 검증 중",
+    null
+   ],
+   [
+    "회 준비 중",
+    null
+   ],
+   [
+    "'이동'은 실시간 검증의 회차별 결과로 갑니다(회차를 누르면 그 회차의 지적과 Codex 답).",
+    "'Go' opens Results by round in Live verification (click a round for its findings and the Codex answer)."
+   ],
+   [
+    "구현 담당 판단: ",
+    "Implementer's call: "
+   ],
+   [
+    " — 이유: ",
+    " — reason: "
+   ],
+   [
+    "이동 ›",
+    "Go ›"
+   ],
+   [
+    "확인함 ✓",
+    "Acknowledged ✓"
+   ],
+   [
+    "이런 경고가 ",
+    null
+   ],
+   [
+    "건 더 있어요 — 위의 것을 확인하시면 이어서 보여요.",
+    null
+   ],
+   [
+    "보완",
+    "notes"
+   ],
+   [
+    "고른 지난 지시",
+    "Selected past instruction"
+   ],
+   [
+    "지금 지시",
+    "Current instruction"
+   ],
+   [
+    "가장 최근 지시",
+    "Latest instruction"
+   ],
+   [
+    "지금 지시로 돌아가기",
+    "Back to the current instruction"
+   ],
+   [
+    "이 지시에는 검증 기록이 없어요.",
+    "This instruction has no verification record."
+   ],
+   [
+    "수정분 확인 없이 끝난 지시",
+    "instruction ended with unchecked edits"
+   ],
+   [
+    "통과 전에 넘어간 지시",
+    "instruction left before a pass"
+   ],
+   [
+    "보류로 끝난 지시",
+    "instruction ended on hold"
+   ],
+   [
+    "실패로 끝난 지시",
+    "instruction ended in failure"
+   ],
+   [
+    "지시가 보류 판정인 채 끝났어요",
+    "The instruction ended on a hold verdict"
+   ],
+   [
+    "검증 실패인 채 새 말로 넘어갔어요",
+    "Moved on to a new message with a failed verification"
+   ],
+   [
+    "검증 보류인 채 새 말로 넘어갔어요",
+    "Moved on to a new message with a verification on hold"
+   ],
+   [
+    "검증 상한을 다 쓰기 전에 끝나서 구현 담당이 남긴 판단은 없어요.",
+    "It ended before the verification cap was used up, so the implementer left no judgment."
+   ],
+   [
+    "통과하기 전에 새 말이 들어와 구현 담당이 남긴 판단은 없어요.",
+    "A new message came in before it passed, so the implementer left no judgment."
+   ],
+   [
+    "그 지시의 다음 회차가 통과하면 스스로 사라져요",
+    "it clears itself when that instruction's next round passes"
    ]
   ]
  }

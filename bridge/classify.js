@@ -387,7 +387,21 @@ function stopGateWarnOnce(ws, c, pending, epoch, whyKo, whyEn, lang) {
   const gateKey = sha1(String(c.provider || "") + "|" + String(c.sessionId || "") + "|" + epoch);
   try { if (CL.readIntegrityEvents().some((e) => e && e.kind === "classify-undecided" && e.gateKey === gateKey)) return; } catch { /* 못 읽음=아래에서 씀(경보 누락보다 중복이 낫다) */ }
   const ko = stopGateWarnText(pending, whyKo, "ko"), en = stopGateWarnText(pending, whyEn, "en");
-  try { CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: String(c.sessionId || ""), workspace: ws, kind: "classify-undecided", severity: "warning", gateKey, detail: lang === "en" ? en : ko, detailKo: ko, detailEn: en }, { supersedeSameKindWs: true }); } catch { /* 경보 실패=종료는 그대로 */ }
+  let results = pending.map((r) => r.resultId); // 갈아끼우는 앞 경고에 적힌 결과도 이어 받는다 — 뒤의 것만 판단됐다고 앞의 것까지 닫히지 않게
+  const replaces = (e) => Array.isArray(e.results); // 어느 결과인지 적히지 않은 옛 경고는 갈아끼우지 않는다(이어 받을 수 없음 — 확인함까지 남음)
+  try { for (const e of CL.readIntegrityEvents()) if (e && !e.ack && e.kind === "classify-undecided" && e.workspace && CL.normWs(e.workspace) === CL.normWs(ws) && replaces(e)) results = results.concat(e.results); } catch { /* 이번 것만 */ }
+  results = [...new Set(results)];
+  try { CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: String(c.sessionId || ""), workspace: ws, kind: "classify-undecided", severity: "warning", gateKey, results, detail: lang === "en" ? en : ko, detailKo: ko, detailEn: en }, { supersedeSameKindWs: true, match: replaces }); } catch { /* 경보 실패=종료는 그대로 */ }
+}
+// 앞 차례에 판단하지 않은 결과들이 그 뒤 실제로 판단됐으면(올림 · 안 올림) 그 경고를 닫는다 — '미처리'로 남은 것은 판단이 아니므로 그대로(D-2026-12-22-alert-close-on-success)
+function closeUndecidedAlarm(ws) {
+  try {
+    if (!CL.readIntegrityEvents().some((e) => e && !e.ack && e.kind === "classify-undecided" && Array.isArray(e.results))) return;
+    const raised = raisedResultIds(ws); if (raised === null) return;
+    const claims = claimDecisions(ws), rs = readClassifyResults(ws); if (rs.readError) return;
+    const decided = (id) => ["raised", "skipped", "decided-unknown"].includes(effectiveResultStatus(rs.latest.get(id), raised, claims));
+    CL.supersedeIntegrity("", "classify-undecided", ws, { match: (e) => Array.isArray(e.results) && e.results.length > 0 && e.results.every(decided) });
+  } catch { /* 경고가 남을 뿐 */ }
 }
 // 반환 { block: 안내문 } | null(막지 않음). ctx={turnAnchor, repoKey, provider, sessionId}. opts={lang}
 function classifyStopGate(ws, ctx, opts) {
@@ -396,7 +410,7 @@ function classifyStopGate(ws, ctx, opts) {
   try { pending = deliveredUndecided(ws, c); } catch { pending = null; }
   const f = stopGateFileFor(c.provider, c.sessionId);
   if (pending === null) return null; // 장부 판독 오류=관문 없음 · 관문 기록 보존(못 읽음≠없음)
-  if (!pending.length) { try { fs.rmSync(f, { force: true }); } catch { /* 무해 */ } return null; } // 넘겨받은 미판단이 실제로 없음을 확인했을 때만 정리
+  if (!pending.length) { try { fs.rmSync(f, { force: true }); } catch { /* 무해 */ } closeUndecidedAlarm(ws); return null; } // 넘겨받은 미판단이 실제로 없음을 확인했을 때만 정리
   const epoch = sha1(JSON.stringify({ turn: String(c.turnAnchor || ""), ids: pending.map((r) => r.resultId).sort() }));
   let prev = null, unreadable = false;
   try { const v = JSON.parse(fs.readFileSync(f, "utf8")); if (v && typeof v === "object" && !Array.isArray(v)) prev = v; else unreadable = true; }
@@ -686,8 +700,23 @@ function writeClassifyReceipt(ws, input, fields) {
   const name = CL.appendSelectorUsage(rec);
   return { ok: !!name, name };
 }
-function alarm(ws, ko, en) {
-  try { CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: "", workspace: ws, kind: "classify-failed", severity: "warning", detail: ko, detailKo: ko, detailEn: en }, { supersedeSameKindWs: true }); } catch { /* best-effort */ }
+// [D-2026-12-22-alert-close-on-success] 경보에 무엇이 실패했는지(저장소 · 단계 · 걸린 말)를 싣고, 그 일이 실제로 다시 되면 닫는다. step: start=설정 판독 · input=재료 만들기 · run=분류 실행.
+// 재료 만들기가 다시 되면 start · input 경보를, 걸렸던 말이 모두 분류되면 run 경보를 닫는다('분류할 말이 없음' · 다른 말만 성공한 실행은 근거가 아님). 표시가 없는 옛 경보는 스스로 닫지 않는다.
+function alarm(ws, ko, en, about) {
+  const a = about || {}, rk = String(a.repoKey || ""), step = String(a.step || "");
+  const replaces = (e) => typeof e.step === "string" && e.step === step && String(e.repoKey || "") === rk; // 같은 저장소 · 같은 단계라고 적힌 앞 경고만 갈아끼운다(표시 없는 옛 경고는 그대로 둠)
+  let words = Array.isArray(a.words) ? a.words : null; // 앞 경고에 걸린 말도 이어 받는다 — 여러 번 실패해 보류된 말이 뒤의 다른 말 성공으로 잊히지 않게
+  if (words) { try { for (const e of CL.readIntegrityEvents()) if (e && !e.ack && e.kind === "classify-failed" && e.workspace && CL.normWs(e.workspace) === CL.normWs(ws) && replaces(e) && Array.isArray(e.words)) words = words.concat(e.words); } catch { /* 이번 것만 */ } words = [...new Set(words)]; }
+  try { CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: "", workspace: ws, kind: "classify-failed", severity: "warning", step, ...(rk ? { repoKey: rk } : {}), ...(words ? { words } : {}), detail: ko, detailKo: ko, detailEn: en }, { supersedeSameKindWs: true, match: replaces }); } catch { /* best-effort */ }
+}
+function closeAlarm(ws, repoKey, steps) {
+  const mine = (e) => steps.includes(String(e.step || "")) && (!e.repoKey || String(e.repoKey) === repoKey);
+  try {
+    if (!CL.readIntegrityEvents().some((e) => e && !e.ack && e.kind === "classify-failed" && mine(e))) return;
+    let left = null; // 아직 분류되지 않은 말(대기 + 분류 실패로 보류) — 못 읽으면 닫지 않는다
+    if (steps.includes("run")) { const q = UW.queuedWords(ws, repoKey), h = UW.heldWords(ws, repoKey); if (q === null || h === null) return; left = new Set([...q, ...h.filter((w) => w.heldReason === "classify-failed")].map((w) => w.id)); }
+    CL.supersedeIntegrity("", "classify-failed", ws, { match: (e) => mine(e) && !(left && Array.isArray(e.words) && e.words.some((id) => left.has(id))) });
+  } catch { /* best-effort */ }
 }
 
 // ── 잠금(정리 담당과 같은 구조) ──
@@ -723,7 +752,7 @@ async function runClassify(ws, opts) {
   const runId = sha1(CL.wsKeyFor(ws) + "|" + t0 + "|" + process.pid + "|" + Math.random()).slice(0, 12);
   const row = (r) => appendClassifyRow(ws, Object.assign({ type: "run", runId, trigger }, r));
   const c = o.contract || (() => { try { return CL.loadContract(ws); } catch { return null; } })();
-  if (!c) { row({ outcome: "contract-unreadable", durationMs: Date.now() - t0 }); alarm(ws, "사용자 말 분류를 시작하지 못했습니다(설정 판독 실패) — 검증에는 영향이 없습니다.", "Classifying the user's words could not start (contract unreadable) — verification is unaffected."); return { st: "contract-unreadable" }; }
+  if (!c) { row({ outcome: "contract-unreadable", durationMs: Date.now() - t0 }); alarm(ws, "사용자 말 분류를 시작하지 못했습니다(설정 판독 실패) — 검증에는 영향이 없습니다.", "Classifying the user's words could not start (contract unreadable) — verification is unaffected.", { step: "start" }); return { st: "contract-unreadable" }; }
   let repo; try { repo = CL.resolveScoutRepo(ws, c).repo; } catch { repo = null; }
   if (!repo) { row({ outcome: "repo-unresolved", durationMs: Date.now() - t0 }); return { st: "repo-unresolved" }; }
   const borrowed = typeof o.lockToken === "string" && lockHeldBy(ws, o.lockToken); // 자동 계기 자식이 잡은 잠금을 이어 씀(판정·소비·실행이 한 잠금 안)
@@ -733,13 +762,15 @@ async function runClassify(ws, opts) {
     const input = classifyInput(ws, repo, { contract: c });
     if (!input.ok) {
       row({ repoKey: CL.repoKeyOf(repo), outcome: "input-failed", reason: input.reason, durationMs: Date.now() - t0 });
-      if (input.reason !== "envelope-inactive") alarm(ws, "사용자 말 분류 입력을 만들 수 없었습니다(" + input.reason + ") — 모아 둔 말은 그대로 남아 있고 검증에는 영향이 없습니다.", "Could not build the classification input (" + input.reason + ") — the collected words are kept; verification is unaffected.");
+      if (input.reason !== "envelope-inactive") alarm(ws, "사용자 말 분류 입력을 만들 수 없었습니다(" + input.reason + ") — 모아 둔 말은 그대로 남아 있고 검증에는 영향이 없습니다.", "Could not build the classification input (" + input.reason + ") — the collected words are kept; verification is unaffected.", { step: "input", repoKey: CL.repoKeyOf(repo) });
       return { st: "input-failed", reason: input.reason };
     }
+    closeAlarm(ws, input.repoKey, ["start", "input"]); // 재료를 다시 만들었다
     if (input.unavailable.length) UW.setWordStatus(ws, input.unavailable, "held", { reason: "text-unavailable" }); // 원문을 읽을 수 없는 말=보류(표면)
     if (input.pastedOnly && input.pastedOnly.length) UW.setWordStatus(ws, input.pastedOnly, "classified", { skipped: "pasted-only" }); // [묶음 5(G)] 붙여 넣은 글뿐인 말=분류 대상 아님(처리됨)
     if (!input.items.length) { row({ repoKey: input.repoKey, outcome: "empty", unavailable: input.unavailable.length, pastedOnly: (input.pastedOnly || []).length, durationMs: Date.now() - t0 }); return { st: "empty", unavailable: input.unavailable.length, pastedOnly: (input.pastedOnly || []).length }; }
     const lang = o.lang || CL.loadLang();
+    const failed9 = { step: "run", repoKey: input.repoKey, words: input.items.map((x) => x.id) }; // 이번에 실패하면 경보에 실을 것
     const runner = typeof o.pageRunner === "function" ? o.pageRunner : require("./selector-runner.js").runSelectorPage;
     const h = runner({ arm: input.arm, prompt: buildClassifyPrompt(input, lang), timeoutMs: Number(o.timeoutMs) || CL.SELECTOR_PAGE_TIMEOUT_MS, schema: classifySchema(input) });
     const r = await h.promise;
@@ -754,8 +785,8 @@ async function runClassify(ws, opts) {
       const b = bumpRetries(ws, input.items, key);
       row(Object.assign({ outcome: "failed", reason: key, retried: b.retried, held: b.held, durationMs: Date.now() - t0 }, common));
       writeClassifyReceipt(ws, input, { arm: input.arm, ...(runnerMeta ? { runner: runnerMeta } : {}), pages: 1, outcome: "failed:" + key, durationMs: Date.now() - t0 });
-      if (key === "refused") { const nt = CHx.refusalNote(r); alarm(ws, "사용자 말 분류 중 도우미 모델이 안전상 이유로 답을 거절했고, " + nt.ko + " — 모아 둔 말은 남아 있고 다음 실행에서 다시 시도합니다(검증 무영향).", "While classifying the user's words the helper model declined to answer for safety reasons, and " + nt.en + " — the words are kept and retried next time (verification unaffected)."); }
-      else alarm(ws, "사용자 말 분류 실행이 실패했습니다(" + key + ") — 모아 둔 말은 남아 있고 다음 실행에서 다시 시도합니다(검증 무영향).", "Classifying the user's words failed (" + key + ") — the words are kept and retried next time (verification unaffected).");
+      if (key === "refused") { const nt = CHx.refusalNote(r); alarm(ws, "사용자 말 분류 중 도우미 모델이 안전상 이유로 답을 거절했고, " + nt.ko + " — 모아 둔 말은 남아 있고 다음 실행에서 다시 시도합니다(검증 무영향).", "While classifying the user's words the helper model declined to answer for safety reasons, and " + nt.en + " — the words are kept and retried next time (verification unaffected).", failed9); }
+      else alarm(ws, "사용자 말 분류 실행이 실패했습니다(" + key + ") — 모아 둔 말은 남아 있고 다음 실행에서 다시 시도합니다(검증 무영향).", "Classifying the user's words failed (" + key + ") — the words are kept and retried next time (verification unaffected).", failed9);
       return { st: "call-failed", reason: key, arm: input.arm, retried: b.retried, held: b.held };
     }
     const parsed = parseClassifyOutput(r.output, input);
@@ -763,7 +794,7 @@ async function runClassify(ws, opts) {
       const b = bumpRetries(ws, input.items, "parse:" + parsed.reason);
       row(Object.assign({ outcome: "failed", reason: "parse:" + parsed.reason, retried: b.retried, held: b.held, durationMs: Date.now() - t0 }, common));
       writeClassifyReceipt(ws, input, { arm: input.arm, ...(runnerMeta ? { runner: runnerMeta } : {}), pages: 1, outcome: "parse-failed:" + parsed.reason, durationMs: Date.now() - t0 });
-      alarm(ws, "사용자 말 분류 답을 읽을 수 없어 전량 거부했습니다(" + parsed.reason + ") — 다음 실행에서 다시 분류합니다.", "The classification answer was unreadable and rejected as a whole (" + parsed.reason + ") — reclassified next time.");
+      alarm(ws, "사용자 말 분류 답을 읽을 수 없어 전량 거부했습니다(" + parsed.reason + ") — 다음 실행에서 다시 분류합니다.", "The classification answer was unreadable and rejected as a whole (" + parsed.reason + ") — reclassified next time.", failed9);
       return { st: "parse-failed", reason: parsed.reason, arm: input.arm };
     }
     const cm = commitClassify(ws, input, parsed, { runId });
@@ -771,9 +802,10 @@ async function runClassify(ws, opts) {
       const b = bumpRetries(ws, input.items, "commit:" + cm.reason);
       row(Object.assign({ outcome: "failed", reason: "commit:" + cm.reason, retried: b.retried, held: b.held, durationMs: Date.now() - t0 }, common));
       writeClassifyReceipt(ws, input, { arm: input.arm, ...(runnerMeta ? { runner: runnerMeta } : {}), pages: 1, outcome: "commit-failed:" + cm.reason, durationMs: Date.now() - t0 });
-      alarm(ws, "사용자 말 분류 기록이 중단됐습니다(" + cm.reason + ") — 다음 실행이 다시 시도합니다.", "Classification commit aborted (" + cm.reason + ") — the next run retries.");
+      alarm(ws, "사용자 말 분류 기록이 중단됐습니다(" + cm.reason + ") — 다음 실행이 다시 시도합니다.", "Classification commit aborted (" + cm.reason + ") — the next run retries.", failed9);
       return { st: "commit-failed", reason: cm.reason, arm: input.arm };
     }
+    closeAlarm(ws, input.repoKey, ["run"]);
     const nRes = cm.resultIds.length;
     row(Object.assign({ outcome: nRes ? "results" : "none", resultIds: cm.resultIds, counts: cm.counts, dropped: cm.dropped, durationMs: Date.now() - t0 }, common));
     const rc = writeClassifyReceipt(ws, input, { arm: input.arm, ...(runnerMeta ? { runner: runnerMeta } : {}), pages: 1, selectedIds: cm.resultIds.slice(), outcome: nRes ? "results:" + nRes : "none", durationMs: Date.now() - t0 });

@@ -68,7 +68,9 @@ console.log("[4] 대시보드 배선(소스 검사) — 배너·다시 로드 �
   ok(/"state-damaged":\(\(d\.bridgeStale&&d\.bridgeStale\.stale\)\?/.test(src), "준비 상태 state-damaged 도 stale 두 갈래");
   // 사용자 결정 2026-09-20: 실행기 spawn 게이트는 '판독이 믿을 만할 때'만 동의를 검사하고, damaged·stale 이면 실행기에게 넘긴다
   ok(/const c9 = ME9\.readEnrichConsent\(repo9\);\s+const stale9 = bridgeStaleView\(\)\.stale;\s+if \(c9\.st === "ok" && !stale9\) \{/.test(src), "spawn 게이트: 동의 판독 ok·비stale 일 때만 동의 검사");
-  ok(src.includes('e.kind==="enrich-quarantined"') && src.includes('e.kind === "enrich-quarantined"'), "배너·상태바가 격리 알림을 자동 보강 알림으로 분류");
+  const quar = [{ id: "q", kind: "enrich-quarantined", severity: "warning", ack: false, detail: "x" }], T9 = (k) => k; // 배너와 상태 표시줄이 함께 쓰는 표(src/alert-kinds.ts)를 실제로 불러 본다
+  const bar9 = require("../out/alert-bar.js").alertBar(quar, { now: null, nowIsCurrent: true, working: false, past: [], cards: [] }, T9);
+  ok(require("../out/alert-kinds.js").alertGroups(quar)[0].ko === "자동 보강 알림 1건" && bar9.label === "자동 보강 알림" && src.includes("${alertKindsScript()}"), "배너·상태바가 격리 알림을 자동 보강 알림으로 분류");
 }
 
 console.log("\n결과: " + pass + " 통과 / " + fail + " 실패");

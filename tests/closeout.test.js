@@ -143,6 +143,24 @@ t("종료 관문: 사용자 판단(결정 장부 블록) 기록=사용자 판단
   assert.ok(CL.readIntegrityEvents().some((e) => e.kind === "verify-residual-now" && e.severity === "warning" && String(e.detailKo || "").includes("마감 기록 판단")), "노랑 경보");
 });
 
+t("[D-2026-12-22-instruction-end] 종료 훅이 지시의 끝 상태를 남김 — 마감 수락=상한 마감과 판단 · 즉시 재검증=예약됨 · 그 지시의 실패 경고에 끝난 표시", () => {
+  const endOf = (P) => JSON.parse(fs.readFileSync(CL.campaignFileFor(P.ws), "utf8")).end;
+  const alarm = (P) => CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: P.sid, workspace: P.ws, kind: "verdict-nonclean", severity: "error", campaignId: P.campaignId, round: 5, budget: 5, detail: "실패" });
+  const mine = (P) => CL.readIntegrityEvents().filter((e) => e.kind === "verdict-nonclean" && e.campaignId === P.campaignId)[0];
+  const P = project("end1"); alarm(P);
+  assert.ok(P.submit(closeout()).ok && P.stop().stdout === "", "마감 수락");
+  assert.ok(endOf(P).state === "cap-settled" && endOf(P).residualRisk === "next" && endOf(P).armed === false && /^co-/.test(endOf(P).closeoutId), JSON.stringify(endOf(P)));
+  assert.ok(mine(P).ended.state === "cap-settled" && mine(P).ended.residualRisk === "next", JSON.stringify(mine(P)));
+  const Q = project("end2"); alarm(Q);
+  assert.ok(Q.submit(closeout({ risk: "즉시 재검증 — 이유: 경계 수정이 미검증이라 지금 검증해야 합니다.", rec: "이 턴에서 새 검증 캠페인을 바로 시작하기를 권장합니다(경계 수정이 미검증이기 때문)." })).ok && Q.stop().stdout === "", "즉시 재검증 수락");
+  assert.ok(endOf(Q).residualRisk === "now" && endOf(Q).armed === true && mine(Q).ended.armed === true, JSON.stringify([endOf(Q), mine(Q)]));
+  const row = VH.closeoutView(P.ws).items[0];
+  assert.ok(row.campaignId === P.campaignId && /한 줄/.test(row.reason) && !/^다음|이유:/.test(row.reason), "화면 자료=지시 번호와 이유 " + JSON.stringify([row.campaignId, row.reason]));
+  const lf = VH.closeoutFileFor(P.ws), first = JSON.parse(fs.readFileSync(lf, "utf8").trim().split("\n").pop());
+  for (let i = 0; i < VH.CLOSEOUT_VIEW_MAX; i++) fs.appendFileSync(lf, JSON.stringify(Object.assign({}, first, { id: "co-" + String(i).padStart(16, "0"), campaignId: "cl:other:" + i })) + "\n");
+  assert.ok(!VH.closeoutView(P.ws).items.some((x) => x.campaignId === P.campaignId) && VH.closeoutsForCampaigns(P.ws, [P.campaignId])[0].reason === row.reason, "최근 목록에서 밀려난 지시의 이유도 번호로 찾음");
+});
+
 t("장부: 판독 실패=종료 미인정(없음으로 줄이지 않음) · 쓰기 실패=제출 실패 · 끊긴 꼬리 뒤 새 기록 보존", () => {
   const P = project("ledger");
   const f = VH.closeoutFileFor(P.ws);
@@ -279,13 +297,15 @@ t("화면 조각(컴파일 산출물) 실제 실행 — 요약·세 절 개수·
   const err = run({ closeouts: { readError: true, total: 0, items: [], truncated: false } });
   assert.ok(err.sum.textContent.includes("판독 실패"), "판독 실패 문구");
   const r = run({ closeouts: { readError: false, total: 12, truncated: false, items: [
-    { id: "co-1", ts: "2026-10-05T01:00:00.000Z", host: "claude", round: { count: 5, budget: 5 }, residualRisk: "now", needsUserDecision: true, decisionCount: 1, alertKind: "verdict-nonclean", verdict: "fail", counts: { accepted: 2, rebutted: 1, parked: 0 }, text: "[검증 상한 인계] 원문" },
-    { id: "co-2", ts: "2026-10-04T01:00:00.000Z", host: "codex", round: { count: 3, budget: 3 }, residualRisk: "ignore", needsUserDecision: false, decisionCount: 0, alertKind: "", verdict: null, counts: null, text: "" }] } });
+    { id: "co-1", ts: "2026-10-05T01:00:00.000Z", host: "claude", round: { count: 5, budget: 5 }, residualRisk: "now", armed: true, needsUserDecision: true, decisionCount: 1, alertKind: "verdict-nonclean", verdict: "fail", counts: { accepted: 2, rebutted: 1, parked: 0 }, text: "[검증 상한 인계] 원문" },
+    { id: "co-2", ts: "2026-10-04T01:00:00.000Z", host: "codex", round: { count: 3, budget: 3 }, residualRisk: "ignore", reason: "미검증 수정은 시험 문구 한 줄", needsUserDecision: false, decisionCount: 0, alertKind: "", verdict: null, counts: null, text: "" }] } });
   assert.ok(r.sum.textContent.includes("최근 2건") && r.sum.textContent.includes("전체 12"), r.sum.textContent);
   assert.ok(r.text.includes("고친 것 2") && r.text.includes("반박해 닫은 것 1") && r.text.includes("사용자 결정 필요 1") && r.text.includes("결정 장부에서 답해 주세요"), r.text.slice(0, 400));
-  assert.ok(r.text.includes("지금 다시 검증해야 함") && r.text.includes("확인할 코드 수정 없음") && r.text.includes("구현 Codex") && r.text.includes("5/5"), "잔여 위험 설명·담당·회차");
+  assert.ok(/즉시 재검증\(다시 검증 예약됨\) — 다음 응답은 그 검증이 통과해야 끝나요/.test(r.text) && r.text.includes("무시 가능 — 미검증 수정은 시험 문구 한 줄") && r.text.includes("구현 Codex") && r.text.includes("5/5"), "잔여 위험 설명·이유·담당·회차 " + r.text.slice(0, 600));
+  const one = (o) => run({ closeouts: { readError: false, total: 1, truncated: false, items: [Object.assign({ id: "c", ts: "2026-10-05T01:00:00.000Z", host: "claude", round: { count: 5, budget: 5 }, counts: null, text: "" }, o)] } }).text;
+  assert.ok(/즉시 재검증\(예약 안 됨\)/.test(one({ residualRisk: "now" })) && /뒤에 다시 검증해 통과했어요/.test(one({ residualRisk: "now", consumed: true })) && /^(?!.*통과했어요).*하네스가 자동으로 붙이지는 않아요/.test(one({ residualRisk: "next" })), "[D-2026-12-22-instruction-end] 예약되지 않은 즉시 재검증을 예약됐다고 말하지 않음 · 다음 지시는 자동으로 붙지 않는다고 말함");
   assert.ok(r.all.some((x) => x.tag === "pre" && x.textContent === "[검증 상한 인계] 원문"), "원문 접기");
-  for (const k of ['id="closeoutSec"', "closeoutView(ws)", 'id="coList"']) assert.ok(outSrc.includes(k), "결선: " + k);
+  for (const k of ['id="closeoutSec"', "closeoutsWithState(ws)", 'id="coList"']) assert.ok(outSrc.includes(k), "결선: " + k);
 });
 
 t("[검증 1회차 f-a812cc41] 판단 관문(구현자 판단 미기록)이 남으면 유효한 마감 기록이 있어도 종료 불가 → 판단 기록 뒤 수락 · 앞 캠페인 '즉시 재검증' 잔여는 상한 턴에 소비 불가라 마감은 수락하되 잔여는 그대로 남음", () => {

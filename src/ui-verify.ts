@@ -12,6 +12,7 @@ declare function uiGoTab(tab: string, sel?: string): void;
 declare function uiVerdictChip(v: string | null): any;
 declare function liveRunning(live: any): boolean;
 declare const document: any;
+declare const vscode: any;
 declare const MutationObserver: any;
 
 // ── 웹뷰 함수(원문 그대로 웹뷰에 들어감) ──
@@ -163,15 +164,18 @@ export function vBasisText(lr: any, live: any): string {
 // 회차별 결과 — 칸 수는 그 지시의 상한(상한 없음이면 쓴 만큼). 회차를 누르면 그 회차의 Codex 답 요약·지적·판정 아래 안내 줄
 export function vRounds(d: any, lr: any): void {
   const box = $("vRounds"), meta = $("vCampMeta"), capL = $("vCapLink"); if (!box) return;
+  const cap0 = vCapOf(d, lr), pick = d && d.pickedRounds ? d.pickedRounds : null; // 고른 지난 지시가 있으면 칸은 그 지시의 것 · 맨 위 상태와 상한 링크는 지금 지시 그대로
+  if (pick) lr = pick;
   const rounds: any[] = lr && Array.isArray(lr.rounds) ? lr.rounds : [];
-  const cap = vCapOf(d, lr);
-  if (capL) capL.textContent = cap !== null && cap >= 1 ? T("한 지시에 " + cap + "회까지 · 바꾸기", "up to " + cap + " per instruction · change") : cap === 0 ? T("상한 없음 · 바꾸기", "no cap · change") : T("회차 상한 · 바꾸기", "round cap · change");
+  const cap = pick ? vCapOf(d, lr) : cap0;
+  if (capL) capL.textContent = cap0 !== null && cap0 >= 1 ? T("한 지시에 " + cap0 + "회까지 · 바꾸기", "up to " + cap0 + " per instruction · change") : cap0 === 0 ? T("상한 없음 · 바꾸기", "no cap · change") : T("회차 상한 · 바꾸기", "round cap · change");
   if (meta) {
     const st = lr && lr.startedAt ? new Date(lr.startedAt) : null;
     const when = st ? st.toLocaleString(T("ko-KR", "en-US"), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
-    meta.textContent = !lr || !lr.campaignId ? "" : (lr.running ? T("지금 지시", "Current instruction") : T("가장 최근 지시", "Latest instruction")) + (when ? T(" · " + when + " 시작", " · started " + when) : "");
+    meta.textContent = !lr || !lr.campaignId ? "" : (pick ? T("고른 지난 지시", "Selected past instruction") : lr.running ? T("지금 지시", "Current instruction") : T("가장 최근 지시", "Latest instruction")) + (when ? T(" · " + when + " 시작", " · started " + when) : "");
+    if (pick) { const back = el("button", "linklike", T("지금 지시로 돌아가기", "Back to the current instruction")); back.type = "button"; back.style.marginLeft = "8px"; back.addEventListener("click", () => vscode.postMessage({ type: "pickInstr", id: null })); meta.appendChild(back); }
   }
-  const bs = $("vBasis"); if (bs) { const t9 = vBasisText(lr, d.live && d.live.key !== "done" ? d.live : null); bs.textContent = t9; bs.style.display = t9 ? "" : "none"; }
+  const bs = $("vBasis"); if (bs) { const t9 = pick ? "" : vBasisText(lr, d.live && d.live.key !== "done" ? d.live : null); bs.textContent = t9; bs.style.display = t9 ? "" : "none"; }
   box.replaceChildren();
   const pickable = (r: any) => r.status !== "empty";
   const camp = lr && lr.campaignId ? lr.campaignId : "";
@@ -206,7 +210,7 @@ export function vRoundDetail(r: any, lr: any): void {
   items.replaceChildren();
   let s: string;
   if (!lr || !lr.campaignId) s = T("아직 이 폴더의 검증 기록이 없어요. 검증이 한 번 돌면 회차마다 여기에 나와요.", "No verification in this folder yet. Once one runs, each round shows here.");
-  else if (!r) s = T("고른 회차가 없어요.", "No round selected.");
+  else if (!r) s = (lr.rounds || []).some((x: any) => x.status !== "empty") ? T("고른 회차가 없어요.", "No round selected.") : T("이 지시에는 검증 기록이 없어요.", "This instruction has no verification record.");
   else if (r.status === "running") s = T("아직 결과가 없어요. Codex 답이 오면 여기에 나와요.", "No result yet. The Codex answer shows here when it arrives.");
   else if (r.status === "run-failed") s = T("이 회차는 검증이 실행되지 못했어요(" + (r.outcome || "실패") + ") — 판정으로 세지 않아요.", "This round could not run (" + (r.outcome || "failed") + ") — not counted as a verdict.");
   else if (r.status === "no-record") s = T("이 회차는 예약됐지만 판정 기록이 없어요.", "This round was reserved but has no verdict record.");
@@ -232,18 +236,13 @@ export function vRoundDetail(r: any, lr: any): void {
   if (tech) tech.textContent = r && r.tech ? r.tech : T("이 회차의 판정 아래 안내 줄이 없어요(답 원문 파일 없음 또는 아직 결과 없음).", "No notes below the verdict for this round (no answer file, or no result yet).");
 }
 
-// 개요 '지난 검증 기록' 줄 → 그 회차로 바로(지금 보이는 지시의 회차일 때) · 아니면 전체 대화로
-export function vGoRound(camp: string | null, no: number | null): void {
-  const box = $("vRounds");
-  const d = box && box.__lastD;
-  const lr = d && d.liveRounds;
-  if (box && lr && camp && lr.campaignId === camp && no !== null && lr.rounds.some((r: any) => r.no === no && r.status !== "empty")) {
-    box.__sel = { camp, no };
-    vRounds(d, lr);
-    uiGoTab("verify", "#vRoundsSec");
-    return;
-  }
-  uiGoTab("verify", "#conv");
+// 개요 '지금 지시' · '지난 지시' · 경고 카드의 '이동' → 그 지시의 회차별 결과. 지난 지시는 확장이 그 지시의 칸을 만들어 보낸다(새 검증이 시작되면 스스로 지금 지시로 돌아감)
+export function vGoInstr(camp: string | null, isNow: boolean): void {
+  const box = $("vRounds"), d = box && box.__lastD;
+  const picked = d && d.pickedRounds ? d.pickedRounds.campaignId : null, live = d && d.liveRounds ? d.liveRounds.campaignId : null;
+  const want = isNow || camp === live ? null : camp; // 지금 칸과 같은 지시면 고르지 않은 상태로
+  if (want !== picked) vscode.postMessage({ type: "pickInstr", id: want });
+  uiGoTab("verify", "#vRoundsSec");
 }
 
 // 기록 5줄 — 줄마다 내용이 있을 때만 나온다(각 줄은 제 그리기에서 보이고 숨는다). 다 숨으면 '기록' 제목도 숨긴다
@@ -281,7 +280,7 @@ export function bindVerifyOnce(): void {
   vSyncRec();
 }
 
-const WEBVIEW_FNS = [vDur, vCapOf, vHeadline, vTick, vSteps, vStatusLine, vRoundLabel, vTagLabel, vStateLabel, vBasisText, vRounds, vRoundDetail, vGoRound, vSyncRec, renderVerifyV2, bindVerifyOnce];
+const WEBVIEW_FNS = [vDur, vCapOf, vHeadline, vTick, vSteps, vStatusLine, vRoundLabel, vTagLabel, vStateLabel, vBasisText, vRounds, vRoundDetail, vGoInstr, vSyncRec, renderVerifyV2, bindVerifyOnce];
 export function verifyScript(): string { return WEBVIEW_FNS.map((f) => f.toString()).join("\n"); }
 
 // ── 실시간 검증 CSS(테마 규칙 뒤에 붙어 앞 규칙을 덮는다) ──

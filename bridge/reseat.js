@@ -35,7 +35,7 @@ function readReseatState(ws, repoKey) {
 function writeReseatState(ws, repoKey, st) { try { fs.mkdirSync(CU.CURATION_DIR, { recursive: true }); return CL.atomicWrite(stateFileFor(ws, repoKey), JSON.stringify(Object.assign({ schema: "reseat-state-v1" }, st))); } catch { return false; } }
 function markReseatFailed(ws, repoKey, reason) { const st = readReseatState(ws, repoKey); if (st && st.unreadable) return false; return writeReseatState(ws, repoKey, Object.assign({}, st || {}, { failedAt: new Date().toISOString(), failReason: String(reason || "") })); }
 function appendRun(ws, row) { try { fs.mkdirSync(CU.CURATION_DIR, { recursive: true }); fs.appendFileSync(runsFileFor(ws), JSON.stringify(Object.assign({ schema: "reseat-run-v1", wsKey: CL.wsKeyFor(ws), ts: new Date().toISOString() }, row)) + "\n"); return true; } catch { return false; } }
-function alarm(ws, ko, en) { try { CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: "", workspace: ws, kind: "curation-failed", severity: "warning", detail: ko, detailKo: ko, detailEn: en }, { supersedeSameKindWs: true }); } catch { /* best-effort */ } }
+function alarm(ws, repoKey, ko, en) { CU.alarm(ws, "curation-failed", ko, en, { task: "reseat", step: "run", repoKey }); } // 정리 제안과 같은 종류 · 다른 일(task) — 서로의 경보를 지우지 않는다
 function seatDefinitionLines(en) {
   return en
     ? ["supportedEnv = the environment/target/range the project is judged against", "alwaysBlocker = always a defect when violated", "outOfScope = not covered now (a situation not defended, or a thing not built) — must not be flagged", "judgingMethod = what decides pass/fail for a feature — which criterion is NOT used and which criterion IS used"]
@@ -188,13 +188,13 @@ async function runReseat(ws, opts) {
     if (!r || !r.ok) {
       const key = (r && r.key) || "call-failed";
       appendRun(ws, Object.assign({ outcome: "failed", reason: key, durationMs: Date.now() - t0 }, common)); markReseatFailed(ws, input.repoKey, key);
-      alarm(ws, "수칙서 칸 다시 보기가 실패했습니다(" + key + ") — 수칙서는 그대로이고 다음 차례에 다시 봅니다(검증 무영향).", "Rulebook seat review failed (" + key + ") — the rulebook is unchanged and it is retried next time (verification unaffected).");
+      alarm(ws, input.repoKey, "수칙서 칸 다시 보기가 실패했습니다(" + key + ") — 수칙서는 그대로이고 다음 차례에 다시 봅니다(검증 무영향).", "Rulebook seat review failed (" + key + ") — the rulebook is unchanged and it is retried next time (verification unaffected).");
       return { st: "call-failed", reason: key };
     }
     const parsed = parseReseatOutput(r.output, input);
     if (!parsed.ok) {
       appendRun(ws, Object.assign({ outcome: "failed", reason: "parse:" + parsed.reason, durationMs: Date.now() - t0 }, common)); markReseatFailed(ws, input.repoKey, "parse:" + parsed.reason);
-      alarm(ws, "수칙서 칸 다시 보기 답을 읽을 수 없어 전량 거부했습니다(" + parsed.reason + ") — 다음 차례에 다시 봅니다.", "The rulebook seat review answer was unreadable and rejected as a whole (" + parsed.reason + ") — retried next time.");
+      alarm(ws, input.repoKey, "수칙서 칸 다시 보기 답을 읽을 수 없어 전량 거부했습니다(" + parsed.reason + ") — 다음 차례에 다시 봅니다.", "The rulebook seat review answer was unreadable and rejected as a whole (" + parsed.reason + ") — retried next time.");
       return { st: "parse-failed", reason: parsed.reason };
     }
     const cm = commitReseat(ws, input, parsed, { runId });
@@ -205,6 +205,7 @@ async function runReseat(ws, opts) {
     const nChg = cm.reseated.length + cm.moved.length;
     writeReseatState(ws, input.repoKey, { seatSet: SEAT_SET_VERSION, gen: input.gen, inputFp: fpAfter, ranAt: new Date().toISOString(), outcome: nChg ? "changes" : "none", runId });
     appendRun(ws, Object.assign({ outcome: nChg ? "changes" : "none", reseated: cm.reseated, moved: cm.moved, dropped: cm.dropped, durationMs: Date.now() - t0 }, common));
+    CU.closeAlarm(ws, "reseat", input.repoKey, ["run"]); // 다시 보기가 끝까지 됐다(D-2026-12-22-alert-close-on-success)
     return { st: "ok", reseated: cm.reseated, moved: cm.moved, dropped: cm.dropped, runId, items: input.items.length, arm: input.arm };
   } finally { CU.releaseCurateLock(ws, lk.token); }
 }

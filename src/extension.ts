@@ -19,7 +19,10 @@ import { parseEffortTrail, trailMatchesActual, isSingleChoice, readSettingsLayer
 import { autoEffortPlan, autoModelPlan, applyAutoRemember, autoPlanSig, isStalePick, stampPick, followEffortPlan, followModelPlan, followChange, followPlanSig, followRetryDue, lastWriteFor, stampAuto, openFixWith, openFixNow, holdStaleSession, supersedeOpenFix, settleFailedPost, type FollowFail } from "./cc-remember";
 import { parseGitLog, suggest as scopeSuggest, ScopeSuggestion } from "./scope-ledger";
 import { UI_THEMES, UI_ACCENTS, UI_LOGO_SVG, UI_PREF_FIELDS, UiPrefs, composeUiPrefs, isValidUiPref, uiAppClass, uiThemeCss, uiThemeCardsHtml, uiAccentCardsHtml } from "./ui-theme";
-import { UI_ICONS, overviewScript, uiShellCss } from "./ui-shell";
+import { UI_ICONS, overviewScript, uiShellCss, liveRunning } from "./ui-shell";
+import { alertKindsScript } from "./alert-kinds";
+import { alertBar, AlertBar } from "./alert-bar";
+import { instrRows, instrView, instrScript, instrAlertLine, InstrRow, InstrView } from "./ui-instr";
 import { verifyScript, uiVerifyCss } from "./ui-verify";
 import { setupScript, uiSetupCss } from "./ui-setup";
 import { advScript, uiAdvCss } from "./ui-adv";
@@ -226,7 +229,7 @@ interface BridgeState {
   curation: { lastItems: Array<{ id: string; title: string; op: string; status: string }>; lastTs: string; lastOutcome: string; lastReason: string; lastTrigger: string; runs: number; proposedTotal: number; adopted: number; declined: number; adoptRate: number; pending: number; running: boolean; archiveSize: number; selOverCount: number; unusedCount: number; unusedDays: number; campaignsSince: number; maxPerRun: number; maxPending: number; tickK: number } | null; // [CURATION v3 §3 E·F] 정리 제안 요약·측정(수칙 카드 1줄) — null=무폴더/구 런타임
   // [RULE-SUPPLY 묶음 2-나-2 2단계] 사용자 말 분류 — 분류하지 못한 말·요약(bridge/classify.js userWordsView · 판독 불가 칸=null) · [RULE-SUPPLY-CORRECTION 묶음 1] 옛 규칙 칸·결정 기록 자리 제안은 없앰
   // [RULE-SUPPLY 묶음 3 §4] 검증 상한 마감 기록(bridge/verify-cap-handoff.js closeoutView · 판독 불가=readError)
-  closeouts: { readError: boolean; total: number; truncated: boolean; items: Array<{ id: string; ts: string; host: string; round: { count: number; budget: number } | null; residualRisk: string; needsUserDecision: boolean; decisionCount: number; alertKind: string; verdict: string | null; counts: { accepted: number; rebutted: number; parked: number } | null; text: string }> } | null;
+  closeouts: { readError: boolean; total: number; truncated: boolean; items: Array<{ id: string; ts: string; host: string; round: { count: number; budget: number } | null; campaignId?: string; reason?: string; armed?: boolean; consumed?: boolean; residualRisk: string; needsUserDecision: boolean; decisionCount: number; alertKind: string; verdict: string | null; counts: { accepted: number; rebutted: number; parked: number } | null; text: string }> } | null;
   userWords: { wsKey: string; repoKey: string; summary: any; results?: { boundary: any[]; emphasis: any[]; style: any[] } | null; held: Array<{ id: string; source: string; reason: string; ts: string; text: string; canRequeue: boolean }> | null } | null;
   // [HARNESS-STRUCTURE §B3 · D4] 수칙 흐름 4칸(개요 패널 카드) — bridge/rules-flow.js rulesFlowFor(ws) 그대로(판독 실패=null → 카드가 '자료 없음'으로)
   rulesFlow: { core: { st: string; count: { supportedEnv: number; alwaysBlocker: number; outOfScope: number; judgingMethod?: number; total: number }; injectedChars: number }; archive: { state: string; count: number; max: number; selectCap: { items: number; bytes: number }; lastSelection: { ts: string; selectedCount: number; askId: string } | null }; proposals: { pending: number; max: number; nextCheck: { tickK: number; tickCount: number; unusedDays: number; lastTickTs: string } }; curator: { lastTs: string; lastOutcome: string; lastReason: string; lastTrigger: string; running: boolean; metrics: { adoptRate: number; proposedTotal: number; adopted: number; declined: number; archiveSize: number; selOverCount: number; unusedCount: number }; lastItems: Array<{ id: string; title: string; op: string; status: string }> } } | null;
@@ -257,8 +260,10 @@ interface BridgeState {
   integrity: IntegrityEvent[]; // 무결성 신호(검증 미완 등) — 미확인 error는 상태바 빨강 + 대시보드 경보
   live: LiveStage | null;      // 검증 파이프라인 라이브 단계(없으면 대기) — 상태바·진행 스트립
   verifyTimeoutMin: number;    // 검증(codex) 대기시간(분) — 저장값 또는 기본 8. 브릿지 verifyTimeoutMin과 같은 규칙.
-  recentVerifs: RecentVerifs;  // 개요 '지난 검증 기록' — 최근 30회 판정+첫 지적 제목(src/ui-recent.ts)
+  recentVerifs: RecentVerifs;  // 최근 30회 판정+첫 지적 제목(src/ui-recent.ts) — 맨 위 한 줄의 '마지막 검증은 …'
   liveRounds: LiveRounds;      // 실시간 검증 '회차별 결과' — 지금 지시의 회차 칸(src/ui-live.ts)
+  pickedRounds: LiveRounds | null; // 개요 '지난 지시' · 경고 카드에서 고른 지시의 회차 칸(없으면 지금 지시만)
+  instr: InstrView;            // 개요 '검증' 칸(지금 지시 · 지난 지시)과 '실패로 끝난 지시' 경고 카드(src/ui-instr.ts)
   verifyStats: VerifyStats;    // 탭2 검증 통계(기간별 분포·전환·히트맵) — verify-stats.ts computeVerifyStats 결과
   codexTokens: CodexTokens | null; // 연결 코덱스 세션 누적 토큰(없으면 null) — 검증 비용 카드
   implementerTokens: CodexTokens | null; // Codex↔Codex 구현 세션 누적 토큰. Claude↔Codex에서는 null.
@@ -3273,7 +3278,7 @@ function computeChallengeView(recs: any[], now: number, unacked?: Set<string>): 
 
 // 무결성 신호: 브릿지(verify-guard)가 '검증 미완' 등을 integrity.json에 기록 → 여기서 읽어 상태바/대시보드로 가시화.
 // 단순 게이트(차단)로 끝내지 않고 사람에게 보이게 하는 채널의 소비자 쪽. 포맷은 contract-lib과 공유.
-interface IntegrityEvent { id: string; ts?: string; kind?: string; severity?: string; detail?: string; detailKo?: string; detailEn?: string; ack?: boolean; session?: string; workspace?: string; repoKey?: string; sig?: string; stopScope?: string; pending?: "running" | "scheduled" }
+interface IntegrityEvent { id: string; ts?: string; kind?: string; severity?: string; detail?: string; detailKo?: string; detailEn?: string; ack?: boolean; session?: string; workspace?: string; repoKey?: string; sig?: string; stopScope?: string; pending?: "running" | "scheduled"; campaignId?: string; round?: number; budget?: number; ended?: { state: string; ts?: string; residualRisk?: string; armed?: boolean } }
 function readIntegrity(): IntegrityEvent[] {
   try { const d = JSON.parse(fs.readFileSync(INTEGRITY_FILE, "utf8")); return Array.isArray(d.events) ? d.events : []; } catch { return []; }
 }
@@ -3405,8 +3410,10 @@ function readRecentVerifs(ws: string | null): RecentVerifs {
   const L = readVerifyLedgers(ws);
   return cachedRead("rv|" + L.key, 60000, () => recentVerifs(L.raw, L.fl, ws, normWs, Date.now()));
 }
-// [UI 개편 묶음 4] 실시간 검증 '회차별 결과' — 지금 지시의 회차 칸(src/ui-live.ts)
-function readLiveRounds(ws: string | null, contract: any): LiveRounds {
+// [D-2026-12-22-instruction-end] 개요 '지난 지시' · 경고 카드의 '이동'으로 고른 지시 — 창마다 기억하고, 고른 뒤 새 검증 작업이 시작되면 잊는다(지금 지시로 돌아감)
+let instrPick: { ws: string; id: string; at: number } | null = null;
+// [UI 개편 묶음 4] 실시간 검증 '회차별 결과' — 지금 지시의 회차 칸(src/ui-live.ts) · pickId=고른 지난 지시의 칸
+function readLiveRounds(ws: string | null, contract: any, pickId?: string): LiveRounds {
   const cc = !!(contract && contract.harnessMode === "codex-codex");
   const fb = contract ? Number(cc ? contract.codexVerifyBudget : contract.verifyBudget) : NaN;
   const fallbackCap = Number.isInteger(fb) && fb >= 0 ? fb : null;
@@ -3422,12 +3429,15 @@ function readLiveRounds(ws: string | null, contract: any): LiveRounds {
     const ended = (id: string): boolean => { try { return !!CL && typeof CL.verifyJobState === "function" && CL.verifyJobState(ws, { jobId: id }) === "ended"; } catch { return false; } };
     const jobs = readJobHeads(jobsDir).filter((j) => normWs(j.workspace) === normWs(ws)).map((j) => ((j.state === "queued" || j.state === "selecting" || j.state === "running") && ended(j.id) ? Object.assign({}, j, { state: "lost" }) : j));
     const jobSig = jobs.map((j) => j.id + ":" + j.state).sort().join(",");
-    return cachedRead("lr|" + L.key + "|" + (campFile ? fileCacheKey(campFile) : "-") + "|" + jobSig + "|" + fallbackCap, 60000, () => {
+    if (!pickId && instrPick && jobs.some((j) => (j.state === "queued" || j.state === "selecting" || j.state === "running") && (j.startedAt || 0) > instrPick!.at)) instrPick = null;
+    return cachedRead("lr|" + L.key + "|" + (campFile ? fileCacheKey(campFile) : "-") + "|" + jobSig + "|" + fallbackCap + "|" + (pickId || ""), 60000, () => {
       let camp: { campaignId: string; count: number; budget: number } | null = null;
       try { const o = JSON.parse(fs.readFileSync(campFile, "utf8")); if (o && o.schema === "vcamp-1" && typeof o.campaignId === "string" && o.campaignId) camp = { campaignId: o.campaignId, count: Number(o.count), budget: Number(o.budget) }; } catch { camp = null; }
+      const pr = pickId ? readInstrRows(ws).rows.find((r) => r.campaignId === pickId) : null;
+      const pick = pickId ? { campaignId: pickId, count: pr ? pr.used : 0, budget: pr && pr.cap !== null ? pr.cap : NaN } : null;
       const parse = CL && typeof CL.parseFindingsBlock === "function" ? (t: string) => CL.parseFindingsBlock(t) : null;
       const normTitle = CL && typeof CL.normBacklogTitle === "function" ? (t: string) => String(CL.normBacklogTitle(t)) : (t: string) => t;
-      return liveRounds(Object.assign({}, base, { verdictsRaw: L.raw, findings: L.fl, camp, jobs, answerOf: (id: string) => readAnswer(jobsDir, id, parse), normTitle }));
+      return liveRounds(Object.assign({}, base, { verdictsRaw: L.raw, findings: L.fl, camp, jobs, answerOf: (id: string) => readAnswer(jobsDir, id, parse), normTitle, pick }));
     });
   } catch { return liveRounds(base); }
 }
@@ -3442,9 +3452,69 @@ function readCountBasis(ws: string | null, contract: any): LiveBasis {
     const saidAt = Date.parse(String((a && a.ts) || ""));
     if (!a || a.claudeSession !== p.session || normWs(String(a.workspace || "")) !== normWs(ws) || !Number.isFinite(saidAt)) return null;
     const CL = bridgeLib(); if (!CL || typeof CL.verifyCampaignProgress !== "function") return null;
-    const r = CL.verifyCampaignProgress(ws, "cl:" + a.claudeSession + ":" + a.ts, Number(contract && contract.verifyBudget) || 0);
-    return r && r.tracked ? { saidAt, used: Number(r.count) || 0, cap: Number(r.budget) || 0 } : null;
+    const campaignId = "cl:" + a.claudeSession + ":" + a.ts;
+    const r = CL.verifyCampaignProgress(ws, campaignId, Number(contract && contract.verifyBudget) || 0);
+    return r && r.tracked ? { campaignId, saidAt, used: Number(r.count) || 0, cap: Number(r.budget) || 0 } : null;
   } catch { return null; }
+}
+// [D-2026-12-22-instruction-end] 이 폴더의 지시 목록 — 검증 장부 · 회차 장부(지난 칸 + 지금 칸)가 안 바뀌면 다시 읽지 않는다
+function readInstrRows(ws: string): { rows: InstrRow[]; endSince: number | null } {
+  const CL = bridgeLib(), L = readVerifyLedgers(ws);
+  const cf = CL && typeof CL.campaignFileFor === "function" ? String(CL.campaignFileFor(ws)) : "", hf = CL && typeof CL.campaignHistoryFileFor === "function" ? String(CL.campaignHistoryFileFor(ws)) : "";
+  return cachedRead("ir|" + L.key + "|" + (cf ? fileCacheKey(cf) : "-") + "|" + (hf ? fileCacheKey(hf) : "-"), 60000, () => {
+    const records: any[] = [];
+    try { for (const ln of fs.readFileSync(hf, "utf8").split(/\r?\n/)) { if (!ln.trim()) continue; try { records.push(JSON.parse(ln)); } catch { /* 깨진 줄은 건너뜀 */ } } } catch { /* 지난 기록 없음 */ }
+    try { records.push(JSON.parse(fs.readFileSync(cf, "utf8"))); } catch { /* 지금 기록 없음 */ }
+    return instrRows({ verdictsRaw: L.raw, ws, normWs, now: Date.now(), records });
+  });
+}
+function readCloseoutView(ws: string): any {
+  const VH9: any = require(path.join(BRIDGE_DIR, "verify-cap-handoff.js"));
+  return typeof VH9.closeoutView === "function" ? VH9.closeoutView(ws) : null;
+}
+// 미확인 경고가 가리키는 지시의 마감 기록 — 화면 목록(최근 10건)과 별도로 장부 전체에서 찾는다(장부가 그대로면 다시 읽지 않는다)
+function readCloseoutsFor(ws: string, ids: string[]): any[] {
+  if (!ids.length) return [];
+  try {
+    const VH9: any = require(path.join(BRIDGE_DIR, "verify-cap-handoff.js"));
+    if (typeof VH9.closeoutsForCampaigns !== "function") return []; // 앞 판 하네스 파일 — 최근 목록만 쓴다
+    const want = [...new Set(ids)].sort();
+    return cachedRead("cof|" + fileCacheKey(String(VH9.closeoutFileFor(ws))) + "|" + want.join(","), 60000, () => VH9.closeoutsForCampaigns(ws, want));
+  } catch { return []; }
+}
+// 마감 기록 목록에 '다시 검증 예약이 실제로 걸렸는지 · 그 뒤 통과했는지'를 붙인다 — 끝 상태 기록(end)이 있으면 그것, 없는 옛 기록은 지금 남은 예약 파일로
+function closeoutsWithState(ws: string): any {
+  const v = readCloseoutView(ws); if (!v || !Array.isArray(v.items)) return v;
+  let rows: InstrRow[] = [], pend: string[] = [];
+  try { rows = readInstrRows(ws).rows; } catch { rows = []; }
+  try { const CL = bridgeLib(); const r = CL && typeof CL.readResidual === "function" ? CL.readResidual(ws) : null; pend = r ? r.items.map((x: any) => String(x.campaignId)) : []; } catch { pend = []; }
+  return { ...v, items: v.items.map((it: any) => { const row = it.campaignId ? rows.find((r) => r.campaignId === it.campaignId) : null, e = row ? row.end : null; return { ...it, armed: pend.includes(String(it.campaignId || "")), consumed: !!(e && e.consumed) }; }) };
+}
+// 개요 '검증' 칸과 '실패로 끝난 지시' 카드 — 화면과 상태 표시줄이 같은 계산(instrView)을 쓴다
+function readInstrView(ws: string | null, alerts: IntegrityEvent[], live: LiveStage | null, lr: LiveRounds | null, basis: LiveBasis): InstrView {
+  const none: InstrView = { now: null, nowIsCurrent: true, working: false, past: [], cards: [] };
+  if (!ws) return none;
+  try {
+    const base = readInstrRows(ws);
+    let closeouts: any[] = [];
+    try { const co = readCloseoutView(ws); closeouts = co && Array.isArray(co.items) ? co.items : []; } catch { closeouts = []; }
+    closeouts = closeouts.concat(readCloseoutsFor(ws, alerts.filter((e) => !e.ack && (e as any).campaignId).map((e) => String((e as any).campaignId)).filter((id) => !closeouts.some((c) => c.campaignId === id)))); // 최근 목록에서 밀려난 지시의 판단 · 이유
+    const run = lr && lr.running && lr.campaignId ? { campaignId: lr.campaignId, round: lr.running.round, preparing: lr.running.state !== "running" }
+      : live && (live.key === "codex-req" || live.key === "codex-gen") && live.round > 0 && basis ? { campaignId: basis.campaignId, round: live.round, preparing: false } : null; // 작업 번호 없이 직접 돌린 검증은 진행 단계의 회차로
+    return instrView({ rows: base.rows, endSince: base.endSince, closeouts, alerts, basis, run, working: liveRunning(live) });
+  } catch { return none; }
+}
+// 아직 고칠 수 있는 실패 경고에 어느 지시의 몇 회차인지를 붙인 사본(원본 장부는 그대로)
+function withInstrText(alerts: IntegrityEvent[], v: InstrView): IntegrityEvent[] {
+  return alerts.map((e) => { const t = e.ack ? "" : instrAlertLine(e, v, tE); return t ? { ...e, detail: t } : e; });
+}
+// 상태 표시줄과 '확인함' 링크가 함께 쓰는 이 창의 경보 — 미확인 경보가 없으면 지시 계산을 하지 않는다
+function windowAlertBar(ws: string | null, alerts: IntegrityEvent[], live: LiveStage | null): AlertBar | null {
+  if (!alerts.some((e) => !e.ack && (e.severity === "error" || e.severity === "warning"))) return null;
+  const none: InstrView = { now: null, nowIsCurrent: true, working: false, past: [], cards: [] };
+  let v = none;
+  try { const contract = ws ? loadContract(ws) : null; if (ws) v = readInstrView(ws, alerts, live, readLiveRounds(ws, contract), readCountBasis(ws, contract)); } catch { v = none; }
+  return alertBar(withInstrText(alerts, v), v, tE);
 }
 // 정찰(3트랙) 비용 판독 — scout-usage.jsonl(러너·ping이 append) → 28일 정찰 방식별 합계. 프로젝트별 원칙 동일.
 function readScoutCosts(ws: string | null, now = Date.now()): ScoutCosts {
@@ -4113,10 +4183,12 @@ function syncSessionMissing(ws: string | null): void {
 // 무결성 경보 툴팁: 상태바 '바로 위'에 뜨는 '인터랙티브 호버'(MarkdownString+command 링크) — 마우스를 올려 링크 클릭 가능.
 // 평범한 문자열 툴팁과 달리 호버 안으로 진입 가능(VS Code #126753 fixed; 상태바 항목에 command가 있어야 마크다운 호버가 뜸 — 충족).
 // isTrusted는 우리 두 커맨드로만 좁힌다(임의 command: 링크 실행 방지). $(icon)은 supportThemeIcons로 렌더.
-function alertTooltip(headMd: string): vscode.MarkdownString {
-  const md = new vscode.MarkdownString(
-    headMd + tE(`\n\n---\n\n[$(check) **확인함** — 이 창 경고 읽음](command:codexBridge.ackHere)\n\n[$(dashboard) **대시보드 열기**]`,`\n\n---\n\n[$(check) **Acknowledge** — read this window's alerts](command:codexBridge.ackHere)\n\n[$(dashboard) **Open dashboard**]`) + `(command:codexBridge.openDashboard)`,
-  );
+function alertTooltip(headMd: string, acks: AlertBar["acks"]): vscode.MarkdownString {
+  // 갈래가 하나면 '이 창 경고 읽음', 둘 이상이면 갈래마다 따로 — 누른 때의 경보를 다시 읽어 그 갈래만 읽음 처리한다(ackHere)
+  const link = (k: string) => "command:codexBridge.ackHere?" + encodeURIComponent(JSON.stringify([k]));
+  const ackMd = acks.length === 1 ? tE("[$(check) **확인함** — 이 창 경고 읽음](", "[$(check) **Acknowledge** — read this window's alerts](") + link(acks[0].key) + ")"
+    : acks.map((a) => tE("[$(check) **확인함** — ", "[$(check) **Acknowledge** — ") + a.label + "](" + link(a.key) + ")").join("\n\n");
+  const md = new vscode.MarkdownString(headMd + "\n\n---\n\n" + (ackMd ? ackMd + "\n\n" : "") + tE("[$(dashboard) **대시보드 열기**]", "[$(dashboard) **Open dashboard**]") + "(command:codexBridge.openDashboard)");
   md.isTrusted = { enabledCommands: ["codexBridge.ackHere", "codexBridge.openDashboard"] };
   md.supportThemeIcons = true;
   return md;
@@ -4552,7 +4624,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     })(),
     closeouts: (() => {
       // [RULE-SUPPLY 묶음 3 §4] 검증 상한 마감 기록 — 장부 꼬리 판독만(읽기 전용 · 개요 '지금 정할 것' 합산 없음 — 사용자 판단은 결정 장부가 맡음)
-      try { if (!ws) return null; const VH9: any = require(path.join(BRIDGE_DIR, "verify-cap-handoff.js")); return typeof VH9.closeoutView === "function" ? VH9.closeoutView(ws) : null; } catch { return null; }
+      try { return ws ? closeoutsWithState(ws) : null; } catch { return null; }
     })(),
     curation: (() => {
       // [CURATION v3 §3 E·F] 정리 제안 요약·측정 — 장부 판독만(실행 없음). 개요 '지금 정할 것'엔 합산하지 않는다(후보 자체는 기존 '수칙서 후보' 항목이 담당).
@@ -4609,6 +4681,8 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
     verifyTimeoutMin: clampVerifyTimeout(links.settings?.verifyTimeoutMin),
     recentVerifs: readRecentVerifs(ws),
     liveRounds: { ...readLiveRounds(ws, contract), basis: readCountBasis(ws, contract) },
+    pickedRounds: ws && instrPick && instrPick.ws === normWs(ws) ? readLiveRounds(ws, contract, instrPick.id) : null, // 윗줄이 새 검증을 보면 고른 것을 잊은 뒤에 읽는다
+    instr: { now: null, nowIsCurrent: true, working: false, past: [], cards: [] } as InstrView, // 아래(객체 완성 뒤)에서 경보와 함께 채운다
     verifyStats: readVerifyStats(ws), // 탭2 검증 통계(기간별 분포·전환·히트맵) — 이 폴더(ws) 기준
     codexTokens,                      // 연결 코덱스 세션 누적 토큰(검증 비용 카드)
     implementerTokens,
@@ -4785,6 +4859,8 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
   // [§6 · 검증 1판 blocker f-091f7d31] 경보는 같은 갱신의 카드 판정(st9.enrich — 정기 처리의 준비 상태 스냅샷·한 번 읽은 작업·동의)으로 —
   // 경보 등급 · 카드 단계 버튼 · 개요 '자동 보강 멈춤 →'이 한 판정에서 나온다(두 판독 사이에 자동 재점검이 끝나도 어긋나지 않음)
   st9.integrity = readVisibleIntegrity(ws, enrichAlertActFromView(st9.enrich));
+  st9.instr = readInstrView(ws, st9.integrity, st9.live, st9.liveRounds, st9.liveRounds.basis || null);
+  st9.integrity = withInstrText(st9.integrity, st9.instr);
   return st9;
 }
 
@@ -7965,6 +8041,11 @@ class Dashboard {
           this.post(); this.onChange?.();
           return;
         }
+        if (m?.type === "pickInstr") { // 개요 · 경고 카드에서 지난 지시를 고름(null=지금 지시로)
+          const w9 = dashboardWorkspace();
+          instrPick = w9 && typeof m.id === "string" && m.id ? { ws: normWs(w9), id: m.id.slice(0, 200), at: Date.now() } : null;
+          this.post(); return;
+        }
         if (m?.type === "ackIntegrity") {
           // 무결성 경보 확인(해제). id 배열이면 그것만, 없으면 전체.
           const ok = ackIntegrity(Array.isArray(m.ids) ? m.ids : "all"); // 빈 배열([])은 그대로 → no-op. 배너가 session-missing만 빼 []를 보낼 때 'all'로 변질돼 전체(다른 빨강 포함)가 ack되던 회귀 방지.
@@ -8364,6 +8445,7 @@ class Dashboard {
   .integrity li{font-size:12px;margin:3px 0;color:var(--vscode-foreground)}
   .integrity .when{color:var(--vscode-descriptionForeground);font-size:12px}
   .integrity button{cursor:pointer}
+  .integrity .liack{margin-left:8px;padding:2px 8px;font-size:12px}
   /* 심각도 색점(이모지 대신) — 빨강=검증미완, 주황=근거의심 */
   .sevdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:middle;flex:none}
   .sevdot.err{background:var(--vscode-charts-red)}
@@ -8596,6 +8678,7 @@ class Dashboard {
 <main class="shell">
   <div id="modeSwitchNote" class="muted" style="display:none;font-size:12px;margin:2px 2px 10px"></div>
 
+  <div id="instrAlerts" style="display:none"></div>
   <div id="integrityBanner" class="integrity" style="display:none"></div>
   <div id="bridgeStaleBanner" class="integrity" style="display:none"></div>
   <span id="bannerHome" hidden></span>
@@ -8630,12 +8713,10 @@ class Dashboard {
     <div id="ovActionEmpty"></div>
     <div id="ovActionList"></div>
   </section>
-  <section aria-label="${t("지난 검증 기록", "Past verifications")}">
-    <div class="ovsechead"><h2>${t("지난 검증 기록", "Past verifications")}</h2><button type="button" class="linkbtn" id="ovRecentAll">${t("전체 보기", "See all")}</button></div>
-    <div class="ovbox">
-      <div class="ovstrip"><div id="ovStrip" role="img"></div><div id="ovStripSum"></div></div>
-      <div id="ovRecent"></div>
-    </div>
+  <section aria-label="${t("검증", "Verification")}">
+    <div class="ovsechead"><h2>${t("검증", "Verification")}</h2><button type="button" class="linkbtn" id="ovRecentAll">${t("전체 보기", "See all")}</button></div>
+    <div class="ovbox" id="ovNow"></div>
+    <div class="ovbox" id="ovPast" style="display:none"><div class="onpasth">${t("지난 지시", "Past instructions")}</div><div id="ovRecent"></div></div>
   </section>
   <section class="ovsec" aria-label="${t("이 프로젝트", "This project")}">
     <h2>${t("이 프로젝트", "This project")}</h2>
@@ -10241,7 +10322,8 @@ class Dashboard {
     var stall9=!!(d.enrich&&d.enrich.stop&&d.enrich.stop.waiting&&d.enrich.stop.issued); // [AUTO-LIVENESS §3-5] 1시간 넘은 기다림은 아래 전용 항목이 같은 사건을 말한다(같은 규칙으로 일반 합산에서 뺌)
     var stallC9=!!(d.enrich&&d.enrich.stall); // [묶음 C §8-2] 실행 멈춤 감시 경보는 아래 전용 항목이 같은 사건을 말한다(일반 합산에서 뺌)
     var ep9=(ha9||stall9)?integAll9.filter(function(e){ return e.kind==="enrich-parked"; }).length:(stallC9?integAll9.filter(function(e){ return e.kind==="enrich-parked"&&e.stopScope==="stall"; }).length:0);
-    var integ9=integAll9.length-ev9-ep9;
+    var cards9=(d.instr&&d.instr.cards)||[], inC9=0; cards9.forEach(function(c){ inC9+=integAll9.filter(function(e){ return c.ids.indexOf(e.id)>=0; }).length; }); // 끝난 실패 카드는 경보가 여럿이어도 한 건(D-2026-12-22-instruction-end)
+    var integ9=integAll9.length-ev9-ep9-inC9+cards9.length;
     if(integ9) acts9.push({n:integ9, tab:null, label:T("미확인 경보 — 위 경보 배너에서 내용 확인 후 '확인'","unacknowledged alerts — review & ack in the banner above")});
     if(ev9) acts9.push({n:ev9, tab:"verify", el:"#chSec", label:T("근거 재확인 경고 열림 — 배너 '확인' 또는 자동 해소 대기","evidence-recheck warnings open — ack in the banner or await auto-clear")}); // el=근거 재확인 카드 실위치(접힘 상자 — 이동 전면 점검 2026-08-26)
     // 보관함은 '갚을 의무 없음' 주차장 — 전량을 '지금 정할 것'으로 세면 급한 일이 묻힌다(사용자 결정 2026-08-07).
@@ -10311,6 +10393,8 @@ class Dashboard {
   // 개요·상단 줄 — 함수 원문은 src/ui-shell.ts(시험이 같은 함수를 직접 부른다). renderOverview 를 합산 함수 바로 뒤에 두어 합산 함수만 잘라 시험할 수 있게 한다.
   function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }
   ${overviewScript()}
+  ${alertKindsScript()}
+  ${instrScript()}
   ${verifyScript()}
   ${setupScript()}
   ${advScript()}
@@ -11410,16 +11494,19 @@ class Dashboard {
       const sum=$("coSummary"); const list=$("coList"); if(!list) return; list.replaceChildren();
       if(co.readError){ if(sum) sum.textContent=T("기록을 불러올 수 없음(판독 실패) — 기록 파일의 권한·잠금 상태를 확인하세요","cannot read the records (read failure) — check the record file's permissions/lock state"); return; }
       if(sum) sum.textContent = co.total ? T("최근 ","latest ")+co.items.length+T("건"," shown")+(co.total>co.items.length?T(" · 전체 "," · total ")+co.total+(co.truncated?"+":""):"") : T("아직 없음 — 검증 횟수를 다 쓴 작업이 생기면 여기 남아요","none yet — appears when a task uses every verification round");
-      var rrText=function(k){ return k==="now" ? T("검증 못 받은 마지막 수정: 지금 다시 검증해야 함(다음 응답은 그 검증이 통과해야 끝나요)","last unverified edit: must be verified again now (the next reply can finish only after that verification passes)")
-        : k==="next" ? T("검증 못 받은 마지막 수정: 다음 작업의 첫 검증에서 함께 확인","last unverified edit: checked together in the next task's first verification")
-        : T("검증 못 받은 마지막 수정: 확인할 코드 수정 없음(문구뿐)","last unverified edit: no code change to check (wording only)"); };
+      var rrText=function(it){ var why=it.reason?" — "+it.reason:"";
+        return it.residualRisk==="now" ? (it.armed ? T("즉시 재검증(다시 검증 예약됨) — 다음 응답은 그 검증이 통과해야 끝나요. 차단이 계속 반복되면 미완으로 끝나고 다음 턴으로 이어져요. 통과하면 경고가 스스로 닫혀요.","Verify again now (re-verification scheduled) — the next reply finishes only after it passes. If the block keeps repeating, the turn ends unverified and it carries over. The alert closes itself when it passes.")
+            : it.consumed ? T("즉시 재검증 — 뒤에 다시 검증해 통과했어요.","Verify again now — re-verified later and passed.")
+            : T("즉시 재검증(예약 안 됨) — 다른 종료 조건이 남아 다시 검증 예약이 걸리지 않았어요. 다음 응답을 막지 않고, 경고는 '확인함'으로 닫아요.","Verify again now (not scheduled) — another end condition remained, so no re-verification was scheduled. The next reply is not blocked; close the alert with 'Acknowledged'."))
+          : it.residualRisk==="next" ? T("다음 지시 — 구현 담당 판단: 다음 작업 검증 때 함께 보면 된다고 봄. 하네스가 자동으로 붙이지는 않아요.","With the next instruction — the implementer judged it can be checked with the next task's verification. The harness does not add it automatically.")
+          : T("무시 가능","Can be ignored")+why; };
       co.items.forEach(function(it){
         var row=el("div",""); row.style.margin="6px 0"; row.style.fontSize = "12px"; row.style.lineHeight="1.5";
         row.appendChild(el("span","badge b-always", it.round ? (it.round.count+"/"+it.round.budget) : "?"));
         row.appendChild(el("span",""," "+(it.ts||"")+" · "+(it.host==="codex"?T("구현 Codex","implementer Codex"):"Claude")));
         var c9=it.counts||{accepted:0,rebutted:0,parked:0};
         var ln=el("div","", T("고친 것 ","fixed ")+c9.accepted+T(" · 반박해 닫은 것 "," · rebutted and closed ")+c9.rebutted+T(" · 보관함으로 옮긴 것 "," · moved to the parking lot ")+c9.parked+T(" · 사용자 결정 필요 "," · needs your decision ")+(it.decisionCount||0)+(it.needsUserDecision?T(" (결정 장부에서 답해 주세요)"," (answer in the decision ledger)"):"")); ln.style.fontSize = "12px"; row.appendChild(ln);
-        var rr=el("div","muted", rrText(it.residualRisk)); rr.style.fontSize = "12px"; row.appendChild(rr);
+        var rr=el("div","muted", rrText(it)); rr.style.fontSize = "12px"; row.appendChild(rr);
         var fold=document.createElement("details"); var sm=document.createElement("summary"); sm.textContent=T("기록 원문 보기","show the record"); sm.style.fontSize = "12px"; fold.appendChild(sm);
         var pre=document.createElement("pre"); pre.style.cssText="white-space:pre-wrap;font-size:12px;margin:4px 0 0;padding:6px;border:1px solid var(--vscode-widget-border,#555);border-radius:6px"; pre.textContent=it.text||""; fold.appendChild(pre); row.appendChild(fold);
         list.appendChild(row);
@@ -12672,7 +12759,8 @@ class Dashboard {
     safe(function(){
     const ib = $("integrityBanner");
     if (ib) {
-      const iev = (d.integrity||[]).filter(function(e){return e && !e.ack && (e.severity==="error"||e.severity==="warning");});
+      const inCard9 = {}; ((d.instr&&d.instr.cards)||[]).forEach(function(c){ c.ids.forEach(function(x){ inCard9[x]=true; }); }); // 끝난 실패는 위의 카드(renderInstrAlerts)가 말한다 — 같은 경보를 두 번 보이지 않는다
+      const iev = (d.integrity||[]).filter(function(e){return e && !e.ack && !inCard9[e.id] && (e.severity==="error"||e.severity==="warning");});
       // [§6-5 · 사용자 결정 2026-11-02 '두 경우 다 경고 자리에 안내'] 자동 보강 '진행 중/다시 시도 예정' 안내 — 노란 경고를 결과 전에 지우지 않고 같은 자리에 둔다
       // (경고로 세지 않음 · '확인함' 대상 아님 — 성공하면 실행기가 경보를 닫아 사라지고, 실패해 사람 몫이 되면 노란 경고로 돌아옴)
       const pend9 = (d.integrity||[]).filter(function(e){return e && !e.ack && e.severity==="info" && e.kind==="enrich-parked" && (e.pending==="running"||e.pending==="scheduled");});
@@ -12687,56 +12775,17 @@ class Dashboard {
         const ulP = el("ul"); pendLi9(ulP); ib.appendChild(ulP); ib.style.display="";
       }
       else {
-        const errEvs = iev.filter(function(e){return e.severity==="error";});
-        const nFail = errEvs.filter(function(e){return e.kind==="verdict-nonclean";}).length; // Codex 결론 '실패' = 빨강(대시보드 칩과 일치)
-        const nSession = errEvs.filter(function(e){return e.kind==="session-missing";}).length; // 연결 세션 없음 = 빨강(ack 아닌 '연결'로만 해소)
-        const nHook = errEvs.filter(function(e){return e.kind==="codex-hook-missing";}).length; // C-C 구현 훅 미작동 = 빨강(heartbeat로만 해소)
-        const nIncomplete = errEvs.length - nFail - nSession - nHook; // 검증 미완 — 검증 자체가 안 일어난 미검증 턴(빨강·ack 필요)
-        const warnEvs = iev.filter(function(e){return e.severity==="warning";});
-        const nVerdict = warnEvs.filter(function(e){return e.kind==="verdict-nonclean";}).length; // 보류·불가(실패는 빨강으로 분리)
-        const nMissing = warnEvs.filter(function(e){return e.kind==="verdict-missing";}).length; // 판정 표지 누락(통과 아님과 구분)
-        const nDrift = warnEvs.filter(function(e){return e.kind==="brain-drift";}).length; // 두뇌 설정(모델/추론) 어긋남 — 검증과 별개 라벨
-        const nMachine = warnEvs.filter(function(e){return e.kind==="machine-verdict";}).length; // P-12 2c 기계 판독 강등·정정 — 판정 계열(근거 의심과 구분)
-        const nEnrich = warnEvs.filter(function(e){return e.kind==="enrich-parked"||e.kind==="enrich-quarantined";}).length; // 자동 보강 알림(멈춤·장부 격리) — 근거 의심과 구분
-        const nHookChk = warnEvs.filter(function(e){return e.kind==="codex-hook-missing";}).length; // [2026-10-11] 훅 신뢰 첫 확인 중(노랑) — 근거 의심과 구분
-        const nClsUnd = warnEvs.filter(function(e){return e.kind==="classify-undecided";}).length; // [⑤ 3단계] 넘겨받은 분류 결과를 판단하지 않은 채 끝난 차례 — 근거 의심과 구분
-        const nHelper = warnEvs.filter(function(e){return e.kind==="claude-helper-old";}).length; // [AFTER-0.1.104-FIXES 설계 A-1] 도우미가 쓰는 Claude Code 가 오래됨 — 근거 의심과 구분
-        const nInst = warnEvs.filter(function(e){return e.kind==="bridge-drift";}).length; // [D-2026-12-05-install-truth] 두 곳(화면 쪽 · 일하는 쪽)의 설치가 어긋남 — 근거 의심과 구분(종전에는 근거 의심으로 세어졌다)
-        const nLock = warnEvs.filter(function(e){return e.kind==="deploy-lock-held";}).length; // [D-2026-12-19-interrupted-install] 끊긴 설치가 남긴 '설치 작업 중' 표시를 10분 넘게 거두지 못함 — 근거 의심과 구분
-        const nEvid = warnEvs.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nLock - nInst - nHelper; // 근거(evidence-*) 계열
-        const errParts = [];
-        if (nFail) errParts.push(T("검증 실패 "+nFail+"건","verify failed "+nFail)); // 빨강 — Codex 결론이 통과 아님(실패)
-        var nSessImpl = errEvs.filter(function(e){return e.kind==="session-missing" && e.sig==="session-missing:implementer";}).length; // [2026-10-09] 구현 세션 고정 전(검증 세션은 있음)을 '세션 없음'으로 뭉뚱그리지 않음
-        if (nSession) errParts.push(nSessImpl===nSession ? T("구현 Codex 세션 고정 전 "+nSession+"건","Codex implementer not pinned yet "+nSession) : T("Codex 세션 없음 "+nSession+"건","no Codex session "+nSession)); // 빨강 — 연결된 세션 없음(연결되면 자동 사라짐·확인함으론 안 사라짐)
-        if (nHook) errParts.push(T("Codex 구현 훅 미작동 "+nHook+"건","Codex implementer hook inactive "+nHook));
-        if (nIncomplete) errParts.push(T("검증 미완 "+nIncomplete+"건","unverified "+nIncomplete)); // 빨강 — 검증 자체가 안 일어남
-        const warnParts = [];
-        if (nHookChk) warnParts.push(T("Codex 훅 확인 중 — 끝나기 전엔 모든 턴 검증이 보장되지 않음","Checking Codex hooks — verify-every-turn not guaranteed until done")); // 노랑 — 확인이 끝나면 사라지거나 빨강으로 바뀜
-        if (nClsUnd) warnParts.push(T("사용자 말 분류 결과 판단 없이 끝난 차례 "+nClsUnd+"건","turn(s) ended without deciding user-words results "+nClsUnd));
-        if (nHelper) warnParts.push(T("도우미가 쓰는 Claude Code 오래됨 "+nHelper+"건","helper Claude Code outdated "+nHelper)); // 노랑 — 업데이트하면 다음 실행에서 사라짐 // 노랑 — 다음 사람의 차례에 한 번 더 넘어감
-        if (nVerdict) warnParts.push(T("Codex 보류·불가 "+nVerdict+"건","Codex hold/unable "+nVerdict)); // 노랑 — 통과도 실패도 아닌 보류/불가/정보부족
-        if (nMissing) warnParts.push(T("판정 표지 없음 "+nMissing+"건","no verdict line "+nMissing)); // 마지막 '검증:' 줄 없음 → 색 표시 빔
-        if (nMachine) warnParts.push(T("기계 판독 강등·정정 "+nMachine+"건","machine reading demoted/corrected "+nMachine)); // 지적 블록↔판정 불일치(근거 의심 아님 — 2차 [주의])
-        if (nEvid) warnParts.push(T("근거 의심 "+nEvid+"건","evidence doubt "+nEvid)); // 인용 근거가 파일/라인과 안 맞음
-        if (nInst) warnParts.push(T("설치 어긋남 "+nInst+"건","install mismatch "+nInst)); // 노랑 — 설치를 다시 하거나 맞추면 사라짐
-        if (nLock) warnParts.push(T("설치 작업 중 표시 남음 "+nLock+"건","install-in-progress mark left "+nLock)); // 노랑 — 그 표시가 사라지면 하네스가 거둠(확인함 대상 아님)
-        if (nEnrich) warnParts.push(T("자동 보강 알림 "+nEnrich+"건","auto-enrich notices "+nEnrich)); // 멈춤·장부 격리 등(대시보드 '자동 보강' 줄 참조)
-        if (nDrift) warnParts.push(T("두뇌 설정 어긋남 "+nDrift+"건","brain setting drift "+nDrift)); // 모델/추론 계열 불일치(설정 미적용 가능 — 검증과 무관)
-        const errStr = errParts.join(" · ");
-        const warnStr = warnParts.join(" · ");
+        const groups = alertGroups(iev); // 종류 이름표 · 건수 · 닫히는 길 — 상태 표시줄과 같은 표(src/alert-kinds.ts)
+        const hasErr = groups.some(function(g){return g.sev==="error";});
         ib.replaceChildren();
-        ib.className = "integrity" + (errEvs.length ? " err" : " warn"); // 빨강(실패/미완) 있으면 빨강 테두리, 아니면 노랑
+        ib.className = "integrity" + (hasErr ? " err" : " warn"); // 빨강(실패/미완) 있으면 빨강 테두리, 아니면 노랑
         const ih = el("div","ih");
-        const head = T("검증 무결성 경보 — ","Verification integrity alert — ") + [errStr, warnStr].filter(Boolean).join(" · "); // 빨강·노랑 라벨을 순서대로(빨강 먼저)
+        const head = T("검증 무결성 경보 — ","Verification integrity alert — ") + groups.map(function(g){return T(g.ko,g.en);}).join(" · "); // 빨강 먼저
         ih.appendChild(el("span", null, head));
-        const ackable = iev.filter(function(e){return e.kind!=="session-missing"&&e.kind!=="codex-hook-missing"&&e.kind!=="deploy-lock-held";}); // 상태형 경보는 실제 복구로만 해소('설치 작업 중' 표시 경고는 그 표시가 사라지면 거둠)
-        if (ackable.length) {
-          const ack = el("button","secondary",T("확인함 ✓","Acknowledged ✓"));
-          ack.addEventListener("click", function(){ vscode.postMessage({type:"ackIntegrity", ids: ackable.map(function(e){return e.id;})}); }); // 보이는(이 창) ack 가능 경보만 확인 — 다른 창 것 안 지움
-          ih.appendChild(ack);
-        } else {
-          ih.appendChild(el("span","muted",T("원인을 복구하면 사라져요 (확인으론 안 닫혀요)","clears when the underlying problem is fixed (cannot be dismissed)")));
-        }
+        const ackG = groups.filter(function(g){return g.close!=="state";}); // 상태형 경보는 실제 복구로만 해소('설치 작업 중' 표시 경고는 그 표시가 사라지면 거둠)
+        const ackBtn = function(g){ const b9 = el("button","secondary",T("확인함 ✓","Acknowledged ✓")); b9.addEventListener("click", function(){ vscode.postMessage({type:"ackIntegrity", ids: g.ids}); }); return b9; }; // 그 갈래의(이 창에 보이는) 경보만 확인 — 다른 창 것 안 지움
+        if (ackG.length === 1) ih.appendChild(ackBtn(ackG[0]));
+        else if (!ackG.length) ih.appendChild(el("span","muted",T("원인을 복구하면 사라져요 (확인으론 안 닫혀요)","clears when the underlying problem is fixed (cannot be dismissed)")));
         if (iev.some(function(e){return e.kind==="bridge-drift" && e.act!=="reinstall";})) { // 어느 쪽이 나중인지 모르는 어긋남에만 덮는 단추(지금 파일은 보관) — '한쪽만 설치됨'은 할 일이 설치를 한 번 더라 단추를 내지 않는다
           const sync9 = el("button","secondary",T("화면 쪽 것으로 맞추기(지금 파일은 보관)","Use the screen side's copy (current files backed up)"));
           sync9.style.marginLeft = "8px";
@@ -12754,12 +12803,16 @@ class Dashboard {
         // 자동 해소가 없음을 그 줄에서 바로 알린다 — 같은 상태 푸시의 재확인 뷰(ndEventIds·상한 전 전량)와 결속.
         const nd9 = {}; ((d.challenges && d.challenges.ndEventIds) || []).forEach(function(x){ nd9[x] = true; });
         const ul = el("ul");
-        iev.slice(-6).forEach(function(e){
+        // 갈래가 하나면 최근 6건 · 여럿이면 갈래마다 최근 2건(어느 갈래도 목록에서 빠지지 않게)과 첫 줄에 그 갈래만 닫는 '확인함'
+        const lineEvs = groups.length > 1 ? [].concat.apply([], groups.map(function(g){ return iev.filter(function(e){return g.ids.indexOf(e.id)>=0;}).slice(-2).map(function(e,i9){ return {e:e, g:i9===0 && ackG.length>1 && g.close!=="state" ? g : null}; }); })) : iev.slice(-6).map(function(e){ return {e:e, g:null}; });
+        lineEvs.forEach(function(x9){
+          const e = x9.e;
           const li = el("li");
           li.appendChild(el("span","sevdot " + (e.severity==="error"?"err":e.severity==="info"?"info":"warn"))); // info=정보 등급(읽기 흔적 · 경보 아님)
           li.appendChild(document.createTextNode(e.detail || e.kind || T("무결성 신호","integrity signal")));
           if (e.kind === "evidence-unseen" && e.id && nd9[e.id]) li.appendChild(el("span","muted"," — " + T("재확인 불가 항목(인용 파일이 검증 범위 밖이라 자동 해소 없음 · '확인함'으로 정리)","recheck not possible (cited files outside the verifiable scope — no auto-clear · resolve via 'Acknowledged')")));
           if (e.ts) li.appendChild(el("span","when","  ("+new Date(e.ts).toLocaleString()+")"));
+          if (x9.g) { const b8 = ackBtn(x9.g); b8.className = "secondary liack"; if (x9.g.n > 1) b8.textContent = T("이 종류 "+x9.g.n+"건 확인함 ✓","Acknowledge these "+x9.g.n+" ✓"); li.appendChild(b8); }
           ul.appendChild(li);
         });
         pendLi9(ul); // §6-5: 진행 중 안내도 같은 목록에(경고 수·확인함에는 안 셈)
@@ -14404,18 +14457,17 @@ export function activate(context: vscode.ExtensionContext): void {
     syncSessionMissing(ws);
     syncCodexHookHealth(ws);
     const allIg = readVisibleIntegrity(ws);
-    const errs = allIg.filter((e) => !e.ack && e.severity === "error");
-    const warns = allIg.filter((e) => !e.ack && e.severity === "warning");
+    const bar = windowAlertBar(ws, allIg, live); // 미확인 경보(빨강 · 노랑)를 대시보드와 같은 갈래 · 카드로 — 없으면 null
     // [§6-5 · 사용자 결정 2026-11-02] 자동 보강 '진행 중/다시 시도 예정' 안내 — 노란 경고가 결과 전에 사라져 성공처럼 보이지 않게 같은 상태바에 남긴다
     const pendKind: "running" | "scheduled" | null = (() => { const p9 = allIg.filter((e) => !e.ack && e.severity === "info" && e.kind === "enrich-parked" && (e.pending === "running" || e.pending === "scheduled")); return p9.some((e) => e.pending === "running") ? "running" : p9.length ? "scheduled" : null; })();
     // 우선순위 error > warning > flow: 미확인 경보(빨강/노랑)가 있으면 상태바는 그걸 보인다(무결성 가시화 우선). 진행 flow는 대시보드 스트립엔 계속 보임.
-    const flowActive = !!live && !errs.length && !warns.length && ["claude", "codex-req", "codex-gen", "rejudge"].includes(live.key);
+    const flowActive = !!live && !bar && ["claude", "codex-req", "codex-gen", "rejudge"].includes(live.key);
 
     // ★멱등 가드: 상태바/flow에 '실제로 반영될 최종 표시 모델'이 직전과 같으면 setter를 한 번도 호출하지 않는다 → VS Code $setEntry RPC가 안 나가
     // 호버가 닫히지 않는다(render는 BRIDGE_DIR watch·15초 poll로 자주 돌지만 표시가 같으면 무시).
     // ★키는 '입력 상태 전부'가 아니라 '지금 상태바를 잡는 mode의 표시 요소'만 담는다. 예: 경보(error/warning)가 떠 있으면 연결/스니펫/flow는
     //   화면에 안 보이므로 키에서 제외 → 경보 툴팁을 읽는 중 phase.json(live)·링크 변화로 호버가 닫히지 않는다. pulse(별도 타이머)는 키 밖.
-    const mode = (flowActive && live) ? "flow" : errs.length ? "error" : warns.length ? "warning" : !ws ? "noWs" : fullyLinked ? "linked" : "unlinked";
+    const mode = (flowActive && live) ? "flow" : bar ? bar.level : !ws ? "noWs" : fullyLinked ? "linked" : "unlinked";
     // [AUTO-LIVENESS §5-6 · L-4] 정찰 결과 2번 연속 없음 — 상태바에도 노랑(대시보드 정찰 카드 경고 상자·개요 '지금 할 일'과 같은 사실 · 사유 있는 건너뛰기는 세지 않음)
     // [D-2026-12-21-scout-last-stage] 이 상태가 곧 '하네스가 스스로 다시 띄우기를 멈춤' — 담당이 준비되지 않았으면 다시 시도로는 풀리지 않으므로 담당 설정을 말한다
     const missView = (() => { if (!ws || (mode !== "linked" && mode !== "unlinked")) return null; try { return readScoutAutoExt(ws); } catch { return null; } })();
@@ -14477,14 +14529,7 @@ export function activate(context: vscode.ExtensionContext): void {
       hmode,
       // ★언어도 표시 요소다 — 없으면 언어 전환 후 상태바가 '표시 동일'로 오판돼 갱신을 스킵, 옛 언어 텍스트가 잔존한다(사용자 실측 버그).
       lang: loadLangExt(),
-      // error/warning mode: 실제 tooltip 줄은 [...errs,...warns].slice(-4), label은 kind 집합으로 결정 → 그 표시 요소만 담는다.
-      alert: (mode === "error" || mode === "warning")
-        // 실제 노출 줄에 맞춘다: error 분기 tooltip은 [...errs,...warns].slice(-4), warning 분기 tooltip은 warns.slice(-3).
-        ? { l: (mode === "error" ? [...errs, ...warns].slice(-4) : warns.slice(-3)).map((x) => `${x.severity}|${x.kind}|${x.detail || ""}|${x.sig || ""}`),
-            ne: errs.length, nw: warns.length,
-            ek: errs.map((x) => x.kind).sort().join(","), wk: warns.map((x) => x.kind).sort().join(","),
-            blocked: errs.some((x) => x.sig === "session-missing:blocked") }
-        : null,
+      alert: bar, // 경보가 떠 있으면 보이는 것(이름 · 건수 · 줄 · 풀이 · '확인함' 갈래)이 모두 여기 들어 있다
       flow: (mode === "flow" && live) ? `${live.key}|${live.round}|${live.label}|${live.color}` : null,
       link: mode === "linked" ? `${link?.codexSession || ""}|${link?.linkedAt || ""}|${!!file}|${snip}` : null,
       scout: scoutSb || null, // 3트랙 상태·지도 수도 표시 요소 — 빠지면 지도 추가 후 툴팁이 낡은 수를 유지
@@ -14559,82 +14604,18 @@ export function activate(context: vscode.ExtensionContext): void {
     status.color = undefined; // 메인 항목 글자색 잔존 방지
 
     // 무결성 경보: error(검증 실패=verdict-nonclean / 검증 미완=verify-incomplete)=빨강 우선. 빨강이 있어도 함께 있는 노랑 건수를 같이 보여 '둘 다' 인지되게 한다.
-    if (errs.length) {
-      const nFail = errs.filter((e) => e.kind === "verdict-nonclean").length; // Codex 결론 '실패'(빨강·재검증 통과 시 자동 해소)
-      const nSession = errs.filter((e) => e.kind === "session-missing").length; // 연결 세션 없음(빨강·연결되면 자동 해소, ack 아님)
-      const sessImplOnly = nSession > 0 && errs.filter((e: any) => e.kind === "session-missing" && e.sig === "session-missing:implementer").length === nSession; // [2026-10-09] 구현 세션 고정 전만=다른 이름
-      const nHook = errs.filter((e) => e.kind === "codex-hook-missing").length; // C-C 구현 훅 미작동(heartbeat로만 해소)
-      const nHandoff = errs.filter((e) => e.kind === "verify-handoff-missing").length; // 상한 뒤 마감 기록 미제출
-      const nResidual = errs.filter((e) => e.kind === "verify-residual-now").length; // 마감문 "즉시 재검증" 판단 미이행(다음 턴 종료 차단 중)
-      const nIncomplete = errs.length - nFail - nSession - nHook - nHandoff - nResidual; // 검증 미완(검증 자체가 안 일어남·ack 필요)
-      const ekinds = [nFail > 0, nSession > 0, nHook > 0, nHandoff > 0, nResidual > 0, nIncomplete > 0].filter(Boolean).length;
-      const label = ekinds > 1 ? tE("Codex 검증 문제","Codex verify issues")
-                  : nFail ? tE("Codex 검증 실패","Codex verify failed")
-                  : nSession ? (sessImplOnly ? tE("구현 Codex 세션 고정 전","Codex implementer not pinned") : tE("Codex 세션 없음","no Codex session"))
-                  : nHook ? tE("Codex 구현 훅 미작동","Codex implementer hook inactive")
-                  : nHandoff ? tE("검증 상한 마감 누락","verification cap closeout missing")
-                  : nResidual ? tE("즉시 재검증 미이행","re-verification pending")
-                  : tE("Codex 검증 미완","Codex verify incomplete");
-      const warnTail = warns.length ? ` · 🟡${warns.length}` : ""; // 같이 뜬 노랑(두뇌 어긋남·근거 의심 등)도 건수로 노출
-      status.text = `$(alert) ${label} ${errs.length}${warnTail}`;
-      const lines = [...errs, ...warns].slice(-4).map((e) => `- ${e.severity === "error" ? "🔴" : "🟡"} ${e.detail || e.kind || tE("경보","alert")}`);
-      status.tooltip = alertTooltip(
-        tE(`**🔴 빨강 ${errs.length}건${warns.length ? " · 🟡 노랑 " + warns.length + "건" : ""}**\n\n`, `**🔴 red ${errs.length}${warns.length ? " · 🟡 yellow " + warns.length : ""}**\n\n`) +
-          lines.join("\n\n") +
-          (nFail ? tE(`\n\n검증 실패: 고쳐서 다시 검증해 통과하면 빨강이 사라집니다.`,`\n\nVerify failed: fix, re-verify to pass, and the red clears.`) : ``) +
-          (nSession ? tE(`\n\nCodex 세션 없음: 'Codex 세션 연결'에서 수동 연결하거나, 검증을 계속 진행하면 자동 연결을 시도해요(연결되면 사라짐 · '확인함'으론 안 닫힘).`,`\n\nNo Codex session: link manually under 'Codex Session Link', or keep verifying for auto-link (clears when linked · cannot be dismissed).`) : ``) +
-          (nHook ? tE(`\n\nCodex 구현 훅 미작동: 대시보드에서 Codex 훅을 설치하고 Codex 설정 → Hook에서 훅 전부를 신뢰한 뒤, 사용하려는 Codex 대화를 다시 열거나 프롬프트를 보내 실제 lifecycle heartbeat를 확인하세요. 구현 연결과 초록 표시는 그 대화로 자동 이동합니다. 이 상태에서는 모든 턴 검증이 강제되지 않습니다.`,`\n\nCodex implementer hook inactive: install the Codex hooks from the dashboard, trust all the hooks under Codex Settings → Hooks, then reopen the Codex conversation or send a prompt and confirm a real lifecycle heartbeat. The implementer link and green marker move there automatically. Verify-every-turn is not enforced in this state.`) : ``) +
-          (nHandoff ? tE(`\n\n상한 마감 누락: 마지막 검증 지적이 수용·반박·보관함·사용자 판단 중 어디로 갔는지 정리되지 않았습니다. 그냥 지나치면 안 되며, 구현 대화에서 마감 기록을 제출하면 자동으로 사라집니다(자세한 내용은 검증 탭 '검증 상한 마감 기록').`,`\n\nCap closeout missing: the latest verification findings were not assigned to accepted, rebutted, parked, or user-decision lanes. Do not ignore it; it clears automatically after the implementer conversation submits the closeout record (details: 'Verification Cap Closeouts' in the Verify tab).`) : ``) +
-          (errs.some((e) => e.sig === "session-missing:blocked") ? tE(`\n\n자동 생성이 멈춰 있어요 — 계속되면 `,`\n\nAuto-creation is paused — if it persists, `) + `[${tE("GitHub에 문제 신고","report on GitHub")}](https://github.com/kimbyungsu/codex-peek/issues)` : ``) +
-          (nIncomplete ? tE(`\n\n검증 미완: 이 턴이 '검증 없이' 종료됐을 수 있어요(확인 필요).`,`\n\nUnverified: this turn may have ended WITHOUT verification (needs review).`) : ``),
-      );
+    if (bar && bar.level === "error") {
+      status.text = `$(alert) ${bar.label} ${bar.n}${bar.tail}`; // 같이 뜬 노랑도 건수로 노출(tail)
+      status.tooltip = alertTooltip(`**${bar.head}**\n\n` + [...bar.lines.map((x) => "- " + x), ...bar.helps].join("\n\n") +
+          (bar.blocked ? tE(`\n\n자동 생성이 멈춰 있어요 — 계속되면 `,`\n\nAuto-creation is paused — if it persists, `) + `[${tE("GitHub에 문제 신고","report on GitHub")}](https://github.com/kimbyungsu/codex-peek/issues)` : ``), bar.acks);
       status.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
-      pulseIfNew(errs.length);
-    } else if (warns.length) {
-      // 노랑 경고: verdict-nonclean(보류·불가 — 실패는 빨강으로 분리됨) + verdict-missing(판정 표지 없음) + evidence-*(인용 근거 의심) + brain-drift(두뇌 어긋남). 빨강(실패/미완)보다 약함, 펄스 없음.
+      pulseIfNew(bar.n);
+    } else if (bar) {
+      // 노랑 경고 — 빨강보다 약함, 펄스 없음
       if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = undefined; }
       lastErrCount = 0;
-      const nVerdict = warns.filter((e) => e.kind === "verdict-nonclean").length;
-      const nMissing = warns.filter((e) => e.kind === "verdict-missing").length; // 표지 누락 — '통과 아님'과 다름
-      const nDrift = warns.filter((e) => e.kind === "brain-drift").length; // 두뇌 설정 어긋남 — 검증 근거와 무관(배너와 동일 분리)
-      const nMachine = warns.filter((e) => e.kind === "machine-verdict").length; // P-12 2c 기계 판독 강등·정정 — 판정 계열(근거 의심 오분류 방지 — 2차 [주의])
-      const nEnrich = warns.filter((e) => e.kind === "enrich-parked" || e.kind === "enrich-quarantined").length; // 자동 보강 알림 — 근거 의심과 구분(배너와 동일 분리)
-      const nHookChk = warns.filter((e) => e.kind === "codex-hook-missing").length; // [2026-10-11] 훅 신뢰 첫 확인 중 — 근거 의심과 구분(배너와 동일 분리)
-      const nClsUnd = warns.filter((e) => e.kind === "classify-undecided").length; // [⑤ 3단계] 분류 결과 판단 없이 끝난 차례 — 근거 의심과 구분(배너와 동일 분리)
-      const nHelper = warns.filter((e) => e.kind === "claude-helper-old").length; // [설계 A-1] 도우미 Claude Code 오래됨 — 근거 의심과 구분(배너와 동일 분리)
-      const nInst = warns.filter((e) => e.kind === "bridge-drift").length; // [D-2026-12-05-install-truth] 두 곳(화면 쪽 · 일하는 쪽)의 설치가 어긋남 — 근거 의심과 구분(배너와 동일 분리 · 종전에는 근거 의심으로 세어졌다)
-      const nLock = warns.filter((e) => e.kind === "deploy-lock-held").length; // [D-2026-12-19-interrupted-install] 남은 '설치 작업 중' 표시를 거두지 못함 — 근거 의심과 구분(배너와 동일 분리)
-      const nEvid = warns.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk - nClsUnd - nLock - nInst - nHelper;
-      const kinds = [nVerdict > 0, nMissing > 0, nEvid > 0, nDrift > 0, nMachine > 0, nEnrich > 0, nHookChk > 0, nLock > 0, nClsUnd > 0, nInst > 0, nHelper > 0].filter(Boolean).length;
-      const label = kinds > 1 ? tE("Codex 주의","Codex warnings")
-                  : nInst ? tE("설치 어긋남","Install mismatch")
-                  : nLock ? tE("설치 작업 중 표시 남음","Install-in-progress mark left")
-                  : nHookChk ? tE("Codex 훅 확인 중","Checking Codex hooks")
-                  : nClsUnd ? tE("분류 결과 판단 누락","User-words results undecided")
-                  : nHelper ? tE("도우미 Claude Code 오래됨","Helper Claude Code outdated")
-                  : nVerdict ? tE("Codex 보류·불가","Codex hold/unable")
-                  : nMissing ? tE("Codex 표지 없음","Codex no verdict line")
-                  : nMachine ? tE("기계 판독 강등·정정","machine reading demoted/corrected")
-                  : nDrift ? tE("두뇌 설정 어긋남","brain setting drift")
-                  : nEnrich ? tE("자동 보강 알림","auto-enrich notice")
-                  : tE("Codex 근거 의심","Codex evidence doubt");
-      const parts: string[] = [];
-      if (nHookChk) parts.push(tE(`훅 확인 중 — 끝나기 전엔 모든 턴 검증 보장 안 됨`,`checking hooks — verify-every-turn not guaranteed yet`));
-      if (nClsUnd) parts.push(tE(`분류 결과 판단 없이 끝난 차례 ${nClsUnd}건`,`turns ended without deciding results ${nClsUnd}`));
-      if (nHelper) parts.push(tE(`도우미가 쓰는 Claude Code 오래됨 ${nHelper}건`,`helper Claude Code outdated ${nHelper}`));
-      if (nInst) parts.push(tE(`설치 어긋남 ${nInst}건`,`install mismatch ${nInst}`));
-      if (nLock) parts.push(tE(`설치 작업 중 표시 남음 ${nLock}건`,`install-in-progress mark left ${nLock}`));
-      if (nVerdict) parts.push(tE(`보류·불가 ${nVerdict}건`,`hold/unable ${nVerdict}`));
-      if (nMissing) parts.push(tE(`판정 표지 없음 ${nMissing}건`,`no verdict line ${nMissing}`));
-      if (nMachine) parts.push(tE(`기계 판독 강등·정정 ${nMachine}건`,`machine demoted/corrected ${nMachine}`));
-      if (nEvid) parts.push(tE(`근거 의심 ${nEvid}건`,`evidence doubt ${nEvid}`));
-      if (nDrift) parts.push(tE(`두뇌 설정 어긋남 ${nDrift}건`,`brain drift ${nDrift}`));
-      const tipHead = parts.join(" · ");
-      status.text = `$(warning) ${label} ${warns.length}`;
-      status.tooltip = alertTooltip(
-        `**🟡 ${tipHead}**\n\n` +
-          warns.slice(-3).map((e) => `- ${e.detail || e.kind || tE("주의","warning")}`).join("\n\n"),
-      );
+      status.text = `$(warning) ${bar.label} ${bar.n}`;
+      status.tooltip = alertTooltip(`**${bar.head}**\n\n` + [...bar.lines.map((x) => "- " + x), ...bar.helps].join("\n\n"), bar.acks);
       status.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
     } else {
       // 경보 없음(확인됨/해결) → 펄스 타이머도 정리해야 빨강이 다시 칠해지지 않음(ack 즉시 해제).
@@ -14769,14 +14750,14 @@ export function activate(context: vscode.ExtensionContext): void {
     status,
     { dispose: () => autoTicker.dispose() },
     vscode.commands.registerCommand("codexBridge.openDashboard", () => dashboard.show()),
-    // 상태바 '확인함' — 호버 툴팁의 클릭 링크(command:codexBridge.ackHere)에서 호출. 이 창에 보이는 미확인 경보만 읽음 처리.
-    // ★ 호출 '시점'에 경보 재읽기(렌더 시점 값 재사용 금지) ★ 이 창 id만(다른 창 보존) ★ 실패 정직 보고 ★ 직후 즉시 갱신.
-    vscode.commands.registerCommand("codexBridge.ackHere", () => {
-      const unacked = readVisibleIntegrity(dashboardWorkspace()).filter(
-        (e) => !e.ack && (e.severity === "error" || e.severity === "warning") && e.kind !== "session-missing" && e.kind !== "codex-hook-missing" && e.kind !== "deploy-lock-held", // 상태형 경보는 실제 복구로만 해소('설치 작업 중' 표시 경고 포함)
-      );
-      if (!unacked.length) return; // 이미 확인됨/없음(다른 데서 ack) → 무동작
-      const ok = ackIntegrity(unacked.map((e) => e.id));
+    // 상태바 '확인함' — 호버 툴팁의 클릭 링크(command:codexBridge.ackHere?[갈래])에서 호출. 이 창에 보이는 미확인 경보 가운데 누른 갈래만 읽음 처리.
+    // ★ 호출 '시점'에 경보 재읽기(렌더 시점 값 재사용 금지) ★ 이 창 id만(다른 창 보존) ★ 실패 정직 보고 ★ 직후 즉시 갱신 ★ 상태가 풀려야 사라지는 갈래는 acks 에 없다.
+    vscode.commands.registerCommand("codexBridge.ackHere", (key?: unknown) => {
+      const ws = dashboardWorkspace();
+      const bar = windowAlertBar(ws, readVisibleIntegrity(ws), computeLiveStage(verifierLinkForMode(workspaceLink(loadLinks(), ws), ws ? loadContract(ws).harnessMode : "claude-codex")?.codexSession ?? null));
+      const ids = (bar ? bar.acks : []).filter((a) => typeof key !== "string" || !key || a.key === key).flatMap((a) => a.ids);
+      if (!ids.length) return; // 이미 확인됨/없음(다른 데서 ack) → 무동작
+      const ok = ackIntegrity(ids);
       if (!ok) { vscode.window.showErrorMessage(tE("경고 확인 처리 저장 실패(파일 잠김/권한?) — 잠시 후 다시 시도하세요.","Failed to save acknowledgement (file locked/permission?) — try again shortly.")); return; }
       try { render(); } catch (e) { console.warn("codex-bridge: status render failed", e); }
       dashboard.post();

@@ -567,7 +567,7 @@
 - 찾는말: 자동 보강 다시 열기, 담당 회복, 호출 실패, 한 번만, 최후 수단, 지금 다시 시도, 보류 카드
 
 ## D-2026-12-20-narrow-row-count — 창을 좁혀도 개요 '지난 검증 기록' 줄에 지적 수가 보인다(화면 개편 목업 그대로)
-- 날짜: 2026-12-20 · 종류: 사용자 결정(12-20 질문 창 ⑥ '첫째만 시안대로' [U1220-131019] · '그대로 진행해' [U1220-170652]) · 상태: 유효 · 앞 결정: D-2026-11-07-ui-redesign
+- 날짜: 2026-12-20 · 종류: 사용자 결정(12-20 질문 창 ⑥ '첫째만 시안대로' [U1220-131019] · '그대로 진행해' [U1220-170652]) · 상태: 대체됨(2026-12-22 — 개요 칸이 지시마다 한 줄로 바뀌어 이 줄이 없어짐 · D-2026-12-22-instruction-end) · 앞 결정: D-2026-11-07-ui-redesign
 - 상황: 대시보드 창을 좁히면 개요 '지난 검증 기록' 줄에서 지적 수(막는 지적 N건 · 지적 N건)가 사라졌다. 승인한 화면 개편 목업의 좁은 창은 첫 줄에 판정 칩 · 지적 수 · 시각, 둘째 줄에 제목을 둔다.
 - 결정: 좁은 창에서도 목업대로 첫 줄에 판정 칩 · 지적 수 · 시각(지적이 없으면 칩 · 시각만), 둘째 줄에 제목. 넓은 창은 그대로.
 - 택하지 않은 것: 같은 목업 차이의 둘째(규약을 다시 보냈는지 꼬리표) — 만들지 않고 의도한 차이로 남긴다(12-20 사용자 결정).
@@ -1094,3 +1094,23 @@
 - 택하지 않은 것: ① 창 폴더의 설정을 대상 저장소에도 저장해 두기(사용자가 고르지 않은 설정이 생기고, 껐을 때 어긋난다) ② 전환의 3트랙 확인을 없애기(2트랙은 아무것도 만들지 않는다는 약속).
 - 정본: bridge/contract-lib.js `function mapScoutOn` · bridge/map-cutover.js `function safetyChecks` · `function runCutover` · `function autoCutoverAssess` · bridge/map-bootstrap.js `function maybeSpawnBootstrap` · `function runChild` · bridge/map-runtime.js `function runCli` · src/extension.ts `function mapDraftWhy` · `function tellMapMakeResult` · `function mapCutoverUpkeepUncached` · `function parkedReopenNow` · src/ui-onboard.ts ob5 · tests/p3b-cutover.test.js '[창 폴더 ≠ 지도 대상]' · tests/ui-onboard.test.js [9] · tests/enrich-visibility.test.js [4]
 - 찾는말: 지금 만들기 반응 없음, 지도 만들기 무반응, 지도가 초안에서 멈춤, 처음 설정이 안 끝남, 새 PC 설치, 2track, scoutRepo 전환, 지도가 검증에 안 실림
+
+## D-2026-12-22-instruction-end — 개요의 검증 칸은 지시(보내신 말) 하나를 한 줄로 보이고, 실패로 끝난 지시는 구현 담당의 판단과 이유를 담은 경고 카드로 남는다
+- 날짜: 2026-12-22 · 종류: 사용자 결정(2026-11-21 시안 승인 · 11-22 · 12-22 21:02 '이전에 했던거부터 마무리하자') · 상태: 유효 · 설계: docs/AUTO-NEED-STATE-2026-11-21.md §3-7 · 진행 기록 §10 · 대체: 개요 '지난 검증 기록'(회차마다 한 줄 + 최근 30회 막대 — D-2026-11-07-ui-redesign 의 그 칸 · D-2026-12-20-narrow-row-count)
+- 상황: 회차마다 한 줄이라, 같은 지시가 결국 통과로 끝나도 앞 회차의 '실패' 줄이 남아 지금도 실패인 것처럼 보였다. 경고 쪽에서는 실패인 채 끝난 지시의 빨강이 관계없는 다음 지시의 통과로 사라졌다.
+- 결정: ① 두 종료 훅이 차례를 끝낼 때 그 지시의 회차 장부 줄에 끝 상태(완료 · 상한 마감 · 사용자 판단 대기 · 미완)를 함께 남긴다 — 새 파일 없음, 같은 잠금. ② 개요 '검증' 칸 = 지금 지시(회차 흐름 · 상태 · 이동) + 지난 지시 세 줄. 결과는 끝 상태와 마지막 실제 판정을 함께 보고 말한다. ③ 통과하지 못한 채 끝난 지시(상한 마감 · 사용자 판단 대기 · 미완 · 상한 전에 실패나 보류로 정상 종료)와 통과 전에 새 말로 넘어간 지시의 경고는 카드 한 장(구현 담당 판단 · 이유 · 어떻게 닫히는지)이고 '확인함'으로만 닫힌다 — 다른 지시의 판정으로는 지우지 않는다(설계 §3-4 verdict-nonclean 그대로). '즉시 재검증'으로 예약된 것만 그 지시를 담은 다음 통과로 스스로 닫힌다. 아직 이어지는 지시의 실패는 종전처럼 같은 지시의 다음 회차가 통과하면 스스로 사라진다. ④ '이동'과 지난 지시 줄은 실시간 검증에서 그 지시의 회차별 결과를 연다. 새 검증이 시작되면 지금 지시로 돌아온다.
+- 버린 안: 상한 전에 끝난 실패와 새 말로 넘어간 실패는 같은 대화의 뒤 판정이 대신하게 두기(확인함을 누르실 일을 줄이려던 구현 담당 판단) — 승인된 설계와 다르고 관계없는 일의 통과가 앞 실패를 지우는 문제가 그대로라 구현 검증 1회차에서 거두었다. 대신 누르실 일이 얼마나 느는지를 재어 알린다: 마감 기록 없이 실패 · 보류로 끝난 지시가 최근 30일에 이 프로젝트 33/126 · 다른 프로젝트 16/95(하루 한 건 안팎).
+- 설계에 더한 것: 끝 상태가 미완 · 마감이어도 마지막 판정이 통과면 '실패'라 하지 않고 '통과 뒤 수정분 확인 없이 끝남'이라 한다.
+- 정직한 한계: 끝 상태는 이 판부터 쌓인다. 그 전 지시는 마지막 판정에 '끝 상태 기록 없음'을 붙여 보인다. 말을 하나 보낼 때마다 회차가 0부터 다시 세어지는 것(D-2026-11-21-midwork-prompt-hold)은 그대로다.
+- 정본: bridge/contract-lib.js `function recordCampaignEnd` · `function finishCampaign` · `function settleReverified` · `function verdictAlertReplaceable` · bridge/verify-guard.js · bridge/codex-hook.js endCampaign · bridge/verify-cap-handoff.js `function closeoutReason` · src/ui-instr.ts · src/ui-shell.ts `function ovInstrRows` · `function renderInstrAlerts` · src/ui-verify.ts `function vGoInstr` · src/extension.ts `function readInstrView` · tests/instr-end.test.js · tests/ui-instr.test.js · tests/closeout.test.js [7] · tests/ui-overview.test.js [4]
+- 찾는말: 지난 검증 기록, 지난 지시, 지금 지시, 실패로 끝남, 끝 상태 기록 없음, 구현 담당 판단, 무시 가능, 확인함으로만 닫힘, 회차 흐름, 이동
+
+## D-2026-12-22-alert-close-on-success — 경고는 그 일이 실제로 다시 성공했을 때 하네스가 닫는다(관계없는 성공으로는 닫지 않고, 되짚을 성공이 없는 것만 확인함으로)
+- 날짜: 2026-12-22 · 종류: 사용자 결정(2026-11-20 '모든 경보가 다시 성공하면 닫히게' · 11-21 · 11-22) · 상태: 유효 · 설계: docs/AUTO-NEED-STATE-2026-11-21.md §2-4 · §3-4
+- 상황: 사용자 말 분류 실패 · 수칙 정리 실패 · 계약 점검표 누락 · 머리글 초과 · 치운 장부 · 세션 못 찾음 · 없는 줄 인용 경고는 뒤에 그 일이 제대로 돼도 남아 사람이 하나씩 눌러야 했다. 또 정리 제안과 칸 다시 보기가 같은 종류를 써서 서로의 경고를 지웠고, 이름을 정하지 않은 종류는 모두 '근거 의심'으로 세어졌다.
+- 결정: ① 경고를 쓸 때 무엇이 실패했는지(저장소 · 일 · 단계 · 걸린 말이나 결과의 번호)를 함께 적고, 바로 그 일이 다시 되면 그것만 닫는다. '할 일이 없음' · '바뀐 것이 없어 건너뜀' · 다른 저장소나 다른 일의 성공은 근거가 아니다. 표시가 없는 옛 경고는 스스로 닫지 않는다. 새 경고가 앞 경고를 갈아끼울 때는 같은 저장소 · 같은 일 · 같은 단계 · 같은 장부라고 적힌 것만 바꾸고(표시가 없는 옛 경고는 갈아끼우지도 않는다 — 확인함까지 남음), 앞 경고에 걸린 말과 결과의 번호를 이어 받는다(뒤의 것만 성공했는데 앞의 것까지 닫히지 않게). ② 종류마다 이름과 닫히는 길(다시 성공 · 상태가 풀림 · 확인함)을 한 표(src/alert-kinds.ts)에 두고 대시보드와 상태 표시줄이 함께 쓴다. 모르는 종류는 '기타 알림'. 새 종류를 더하면 시험이 닫는 길을 적으라고 한다. ③ '확인함'은 갈래마다 따로다 — 상태 표시줄에서 한 번 눌러 관계없는 경고까지 닫지 않는다.
+- 되짚을 성공이 없어 확인함으로 닫는 것: 검증 미완(verify-incomplete) · 종료 막기 상한(stop-block-loop-cap — 설계는 정보로 내리기였으나, 검증 없이 강제로 끝난 같은 사실이라 같은 갈래로 둠). 문구의 "다음 턴 첫 검증이 이 잔여를 닫으면 해소됩니다"는 사실이 아니어서 "이 경고는 '확인함'으로 닫습니다"로 고쳤다.
+- 치운 동의 장부 경고는 동의가 다시 들어 있을 때만, 없는 줄 인용 경고는 다음 답의 인용을 하나도 빠짐없이 실제 파일과 맞대어 맞을 때만(인용이 없거나 · 못 찾거나 못 읽은 파일이 섞였거나 · 범위의 끝 줄이 파일을 넘으면 그대로) 닫는다.
+- 하지 않은 것: 등급 다시 나누기(스스로 다시 할 실패를 경고에서 진행 안내로 내리기 — 설계 §3-4 의 '다음 판')는 이번에 넣지 않았다.
+- 정본: src/alert-kinds.ts · src/alert-bar.ts · bridge/classify.js `function closeAlarm` · `function closeUndecidedAlarm` · bridge/curation.js `function closeAlarm` · bridge/reseat.js · bridge/map-enrich.js `function closeQuarantineAlert` · bridge/codex-bridge.js `function flagEvidence` · `function withContract` · bridge/contract-lib.js `function supersedeIntegrity` · tests/alert-kinds.test.js(종류 전수 ↔ 닫는 자리) · tests/instr-end.test.js · tests/classify.test.js · tests/curation.test.js · tests/p8-enrich-run.test.js [10]
+- 찾는말: 경고가 안 사라짐, 경보 자동 닫힘, 근거 의심 오표시, 분류 실패 경고 남음, 수칙 정리 실패, 기타 알림, 확인함 갈래별, 유령 경보

@@ -436,8 +436,15 @@ function releaseCurateLock(ws, token) {
   try { const cur = JSON.parse(fs.readFileSync(f, "utf8")); if (cur && cur.token === token) fs.rmSync(f, { force: true }); } catch { /* 이미 없음·타인 소유=무접촉 */ }
 }
 
-function alarm(ws, kind, ko, en) {
-  try { CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: "", workspace: ws, kind, severity: "warning", detail: ko, detailKo: ko, detailEn: en }, { supersedeSameKindWs: true }); } catch { /* best-effort */ }
+// [D-2026-12-22-alert-close-on-success] 정리 제안(curate)과 칸 다시 보기(reseat)는 같은 종류의 경보를 쓴다 — 어느 저장소의 어느 일 · 어느 단계가 실패했는지 싣고, 그 일이 실제로 다시 되면 그것만 닫는다.
+// step: start=시작 단계 · input=재료 만들기 · run=실행부터 기록까지. '바뀐 것이 없어 건너뜀'은 재료 만들기까지만 다시 된 것이라 run 경보는 남긴다. 표시가 없는 옛 경보는 스스로 닫지 않는다.
+function alarm(ws, kind, ko, en, about) {
+  const a = about || {}, task = a.task || "curate", rk = String(a.repoKey || ""), step = String(a.step || "run");
+  const replaces = (e) => e.task === task && e.step === step && String(e.repoKey || "") === rk; // 같은 저장소 · 같은 일 · 같은 단계라고 적힌 앞 경고만 갈아끼운다(표시 없는 옛 경고는 그대로 둠)
+  try { CL.appendIntegrityEvent({ ts: new Date().toISOString(), session: "", workspace: ws, kind, severity: "warning", task, step, ...(rk ? { repoKey: rk } : {}), detail: ko, detailKo: ko, detailEn: en }, { supersedeSameKindWs: true, match: replaces }); } catch { /* best-effort */ }
+}
+function closeAlarm(ws, task, repoKey, steps) {
+  try { CL.supersedeIntegrity("", "curation-failed", ws, { match: (e) => e.task === task && steps.includes(String(e.step || "")) && (!e.repoKey || String(e.repoKey) === repoKey) }); } catch { /* best-effort */ }
 }
 
 // ── 실행기 — 검증 무관·유계. opts: {force, pageRunner(시험 주입), lang, contract, timeoutMs}
@@ -451,7 +458,7 @@ async function runCuration(ws, opts) {
   const failEarly = (st, reason, repoKey9, alarmOn) => {
     runRow9({ repoKey: repoKey9 || "", outcome: st, reason: reason || "", durationMs: Date.now() - t0 });
     writeCurationReceipt(ws, null, { repoKey: repoKey9 || "", outcome: st + (reason ? ":" + reason : ""), durationMs: Date.now() - t0 });
-    if (alarmOn) alarm(ws, "curation-failed", "정리 제안 실행이 시작 단계에서 실패했습니다(" + st + (reason ? ": " + reason : "") + ") — 검증에는 영향이 없습니다.", "Curation run failed before start (" + st + (reason ? ": " + reason : "") + ") — verification is unaffected.");
+    if (alarmOn) alarm(ws, "curation-failed", "정리 제안 실행이 시작 단계에서 실패했습니다(" + st + (reason ? ": " + reason : "") + ") — 검증에는 영향이 없습니다.", "Curation run failed before start (" + st + (reason ? ": " + reason : "") + ") — verification is unaffected.", { step: "start", repoKey: repoKey9 });
     return { st, reason: reason || "" };
   };
   const c = o.contract || (() => { try { return CL.loadContract(ws); } catch { return null; } })();
@@ -464,7 +471,7 @@ async function runCuration(ws, opts) {
     if (rec9.failed) { // 복구 쓰기 실패=이번 실행 실패(생략으로 위장 금지 — 2회차 blocker③④). 후보는 다음 실행이 다시 복구 시도.
       runRow9({ repoKey: CL.repoKeyOf(repo), outcome: "recover-failed", reason: String(rec9.failed), durationMs: Date.now() - t0 });
       writeCurationReceipt(ws, null, { repoKey: CL.repoKeyOf(repo), outcome: "recover-failed:" + rec9.failed, durationMs: Date.now() - t0 });
-      alarm(ws, "curation-failed", "중단된 정리 제안 " + rec9.failed + "건을 다시 살리는 기록에 실패했습니다 — 다음 실행에서 재시도합니다(검증 무영향).", "Failed to re-activate " + rec9.failed + " interrupted curation proposal(s) — retried on the next run (verification unaffected).");
+      alarm(ws, "curation-failed", "중단된 정리 제안 " + rec9.failed + "건을 다시 살리는 기록에 실패했습니다 — 다음 실행에서 재시도합니다(검증 무영향).", "Failed to re-activate " + rec9.failed + " interrupted curation proposal(s) — retried on the next run (verification unaffected).", { step: "start", repoKey: CL.repoKeyOf(repo) });
       return { st: "recover-failed", failed: rec9.failed };
     }
     resetTickK(ws, CL.repoKeyOf(repo)); // 이 시점부터 실행 행이 남는다(입력 실패·생략·실패·완주 전부) — "마지막 큐레이션 이후"의 기준점 갱신(K 리셋)
@@ -472,9 +479,10 @@ async function runCuration(ws, opts) {
     if (!input.ok) {
       runRow9({ repoKey: CL.repoKeyOf(repo), outcome: "input-failed", reason: input.reason, durationMs: Date.now() - t0 });
       writeCurationReceipt(ws, null, { repoKey: CL.repoKeyOf(repo), outcome: "input-failed:" + input.reason, durationMs: Date.now() - t0 });
-      alarm(ws, "curation-failed", "정리 제안 입력을 만들 수 없었습니다(" + input.reason + ") — 수칙서·서고 상태를 확인하세요. 검증에는 영향이 없습니다.", "Curation input unavailable (" + input.reason + ") — check the rulebook/archive state; verification is unaffected.");
+      alarm(ws, "curation-failed", "정리 제안 입력을 만들 수 없었습니다(" + input.reason + ") — 수칙서·서고 상태를 확인하세요. 검증에는 영향이 없습니다.", "Curation input unavailable (" + input.reason + ") — check the rulebook/archive state; verification is unaffected.", { step: "input", repoKey: CL.repoKeyOf(repo) });
       return { st: "input-failed", reason: input.reason, recovered: rec9.recovered };
     }
+    closeAlarm(ws, "curate", input.repoKey, ["start", "input"]); // 재료를 다시 만들었다
     const skip = curationSkip(ws, input);
     if (skip.skip && !o.force) {
       runRow9({ repoKey: input.repoKey, curationKey: curationKeyOf(input), boundaryGen: input.boundaryGen, archiveGen: input.archiveGen || "", outcome: "skipped", reason: skip.reason, signalCount: input.signalCount, durationMs: Date.now() - t0 });
@@ -496,27 +504,28 @@ async function runCuration(ws, opts) {
       const key = (r && r.key) || "call-failed";
       runRowR({ repoKey: input.repoKey, curationKey: curationKeyOf(input), boundaryGen: input.boundaryGen, archiveGen: input.archiveGen || "", outcome: "failed", reason: key, arm, signalCount: input.signalCount, durationMs: Date.now() - t0 });
       writeCurationReceipt(ws, input, { arm, ...(runnerMeta ? { runner: runnerMeta } : {}), pages: 1, outcome: "failed:" + key, durationMs: Date.now() - t0 });
-      if (key === "refused") { const nt = CHx.refusalNote(r); alarm(ws, "curation-failed", "정리 제안 중 도우미 모델이 안전상 이유로 답을 거절했고, " + nt.ko + " — 검증에는 영향이 없고, 다음 실행에서 다시 시도합니다.", "During curation the helper model declined to answer for safety reasons, and " + nt.en + " — verification is unaffected; it will retry on the next run."); }
-      else alarm(ws, "curation-failed", "정리 제안 실행이 실패했습니다(" + key + ") — 검증에는 영향이 없고, 다음 실행에서 다시 시도합니다.", "Curation run failed (" + key + ") — verification is unaffected; it will retry on the next run.");
+      if (key === "refused") { const nt = CHx.refusalNote(r); alarm(ws, "curation-failed", "정리 제안 중 도우미 모델이 안전상 이유로 답을 거절했고, " + nt.ko + " — 검증에는 영향이 없고, 다음 실행에서 다시 시도합니다.", "During curation the helper model declined to answer for safety reasons, and " + nt.en + " — verification is unaffected; it will retry on the next run.", { step: "run", repoKey: input.repoKey }); }
+      else alarm(ws, "curation-failed", "정리 제안 실행이 실패했습니다(" + key + ") — 검증에는 영향이 없고, 다음 실행에서 다시 시도합니다.", "Curation run failed (" + key + ") — verification is unaffected; it will retry on the next run.", { step: "run", repoKey: input.repoKey });
       return { st: "call-failed", reason: key, arm };
     }
     const parsed = parseCurationOutput(r.output, input);
     if (!parsed.ok) {
       runRowR({ repoKey: input.repoKey, curationKey: curationKeyOf(input), boundaryGen: input.boundaryGen, archiveGen: input.archiveGen || "", outcome: "failed", reason: "parse:" + parsed.reason, arm, signalCount: input.signalCount, durationMs: Date.now() - t0 });
       writeCurationReceipt(ws, input, { arm, ...(runnerMeta ? { runner: runnerMeta } : {}), pages: 1, outcome: "parse-failed:" + parsed.reason, durationMs: Date.now() - t0 });
-      alarm(ws, "curation-failed", "정리 제안 답을 읽을 수 없어 전량 거부했습니다(" + parsed.reason + ") — 다음 실행에서 재발급합니다.", "Curation output was unreadable and rejected as a whole (" + parsed.reason + ") — reissued on the next run.");
+      alarm(ws, "curation-failed", "정리 제안 답을 읽을 수 없어 전량 거부했습니다(" + parsed.reason + ") — 다음 실행에서 재발급합니다.", "Curation output was unreadable and rejected as a whole (" + parsed.reason + ") — reissued on the next run.", { step: "run", repoKey: input.repoKey });
       return { st: "parse-failed", reason: parsed.reason, arm };
     }
     const cm = commitCuration(ws, input, parsed, { arm, durationMs: Date.now() - t0 });
     if (!cm.ok) {
       runRowR({ repoKey: input.repoKey, curationKey: curationKeyOf(input), boundaryGen: input.boundaryGen, archiveGen: input.archiveGen || "", outcome: "failed", reason: "commit:" + cm.reason, arm, signalCount: input.signalCount, durationMs: Date.now() - t0 });
       writeCurationReceipt(ws, input, { arm, ...(runnerMeta ? { runner: runnerMeta } : {}), pages: 1, outcome: "commit-failed:" + cm.reason, durationMs: Date.now() - t0 });
-      alarm(ws, "curation-failed", "정리 제안 기록이 중단됐습니다(" + cm.reason + ") — 화면에 반영되지 않았고, 다음 실행이 다시 시도합니다.", "Curation commit aborted (" + cm.reason + ") — nothing shown; the next run retries.");
+      alarm(ws, "curation-failed", "정리 제안 기록이 중단됐습니다(" + cm.reason + ") — 화면에 반영되지 않았고, 다음 실행이 다시 시도합니다.", "Curation commit aborted (" + cm.reason + ") — nothing shown; the next run retries.", { step: "run", repoKey: input.repoKey });
       return { st: "commit-failed", reason: cm.reason, arm };
     }
     runRowR({ repoKey: input.repoKey, curationKey: cm.curationKey, boundaryGen: input.boundaryGen, archiveGen: input.archiveGen || "", outcome: cm.proposed ? "proposed" : "none", proposed: cm.proposed, fresh: cm.candidateIds.length, deferred: cm.deferred, heldToggles: cm.heldToggles, dropped: cm.dropped, arm, signalCount: input.signalCount, durationMs: Date.now() - t0 });
     const rc = writeCurationReceipt(ws, input, { arm, ...(runnerMeta ? { runner: runnerMeta } : {}), pages: 1, selectedIds: cm.candidateIds, outcome: cm.proposed ? "proposed:" + cm.proposed : "none", resultFp: cm.resultFp, durationMs: Date.now() - t0 });
-    if (!rc.ok) alarm(ws, "curation-failed", "정리 제안 영수증 기록에 실패했습니다 — 제안은 남았지만 실행 기록이 비었습니다.", "Curation receipt write failed — proposals were stored but the run receipt is missing.");
+    if (!rc.ok) alarm(ws, "curation-failed", "정리 제안 영수증 기록에 실패했습니다 — 제안은 남았지만 실행 기록이 비었습니다.", "Curation receipt write failed — proposals were stored but the run receipt is missing.", { step: "run", repoKey: input.repoKey });
+    else closeAlarm(ws, "curate", input.repoKey, ["run"]);
     return Object.assign({ st: "ok", arm, receipt: rc.ok, recovered: rec9.recovered }, cm);
   } finally { releaseCurateLock(ws, lk.token); }
 }
@@ -749,3 +758,5 @@ module.exports.readTickState = readTickState;
 module.exports.writeTickState = writeTickState;
 module.exports.readTailLines = readTailLines;
 module.exports.resetTickK = resetTickK;
+module.exports.alarm = alarm; // 칸 다시 보기(reseat)가 같은 종류의 경보를 쓴다
+module.exports.closeAlarm = closeAlarm;

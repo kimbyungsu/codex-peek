@@ -142,7 +142,7 @@ t("대시보드 경보 줄 — 노랑 '훅 확인 중'은 근거 의심으로 �
   const ib = mkEl("div");
   const el = (tag, cls, text) => { const e = mkEl(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const ev = { id: "x1", ack: false, severity: "warning", kind: "codex-hook-missing", sig: "codex-hook:checking", workspace: "C:/ws", detail: "확인 중" };
-  new Function("document", "$", "T", "d", "el", "vscode", "safe", src.slice(i, j))({ createElement: mkEl, createTextNode: (t) => Object.assign(mkEl("#text"), { textContent: String(t) }) }, (id) => (id === "integrityBanner" ? ib : null), (ko) => ko, { integrity: [ev] }, el, { postMessage() {} }, (f) => f());
+  new Function("document", "$", "T", "d", "el", "vscode", "safe", "alertGroups", src.slice(i, j))({ createElement: mkEl, createTextNode: (t) => Object.assign(mkEl("#text"), { textContent: String(t) }) }, (id) => (id === "integrityBanner" ? ib : null), (ko) => ko, { integrity: [ev] }, el, { postMessage() {} }, (f) => f(), require(path.join(ROOT, "out", "alert-kinds.js")).alertGroups);
   const txt = walkText(ib);
   assert.ok(/Codex 훅 확인 중 — 끝나기 전엔 모든 턴 검증이 보장되지 않음/.test(txt) && !/근거 의심/.test(txt), "경보 줄 " + txt.slice(0, 300));
   assert.ok(/warn/.test(ib.className) && !/err/.test(ib.className), "노랑 테두리");
@@ -167,11 +167,13 @@ t("대시보드 단계표 — 확인 중이면 '강제 훅 확인 중(최대 90�
   assert.ok(/Codex 강제 훅 미확인 — 이 상태에선 모든 턴 검증이 강제되지 않음/.test(b) && !/확인 중/.test(b), "미확인 문구 " + b);
 });
 
-t("상태 표시줄 — 노랑 분기가 '훅 확인 중'을 근거 의심과 따로 세고 이름을 붙임(소스 고정)", () => {
+t("상태 표시줄 — 노랑 분기가 '훅 확인 중'을 근거 의심과 따로 세고 이름을 붙임 · 확인함 링크 없음(실제로 세어 봄)", () => {
   const ts = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
-  assert.ok(/const nHookChk = warns\.filter\(\(e\) => e\.kind === "codex-hook-missing"\)\.length;/.test(ts), "노랑 훅 건수");
-  assert.ok(/const nEvid = warns\.length - nVerdict - nMissing - nDrift - nMachine - nEnrich - nHookChk(?: - \w+)*;/.test(ts), "근거 의심에서 제외"); // 뒤에 다른 노랑 종류가 더해져도(⑤ 3단계 nClsUnd 등) 훅 확인 중은 빠짐
-  assert.ok(/: nHookChk \? tE\("Codex 훅 확인 중","Checking Codex hooks"\)/.test(ts), "상태 표시줄 이름");
+  const { alertBar } = require(path.join(ROOT, "out", "alert-bar.js")), none = { now: null, nowIsCurrent: true, working: false, past: [], cards: [] };
+  const hk = { id: "x1", ack: false, severity: "warning", kind: "codex-hook-missing", sig: "codex-hook:checking", detail: "확인 중" }, ev = { id: "x2", ack: false, severity: "warning", kind: "evidence-mismatch", detail: "근거" };
+  const one = alertBar([hk], none, (ko) => ko), two = alertBar([hk, ev], none, (ko) => ko);
+  assert.ok(one.label === "Codex 훅 확인 중" && one.level === "warning" && !/근거 의심/.test(one.head) && /모든 턴 검증이 보장되지 않음/.test(one.head) && one.acks.length === 0, "상태 표시줄 이름 · 근거 의심에서 제외 · 확인함 없음 " + JSON.stringify(one));
+  assert.ok(two.n === 2 && /Codex 훅 확인 중/.test(two.head) && /근거 의심 1건/.test(two.head) && two.acks.map((a) => a.ids.join()).join() === "x2", "근거 의심과 함께여도 따로 셈 " + JSON.stringify(two));
   assert.ok(/codexHookChecking: codexHookTrustChecking\(ws, hookHealth\),/.test(ts), "화면 자료에 확인 중 판정");
 });
 

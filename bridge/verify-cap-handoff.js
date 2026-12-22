@@ -581,6 +581,18 @@ function closeoutLaneCounts(text) {
   }
   return null;
 }
+// 구현 담당이 [잔여 위험 판단] 절에 적은 이유(첫머리의 갈래 이름과 '이유:'를 뗀 글 · 300자) — 실패로 끝난 지시의 경고 카드와 마감 기록 목록이 보여 준다(D-2026-12-22-instruction-end)
+function closeoutReason(text) {
+  const s = String(text || "");
+  for (const schema of SCHEMAS) {
+    const sp = splitCloseout(s, schema);
+    if (!sp.ok) continue;
+    const t = String(sp.bodies[4] || "").replace(/\s+/g, " ").trim()
+      .replace(schema.lang === "en" ? /^(?:verify now|next campaign|ignorable)\b/i : /^(?:즉시 재검증|다음 캠페인 도장|무시 가능)/, "").replace(/^\s*[—–:\-·]*\s*(?:이유|reason)?\s*[:：]?\s*/i, "").replace(/`/g, "").trim();
+    return t.length > 300 ? t.slice(0, 299).trimEnd() + "…" : t;
+  }
+  return "";
+}
 // 화면 자료(읽기 전용): 장부 꼬리만 판독 · 현재 정찰 대상 저장소의 기록만(표식 없는 옛 행은 함께 — 결정 장부와 같은 규칙) · 최근 순
 function closeoutView(ws) {
   const file = closeoutFileFor(ws);
@@ -599,11 +611,17 @@ function closeoutView(ws) {
   finally { if (fd !== null) { try { fs.closeSync(fd); } catch { /* 무해 */ } } }
   let cur = ""; try { cur = repoKeyNow(ws) || ""; } catch { cur = ""; }
   const rows = closeoutRowsOf(raw, wsKeyFor(ws)).rows.filter((r) => !cur || !r.repoKey || r.repoKey === cur);
-  const items = rows.slice(-CLOSEOUT_VIEW_MAX).reverse().map((r) => ({ id: r.id, ts: r.ts, host: r.host, round: r.round || null, residualRisk: r.residualRisk,
+  const items = rows.slice(-CLOSEOUT_VIEW_MAX).reverse().map((r) => ({ id: r.id, ts: r.ts, campaignId: String(r.campaignId || ""), reason: closeoutReason(r.text), host: r.host, round: r.round || null, residualRisk: r.residualRisk,
     needsUserDecision: !!r.needsUserDecision, decisionCount: Number(r.decisionCount) || 0, alertKind: String(r.alertKind || ""), verdict: r.verdict || null,
     counts: closeoutLaneCounts(r.text), text: r.text }));
   return { readError: false, total: rows.length, items, truncated };
 }
+// 지시 번호로 마지막 마감 기록을 찾는다 — 화면 목록(최근 CLOSEOUT_VIEW_MAX 건)에서 밀려난 지시의 경고가 아직 남아 있을 때 판단과 이유를 잃지 않게(호출자가 파일이 그대로면 다시 읽지 않게 기억한다)
+function closeoutsForCampaigns(ws, ids) {
+  const want = new Set((ids || []).map(String)), by = new Map();
+  if (want.size) for (const r of readCloseouts(ws).rows) if (want.has(r.campaignId)) by.set(r.campaignId, r);
+  return [...by.values()].map((r) => ({ id: r.id, ts: r.ts, campaignId: r.campaignId, residualRisk: r.residualRisk, reason: closeoutReason(r.text) }));
+}
 module.exports = {
-  roundFigureMismatch, validateCapHandoff, capHandoffInstruction, capHandoffContext, findingsFromAnswer, parseFindingEvidence, verdictFromAnswer, lastAssistantText, lastCodexAssistantText,
-  CLOSEOUT_SCHEMA, CLOSEOUT_TEXT_MAX, CLOSEOUT_VIEW_MAX, closeoutFileFor, readCloseouts, latestCloseoutFor, closeoutTargetFor, closeoutContextFor, submitCloseout, stopCloseoutCheck, closeoutLaneCounts, closeoutView };
+  closeoutsForCampaigns, roundFigureMismatch, validateCapHandoff, capHandoffInstruction, capHandoffContext, findingsFromAnswer, parseFindingEvidence, verdictFromAnswer, lastAssistantText, lastCodexAssistantText,
+  CLOSEOUT_SCHEMA, CLOSEOUT_TEXT_MAX, CLOSEOUT_VIEW_MAX, closeoutFileFor, readCloseouts, latestCloseoutFor, closeoutTargetFor, closeoutContextFor, submitCloseout, stopCloseoutCheck, closeoutLaneCounts, closeoutReason, closeoutView };

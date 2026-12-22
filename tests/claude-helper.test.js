@@ -355,11 +355,15 @@ t("[구현 검증 1회차 blocker③] 확인한 경보는 경보 목록이 최�
 });
 
 t("[구현 검증 1회차 보완] 대시보드 요약·상태 표시줄이 도우미 경보를 '근거 의심'으로 세지 않고 따로 표시한다", () => {
-  const ts = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
-  assert.ok(ts.includes('const nHelper = warnEvs.filter(function(e){return e.kind==="claude-helper-old";}).length;') && /const nEvid = warnEvs\.length - [^;]*- nHelper;/.test(ts), "대시보드 요약: 근거 의심에서 제외");
-  assert.ok(ts.includes('if (nHelper) warnParts.push(T("도우미가 쓰는 Claude Code 오래됨 "+nHelper+"건"'), "대시보드 요약: 따로 표시");
-  assert.ok(ts.includes('const nHelper = warns.filter((e) => e.kind === "claude-helper-old").length;') && /const nEvid = warns\.length - [^;]*- nHelper;/.test(ts) && ts.includes(', nHelper > 0].filter(Boolean).length;'), "상태 표시줄: 근거 의심에서 제외·종류 수");
-  assert.ok(ts.includes(': nHelper ? tE("도우미 Claude Code 오래됨","Helper Claude Code outdated")') && ts.includes('if (nHelper) parts.push(tE(`도우미가 쓰는 Claude Code 오래됨 ${nHelper}건`'), "상태 표시줄: 이름·설명");
+  // [D-2026-12-22-alert-close-on-success] 두 화면이 같은 표(alert-kinds)로 센다 — 견본 경보를 실제로 세어 본다
+  const { alertGroups } = require(path.join(ROOT, "out", "alert-kinds.js")), { alertBar } = require(path.join(ROOT, "out", "alert-bar.js"));
+  const evs = [{ id: "h", kind: CH.ALARM_KIND, severity: "warning", ack: false, detail: "x" }, { id: "e", kind: "evidence-mismatch", severity: "warning", ack: false, detail: "y" }];
+  const g = alertGroups(evs);
+  assert.ok(g.length === 2 && g.some((x) => x.ko === "도우미가 쓰는 Claude Code 오래됨 1건" && x.ids.join() === "h") && g.some((x) => x.ko === "근거 의심 1건" && x.ids.join() === "e"), "대시보드 요약: 근거 의심에서 제외하고 따로 표시 " + JSON.stringify(g.map((x) => x.ko)));
+  const none = { now: null, nowIsCurrent: true, working: false, past: [], cards: [] };
+  const one = alertBar([evs[0]], none, (ko) => ko), two = alertBar(evs, none, (ko) => ko);
+  assert.ok(one.label === "도우미 Claude Code 오래됨" && one.n === 1 && !/근거 의심/.test(one.head) && alertBar([evs[0]], none, (ko, en) => en).label === "Helper Claude Code outdated", "상태 표시줄: 이름·근거 의심에서 제외");
+  assert.ok(two.label === "Codex 주의" && /도우미가 쓰는 Claude Code 오래됨 1건/.test(two.head) && /근거 의심 1건/.test(two.head), "상태 표시줄: 종류 수·설명");
   assert.strictEqual(CH.ALARM_KIND, "claude-helper-old");
 });
 

@@ -22,7 +22,7 @@ const os = require("os");
 const path = require("path");
 const { undisposedOpenFindingsFromRows } = require("./contract-lib.js");
 const { GEN0_HASH, envelopeGenFor } = require("./contract-lib.js"); // [RULE-SUPPLY 묶음 1] 0세대(빈 수칙서) 파생 세대
-const { verifyOnFor, coreRulesFor, verifierRuleText, claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, dispositionsFor, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
+const { verifyOnFor, coreRulesFor, verifierRuleText, claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, verdictAlertReplaceable, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, dispositionsFor, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
 
 // 사용자 요청 앞에 [검증 기본 원칙](기본 지침, 오버라이드 가능) + Codex 고정 계약을 prepend(매 ask마다).
 // 기본 지침은 contract-lib의 loadBaseDirective()에서 로드 → 대시보드에서 보기/수정/초기화 가능. 코드에 캐논 기본값 상존.
@@ -170,8 +170,8 @@ function withContract(prompt, ws, lang, carrier, profile, contractSnap, askId9p)
   if (headMeasured9 > HEAD_SOFT_LIMIT) {
     const parts = `기본원칙 ${baseline.length} · 경계한정 ${baseQual.length} · 승인정책 ${envText.length} · 계약 ${inj.length} · 지도 ${scout.length} · 규약전달 ${slim9 ? "상태줄" : "전문"} · 열린지적(예산 밖) ${v2Data.length}`;
     try { process.stderr.write(`⚠️ 검증자 프롬프트 머리가 ${headMeasured9}자입니다(파생 상한 ${HEAD_SOFT_LIMIT} — 조각 상한의 합) — ${parts}\n`); } catch { /* 안내 실패가 검증을 막지 않음 */ }
-    try { appendIntegrityEvent({ ts: new Date().toISOString(), session: claudeId(), workspace: ws || configWs(), kind: "head-budget", severity: "warning", detailKo: `검증자 머리 ${headMeasured9}자가 파생 상한 ${HEAD_SOFT_LIMIT}을 넘음(코드 결함 신호·검증은 진행) — ${parts}`, detailEn: `verifier head ${headMeasured9} chars exceeds the derived cap ${HEAD_SOFT_LIMIT} (code-defect signal; verification proceeds) — ${parts}` }); } catch { /* best-effort */ }
-  }
+    try { appendIntegrityEvent({ ts: new Date().toISOString(), session: claudeId(), workspace: ws || configWs(), kind: "head-budget", severity: "warning", detailKo: `검증자 머리 ${headMeasured9}자가 파생 상한 ${HEAD_SOFT_LIMIT}을 넘음(코드 결함 신호·검증은 진행) — ${parts}`, detailEn: `verifier head ${headMeasured9} chars exceeds the derived cap ${HEAD_SOFT_LIMIT} (code-defect signal; verification proceeds) — ${parts}` }, { supersedeSameKindWs: true }); } catch { /* best-effort */ }
+  } else { try { supersedeIntegrity(claudeId(), "head-budget", ws || configWs()); } catch { /* best-effort */ } } // 다음에 재니 상한 안 — 넘었다는 경고를 닫는다(D-2026-12-22-alert-close-on-success)
   // [개요 카드] 조립 검사(경계 상호배제·계약 상한) 통과 뒤에만 기록 — 차단된 ask는 행을 남기지 않는다.
   // 기록 실패·이후 발송 실패의 잔여 위험은 화면이 '마지막 동봉 기록 시각'을 함께 표시해 정직화(단정 금지).
   const so9 = carrier && carrier.selOver && (carrier.selOver.items || carrier.selOver.bytes) ? { count: Number(carrier.selOver.count || 0), bytesTotal: Number(carrier.selOver.bytesTotal || 0), itemsMax: SELECTOR_UNION_MAX, bytesMax: SELECTOR_UNION_BYTES_MAX } : null; // [§7 4-2b] 대시보드 서고 카드 초과 표기 재료(행 기록 조건은 아래 그대로)
@@ -599,24 +599,29 @@ function checkCitedEvidence(answer, ws) {
   const text = String(answer || "");
   // 마크다운 링크 (경로.확장자:라인[-라인]). 경로엔 드라이브 콜론(D:/...)·유니코드도 허용해야 하므로 괄호/공백만 제외.
   // '.확장자:숫자)'로 끝을 고정해 (3:00)·(텍스트:5) 같은 비-파일 인용은 거른다.
-  const re = /\(([^()\s]+\.[A-Za-z0-9]+):(\d+)(?:-\d+)?\)/g;
+  const re = /\(([^()\s]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?\)/g;
   const seen = new Set();
   const mism = [];
+  // allChecked=인용이 하나 이상 있고 그 전부(범위는 끝 줄까지)를 실제 파일의 줄 수와 맞대어 확인했는가 — 앞 경고를 닫는 근거. '불일치 없음'만으로는 확인했다는 뜻이 아니다
+  // (파일을 못 찾음 · 너무 커서 못 읽음 · 범위의 끝이 파일을 넘음이 섞일 수 있음 — 이런 것은 지금처럼 경고로 올리지는 않는다).
+  let checked = 0, unsure = 0;
   let m;
   while ((m = re.exec(text))) {
     const rawPath = m[1];
-    const line = parseInt(m[2], 10);
-    if (!line) continue;
-    const k = rawPath + ":" + line;
+    const line = parseInt(m[2], 10), end = m[3] ? parseInt(m[3], 10) : line;
+    if (!line) { unsure++; continue; }
+    const k = rawPath + ":" + line + "-" + end;
     if (seen.has(k)) continue;
     seen.add(k);
     const file = resolveCitedPath(rawPath, ws || process.cwd());
-    if (!file) continue; // 해석 불가/모호 → 건너뜀
+    if (!file) { if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawPath)) unsure++; continue; } // 해석 불가/모호 → 건너뜀(웹 주소는 파일 인용이 아님)
     const view = citedFileView(file);
-    if (view.st !== "ok") continue; // 못 읽음·큰 파일=줄 수를 모름 → 틀렸다고 하지 않는다(큰 파일은 citedUnverifiable 이 따로 알림)
+    if (view.st !== "ok") { unsure++; continue; } // 못 읽음·큰 파일=줄 수를 모름 → 틀렸다고 하지 않는다(큰 파일은 citedUnverifiable 이 따로 알림)
     const count = view.lines.length;
-    if (line > count) mism.push(`${path.basename(rawPath)}:${line}(실제 ${count}줄)`);
+    if (line > count) { const t = `${path.basename(rawPath)}:${line}(실제 ${count}줄)`; if (!mism.includes(t)) mism.push(t); }
+    else if (end > count || end < line) unsure++; else checked++;
   }
+  mism.allChecked = checked > 0 && !unsure && !mism.length;
   return mism;
 }
 function canonicalFileKey(file) {
@@ -1878,6 +1883,10 @@ function flagEvidence(answer, ws, sessionId, execCwd, chCtx) {
         detailKo: `검증 답의 인용 근거 ${mism.length}개가 실제 파일/라인과 불일치(존재하지 않는 줄): ${mism.slice(0, 3).join(" / ")}`,
         detailEn: `${mism.length} cited evidence item(s) do not match real files/lines (nonexistent lines): ${mism.slice(0, 3).join(" / ")}`,
       });
+    } else if (mism.allChecked) {
+      // [D-2026-12-22-alert-close-on-success] 다음 답의 인용을 실제로 맞대어 보니 모두 맞다 — 같은 폴더의 앞 '없는 줄 인용' 경고를 닫는다(인용이 없거나, 하나라도 맞대어 보지 못했으면 닫지 않음)
+      const wsN8 = normWs(String(ws)), old8 = readIntegrityEvents().filter((e) => e && !e.ack && e.kind === "evidence-mismatch" && e.workspace && normWs(e.workspace) === wsN8);
+      if (old8.length) ackIntegrityEvents(old8.map((e) => e.id), { autoAcked: "recheck-clean", autoAckedAt: nowIso() });
     }
     // [HARNESS-STRUCTURE-2026-09-11 §B1] 인용 대조 — 지적 행의 file·line·detail 을 실제 파일과 대조(읽기 추정이 아니라 결과 대조).
     // 경보=지적 행의 file-missing·line-out-of-range·token-not-near-line 만. 루트 밖=흔적·경보 아님(ab-1). 토큰 원문 미기록(ab-7).
@@ -2390,7 +2399,10 @@ function flagVerdict(answer, ws, codexSession, modeSnapshot, machine, attempt, p
       });
       return; // verdict-nonclean(직전 실패 빨강·보류 노랑)은 유지
     }
-    supersedeIntegrity(session, "verdict-nonclean", ws); // 정상 판정 → 직전 비-깨끗 신호를 대체(통과면 그대로 해소)
+    // [D-2026-12-22-instruction-end] 이 판정이 속한 지시의 번호 · 회차 — 경고가 어느 지시의 것인지 알아야 '실패로 끝난 지시'의 경고를 관계없는 다음 판정이 지우지 않는다
+    const meta9 = attempt && attempt.meta && typeof attempt.meta === "object" ? attempt.meta : {};
+    const camp9 = typeof meta9.campaignId === "string" ? meta9.campaignId : "";
+    supersedeIntegrity(session, "verdict-nonclean", ws, { match: (e) => verdictAlertReplaceable(e, camp9) }); // 정상 판정 → 직전 비-깨끗 신호를 대체(통과면 그대로 해소)
     // P-12 2c([주의] 동승): 경보 축은 '실효 판정' 권위 — 기계가 보류로 강등한 답에 원시 '실패' 빨강을 병존시키면
     // 사용자가 실효 결론(보류)과 다른 색을 본다. 통계(위)는 원시 v+machine 필드로 그대로 남는다(원문 계층 불변).
     const vAlert = machine && machine.effective ? machine.effective : v;
@@ -2400,6 +2412,7 @@ function flagVerdict(answer, ws, codexSession, modeSnapshot, machine, attempt, p
       session,
       workspace: ws,
       kind: "verdict-nonclean",
+      ...(camp9 ? { campaignId: camp9 } : {}), ...(Number.isInteger(meta9.verifyRound) ? { round: meta9.verifyRound } : {}), ...(Number.isInteger(meta9.budget) ? { budget: meta9.budget } : {}),
       // 실패=빨강(error) — 대시보드 칩(실패=빨강)과 일치, '고쳐야 함'의 명확한 신호. 보류·불가=노랑(warning) — '검토하라'.
       // 빨강이어도 kind는 verdict-nonclean이라 재검증 통과 시 supersede로 자동 해소(검증 미완 빨강과 달리 ack 안 해도 사라짐).
       severity: vAlert === "fail" ? "error" : "warning",
@@ -5313,6 +5326,7 @@ async function cmdAsk(rest) {
     const held9 = postflightHeld(attCarrier);
     const proofBind = held9 ? {} : (writeProof(verifierSession, answer, ws) || {}); // 저장 키=구현자 세션(불변) — 이 인자는 proof 안 검증자 메타데이터(설계 blocker③)
     if (!held9) attempt.proofAccepted(); // 증명 실물 확정(이후 예외=postprocess-error — proof-rejected 오분류 차단·6차 blocker)
+    if (!held9 && providerName === "Codex" && verifierSession) { try { supersedeIntegrity(claudeId(), "session-unresolved", ws); } catch { /* best-effort */ } } // 검증 대화가 연결돼 답이 결속됨 — '세션을 못 찾음' 경고를 닫는다(D-2026-12-22-alert-close-on-success)
     const repoKeySnapE9 = (() => { try { return repoKeyOf(resolveScoutRepo(ws, contractSnap).repo); } catch { return ""; } })(); // [§B1] citation-mismatch 저장소 결속(ab-1) — 검증 시작 스냅샷(재확인 루트 계산과 무관)
     // [§B1 · 구현 검증 1판 blocker] 인용 대조 루트=repoKey 와 같은 해석(반대 언어 슬롯 상속 포함) — 재확인 루트(chRoots=동결 원시값 규칙)와 분리.
     const citeRootsE9 = (() => { const r = [exec, ws]; try { const sr = resolveScoutRepo(ws, contractSnap).repo; if (sr && path.isAbsolute(sr)) r.push(sr); } catch { /* 루트 추가 없음 */ } return r; })();

@@ -130,19 +130,26 @@ console.log("[3] 1클릭 복구·배너·manifest 세대 기록");
   ok(/e\.kind==="bridge-drift" && e\.act!=="reinstall"/.test(src) && src.includes('vscode.postMessage({type:"syncBridge"})') && src.includes("화면 쪽 것으로 맞추기(지금 파일은 보관)") && src.includes("Use the screen side's copy (current files backed up)"), "덮는 단추 ko/en — 어느 쪽이 나중인지 모르는 어긋남에만('한쪽만 설치됨'에는 내지 않음)");
   ok(!src.includes("실행부 맞추기") && !src.includes("확장 세대") && !/실행부\(브릿지\)/.test(src), "화면에 보이는 글에서 내부 용어(실행부 · 세대)를 걷어냄");
   ok(/const r = forceSyncBridgeRuntime\(extRoot, ver\);\s*if \(!r\.ok\) return r\.unsettled \? \{ kind: "replaced", backup: r\.backup \} : \{ kind: "failed" \};[^\n]*\s*clearBridgeDriftEventsEverywhere\(\);/.test(src.slice(src.indexOf("function pressSyncBridge("), src.indexOf("function deployBridgeRuntime("))), "맞추기가 성공하면 다른 프로젝트 앞으로 남은 같은 경보도 함께 지움(성공했을 때만)");
-  ok(/const nInst = warnEvs\.filter\(function\(e\)\{return e\.kind==="bridge-drift";\}\)\.length;/.test(src) && /const nEvid = warnEvs\.length - [^;]*- nInst - nHelper;/.test(src) && src.includes('T("설치 어긋남 "+nInst+"건","install mismatch "+nInst)'), "경고 띠 이름표 — '설치 어긋남'을 근거 의심과 따로 셈");
-  ok(src.includes('const nInst = warns.filter((e) => e.kind === "bridge-drift").length;') && /const nEvid = warns\.length - [^;]*- nInst - nHelper;/.test(src) && src.includes("nClsUnd > 0, nInst > 0, nHelper > 0].filter(Boolean).length;") && src.includes(': nInst ? tE("설치 어긋남","Install mismatch")') && src.includes("if (nInst) parts.push(tE(`설치 어긋남 ${nInst}건`,`install mismatch ${nInst}`));"), "상태 표시줄도 같은 이름으로 따로 셈(근거 의심에서 제외 · 종류 수 · 이름 · 풀이)");
+  // [D-2026-12-22-alert-close-on-success] 경고 띠와 상태 표시줄은 같은 표(src/alert-kinds.ts)로 세고 이름을 붙인다 — 원문을 짚는 대신 견본 경보를 실제로 세어 본다
+  const AK = require(path.join(ROOT, "out", "alert-kinds.js")), AB = require(path.join(ROOT, "out", "alert-bar.js"));
+  const evOf = (id, kind, o) => Object.assign({ id, kind, severity: "warning", ack: false, detail: "견본 " + kind }, o || {});
+  const noCards = { now: null, nowIsCurrent: true, working: false, past: [], cards: [] }, ko9 = (a) => a, en9 = (a, b) => b;
+  ok(src.includes("const groups = alertGroups(iev);") && src.includes("  ${alertKindsScript()}\n") && src.includes("const bar = windowAlertBar(ws, allIg, live);") && src.includes("return alertBar(withInstrText(alerts, v), v, tE);"), "(전제) 경고 띠와 상태 표시줄이 그 표를 쓴다");
+  { const g = AK.alertGroups([evOf("a", "bridge-drift"), evOf("b", "evidence-mismatch")]);
+    ok(g.length === 2 && g.some((x) => x.ko === "설치 어긋남 1건" && x.en === "install mismatch 1" && x.ids.join() === "a") && g.some((x) => x.ko === "근거 의심 1건" && x.ids.join() === "b"), "경고 띠 이름표 — '설치 어긋남'을 근거 의심과 따로 셈"); }
+  { const one = AB.alertBar([evOf("a", "bridge-drift")], noCards, ko9), oneEn = AB.alertBar([evOf("a", "bridge-drift")], noCards, en9), two = AB.alertBar([evOf("a", "bridge-drift"), evOf("b", "evidence-mismatch")], noCards, ko9);
+    ok(one.level === "warning" && one.label === "설치 어긋남" && one.n === 1 && /설치 어긋남 1건/.test(one.head) && !/근거 의심/.test(one.head) && oneEn.label === "Install mismatch" && two.label === "Codex 주의" && two.n === 2 && /설치 어긋남 1건/.test(two.head) && /근거 의심 1건/.test(two.head), "상태 표시줄도 같은 이름으로 따로 셈(근거 의심에서 제외 · 종류 수 · 이름 · 풀이)"); }
   // [D-2026-12-19-interrupted-install · 조각 다] 남은 '설치 작업 중' 표시를 10분 넘게 거두지 못한 경고(deploy-lock-held)는 따로 세고 자기 이름표로 보인다(근거 의심에 들지 않음)
-  ok(/const nLock = warnEvs\.filter\(function\(e\)\{return e\.kind==="deploy-lock-held";\}\)\.length;/.test(src) && /const nEvid = warnEvs\.length - [^;]*- nLock - nInst - nHelper;/.test(src) && src.includes('T("설치 작업 중 표시 남음 "+nLock+"건","install-in-progress mark left "+nLock)')
-    && src.includes('const nLock = warns.filter((e) => e.kind === "deploy-lock-held").length;') && /const nEvid = warns\.length - [^;]*- nLock - nInst - nHelper;/.test(src) && src.includes("nHookChk > 0, nLock > 0, nClsUnd > 0") && src.includes(': nLock ? tE("설치 작업 중 표시 남음","Install-in-progress mark left")') && src.includes("if (nLock) parts.push(tE(`설치 작업 중 표시 남음 ${nLock}건`,`install-in-progress mark left ${nLock}`));"), "★경고 띠 · 상태 표시줄: '설치 작업 중 표시 남음 N건'을 따로 셈(근거 의심에서 빼고 · 종류 수에 넣고 · 자기 이름표와 풀이)");
-  { // 확인함 대상과 '화면 쪽 것으로 맞추기' 단추 조건에 들지 않는다 — 산출물의 두 판정식을 그대로 떼어 견본 경보로 돌린다
-    const ackFn = (outSrc.match(/const ackable = iev\.filter\((function\(e\)\{return [^}]*\})\);/) || [])[1];
+  { const lk = evOf("a", "deploy-lock-held"), g = AK.alertGroups([lk, evOf("b", "evidence-mismatch")]), bar = AB.alertBar([lk], noCards, ko9);
+    ok(g.length === 2 && g.some((x) => x.ko === "설치 작업 중 표시 남음 1건" && x.en === "install-in-progress mark left 1") && g.some((x) => x.ko === "근거 의심 1건") && bar.label === "설치 작업 중 표시 남음" && /설치 작업 중 표시 남음 1건/.test(bar.head) && AB.alertBar([lk], noCards, en9).label === "Install-in-progress mark left", "★경고 띠 · 상태 표시줄: '설치 작업 중 표시 남음 N건'을 따로 셈(근거 의심에서 빼고 · 종류 수에 넣고 · 자기 이름표와 풀이)"); }
+  { // 확인함 대상과 '화면 쪽 것으로 맞추기' 단추 조건에 들지 않는다 — 단추 조건은 산출물의 판정식을 그대로 떼어 견본 경보로 돌린다
     const syncFn = (outSrc.match(/if \(iev\.some\((function\(e\)\{return e\.kind==="bridge-drift"[^}]*\})\)\)/) || [])[1];
-    const sample = [{ id: "a", kind: "deploy-lock-held" }, { id: "b", kind: "bridge-drift", act: "sync" }, { id: "c", kind: "session-missing" }];
-    const acked = ackFn ? sample.filter(new Function("return " + ackFn)()).map((e) => e.id).join(",") : "";
+    const sample = [evOf("a", "deploy-lock-held"), evOf("b", "bridge-drift", { act: "sync" }), evOf("c", "session-missing", { severity: "error" })];
+    const acked = AK.alertGroups(sample).filter((g) => g.close !== "state").flatMap((g) => g.ids).join(","); // 경고 띠의 확인함 대상(close 가 state 가 아닌 갈래)
+    const barAck = AB.alertBar(sample, noCards, ko9).acks.flatMap((a) => a.ids).join(",");
     const syncShown = syncFn ? [sample[0]].some(new Function("return " + syncFn)()) : true;
     const hereOnly = src.slice(src.indexOf('registerCommand("codexBridge.ackHere"'), src.indexOf('registerCommand("codexBridge.refresh"'));
-    ok(acked === "b" && syncShown === false && /e\.kind !== "codex-hook-missing" && e\.kind !== "deploy-lock-held"/.test(hereOnly), "★그 경고는 '확인함'(경고 띠 · 상태 표시줄 링크)으로 닫히지 않고(표시가 사라지면 하네스가 거둠) '화면 쪽 것으로 맞추기' 단추도 내지 않음");
+    ok(acked === "b" && barAck === "b" && syncShown === false && src.includes('const ackG = groups.filter(function(g){return g.close!=="state";});') && /\(bar \? bar\.acks : \[\]\)\.filter\([^\n]*\)\.flatMap\(\(a\) => a\.ids\)/.test(hereOnly) && /ackIntegrity\(ids\)/.test(hereOnly), "★그 경고는 '확인함'(경고 띠 · 상태 표시줄 링크)으로 닫히지 않고(표시가 사라지면 하네스가 거둠) '화면 쪽 것으로 맞추기' 단추도 내지 않음");
   }
   ok(/version: mVer, ts: new Date\(\)\.toISOString\(\), files/.test(inst), "install.js manifest에 배포 세대(version) 기록");
   ok((src.match(/schema: "deploy-manifest-v1", version: ver, ts: new Date\(\)\.toISOString\(\), files \}/g) || []).length === 1 && !/version: mVer/.test(src), "확장 manifest에도 동일 규약으로 세대 기록(쓰는 곳 하나 · 버전은 부르는 쪽이 넘긴 값)");

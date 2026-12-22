@@ -77,7 +77,7 @@ console.log("[3b] 개요 패널 — 기존 상태값 재조립·안전 표시 �
   // 개요 렌더는 src/ui-shell.ts(웹뷰에 함수 원문이 그대로 들어감) — 함수 몸통을 모아 같은 계약을 본다
   const shellSrc = fs.readFileSync(path.join(__dirname, "..", "src", "ui-shell.ts"), "utf8");
   const fnBody = (name) => { const b9 = shellSrc.indexOf("export function " + name + "("); const e9 = shellSrc.indexOf("\n}\n", b9); return b9 > 0 && e9 > b9 ? shellSrc.slice(b9, e9) : ""; };
-  const blk = ["renderOverviewV2", "ovHeadline", "ovCards", "ovRecentRows", "ovProjectRows", "ovMovedRules", "ovMemoryBody"].map(fnBody).join("\n");
+  const blk = ["renderOverviewV2", "ovHeadline", "ovCards", "ovInstrRows", "ovProjectRows", "ovMovedRules", "ovMemoryBody"].map(fnBody).join("\n");
   ok(src.includes("function renderOverview(d){ renderShellTop(d); renderOverviewV2(d); }") && blk.split("export function").length === 8, "renderOverview 함수 존재(호이스팅 함수 선언 · 몸통=src/ui-shell.ts)");
   ok((blk.match(/innerHTML/g) || []).length === 1 && /i\.innerHTML = '<svg class="ic"[^\n]*\(ICON\[ic\] \|\| ICON\.info\)/.test(blk), "개요 렌더의 innerHTML 은 고정 아이콘 그림 한 곳뿐(자료 글자는 textContent·replaceChildren)");
   ok(!blk.includes("postMessage"), "개요 렌더가 저장·요청 메시지를 보내지 않는다(표시 전용)");
