@@ -41,6 +41,7 @@ const realOf = (p) => { try { return fs.realpathSync(p); } catch { return path.r
 const repoKeyFor = (repo) => sha1(CL.normWs(realOf(repo))).slice(0, 16);
 const rsFileFor = (repo) => path.join(RUN_DIR, repoKeyFor(repo) + ".json");
 const queueFileFor = (repo) => path.join(QUEUE_DIR, repoKeyFor(repo) + ".json");
+const recoverFileFor = (repo) => path.join(RUN_DIR, "recover-" + repoKeyFor(repo) + ".json"); // [4-가-2] 끝나지 않은 지도 수정 정리를 마지막으로 해 본 결과(남았을 때만)
 const consentFileFor = (repo) => path.join(RUN_DIR, "consent-" + repoKeyFor(repo) + ".json");
 const tB = (ko, en) => (CL.loadLang() === "en" ? en : ko);
 
@@ -281,6 +282,26 @@ function failedLockBusy(d) {
 function lockBusyRetryable(d) { return failedLockBusy(d) && (Number(d.attempts) || 1) < LOCK_BUSY_MAX_ATTEMPTS; }
 function lockBusyRetryDue(d, now) { const t = Date.parse((d && d.doneAt) || ""); return !Number.isFinite(t) || now - t >= LOCK_BUSY_RETRY_MS; }
 
+// [4-가-2 ②] 끝나지 않은 지도 수정(활성 수정 기록) 정리 — 자식이 시작할 때 스스로 정리하고, 그래도 남으면 결과를 여기 적는다. 부모는 이 기록으로
+// '언제 다시 띄울지'만 정한다: 같은 기록이 일시 실패로 남았으면 1분 뒤, 실제 충돌이면 30분 뒤(작업 갈래로 돌아오면 풀리는 충돌이 있어 영영 멈추지 않는다).
+const RECOVER_CONFLICT_RETRY_MS = 30 * 60 * 1000;
+function noteRecoverTry(repo, ids, sw) {
+  const f = recoverFileFor(repo);
+  try {
+    if (sw.st === "clear") { fs.unlinkSync(f); return; }
+    CL.atomicWrite(f, JSON.stringify({ at: new Date().toISOString(), kind: sw.st, code: sw.code || null, reason: sw.reason || "", ids: [...(ids || [])].sort() }));
+  } catch { /* 부재·기록 실패=다음 판정이 바로 다시 띄움 */ }
+}
+// 아직 다시 해 볼 때가 아니면 그 까닭("transient"|"conflict") · 해 볼 때거나 다른 기록이면 null
+function recoverHold(repo, ids, now) {
+  const r = readJson3(recoverFileFor(repo));
+  if (r.st !== "ok" || !Array.isArray(r.data.ids) || r.data.ids.join(",") !== [...(ids || [])].sort().join(",")) return null;
+  const kind = r.data.kind === "conflict" ? "conflict" : "transient";
+  const gone = now - Date.parse(r.data.at || "");
+  return gone >= 0 && gone < (kind === "conflict" ? RECOVER_CONFLICT_RETRY_MS : LOCK_BUSY_RETRY_MS) ? kind : null;
+}
+function recoverTriedAt(repo) { const r = readJson3(recoverFileFor(repo)); return r.st === "ok" ? Date.parse(r.data.at || "") || 0 : 0; }
+
 // 트리거③(1-17): ws별 마지막 해석 대상 영속 — 불일치=대상 변경 감지(양쪽 다 topology가 있어도 감지·기록 갱신)
 function noteResolvedRepo(ws, repo) {
   try {
@@ -307,9 +328,11 @@ function maybeSpawnBootstrap(ws, slot, expectRepo, by) {
   const changedFrom = noteResolvedRepo(ws, sig.repo);
   if (rsLiving(sig.rs)) return { spawned: false, reason: "running", repo: sig.repo };
   if (sig.rs.st === "ok" && !rsValid(sig.rs.data)) return { spawned: false, reason: "state-invalid", repo: sig.repo }; // 스키마 위반=자동 정지(2차 #1 — 매턴 헛spawn 차단)
+  let walIds = null; // [4-가-2 ②] 끝나지 않은 지도 수정이 남음 — 아래 관문을 다 지나면 그것부터 정리할 자식을 띄운다(대기표가 신선해도)
   { // P2 writer barrier(설계 §C): 활성 pipeline WAL 중 자동 생성·보강 경로 정지(헛기동 차단)
     const b = require(path.join(__dirname, "map-runtime.js")).pipelineBarrier(sig.repo);
-    if (b.blocked) return { spawned: false, reason: b.reason, repo: sig.repo };
+    if (b.blocked && !(b.reason === "pipeline-recovery-pending" && sig.consent)) return { spawned: false, reason: b.reason, repo: sig.repo };
+    if (b.blocked) walIds = b.items || [];
   }
   if (sig.funlockActive) return { spawned: false, reason: "force-recovery-running", repo: sig.repo }; // 강제 복구 진행 중 — 침묵 보류(수동 주도 상황)
   if (sig.reclaimStuck) return { spawned: false, reason: "state-lock-blocked", repo: sig.repo, lock: sig.stuckLock, lockState: sig.stuckState }; // 잔존 잠금(경로+판정 동봉 — 고지가 대상·방법을 특정)
@@ -324,13 +347,16 @@ function maybeSpawnBootstrap(ws, slot, expectRepo, by) {
   if (sig.rs.st === "invalid" || sig.rs.st === "unreadable") return { spawned: false, reason: "state-" + sig.rs.st, repo: sig.repo }; // 손상 상태는 자동 경로 정지(수동 복구)
   const needInit = !sig.topoExists;
   const needEnsure = sig.topoExists && !sig.queueSane; // 큐 부재·손상·스키마 불일치 전부 backfill 대상(1차 #3)
-  if (!needInit && !needEnsure) return { spawned: false, reason: "ready", repo: sig.repo, changedFrom };
+  if (walIds) {
+    const hold = recoverHold(sig.repo, walIds, Date.now());
+    if (hold) return { spawned: false, reason: hold === "conflict" ? "pipeline-recovery-pending" : "pipeline-recovery-wait", repo: sig.repo, changedFrom }; // 충돌=종전 안내(사람 몫) · 일시=조용히 다음 차례에
+  } else if (!needInit && !needEnsure) return { spawned: false, reason: "ready", repo: sig.repo, changedFrom };
   if (!sig.consent) return { spawned: false, reason: "pending-consent", repo: sig.repo, changedFrom }; // 무동의 자동 생성 0(1차 #1)
   try {
     fs.mkdirSync(RUN_DIR, { recursive: true });
     const child = spawn(process.execPath, [__filename, "run", sig.repo, ...(byOf(by) ? ["--by", by] : [])].concat(["--ws", ws, ...(slot === "ko" || slot === "en" ? ["--slot", slot] : [])]), { detached: true, stdio: "ignore", windowsHide: true });
     child.unref();
-    return { spawned: true, mode: needInit ? "init" : "ensure", repo: sig.repo, changedFrom };
+    return { spawned: true, mode: walIds ? "recover" : needInit ? "init" : "ensure", repo: sig.repo, changedFrom };
   } catch (e) {
     return { spawned: false, reason: "spawn-failed", repo: sig.repo, error: String(e && e.message || e) };
   }
@@ -346,6 +372,7 @@ function maybeNote(ws, r) {
   if (!r || r.reason === "two-track") return null;
   if (r.reason === "ready" && !r.changedFrom) return null; // 정상 상태는 무고지(변경 감지 시에만)
   if (r.reason === "running") return null; // 진행 중은 무고지(완료 시 상태가 바뀌며 서명 갱신)
+  if ((r.mode === "recover" || r.reason === "pipeline-recovery-wait") && !r.changedFrom) return null; // [4-가-2] 하네스가 스스로 정리하는 중 — 시킬 일이 없으니 말하지 않음(충돌로 남으면 그때 안내)
   const sig = (r.spawned ? "spawn:" + r.mode : "state:" + r.reason) + "|" + (r.error || "") + "|" + (r.changedFrom || "");
   const f = path.join(RUN_DIR, "advice-" + CL.wsKeyFor(ws) + ".json");
   const prev = readJson3(f);
@@ -502,10 +529,17 @@ function runChild(repo, manual, by, who) {
   if (!cl) return 3;
   const claim = cl.rec; // 선점 실패 = 타 자식 작업 중/손상(자동 경로 정지) — 스캔 전 종료
   const MR = require(path.join(__dirname, "map-runtime.js"));
+  let walSettled = null; // 시작할 때 정리한 지도 수정(끝 기록에 남김)
   { // 자식 race 종결(P2 §C — 부모 통과 직후 pipeline WAL 생성): 자기 runId CAS 하 rs를 prev로 복원
     // (prev 없으면 삭제=absent 복귀)·attempts 불증가 — blocked 기록 시 부모 무조건 억제로 자동 재개 불가·
     // 방치 시 dead running 회수 오염(두 반례 회피). 이후 부모 barrier가 보류하다 WAL 해소 시 자연 재개.
-    const b = MR.pipelineBarrier(repo);
+    let b = MR.pipelineBarrier(repo);
+    if (b.blocked && b.reason === "pipeline-recovery-pending") { // [4-가-2 ②] 쓰다 만 지도 수정 — 먼저 스스로 정리하고 이어 간다(정본 잠금을 쥐지 않은 자리)
+      const sw = require(path.join(__dirname, "map-pipeline.js")).settleActiveWal(repo);
+      noteRecoverTry(repo, b.items, sw);
+      if (sw.actions.length) walSettled = sw.actions;
+      b = MR.pipelineBarrier(repo);
+    }
     if (b.blocked) {
       const f = rsFileFor(repo);
       const flB = f + ".funlock"; const tokB = crypto.randomBytes(8).toString("hex");
@@ -554,7 +588,7 @@ function runChild(repo, manual, by, who) {
     if (!w.ok) { writeRs(repo, claim, { phase: "failed", error: "정본 잠금 실패: " + (w.error || ""), ...(/^lock-timeout\b/.test(String(w.error || "")) ? { errorKind: "lock-busy" } : {}), doneAt: new Date().toISOString() }); return 1; } // 잠금 겹침=스스로 다시(failedLockBusy)
     if (w.result && w.result.err) { writeRs(repo, claim, { phase: "failed", error: w.result.err, doneAt: new Date().toISOString() }); return 1; }
     const r0 = w.result;
-    const okRs = writeRs(repo, claim, { phase: "done", doneAt: new Date().toISOString(), mapId: r0.mapId, topoFp: r0.topoFp, mapMdFp: r0.mapMdFp, exclude: excludeOf(r0) });
+    const okRs = writeRs(repo, claim, { phase: "done", doneAt: new Date().toISOString(), mapId: r0.mapId, topoFp: r0.topoFp, mapMdFp: r0.mapMdFp, exclude: excludeOf(r0), ...(walSettled ? { walSettled } : {}) });
     // C-7(P3b 자동화 계층): bootstrap 완결 직후 auto-eligible이면 권위 전환을 자동 시도 — 신규 프로젝트의
     // 자연 경로(미이관 0=동의할 내용 없음일 때만 내부에서 진행·N>0/조건 미충족=쓰기 0 무해). 실패해도
     // bootstrap 성공은 불변(대시보드 관측·수동 명령이 재시도).
@@ -685,7 +719,7 @@ function bootstrapStatusFor(repo) {
   const contentOk = q.st === "ok" && q.data.mapId === rt.topo.mapId && q.data.mapHash === MR.PM.mapHashOf(rt.topo); // CLI는 전체 판독 가능 — 내용까지 대조
   return { state: contentOk ? "draft-ready" : "draft-stale-queue", rs: rsd, mapId: rt.topo.mapId };
 }
-module.exports = { maybeSpawnBootstrap, hookTick, bootstrapStatusFor, bootstrapRunStop, failedLockBusy, lockBusyRetryable, LOCK_BUSY_RETRY_MS, LOCK_BUSY_MAX_ATTEMPTS, lockNeedsManualDelete, lockStateOf, forceUnlock, runChild, parentSignals, repoKeyFor, rsFileFor, queueFileFor, consentFileFor, hasConsent, grantConsent, basisFor, fillHistorylessFp, sameBasisBoundary, pidState, ensureQueue, queueLooksSane, mapAutoExcluded, projectMapMtimeForStatus, snapInvFor, INVENTORY_SNAPSHOT_FILE_CAP, INVENTORY_SNAPSHOT_BYTES_CAP, RUN_DIR, QUEUE_DIR, BY_KINDS }; // main 블록보다 먼저 — run-manual→runCli→본 모듈 순환 require 시 exports가 채워져 있어야 함(6차 #3 위임의 전제)
+module.exports = { recoverFileFor, recoverTriedAt, RECOVER_CONFLICT_RETRY_MS, maybeSpawnBootstrap, hookTick, bootstrapStatusFor, bootstrapRunStop, failedLockBusy, lockBusyRetryable, LOCK_BUSY_RETRY_MS, LOCK_BUSY_MAX_ATTEMPTS, lockNeedsManualDelete, lockStateOf, forceUnlock, runChild, parentSignals, repoKeyFor, rsFileFor, queueFileFor, consentFileFor, hasConsent, grantConsent, basisFor, fillHistorylessFp, sameBasisBoundary, pidState, ensureQueue, queueLooksSane, mapAutoExcluded, projectMapMtimeForStatus, snapInvFor, INVENTORY_SNAPSHOT_FILE_CAP, INVENTORY_SNAPSHOT_BYTES_CAP, RUN_DIR, QUEUE_DIR, BY_KINDS }; // main 블록보다 먼저 — run-manual→runCli→본 모듈 순환 require 시 exports가 채워져 있어야 함(6차 #3 위임의 전제)
 
 if (require.main === module) {
   const mode = process.argv[2];

@@ -324,6 +324,7 @@ recovery 안내로 종료(1-32 fail-closed와 동형).
 | t2 | pol && Pf 실존≠exp | policy 변조 | conflict |
 | t3 | K 실존 && (K≠exp ‖ D 부재 ‖ M≠exp ‖ (pol && Pf 부재)) | marker 고아/선행 파손 위 marker | conflict |
 | t4 | T=before && (D 실존 ‖ Pf 실존 ‖ K 실존) | 불가능/변조(적용 전 산출물) | conflict |
+| t5x | T=before && M∉{before, 부재, exp} && 적용 전 지도의 생성 문서 그대로도 아님(줄 끝 차이는 같은 것으로 봄) | 중단 사이 MAP 수동 편집(2026-12-23 — 복구가 자동 실행 시작에서 돌게 되면서 t7x 와 같은 확인을 적용 전에도 둠) | conflict(자동 덮어쓰기 금지 — 1-32) |
 | t5 | T=before | 적용 미개시 | 선행 검사 ⓑ 결과대로: 진행(⑥부터·동일 decisionId) / abort+새 prepare / stale-expired |
 | t6 | T=after && I∖이번≠base(I)(현재 유효 색인에서 이번 decisionId 기여분을 뺀 값이 baseline과 다름) | 색인 외부 개입(6차 단순화 — 정상 경로 없음: 활성 WAL 중 신규 apply는 ⓪이 차단하고, topology decision 병합은 T를 바꿔 t14로 감. 남는 것은 수동 파일 조작·부분 pull) | conflict — re-prepare 없음(5차의 re-prepare in place는 6차에서 폐기: MAP baseline·감사 해시 DAG를 여는 비용 대비 정상 발생 경로가 없다) |
 | t7 | T=after && D 부재 && M∈{before, 부재} | ⓪ | MAP.md 기록→D→(pol)→K→complete 이동 |

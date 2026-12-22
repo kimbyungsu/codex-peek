@@ -1988,7 +1988,15 @@ function runEnrich(repo, opts) {
 function runEnrichLocked(repo, o, env) {
   const { MR, MP, PM, MB, MRt, queue, log, park } = env;
   // ③ pipelineBarrier·topology 재대조(잠금 안 캡처만 — 판정·해시는 밖)
-  const bar = MR.pipelineBarrier(repo);
+  let bar = MR.pipelineBarrier(repo);
+  if (bar.blocked && bar.reason === "pipeline-recovery-pending") {
+    // [4-가-2 ②] 앞 실행이 쓰다 만 수정 기록 — 기다리지 않고 여기서 정리한다(실행 잠금만 쥐고 정본 잠금은 쥐지 않은 자리). 풀리면 그대로 이어 가고,
+    // 일시 실패는 다음 실행에서 다시(보류 저장 없음), 실제 충돌만 종전 멈춤(pipeline-wal)으로 남는다.
+    const sw = MP.settleActiveWal(repo);
+    log({ route: "wal-settle", reason: sw.st === "clear" ? "clear" : sw.code, outcome: sw.st === "clear" ? "settled" : sw.st === "transient" ? "retry-later" : "blocked", detail: JSON.stringify({ actions: sw.actions, ...(sw.reason ? { reason: sw.reason } : {}) }).slice(0, 600) });
+    if (sw.st === "transient") return park(null, sw.code);
+    bar = MR.pipelineBarrier(repo);
+  }
   if (bar.blocked) return park(null, bar.reason === "git-uncertain" ? "git-uncertain" : bar.reason === "pipeline-wal-uncertain" ? "read-uncertain" : "pipeline-wal"); // [4-가-1] git 조회 불가는 수정 기록 막힘과 따로
   // [HARNESS-STRUCTURE-2026-09-11 §B2 (2)(3)] 실행 시작 통과(topology 캡처 '전' — 아래 캡처가 최신을 본다): 이전 실행의 교체 부분 상태 보상 재시도 →
   // 저장소에서 사라진·이름 바뀐 파일의 칸을 정규 패치로 내림 → 복귀. 실패는 기록만(실행을 막지 않음). git 기준(basis) 큐에서만.

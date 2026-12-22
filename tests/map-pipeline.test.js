@@ -131,9 +131,9 @@ function main() {
     const b = MR.pipelineBarrier(ws);
     ok(b.blocked === true && b.reason === "pipeline-recovery-pending", "barrier 감지");
     ok(MR.runCli(ws, "render") !== 0, "render=차단(writeCanonicalLocked 직전 재검사)");
+    ok(MB.runChild(ws, true) === 3, "P1 자식=스스로 정리해 보고 안 되면(형식 위반=실제 충돌) rs 복원 후 물러남");
     const mv = MB.maybeSpawnBootstrap(ws);
-    ok(mv.spawned === false && mv.reason === "pipeline-recovery-pending", "P1 부모=보류(헛기동 차단)");
-    ok(MB.runChild(ws, true) === 3, "P1 자식=race 종결(rs 복원 후 물러남)");
+    ok(mv.spawned === false && mv.reason === "pipeline-recovery-pending", "P1 부모=정리해 봤는데 충돌로 남은 기록이면 보류(헛기동 차단)");
     ok(MB.runChild(ws, true) === 3 && !fs.existsSync(MB.rsFileFor(ws) + ".funlock"), "반복 실행에도 잠금 잔재 없음(prev 복원 CAS)");
     const adv = MB.hookTick(ws);
     ok(!!adv && /복구 대기 장부|recovery journal/.test(adv), "훅 고지(무언 정지 금지)");

@@ -3102,6 +3102,7 @@ async function tellMapMakeResult(ws: string, repo: string, slot: Lang, r9: any, 
       if (Date.now() - at9 > MAP_MAKE_WAIT_MS) return;
       const sg = MB9.parentSignals(ws, slot), d = sg && sg.rs && sg.rs.st === "ok" ? sg.rs.data : null;
       if (d && d.phase !== "running" && (!r9.spawned || (Date.parse(d.doneAt || "") || 0) >= at9)) break;
+      if (r9.mode === "recover" && !(d && d.phase === "running") && typeof MB9.recoverTriedAt === "function" && MB9.recoverTriedAt(repo) >= at9) break; // 끝나지 않은 지도 수정을 정리하지 못해 물러남 — 더 기다리지 않고 아래에서 까닭을 말한다
       await new Promise((res) => setTimeout(res, 700));
     }
   }

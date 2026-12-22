@@ -919,7 +919,7 @@ function main() {
     const att = MI.readDelegationRecord(ws, old.patchId).data.attempts;
     ok(!err && r && r.ok === false && r.retryable === true && att[att.length - 1].phase !== "parked", "위임 — 취소 일시 실패 → 재시도 · 보류 아님(" + (err ? err.message : r.reason + " · " + att[att.length - 1].phase) + ")");
     const src = fs.readFileSync(path.join(ROOT, "bridge", "map-pipeline.js"), "utf8");
-    ok(src.includes('if (!lk.ok) return { ok: false, transient: true, error: "정본 잠금 실패" };') && src.includes('const G_ABORT = guardGitUncertain(abortWal, (m) => ({ ok: false, transient: true, error: m }));'), "취소 함수 — 잠금 실패·조회 불가에 일시 표지");
+    ok(src.includes('if (!lk.ok) return { ok: false, transient: true, code: "map-lock", error: "정본 잠금 실패" };') && src.includes('const G_ABORT = guardGitUncertain(abortWal, (m) => ({ ok: false, transient: true, code: "git-uncertain", error: m }));'), "취소 함수 — 잠금 실패·조회 불가에 일시 표지");
   }
 
   console.log("[30] 취소·복구 — 정본 잠금 안에서 고정 저장소 키 재확인(갈래가 바뀌었거나 답을 못 받으면 아무것도 옮기지 않음) · 취소의 판독·이동 일시 실패=transient");
