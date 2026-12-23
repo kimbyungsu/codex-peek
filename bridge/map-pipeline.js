@@ -609,6 +609,17 @@ function casCheck(repo, patch, topo, ctx, pendingOrigin) {
   return { disposition: "rebase", current: { mapHash, ah, dch } }; // read-set 보존=재기반(base 갱신 후 진행)
 }
 
+// 이 제안을 지금 적용하면 기준이 그대로 맞는가 — 적용(applyPatch)과 같은 casCheck 를 쓰기 없이 미리 본다. 판정 담당에게 묻기 전에 써서, 답을 받고 나서야
+// '기준이 다름'으로 버리는 일을 막는다(커밋 하나 · 근거 파일 수정 하나로도 기준이 달라진다). pr=제안 기록.
+// 반환: "same" | "moved"(새 기준으로 다시 제안해 물어야 함) | "uncertain"(지금 못 읽음 — 다음에 다시).
+function pendingStanding(repo, mapId, pr) {
+  const rt = MR.readTopoExFor(repo), idx = decisionIndexFor(repo, mapId), pol = policyStateFor(repo, mapId);
+  if (rt.st !== "ok" || idx.st === "error" || pol.st !== "ok") return "uncertain";
+  const gx = gitInfoEx(repo), at = (ref) => path.isAbsolute(ref) ? ref : path.join(repo, ref);
+  const d = casCheck(repo, pr.patch, rt.topo, { idx, pol, gitEx: gx, git: gx.st === "ok" ? gx.info : null, repoRoot: repo, fileHashOf: (ref) => fileSha(at(ref)), fileHash3Of: (ref) => evidenceSha3(at(ref)) }, pr.localOrigin).disposition;
+  return d === "proceed" ? "same" : d === "uncertain" ? "uncertain" : "moved";
+}
+
 // ── proposal lifecycle(1-21 ③) ────────────────────────────────────────────────
 function pendingFileFor(repo, mapId, patchId) { return path.join(dirsFor(repo, mapId).pending, patchId + ".json"); }
 function proposePatch(repo, patch) {
@@ -1860,6 +1871,7 @@ const G_EXPIRE = guardGitUncertain(expirePendingPatch, (m) => ({ ok: false, reas
 const G_UNIQUE = guardGitUncertain(proposeUnique, (m) => ({ st: "error", reason: m }));
 const G_RECLASS_MARK = guardGitUncertain(markLegacyReclassMark, () => ({ ok: false, reason: "lock" }));
 module.exports = {
+  pendingStanding: guardGitUncertain(pendingStanding, () => "uncertain"),
   scanFactOf,
   sweepStaleTmp,
   findPromotions, proposeUnique: G_UNIQUE, expirePendingPatch: G_EXPIRE, persistTerminalExpire, sweepReclassifyNonPolicyIntentChoice, markLegacyReclassMark: G_RECLASS_MARK,

@@ -1832,11 +1832,12 @@ function historylessChanges(repo, invSnap, MR) {
 // 이 함수는 LLM을 직접 호출하지 않는다 — adapters·askVerifier 주입이 유일한 외부 경로(무주입=park).
 // f-4b69df7e 유물 재기반: 같은 내용(op·targetId·payload·evidence·rationale)을 '현 기준선'으로 재제안+분류+
 // legacyReclass 표지(적용 실패 잔류 시 다음 실행 재소비). 유물 한정 — 정식 job 경로는 P8 rev 세대가 담당.
+// 실패 까닭은 둘로 나눈다: 이제 맞지 않는 제안으로 판정됨(schema · 분류 결과가 검증 대상이 아님 · 지도 기록 손상)=호출자가 닫음 / 읽기 · 쓰기 · 잠금이 지금 안 됨='uncertain'=대기로 남겨 다음에 다시.
 function rebaseLegacyPatch(repo, MP, PM, oldPatch, oldPid, markLegacy = true) {
   try {
     const MRl = require(path.join(__dirname, "map-runtime.js"));
     const rt = MRl.readTopoExFor(repo);
-    if (rt.st !== "ok") return { ok: false, reason: "topo" };
+    if (rt.st !== "ok") return { ok: false, reason: rt.st === "unreadable" ? "uncertain" : "topo" };
     const topo = rt.topo;
     const idx = MP.decisionIndexFor(repo, topo.mapId);
     const pol = MP.policyStateFor(repo, topo.mapId);
@@ -1857,9 +1858,10 @@ function rebaseLegacyPatch(repo, MP, PM, oldPatch, oldPid, markLegacy = true) {
     if (rs9.uncertainRefs && rs9.uncertainRefs.length) return { ok: false, reason: "uncertain" }; // [4-가-1] 근거 지금 못 읽음=새 제안을 만들지 않고 다음에 다시(구현 검증 2회차 — 없음 지문으로 교체·만료하지 않게)
     np.readSet = rs9;
     const pr = MP.proposePatch(repo, np);
-    if (!pr.ok) return { ok: false, reason: pr.stage === "uncertain" ? "uncertain" : "propose" }; // [4-가-1] 조회 불가는 호출자가 낡음으로 닫지 않게 따로
+    if (!pr.ok) return { ok: false, reason: pr.stage === "schema" ? "propose" : "uncertain" }; // [4-가-1] 조회 불가는 호출자가 낡음으로 닫지 않게 따로
     const cf = MP.classifyPatch(repo, topo.mapId, np.patchId);
-    if (!cf.ok || cf.classification !== "verifier-resolved") return { ok: false, reason: cf.reasonCode === "probe-uncertain" ? "uncertain" : "classify" };
+    if (!cf.ok) { try { MP.expirePendingPatch(repo, topo.mapId, np.patchId, PM.opHashOf(np)); } catch { /* 못 치운 새 제안은 장부에 없어 쓰이지 않는다 */ } return { ok: false, reason: "uncertain" }; } // 방금 만든 제안의 분류를 끝내지 못함(판독 · 기록 · 잠금)
+    if (cf.classification !== "verifier-resolved") return { ok: false, reason: "classify" };
     // 표지+계보(원자·nsLock — pipeline 정본): 신본이 구 유물을 가리키게(rebasedFrom) — 스윕이 구를 재소비에서
     // 제외·만료 재시도하고, 신본은 미해소 잔류 시 다음 실행 재소비(내구 수렴 — 재재재검증 B2).
     if (markLegacy) {
@@ -1867,7 +1869,7 @@ function rebaseLegacyPatch(repo, MP, PM, oldPatch, oldPid, markLegacy = true) {
       if (!mk.ok) return { ok: false, reason: "mark-" + (mk.reason || "failed") };
     }
     return { ok: true, patch: np };
-  } catch (e) { return { ok: false, reason: (e && e.code === "GIT_UNCERTAIN") ? "uncertain" : "exception" }; } // [4-가-1] 패치 기준 조회 불가=uncertain(낡음으로 닫지 않게)
+  } catch (e) { return { ok: false, reason: e && (e.code === "GIT_UNCERTAIN" || e.errno !== undefined) ? "uncertain" : "exception" }; } // errno=파일 읽기 · 쓰기 오류 · [4-가-1] 패치 기준 조회 불가=uncertain(낡음으로 닫지 않게)
 }
 function transferDeferredRebase(repo, oldRec, patch, PM) {
   const now = new Date().toISOString(), opHash = PM.opHashOf(patch); let made = null;
@@ -1939,19 +1941,22 @@ function retryDeferredResolutions(repo, o, env, topo, triggerKind, linkGeneratio
     // 기준선이 이미 바뀌었으면 구 판정을 받기 전에 신본을 먼저 만든다. 구 판정은 신본에 재사용하지 않는다.
     let patch = pr.patch;
     try {
-      const idx = MP.decisionIndexFor(repo, topo.mapId), pol = MP.policyStateFor(repo, topo.mapId);
-      if (idx.st === "ok" && pol.st === "ok") {
-        const ah = MP.authorityOf(PM.mapHashOf(require(path.join(__dirname, "map-runtime.js")).readTopoExFor(repo).topo), idx).ah;
-        const dch = PM.decisionContextHashOf(ah, pol.pfh);
-        if (patch.baseDecisionContextHash !== dch) {
-          const rb = rebaseLegacyPatch(repo, MP, PM, patch, rec.patchId, false);
-          if (!rb.ok) { if (rb.reason !== "uncertain") { settleDeferred(repo, rec.patchId, "stale", "cas-stale"); if (why) tally.overlapped++; } else if (why) tally.later++; continue; } // [4-가-1] 조회 불가=대기로 남겨 다음에 다시
-          const tr = transferDeferredRebase(repo, rec, rb.patch, PM); if (!tr.ok) continue;
-          MP.expirePendingPatch(repo, topo.mapId, rec.patchId, rec.opHash);
-          rec = tr.record; patch = rb.patch;
-        }
+      let moved = false;
+      if (why || rec.phase === "answered") { // 이제 묻거나 넣을 제안 — 적용 때와 같은 기준으로 미리 본다(그새 커밋했거나 근거 파일을 고쳤으면 답을 받아도 넣지 못한다)
+        const st9 = MP.pendingStanding(repo, topo.mapId, pr); if (st9 === "uncertain") { tell("later", why); continue; } // 지금 못 읽음 — 다음에 다시
+        moved = st9 === "moved";
+      } else { // 이번에 묻지 않을 제안 — 지도의 결정이 바뀐 것만 본다(커밋마다 다시 만들지 않게)
+        const idx = MP.decisionIndexFor(repo, topo.mapId), pol = MP.policyStateFor(repo, topo.mapId);
+        if (idx.st === "ok" && pol.st === "ok") moved = patch.baseDecisionContextHash !== PM.decisionContextHashOf(MP.authorityOf(PM.mapHashOf(require(path.join(__dirname, "map-runtime.js")).readTopoExFor(repo).topo), idx).ah, pol.pfh);
       }
-    } catch { continue; }
+      if (moved) {
+        const rb = rebaseLegacyPatch(repo, MP, PM, patch, rec.patchId, false);
+        if (!rb.ok) { if (rb.reason !== "uncertain") { settleDeferred(repo, rec.patchId, "stale", "cas-stale"); tell("overlapped", why); } else tell("later", why); continue; } // [4-가-1] 조회 불가=대기로 남겨 다음에 다시
+        const tr = transferDeferredRebase(repo, rec, rb.patch, PM); if (!tr.ok) { tell("later", why); continue; }
+        MP.expirePendingPatch(repo, topo.mapId, rec.patchId, rec.opHash);
+        rec = tr.record; patch = rb.patch;
+      }
+    } catch { tell("later", why); continue; }
 
     let resolution = rec.phase === "answered" ? rec.resolution : null;
     if (!resolution) {

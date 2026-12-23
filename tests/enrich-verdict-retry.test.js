@@ -78,6 +78,19 @@ console.log("[3] 같은 칸에 제안이 여럿 · 도중에 꺼진 실행");
     ME.finishDeferredCall(kept.ws, rec.patchId, beg.token, "support", { patchId: rec.patchId, opHash: rec.opHash, baseDecisionContextHash: patch.baseDecisionContextHash, ...support(kept.ws) }); }
   ME.runEnrich(kept.ws, base(kept.ws, { trigger: "retry", askVerifier: () => { again++; return null; } }));
   ok(again === 0 && lastOf(kept.ws).applied === 1 && lastOf(kept.ws).by === "button" && labelOf(kept.ws, kept.node.id) !== kept.node.label, "받아 둔 답이 있으면 다시 묻지 않고 넣은 뒤 그 결과를 말함");
+  const moved = ["커밋", "근거 파일 수정"].map((what, i) => { // 제안을 만든 뒤 흔히 일어나는 일 — 옛 기준으로 물으면 답을 받아도 넣지 못한다
+    const m = stocked("moved" + i, 1, true, i === 0); let n = 0;
+    if (i === 0) git(m.ws, "commit", "-q", "-a", "-m", "b"); else fs.appendFileSync(path.join(m.ws, "src", "a.js"), "// c\n");
+    ME.runEnrich(m.ws, base(m.ws, { trigger: "retry", askVerifier: () => { n++; return support(m.ws); } })); return what + " " + n + "번 물어 반영 " + lastOf(m.ws).applied + " · 남음 " + ME.deferredSummary(m.ws).awaiting; });
+  ok(moved.join() === "커밋 1번 물어 반영 1 · 남음 0,근거 파일 수정 1번 물어 반영 1 · 남음 0", "제안 뒤에 커밋하거나 근거 파일을 고쳤어도 한 번 물어 그 자리에서 반영: " + moved.join(" / "));
+  const busy = ["새 제안 파일", "지도 파일"].map((what, i) => { // 새 기준으로 다시 만드는 사이 파일을 잠깐 못 읽음(백신 검사 등) — 맞지 않는 제안이 아니다
+    const m = stocked("busy" + i, 1, true); let n = 0, left = 1; fs.appendFileSync(path.join(m.ws, "src", "a.js"), "// c\n"); const read = fs.readFileSync, stand = MP.pendingStanding, old = ME.deferredSummary(m.ws).records[0].patchId; let on = false;
+    MP.pendingStanding = function (...a) { const r = stand.apply(this, a); on = true; return r; };
+    fs.readFileSync = function (p, ...a) { if (on && left && typeof p === "string" && (i ? p.endsWith("topology.json") : /[\\/]pending[\\/]/.test(p) && !p.includes(old))) { left--; throw Object.assign(new Error("EBUSY"), { code: "EBUSY", errno: -4082 }); } return read.call(this, p, ...a); };
+    const go = () => ME.runEnrich(m.ws, base(m.ws, { trigger: "retry", askVerifier: () => { n++; return support(m.ws); } }));
+    let first; try { go(); first = ME.deferredSummary(m.ws).awaiting + "/" + lastOf(m.ws).later; } finally { fs.readFileSync = read; MP.pendingStanding = stand; } go();
+    return what + " " + (left ? "못 걸림" : first) + " → " + n + "번 물어 반영 " + lastOf(m.ws).applied; });
+  ok(busy.join() === "새 제안 파일 1/1 → 1번 물어 반영 1,지도 파일 1/1 → 1번 물어 반영 1", "다시 만드는 사이 잠깐 못 읽으면 닫지 않고 다음 차례에 이어서: " + busy.join(" / "));
   fs.writeFileSync(ME.verdictFileFor(ws), JSON.stringify({ schema: "enrich-verdict-v1", run: { runId: "dead", at: 3, total: 21 }, last: null }));
   ok(ME.verdictView(ws).asking === null, "판정하던 실행이 꺼졌으면 '요청 중'이 남지 않음");
 }
