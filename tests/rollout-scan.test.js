@@ -221,6 +221,22 @@ console.log("[7] 확장 배선 소스 계약 — 전량 파서 잔재 0·통합 
   ok(!/content\.split\("\\n"\)/.test(ext.slice(ext.indexOf("function readMessages"), ext.indexOf("function readModelsCache"))), "rollout 소비 구간에 readFileSync 전량 split 잔재 없음");
 }
 
+console.log("[8] 연결 후보 목록(find)의 첫 발화 — 큰 대화도 앞부분만 읽는다(D-2026-12-23-verify-session-size)");
+{
+  const CB = require(path.join(__dirname, "..", "bridge", "codex-bridge.js"));
+  const big = path.join(dir, "rollout-big.jsonl");
+  // 글자열 한도(약 512MB)를 넘는 파일 — 통째로 읽으면 실패해 '내용 미상'이 된다. 뒤는 빈 자리로 늘려 쓰는 시간을 들이지 않는다.
+  fs.writeFileSync(big, JSON.stringify({ type: "session_meta", payload: { cwd: "/w" } }) + "\n" + msgLine("user", "큰 대화의 첫 요청") + "\n");
+  fs.truncateSync(big, 600 * 1024 * 1024);
+  ok(CB.firstUserSnippet(big) === "큰 대화의 첫 요청", "600MB 대화의 첫 요청을 보여 준다");
+  fs.rmSync(big, { force: true });
+  // 1MB 조각의 경계가 한글 한 글자 가운데에 걸리게 앞줄 길이를 맞춘다(한글 한 글자 = 3바이트)
+  const cut = path.join(dir, "rollout-cut.jsonl"), body = msgLine("user", "가나다라마바사"), at = Buffer.byteLength(body.slice(0, body.indexOf("다"))) + 1;
+  const pre = JSON.stringify({ type: "session_meta", pad: "" });
+  fs.writeFileSync(cut, JSON.stringify({ type: "session_meta", pad: "x".repeat(1024 * 1024 - at - 1 - pre.length) }) + "\n" + body); // 끝에 줄바꿈 없음
+  ok(CB.firstUserSnippet(cut) === "가나다라마바사", "조각 경계에 걸린 글자가 깨지지 않고, 줄바꿈 없이 끝난 줄도 읽는다");
+}
+
 try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* 무해 */ }
 console.log(`\n결과: ${pass} 통과 / ${fail} 실패`);
 process.exit(fail ? 1 : 0);

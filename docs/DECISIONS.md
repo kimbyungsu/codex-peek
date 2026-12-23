@@ -1173,3 +1173,22 @@
 - 정직한 한계: 표시에 적힌 프로그램 번호를 다른 프로그램이 다시 쓰고 있으면 살아 있는 것으로 보아 기다린다(취소된 기록이 남아 있으면 풀린다). 자동 보강이 돌지 않는 프로젝트에서는 풀 계기가 없다(지도 쓰기를 막지는 않는다).
 - 정본: bridge/map-pipeline.js `function settleClaim` · `function claimLeftovers` · `function applyPatchPinned` · bridge/map-enrich.js `function settleClaimNow` · `function settleWalNow` · `function applyItems` · `function applyOnePatch` · `function retryDeferredResolutions` · src/extension.ts `function gateEnrichStartAlert` · `function enrichRunIdle` · `function parkReasonText` · tests/map-claim-settle.test.js
 - 찾는말: 선점됨, 끊긴 적용, expire-busy, 재시도 횟수를 다 썼어요, 실패 사유, 시작 단계 경보, 자동 보강 멈춤, claimed, claim-conflict
+
+## D-2026-12-23-verify-session-size — Codex 검증 대화는 기록 파일이 커져도 그대로 이어 쓴다
+- 날짜: 2026-12-23 · 종류: 사용자 결정(질문 창 '그대로 이어 쓰기') · 상태: 유효
+- 결정: 9월부터 이어 쓴 검증 대화의 기록 파일이 약 1.5GB 까지 커졌다. 크기나 기간을 기준으로 하네스가 새 검증
+  대화로 스스로 바꾸는 기능을 둘지 정하려고 먼저 쟀더니, 크기 때문에 느려진 곳이 없었고 급히 커지던 원인도 이
+  대화에서는 이미 사라져 있었다. 그래서 자동으로 바꾸는 기능은 만들지 않고 지금 대화를 이어 쓴다. 크기 때문에 실제로
+  고장 나 있던 '최근 Codex 세션 목록'(find)만 고쳤다.
+- 왜: 새 대화로 바꾸면 Codex 가 앞 검증들의 기억 없이 시작한다. 잰 값(이 PC · 2026-12-23) — 하네스가 Codex 를 부른 뒤
+  답이 시작되기까지 가운데값: 1,486MB 대화 2.9초(127번) · 561MB 대화 3.1초(50번). 커진 까닭: 1,486MB 가운데 844MB 가 Codex 가
+  대화를 요약할 때마다 적는 기록(293번)이고, 그중 725MB 는 함께 적던 대화 사본(guardian_history · 273번 · 한 번에 0.6~7.6MB)이었다. 공개된
+  Codex 소스에서는 이 사본을 옛 형식의 사용자 메시지가 남은 대화에만 붙인다. 이 대화에서는 2026-12-19 저녁부터 붙지 않아
+  하루 29~73MB 이던 증가가 12~14MB 가 됐다. 같은 PC 의 다른 대화에는 12-21 에도 붙어 있었다(하네스 설정으로 끄는 항목은 찾지 못함).
+- 결과: 목록은 대화 기록을 앞에서부터 첫 요청이 나올 때까지만 읽는다. 전에는 통째로 읽어 512MB 를 넘는 대화가
+  '(내용 미상)'으로 나왔고 목록 한 번에 13초가 걸렸다. 사용자가 새 검증 대화로 바꾸고 싶을 때는 전처럼 세션 칸에서
+  숨기기(연결 해제)를 하면 다음 검증이 새 대화를 만든다.
+- 하지 않은 것: Codex 의 기록 파일을 하네스가 잘라 다시 쓰기(남의 기록을 되돌릴 수 없게 바꿈) · Codex 의 갈라
+  만들기(공식 설명이 '저장된 기록을 복사'라 작아지지 않음). 파일은 계속 늘어난다.
+- 정본: bridge/codex-bridge.js `function* headLines` · `function firstUserSnippet` · tests/rollout-scan.test.js [8].
+- 찾는말: 검증 대화 크기, 대화 기록 1.5GB, 새 검증 대화로 자동 전환, 세션 파일이 커짐, 내용 미상, find 느림, guardian_history

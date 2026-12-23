@@ -2852,10 +2852,33 @@ function newestRolloutSinceForWs(sinceMs, ws) {
   return best ? best.full : null;
 }
 
+// 대화 기록을 앞에서부터 조각으로 읽어 한 줄씩 내준다 — 쓰는 쪽이 멈추면 거기까지만 읽는다. 오래 이어 쓴 대화는 파일이 1GB 를 넘어, 통째로 읽으면
+// 글자열 한도(약 512MB)를 넘겨 실패하고 읽는 시간도 파일 크기만큼 든다(2026-12-23 실측: 1.5GB 대화가 목록에 '내용 미상' · 목록 한 번에 13초).
+function* headLines(file) {
+  const fd = fs.openSync(file, "r");
+  try {
+    const buf = Buffer.allocUnsafe(1024 * 1024);
+    let parts = [], pos = 0;
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, buf.length, pos);
+      if (!n) break;
+      pos += n;
+      let from = 0;
+      for (let nl = buf.indexOf(10, 0); nl >= 0 && nl < n; nl = buf.indexOf(10, from)) {
+        parts.push(Buffer.from(buf.subarray(from, nl)));
+        const line = Buffer.concat(parts).toString("utf8"); // 줄이 다 모인 뒤에 글자로 바꾼다 — 조각 경계에 걸린 한글이 깨지지 않게
+        parts = []; from = nl + 1;
+        yield line;
+      }
+      if (from < n) parts.push(Buffer.from(buf.subarray(from, n)));
+    }
+    if (parts.length) yield Buffer.concat(parts).toString("utf8");
+  } finally { fs.closeSync(fd); }
+}
 // 세션 식별용: 그 세션의 첫 '실제' 사용자 발화를 짧게 뽑는다.
 function firstUserSnippet(file) {
   try {
-    for (const l of fs.readFileSync(file, "utf8").split("\n")) {
+    for (const l of headLines(file)) {
       const s = l.trim();
       if (!s || s[0] !== "{") continue;
       let o;
@@ -6090,7 +6113,7 @@ function main() {
 }
 
 // saveLinks는 export하지 않는다 — links 기록은 updateLinks(CAS+P-1 손상 거부) 단일 관문만(검증 지적: 우회 통로 봉인).
-module.exports = { resolveClaudeVerifier, modelArgs, evidenceInfoLine, resolveCitedPath, rejudgeTailFor, HOLD_EXIT_CODE, v2StaticDirective, v2DynamicData, recordDeliveryBeforeCall, postflightDelivery, applyPostflightHold, postflightHeld, implementerRebuttalsFor, latestAskJobIdFor, armScopeDemotedJudge, cmdRoundJudge, cmdDecisions, readCanonicalEnvJob, corruptAskJobFiles, withContract, assertContractInjectionFits, checkCitedEvidence, resolveCitedPath, flagEvidence, flagVerdict, flagLedgerConfirms, updateLinks, loadLinks, recordLink, clearStaleVerifier, verifierLinkForMode, resolveLink, modelPrefFor, threadIdFromJsonLine, LINKS_FILE, ASK_JOBS_DIR, verifyTimeoutMin, minimumCallerTimeoutMs, askRequest, askJobFile, readAskJob, activeAskJob, citedResolvedBasenames, citedFilesUnseen, citedFilesUnseenExact, citedUnverifiable, citedScan, citedFileView, CITED_FILE_MAX_BYTES, psLiteralForeachVariants, templateScriptCommands, maskNonCode, toolReadParts, scriptOwnerScan, outputContainsFileLine, callMentionedFiles, scriptLiteralLines, shouldSuppressUnseenRepeat, shouldSuppressUnseenAcked, maybeDispatchChallenge, runCodex, RECHECK_MAX_MS, newestRolloutSinceForWs, readFirstJsonLine, parseLastTurn, readOnlyArgs, netArgs, netNote, writeProof, unretrievedSameTurnJob, linksFileState, reserveVerifyBudgetGate, budgetNoticeLines, patchAskJobFile, beginVerifyAttempt, mapAttachSurface, machineFindingsLayer, findingDispositionGate, cmdFindingJudge, campaignSnapFor, v2DirectiveFor, projectResolvedAcks, currentCampaignIdFor, breakdownNoticeFor, computeEnvelopeCandidatesFor, candidatesGenOptsFor, judgeGenFor, envelopeSliceFor, integrityReviewLine, resolveCodex, parseConstraintHandling, memReceiptLine, acquireAskJobLock, releaseAskJobLock, askJobCancelIntentFile };
+module.exports = { firstUserSnippet, resolveClaudeVerifier, modelArgs, evidenceInfoLine, resolveCitedPath, rejudgeTailFor, HOLD_EXIT_CODE, v2StaticDirective, v2DynamicData, recordDeliveryBeforeCall, postflightDelivery, applyPostflightHold, postflightHeld, implementerRebuttalsFor, latestAskJobIdFor, armScopeDemotedJudge, cmdRoundJudge, cmdDecisions, readCanonicalEnvJob, corruptAskJobFiles, withContract, assertContractInjectionFits, checkCitedEvidence, resolveCitedPath, flagEvidence, flagVerdict, flagLedgerConfirms, updateLinks, loadLinks, recordLink, clearStaleVerifier, verifierLinkForMode, resolveLink, modelPrefFor, threadIdFromJsonLine, LINKS_FILE, ASK_JOBS_DIR, verifyTimeoutMin, minimumCallerTimeoutMs, askRequest, askJobFile, readAskJob, activeAskJob, citedResolvedBasenames, citedFilesUnseen, citedFilesUnseenExact, citedUnverifiable, citedScan, citedFileView, CITED_FILE_MAX_BYTES, psLiteralForeachVariants, templateScriptCommands, maskNonCode, toolReadParts, scriptOwnerScan, outputContainsFileLine, callMentionedFiles, scriptLiteralLines, shouldSuppressUnseenRepeat, shouldSuppressUnseenAcked, maybeDispatchChallenge, runCodex, RECHECK_MAX_MS, newestRolloutSinceForWs, readFirstJsonLine, parseLastTurn, readOnlyArgs, netArgs, netNote, writeProof, unretrievedSameTurnJob, linksFileState, reserveVerifyBudgetGate, budgetNoticeLines, patchAskJobFile, beginVerifyAttempt, mapAttachSurface, machineFindingsLayer, findingDispositionGate, cmdFindingJudge, campaignSnapFor, v2DirectiveFor, projectResolvedAcks, currentCampaignIdFor, breakdownNoticeFor, computeEnvelopeCandidatesFor, candidatesGenOptsFor, judgeGenFor, envelopeSliceFor, integrityReviewLine, resolveCodex, parseConstraintHandling, memReceiptLine, acquireAskJobLock, releaseAskJobLock, askJobCancelIntentFile };
 // [2026-10-09 실사고] 내보내기를 실행보다 먼저 채운다 — 실행 도중 이 파일을 다시 불러오는 모듈(선별 실행기의 Codex 팔 resolveCodex 등)이
 // 빈 내보내기를 받아 '선별 실패'로 끝나던 순서 결함(Codex↔Codex 에서 selector-preview 가 늘 실패) 봉합. 개별 명령의 setImmediate 대기는 이중 안전망으로 남긴다.
 if (require.main === module) main(); // CLI로 직접 실행할 때만. require 시엔 테스트용 export만.
