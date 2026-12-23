@@ -333,7 +333,7 @@ console.log("[3] 배선·문서 — 실행기 스윕 1회·v12 개정 부기");
 {
   const me = fs.readFileSync(path.join(ROOT, "bridge", "map-enrich.js"), "utf8");
   ok(me.includes("sweepReclassifyNonPolicyIntentChoice(repo, topo.mapId)") && me.includes('route: "legacy-reclass"'), "실행기가 시작 시 1회 스윕+구조화 로그(route/reason/outcome — 성공·실패 양쪽)");
-  ok(me.includes("ensureDeferredWaiting") && me.includes("retryDeferredResolutions") && me.includes("finishDeferredCall"), "재결속 소비=공통 확인 대기 경로(support=적용·reject=폐기·inconclusive=명시 재시도)");
+  ok(me.includes("ensureDeferredWaiting") && me.includes("retryDeferredResolutions") && me.includes("finishDeferredCall"), "재결속 소비=공통 확인 대기 경로(support=적용·reject=폐기·inconclusive=넣지 않고 닫음)");
   const doc = fs.readFileSync(path.join(ROOT, "docs", "MAP-V2-DESIGN.md"), "utf8");
   ok(doc.includes("P9 v12 소규모 개정") && doc.includes("intent-choice→**verifier-resolved**"), "정본 개정 부기(ⓒ 반영 3건)");
   ok(doc.includes("정책 op\n   3종(create/supersede/revoke_intent_policy)만 intent-choice 유지") || doc.includes("정책 op") && doc.includes("만 intent-choice 유지"), "정책 op 한정 명문");

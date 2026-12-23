@@ -557,7 +557,7 @@ P10 상태 수집기는 이미 만들어진 `intentView`를 받아 표시만 한
     잠금 부재·다른 `runId`는 `interrupted`가 아니라 `terminal-missing`이다.
 13. 과거 provider 실패 terminal 뒤 같은 `jobRunId`의 살아 있는 재개 start가 오면 최신 job은 `running`이고
     실패 분모에서 빠진다.
-14. 적용 1+확인 대기 1인 `applied` terminal과 inconclusive-only `settled` terminal은 둘 다 `awaiting`이며,
+14. 적용 1+확인 대기 1인 `applied` terminal과 답을 받지 못한 항목만 남은 `settled` terminal은 둘 다 `awaiting`이며(판단할 수 없음은 2026-12-23부터 넣지 않고 닫혀 `settled`로 끝난다),
     지연 support/reject 재개 뒤 장부가 clear가 되면 각각 `applied|settled`로 종결된다. 장부 손상은 `error`다.
 15. 서로 다른 두 `jobRunId`의 deferred가 동시에 대기할 때 retry 한 번으로 두 세대를 종결해도 같은 run의
     job terminal 두 줄이 생기고, 두 job의 최신 상태 근거는 서로 섞이지 않는다. A에 독립 적용 1·조사 1·대기

@@ -201,6 +201,63 @@ function excerptBodyFor(repo, f, opts) {
   return { ok: true, body: full.slice(0, charsMax), label: "앞부분", mode: "head" }; // 폴백(git 없음·새 파일·hunk 없음·실패)
 }
 
+// ── 판정 자료(D-2026-12-23-verdict-retry) ──
+// 판정 담당에게 파일 '첫머리 4,000자'를 보내면 큰 파일에서는 제안이 말하는 부분이 들어 있지 않아 '판단할 수 없음'만 나왔다. 글자 상한(파일당 FILE_EXCERPT_MAX)은
+// 그대로 두고 무엇을 싣는지만 바꾼다 — 제안이 인용한 줄 > 지금 설명이 정해진 뒤 바뀐 줄 > 새 설명에 나오는 말이 있는 줄 순서로 자리를 채운다. 파일이 상한 안이면 전체.
+const ADJ_SIDE_CHARS = 260, ADJ_SIDE_LINES = 6, ADJ_HEAD_CHARS = 500, ADJ_ROUNDS = 4; // 고른 줄 앞뒤로 붙일 분량(한쪽) · 파일 머리(무엇을 하는 파일인지 적힌 자리)
+// 제안 글의 낱말(순위 매기기 재료일 뿐 판정에 쓰지 않음): 영문 식별자 3자 이상 · 한글은 조사를 떼려고 앞 두 글자. 지금 설명에 없던 낱말=무게 3, 있던 낱말=1.
+function proposalWords(patch) {
+  const texts = (v, out) => { if (typeof v === "string") out.push(v); else if (Array.isArray(v)) v.forEach((x) => texts(x, out)); else if (v && typeof v === "object") Object.values(v).forEach((x) => texts(x, out)); return out; };
+  const wordsOf = (t) => new Set([...(String(t).match(/[A-Za-z_$][A-Za-z0-9_$]{2,}/g) || []).map((w) => w.toLowerCase()), ...(String(t).match(/[가-힣]{2,}/g) || []).map((w) => w.slice(0, 2))]);
+  const pl = (patch && patch.payload) || {};
+  const before = wordsOf(texts(pl.expect, []).join(" ")), now = wordsOf(texts({ ...pl, expect: undefined }, []).join(" "));
+  return new Map([...now].map((w) => [w, before.has(w) ? 1 : 3]));
+}
+// 인용 원문 → 줄 범위(1부터 · 줄 끝 문자 차이는 무시). 못 찾으면 null.
+function quoteRange(full, quote) {
+  const f = String(full).replace(/\r\n?/g, "\n"), q = String(quote || "").replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+  const at = q ? f.indexOf(q) : -1; if (at < 0) return null;
+  const start = f.slice(0, at).split("\n").length;
+  return { start, end: start + q.split("\n").length - 1 };
+}
+// hint={ quotes:[인용 원문], changed:[{start,end}], words:Map } → {text, label}. 순수.
+// 새 설명은 여러 주장을 한 문장에 담으므로, 같은 낱말이 든 줄을 겹쳐 싣지 않고 '아직 안 실린 낱말'이 든 줄부터 고른다(흔한 낱말은 가볍게 · 바뀐 줄은 두 배).
+function adjudicationBody(full, hint, charsMax) {
+  const raw = String(full || ""), cap = charsMax || FILE_EXCERPT_MAX, h = hint || {};
+  if (raw.length <= cap) return { text: raw, label: "파일 전체" };
+  const lines = raw.split("\n"), n = lines.length, on = new Set(); let used = 0;
+  const costOf = (i) => lines[i - 1].length + 1;
+  const spanOf = (st, en) => { // 줄 범위 + 앞뒤 조금(글자·줄 수 상한)
+    let a = Math.max(1, st), b = Math.min(n, en);
+    for (let k = 0, c = 0; k < ADJ_SIDE_LINES && a > 1 && (c += costOf(a - 1)) <= ADJ_SIDE_CHARS; k++) a--;
+    for (let k = 0, c = 0; k < ADJ_SIDE_LINES && b < n && (c += costOf(b + 1)) <= ADJ_SIDE_CHARS; k++) b++;
+    return [a, b];
+  };
+  const add = (a, b) => { const fresh = []; let c = 1; for (let i = a; i <= b; i++) if (!on.has(i)) { fresh.push(i); c += costOf(i); } if (!fresh.length || used + c > cap) return false; fresh.forEach((i) => on.add(i)); used += c; return true; };
+  const put = (st, en) => { const [a, b] = spanOf(st, en); return add(a, b) || add(Math.max(1, st), Math.min(n, en)); }; // 앞뒤까지 안 들어가면 그 줄만
+  let head = 0; for (let c = 0; head < n && (c += costOf(head + 1)) <= ADJ_HEAD_CHARS;) head++;
+  if (head) add(1, head);
+  for (const q of h.quotes || []) { const r = quoteRange(raw, q); if (r) put(r.start, r.end); }
+  const changed = new Set(); for (const r of h.changed || []) for (let i = Math.max(1, r.start); i <= Math.min(n, r.end); i++) changed.add(i);
+  const at = new Map(); // 낱말 → 그 낱말이 든 줄들
+  if (h.words instanceof Map && h.words.size) { const low = lines.map((l) => l.toLowerCase()); for (const w of h.words.keys()) { const ls = []; for (let i = 0; i < n; i++) if (low[i].includes(w)) ls.push(i + 1); if (ls.length) at.set(w, ls); } }
+  const skip = new Set();
+  for (let round = 0; round < ADJ_ROUNDS && used < cap * 0.97; round++) { // 첫 바퀴=낱말마다 한 자리 · 다음 바퀴=자리가 남으면 같은 낱말의 다른 자리
+  const left = new Set(round ? at.keys() : [...at.keys()].filter((w) => !at.get(w).some((i) => on.has(i))));
+    while (left.size) {
+      const score = new Map(); for (const w of left) { const ls = at.get(w), k = h.words.get(w) / (1 + Math.log(ls.length)); for (const i of ls) if (!on.has(i) && !skip.has(i)) score.set(i, (score.get(i) || 0) + k * (changed.has(i) ? 2 : 1)); }
+      let best = 0, bs = 0; for (const [i, v] of score) if (v > bs || (v === bs && i < best)) { best = i; bs = v; }
+      if (!best) break;
+      const before = new Set(on); if (!put(best, best)) { skip.add(best); continue; }
+      for (const w of [...left]) if (at.get(w).some((i) => on.has(i) && !before.has(i))) left.delete(w);
+    }
+  }
+  for (const i of [...changed].sort((a, b) => a - b)) { if (used >= cap * 0.97) break; if (!on.has(i)) put(i, i); } // 남는 자리는 바뀐 줄로
+  const runs = []; for (const i of [...on].sort((a, b) => a - b)) { const l = runs[runs.length - 1]; if (l && i === l.end + 1) l.end = i; else runs.push({ start: i, end: i }); }
+  const w = runs.length ? windowedBody(raw, runs, 0, cap) : { text: "" };
+  return w.text.trim() ? { text: w.text, label: "제안과 관련된 줄 " + w.windows.map((x) => "L" + x.start + "–" + x.end).join(", ") + (w.truncated ? " (일부)" : "") } : { text: raw.slice(0, cap), label: "앞부분" };
+}
+
 function buildEnrichPrompt(ctx) {
   const sel = excerptSelectionFor(ctx.topo, ctx.changed, ctx.excerptCfg, ctx.excerptSel); // 발췌 범위=실행기가 넘긴 시도 스냅샷 cfg(묶음 3) — 관문과 같은 값 · excerptSel=실행기의 입력 거르기(2026-10-25 · 관문·스냅샷·응답 검사와 같은 값)
   const t = sel.t;
@@ -348,9 +405,15 @@ function askVerifierResolution(req) {
   const evList = (req.patch.evidence || []).map((e) => e.ref).filter((f) => !isSensitiveEnrichPath(f)); // ab-7 — 민감 경로는 근거 본문에도 미포함
   // blocker② ab-3: 근거 본문·해시를 '호출 전 같은 판독'으로 캡처 — 해소 레코드는 Verifier가 실제로 본
   // 바이트의 해시에 결속(호출 중 편집=P2 적용 시점 재검증이 거부하는 방향으로 정합).
+  const hint9 = req.hints || {}, words9 = proposalWords(req.patch); // [D-2026-12-23-verdict-retry] 어느 줄을 실을지 고르는 재료(실행기가 넘김)
   const preRead = new Map(); // file → {body(전송 발췌), sha(전체 파일 — P2 적용 시점 재검증 대상)}
   for (const f of evList) {
-    try { const buf = fs.readFileSync(path.join(req.repo, f)); preRead.set(f, { body: buf.toString("utf8").slice(0, FILE_EXCERPT_MAX), sha: require("crypto").createHash("sha1").update(buf).digest("hex") }); }
+    try {
+      const buf = fs.readFileSync(path.join(req.repo, f)), full9 = buf.toString("utf8");
+      const cr9 = hint9.baseRef ? changedRangesFor(req.repo, f, hint9.baseRef) : null; // 지금 설명이 정해진 때의 커밋 ~ 지금 파일(그 커밋이 없거나 git 이 아니면 바뀐 줄 없이)
+      const b9 = adjudicationBody(full9, { quotes: (hint9.quotes || []).filter((q) => q && q.file === f).map((q) => q.quote), changed: cr9 && cr9.ok ? cr9.ranges : [], words: words9 }, FILE_EXCERPT_MAX);
+      preRead.set(f, { body: b9.text, label: b9.label, sha: require("crypto").createHash("sha1").update(buf).digest("hex") });
+    }
     catch { preRead.set(f, null); }
   }
   const bodyOf = (f) => { const r = preRead.get(f); return r ? r.body : "(판독 불가)"; };
@@ -362,7 +425,7 @@ function askVerifierResolution(req) {
     "## 제안(patch)", JSON.stringify({ op: req.patch.operation, targetId: req.patch.targetId, payload: req.patch.payload, rationale: req.patch.rationale, provider: req.patch.provider }, null, 1),
     ...(req.existing ? ["", "## 기존 측(현재 확정 상태의 출처)", JSON.stringify({ provider: req.existing.provider, decisionId: req.existing.decisionId, rationale: req.existing.rationale, evidence: req.existing.evidence, claims: req.existing.claims }, null, 1)] : []),
     "", "## 근거 파일(제시된 범위 안에서만 판정 — 범위 밖 파일 인용은 재제안 사유가 된다)",
-    ...evList.map((f) => "### " + f + "\n```\n" + bodyOf(f) + "\n```"),
+    ...evList.map((f) => "### " + f + (preRead.get(f) ? " (" + preRead.get(f).label + ")" : "") + "\n```\n" + bodyOf(f) + "\n```"),
     "",
     "## 출력 계약(이 JSON 객체 '만' — 설명·코드펜스 금지)",
     '{"verdict":"support|reject|inconclusive","claims":[{"file":"<위 근거 파일 중 하나>","quote":"<파일 원문 그대로>","locator":"<위치 설명>","stance":"support|rebut"}]}',
@@ -403,4 +466,4 @@ function askVerifierResolution(req) {
   } finally { try { fs.rmSync(tmpCwd, { recursive: true, force: true }); } catch { /* 무해 */ } }
 }
 
-module.exports = { isExcerptEligiblePath, excerptSelectionFor, parseHunkRanges, changedRangesFor, windowedBody, EXCERPT_PAD_LINES, isSensitiveEnrichPath, ENRICH_ADAPTERS, buildEnrichPrompt, excerptFilesFor, excerptBodyFor, parseResult, askVerifierResolution, sliceTopology, SELF_DENY, FILE_EXCERPT_MAX, FILES_MAX, SLICE_NODES_MAX, SLICE_EDGES_MAX, NODE_ANCHORS_MAX, TOPO_CHARS_MAX, EXCERPT_PATH_MAX };
+module.exports = { isExcerptEligiblePath, excerptSelectionFor, parseHunkRanges, changedRangesFor, windowedBody, EXCERPT_PAD_LINES, isSensitiveEnrichPath, ENRICH_ADAPTERS, buildEnrichPrompt, excerptFilesFor, excerptBodyFor, parseResult, adjudicationBody, proposalWords, askVerifierResolution, sliceTopology, SELF_DENY, FILE_EXCERPT_MAX, FILES_MAX, SLICE_NODES_MAX, SLICE_EDGES_MAX, NODE_ANCHORS_MAX, TOPO_CHARS_MAX, EXCERPT_PATH_MAX };

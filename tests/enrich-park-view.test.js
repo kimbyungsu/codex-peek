@@ -532,6 +532,26 @@ console.log("[6b] 화면 — 지도 카드 보강 상태 줄(산출물의 카드
     ok(posted.length === 2 && posted[0].type === "setMapMode" && posted[0].mode === "precision" && posted[0].lang === "en" && posted[0].ws === WA && posted[1].type === "runMapProbe" && posted[1].lang === "en" && posted[1].ws === WA,
       "★카드 위쪽 담당 고르기·🔎 다시 점검=카드가 보여 주는 언어 칸(화면 언어가 한국어로 남아 있어도)·보이던 프로젝트: " + JSON.stringify(posted));
   }
+  // [D-2026-12-23-verdict-retry] 확인 대기 — 누르기 전 · 누른 직후 · 끝난 뒤 · 그 뒤(승인된 화면 글 그대로 · 글은 실제 함수가 만든 것)
+  {
+    const EC = require("../bridge/enrich-calls.js"), NOW = Date.now(), at = (min) => new Date(NOW - min * 60000).toISOString();
+    const LAST = { judged: 21, applied: 9, rejected: 4, undecided: 8, overlapped: 0, later: 0, noAnswer: 0 }, PL = { known: true, here: 21, elsewhere: 52, branches: ["main"], samePlace: 0 };
+    const DONE = { phase: "done", applied: 1, rejected: 0, investigation: 0 };
+    const card = (o, over) => runCard({ selfAuto: true, paidMode: null, consentSt: "ok", job: DONE, verdict: EC.verdictCard({ places: PL, total: 73, asking: null, last: null, press: null, now: NOW, ...o }, "ko"), ...over }, null);
+    const btn = (c) => buttons(c).map((b) => b.textContent).join("|");
+    const c0 = card({});
+    ok(textOf(c0).includes("확인 대기 21건 · 다른 갈래(main)에서 만든 제안 52건은 그 갈래로 돌아가면 이어서 판정해요") && btn(c0) === "확인 대기 다시 시도", "누르기 전 — 지금 갈래 수와 다른 갈래 안내, 단추: " + textOf(c0));
+    const c1 = card({ asking: { at: 3, total: 21 } }), c1b = card({ press: { total: 21, queued: false } }), c1c = card({ press: { total: 21, queued: true } });
+    ok(textOf(c1).endsWith("Codex에 판정 요청 중 — 3/21") && textOf(c1b).endsWith("Codex에 판정 요청 중 — 0/21") && textOf(c1c).endsWith("먼저 돌고 있는 자동 보강이 끝나면 이어서 판정해요") && [c1, c1b, c1c].every((c) => btn(c) === ""), "누른 직후 — 단추 대신 진행 한 줄(먼저 도는 실행이 있으면 그 사실)");
+    ok(textOf(card({ last: { ...LAST, at: at(1) } })).endsWith("판정 끝 — 반영 9건 · 기각 4건 · 판단할 수 없어 넣지 않음 8건"), "끝난 뒤 — 결과 한 줄");
+    const d7 = new Date(at(700)), hm = (d7.getMonth() + 1) + "/" + d7.getDate() + " " + String(d7.getHours()).padStart(2, "0") + ":" + String(d7.getMinutes()).padStart(2, "0");
+    ok(textOf(card({ last: { ...LAST, at: at(700) } })).endsWith("마지막으로 한 일: " + hm + " · 21건 판정(반영 9 · 기각 4 · 넣지 않음 8)"), "그 뒤 — 언제 무엇을 했는지");
+    ok(btn(card({ places: { ...PL, here: 0 } })) === "" && btn(card({}, { selfAuto: false })) === "자동 보강 켜기", "지금 갈래에 판정할 것이 없거나 자동 실행 동의가 없으면 눌러도 할 일이 없는 단추를 두지 않음");
+    const pk = card({}, { job: { ...CS, parkedReason: "self-failed", nextAuto: "none", todo: "retry-same" } }), out = pk.children.filter((x) => x.tag !== "details").map(textOf).join("\n");
+    ok(out.includes("확인 대기 21건 · 다른 갈래(main)에서 만든 제안 52건"), "보류 중이어도 접힌 칸 밖에서 보임");
+    const EN = [EC.verdictCard({ places: { ...PL, samePlace: 1 }, total: 73, last: { ...LAST, overlapped: 1, later: 1, noAnswer: 1, at: at(1) }, now: NOW }, "en"), EC.verdictCard({ places: PL, press: { total: 2, queued: true }, now: NOW }, "en"), EC.verdictCard({ places: PL, last: { ...LAST, at: at(700) }, now: NOW }, "en")];
+    ok(!/[가-힣]/.test(JSON.stringify(EN)) && EC.verdictResultText({ noAnswer: 2 }, "ko") === "판정한 것 없음 · Codex 답을 받지 못해 그대로 둔 것 2건" && EC.verdictCard({ places: { known: false, here: 1, elsewhere: 0 }, total: 73 }, "ko").here === 73, "영어 글에 한글 없음 · 답이 없었으면 끝났다고 하지 않음 · 갈래를 모르면 전체 수");
+  }
   const dn = runCard({ selfAuto: true, paidMode: null, consentSt: "ok", job: { phase: "done", applied: 2, rejected: 0, investigation: 0, calls: { line: "호출 1회", citation: "" } }, awaitingVerification: 0 }, null);
   ok(dn.children.length === 0 && dn.textContent.startsWith("자동 보강: 완료") && dn.textContent.includes("호출 1회"), "보류가 아니면 종전 한 줄(기록도 같은 줄) — 무회귀");
 }

@@ -1114,3 +1114,12 @@
 - 하지 않은 것: 등급 다시 나누기(스스로 다시 할 실패를 경고에서 진행 안내로 내리기 — 설계 §3-4 의 '다음 판')는 이번에 넣지 않았다.
 - 정본: src/alert-kinds.ts · src/alert-bar.ts · bridge/classify.js `function closeAlarm` · `function closeUndecidedAlarm` · bridge/curation.js `function closeAlarm` · bridge/reseat.js · bridge/map-enrich.js `function closeQuarantineAlert` · bridge/codex-bridge.js `function flagEvidence` · `function withContract` · bridge/contract-lib.js `function supersedeIntegrity` · tests/alert-kinds.test.js(종류 전수 ↔ 닫는 자리) · tests/instr-end.test.js · tests/classify.test.js · tests/curation.test.js · tests/p8-enrich-run.test.js [10]
 - 찾는말: 경고가 안 사라짐, 경보 자동 닫힘, 근거 의심 오표시, 분류 실패 경고 남음, 수칙 정리 실패, 기타 알림, 확인함 갈래별, 유령 경보
+
+## D-2026-12-23-verdict-retry — 판정이 필요한 지도 제안은 관련된 줄을 보여 주고 묻고, 판단할 수 없으면 넣지 않고 닫으며, 누른 단추는 진행과 결과를 말한다
+- 날짜: 2026-12-23 · 종류: 사용자 결정(바뀔 화면 글과 동작을 표로 본 뒤 12:50 '진행해') · 상태: 유효 · 설계: docs/AUTO-NEED-STATE-2026-11-21.md §11 · 대체: docs/VERIFY-FLOW-DEFERRED-DESIGN.md §1 의 '판단 불가는 사용자 명시 재시도 때만'
+- 상황: 지도 설명을 고쳐 쓰는 제안은 Codex 가 맞다고 해야 들어간다. 그런데 Codex 에게 근거 파일의 앞부분만 보내, 큰 파일에서는 제안이 말하는 부분이 없어 '판단할 수 없음'만 돌아왔다. 그런 제안이 사람을 기다리는 줄로 쌓였고(한 프로젝트에 73건), '확인 대기 다시 시도'를 눌러도 같은 자료로 다시 물을 뿐이었으며, 화면은 눌렀는지조차 말하지 않았다. 다른 갈래에서 만든 제안은 눌러도 처리할 수 없는데 같은 수에 섞여 있었다.
+- 결정: ① 판정 자료는 글자 상한(파일당 4,000자)을 그대로 두고, 제안이 인용한 줄 · 새 설명의 낱말이 든 줄 · 바뀐 줄을 골라 싣는다. ② '판단할 수 없음'은 지도에 넣지 않고 닫는다 — 기각과 나눠 세고, 그 파일이 다시 바뀌면 새로 살펴본다. ③ 이미 쌓인 것은 하네스가 스스로 다시 묻는다(자동 실행 동의가 있고 판정 담당이 거절 중이 아닐 때 · 답을 못 받으면 두 번까지). ④ 화면은 지금 갈래에서 판정할 수 있는 수만 '확인 대기'로 세고 다른 갈래 것은 따로 말한다. 누르면 진행(3/21), 끝나면 결과, 그 뒤에는 마지막으로 한 일이 남는다. 먼저 도는 실행이 있으면 기다렸다가 이어서 하고, 시작하지 못하면 그 사실을 말한다.
+- 택하지 않은 것: ① 사람이 제안마다 '버림'이나 '반영'을 고르기(D-2026-07-24-intent-auto 와 어긋난다) ② 판정 자료의 글자 상한 늘리기(보내는 양을 늘리지 않고 고르는 방법으로 풀림 — 같은 제안 10건 가운데 7건이 답을 받음).
+- 정직한 한계: 한 번도 답을 받지 못한 항목은 종전대로 새 연결이나 단추에서만 묻는다. 창을 다시 불러오면 '먼저 도는 자동 보강이 끝나면 이어서' 기다리던 누름은 사라진다(쌓인 것은 정기 실행이 묻는다).
+- 정본: bridge/map-enrich.js `function autoAskDue` · `function closeUndecided` · `function awaitingPlaces` · `function verdictView` · `function retryDeferredResolutions` · bridge/enrich-providers.js `function adjudicationBody` · bridge/enrich-calls.js `function verdictCard` · src/extension.ts `function pressVerdict` · tests/enrich-verdict-retry.test.js · tests/enrich-park-view.test.js [6b] · tests/p8-enrich-run.test.js [5]
+- 찾는말: 확인 대기, 확인 대기 다시 시도, 눌러도 반응 없음, 판단할 수 없음, inconclusive, 이전 실행 확인 대기, 다른 갈래 제안, 판정 자료, 앞 4,000자, 넣지 않음, 마지막으로 한 일

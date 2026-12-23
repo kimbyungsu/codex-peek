@@ -197,4 +197,37 @@ function unattendedRuleText(lang) {
     : "소스가 그대로면 사람 없이 이어지는 호출은 기본형 " + r.self + "회 · 정밀형 " + r.precision + "회 · 경제형 " + r.economy + "회(시도당 최대 " + r.economyRequestsPerAttempt + "요청) · 자동형 " + r.auto + "회까지입니다. 호출 중에 파일을 고치면 편집이 멎은 뒤 그때마다 다시 묻습니다.";
 }
 
-module.exports = { enrichCallSummary, callSummaryText, citationText, unattendedRuleText, priorRejectionFor, priorRejectionSection, priorRejectionRuleText, classifyDrop, fixedNoteOf, DROP_NOTE_STAGES, DROP_STAGES_CLOSED, ENRICH_OPS_CLOSED, DROP_KINDS_CLOSED, SHAPE_NOTES_CLOSED, FAILURE_CODES_CLOSED, UNATTENDED_CALL_RULE, AUTO_RETRY_REASONS, ANSWER_STAGES, PROVIDER_LABEL };
+// ── 확인 대기 판정의 화면 글(D-2026-12-23-verdict-retry) — 지도 카드와 알림이 같은 말을 하도록 한 곳에서 만든다. 순수 함수.
+const VERDICT_FRESH_MS = 10 * 60 * 1000; // 끝난 지 이 안이면 '판정 끝 — …', 그 뒤에는 '마지막으로 한 일: 시각 · …'
+// last=map-enrich 가 적은 마지막 판정의 수 { at, judged, applied, rejected, undecided, overlapped, later, noAnswer }
+function verdictResultText(last, lang, brief) {
+  const en = lang === "en", n = (k) => Number(last && last[k]) || 0, judged = n("applied") + n("rejected") + n("undecided"), parts = [];
+  if (judged) parts.push(brief
+    ? (en ? judged + " judged (applied " + n("applied") + " · rejected " + n("rejected") + " · left out " + n("undecided") + ")" : judged + "건 판정(반영 " + n("applied") + " · 기각 " + n("rejected") + " · 넣지 않음 " + n("undecided") + ")")
+    : (en ? "Done — applied " + n("applied") + " · rejected " + n("rejected") + " · left out (could not be judged) " + n("undecided") : "판정 끝 — 반영 " + n("applied") + "건 · 기각 " + n("rejected") + "건 · 판단할 수 없어 넣지 않음 " + n("undecided") + "건"));
+  else parts.push(en ? "Nothing was judged" : "판정한 것 없음");
+  if (n("overlapped")) parts.push(en ? n("overlapped") + " closed because the map has changed since" : "그새 지도가 바뀌어 더는 맞지 않는 제안 " + n("overlapped") + "건은 닫음");
+  if (n("later")) parts.push(en ? n("later") + " to be finished on the next run" : "다음 차례에 이어서 할 것 " + n("later") + "건");
+  if (n("noAnswer")) parts.push(en ? n("noAnswer") + " kept because Codex did not answer" : "Codex 답을 받지 못해 그대로 둔 것 " + n("noAnswer") + "건");
+  return parts.join(" · ");
+}
+// o={ places(map-enrich awaitingPlaces), total(열린 확인 대기 전체), asking{at,total}, last, press{total,queued}(이 창에서 방금 누름), now }
+// → { here=지금 갈래에서 판정할 수 있는 수, other=다른 자리의 제안 안내, busy=진행 한 줄(있으면 단추 대신), said=끝난 결과 한 줄 }
+function verdictCard(o, lang) {
+  const en = lang === "en", p = o.places && o.places.known ? o.places : null, other = [];
+  const here = p ? p.here : Number(o.total) || 0; // 갈래를 알 수 없으면 나누지 않고 전체 수만
+  if (p && p.elsewhere) { const br = (p.branches || []).map((x) => x.length > 80 ? x.slice(0, 80) + "…" : x).join(", "); /* 이름은 화면에서만 줄인다 */ other.push(en ? p.elsewhere + " proposal(s) made on another branch" + (br ? " (" + br + ")" : "") + " continue when you switch back to it" : "다른 갈래" + (br ? "(" + br + ")" : "") + "에서 만든 제안 " + p.elsewhere + "건은 그 갈래로 돌아가면 이어서 판정해요"); }
+  if (p && p.samePlace) other.push(en ? p.samePlace + " proposal(s) made in another working folder continue there" : "다른 작업 폴더에서 만든 제안 " + p.samePlace + "건은 그 폴더에서 이어서 판정해요");
+  const ask = o.asking || (o.press && !o.press.queued ? { at: 0, total: o.press.total } : null);
+  const busy = ask ? (en ? "Asking Codex to judge — " : "Codex에 판정 요청 중 — ") + ask.at + "/" + ask.total
+    : o.press ? (en ? "Auto-enrichment is already running — judging starts when it finishes" : "먼저 돌고 있는 자동 보강이 끝나면 이어서 판정해요") : "";
+  let said = ""; const at = o.last ? new Date(o.last.at) : null;
+  if (at && !isNaN(at.getTime()) && !busy) {
+    const z = (x) => String(x).padStart(2, "0");
+    said = (Number(o.now) || Date.now()) - at.getTime() < VERDICT_FRESH_MS ? verdictResultText(o.last, lang)
+      : (en ? "Last done: " : "마지막으로 한 일: ") + (at.getMonth() + 1) + "/" + at.getDate() + " " + z(at.getHours()) + ":" + z(at.getMinutes()) + " · " + verdictResultText(o.last, lang, true);
+  }
+  return { here, other: other.join(" · "), busy, said };
+}
+
+module.exports = { verdictResultText, verdictCard, enrichCallSummary, callSummaryText, citationText, unattendedRuleText, priorRejectionFor, priorRejectionSection, priorRejectionRuleText, classifyDrop, fixedNoteOf, DROP_NOTE_STAGES, DROP_STAGES_CLOSED, ENRICH_OPS_CLOSED, DROP_KINDS_CLOSED, SHAPE_NOTES_CLOSED, FAILURE_CODES_CLOSED, UNATTENDED_CALL_RULE, AUTO_RETRY_REASONS, ANSWER_STAGES, PROVIDER_LABEL };

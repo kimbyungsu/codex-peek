@@ -1023,7 +1023,7 @@ function enrichRunDeferredNow(repo9: string, now9: number): boolean {
 }
 // 담당 호출이 실패해 멈춘 작업을 지금 다시 열 수 있는가 — 담당 기록이 '받을 수 있음(ok)'일 때만(기록 없음은 종전 간격대로)
 function parkedReopenNow(job: any): boolean { try { const p = enrichProvStateExt(job); return p === "ok" && enrichCallReopen(job, p) === "reopen-now"; } catch { return false; } }
-function maybeSpawnEnrichExt(ws: string | null, trigger: string, slotLang?: Lang): void {
+function maybeSpawnEnrichExt(ws: string | null, trigger: string, slotLang?: Lang, onEnd?: (code: number | null) => void): void {
   try {
     if (!ws) return;
     try { enrichAliveTickExt(ws); } catch { /* 시계는 덧붙인 기능 — 실패가 실행기 띄우기를 막지 않는다 */ } // 실행 중·5분 간격 제한과 무관하게 정기 처리마다(창이 열린 시간을 재는 것이라)
@@ -1074,10 +1074,47 @@ function maybeSpawnEnrichExt(ws: string | null, trigger: string, slotLang?: Lang
     enrichSpawnBusy = true; enrichSpawnLastAt = Date.now();
     const cli = path.join(BRIDGE_DIR, "map-enrich.js");
     const child = spawn(process.execPath, [cli, "run", repo9, "--ws", ws, "--slot", lang, "--trigger", trigger], { stdio: "ignore", detached: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } });
-    child.on("exit", () => { enrichSpawnBusy = false; vscode.commands.executeCommand("codexBridge.refresh"); });
-    child.on("error", () => { enrichSpawnBusy = false; });
+    child.on("exit", (code) => { enrichSpawnBusy = false; vscode.commands.executeCommand("codexBridge.refresh"); if (onEnd) onEnd(code); });
+    child.on("error", () => { enrichSpawnBusy = false; if (onEnd) onEnd(null); });
     child.unref();
   } catch { enrichSpawnBusy = false; }
+}
+// [D-2026-12-23-verdict-retry] '확인 대기 다시 시도'를 누른 뒤 무슨 일이 일어나는지 화면이 말하게 한다. 진행 숫자와 결과는 실행기가 적는 기록(map-enrich verdictView)이 정본이고,
+// 여기에는 실행이 첫 판정을 시작하기 전(0/N)과 먼저 도는 실행을 기다리는 동안만 담는다(이 창의 기억 · 저장소별).
+const verdictPress = new Map<string, { total: number; queued: boolean }>();
+const VERDICT_WAIT_MS = 20 * 60 * 1000; // 먼저 도는 실행을 기다리는 상한
+function verdictHereExt(ME9: any, repo9: string): number { // 지금 갈래에서 판정할 수 있는 확인 대기 수(카드의 '확인 대기 N건'과 같은 셈)
+  const jr = ME9.readEnrichJob(repo9), mapId = jr && jr.st === "ok" && jr.job && jr.job.mapId ? jr.job.mapId : undefined, ds = ME9.deferredSummary(repo9, mapId);
+  if (!ds || ds.st !== "ok") return 0;
+  const p = typeof ME9.awaitingPlaces === "function" ? ME9.awaitingPlaces(repo9, mapId, ds) : null;
+  return p && p.known ? p.here : Number(ds.awaiting) || 0;
+}
+function pressVerdict(ws: string, lang: Lang, repo9: string, ME9: any, total: number): void {
+  if (verdictPress.has(repo9)) return; // 이미 누른 요청이 진행 중
+  const mine = { total, queued: false }; verdictPress.set(repo9, mine);
+  const view = (): any => { try { return ME9.verdictView(repo9) || {}; } catch { return {}; } };
+  const lastAt = (v: any): string => (v.last && v.last.at) || "";
+  const pressedAt = lastAt(view()), startedAt = Date.now(), busyNow = () => enrichSpawnBusy, redraw = () => { vscode.commands.executeCommand("codexBridge.refresh"); };
+  let nextTry = 0, seen = "", ended = false, mark = pressedAt; // mark=이 누름의 실행을 띄운 때의 마지막 결과
+  const end = (say: () => void) => { if (ended) return; ended = true; clearInterval(beat); verdictPress.delete(repo9); redraw(); say(); };
+  const tellLast = () => { const v = view(), EC9: any = require(path.join(BRIDGE_DIR, "enrich-calls.js")); if (lastAt(v) !== pressedAt) vscode.window.showInformationMessage(EC9.verdictResultText(v.last, lang)); };
+  // 끝=단추로 띄운 실행이 남긴 결과. 기다리는 동안 먼저 돈 자동 실행이 남긴 결과는 끝이 아니다(자동 실행은 일부만 묻는다) — 그 실행이 끝난 뒤 남은 것을 이어서 묻는다
+  const finished = (): boolean => { const v = view(); if (mine.queued || lastAt(v) === mark || v.last.by !== "button") return false; end(tellLast); return true; };
+  const notDone = () => end(() => { vscode.window.showWarningMessage(tE("확인 대기 판정을 시작하지 못했어요 — 까닭은 지도 카드의 '자동 보강' 줄에 있어요. 확인 대기는 그대로 남아 있어요.", "Could not start judging the waiting proposals — the 'Auto-enrich' line on the map card says why. They are still waiting.")); });
+  const wait = (ms: number) => { mine.queued = true; nextTry = Date.now() + ms; redraw(); };
+  const go = () => {
+    mine.queued = false; mine.total = verdictHereExt(ME9, repo9) || mine.total; mark = lastAt(view()); enrichSpawnLastAt = 0;
+    maybeSpawnEnrichExt(ws, "retry", lang, (code) => { if (ended) return; if (code === 3) wait(15 * 1000); else if (!finished()) { if (code === 0 && verdictHereExt(ME9, repo9) === 0) end(tellLast); else notDone(); } }); // 3=다른 창이 띄운 실행이 돌고 있음
+    if (!busyNow()) notDone(); // 띄우지 못함(동의 · 대기표 없음 등)
+  };
+  const beat = setInterval(() => { // 누른 동안만 진행 기록을 살핀다 — 숫자가 바뀔 때만 다시 그림(한 건에 10~20초)
+    if (ended || finished()) return;
+    const a = view().asking, k = a ? a.at + "/" + a.total : ""; if (k !== seen) { seen = k; redraw(); }
+    if (!mine.queued) return;
+    if (Date.now() - startedAt > VERDICT_WAIT_MS) end(() => { vscode.window.showWarningMessage(tE("먼저 돌고 있는 자동 보강이 20분 넘게 끝나지 않아 기다리기를 마쳤어요 — 확인 대기는 그대로 남아 있어요.", "The auto-enrichment already running did not finish within 20 minutes, so waiting stopped — the proposals are still waiting.")); });
+    else if (!busyNow() && Date.now() >= nextTry) { if (verdictHereExt(ME9, repo9) > 0) go(); else end(tellLast); } // 남은 것이 없으면 먼저 돈 실행이 모두 처리한 것 — 그 결과를 알림
+  }, 2000);
+  if (busyNow()) wait(0); else go();
 }
 async function grantEnrichSelfFromUi(ws: string | null, slotLang?: Lang): Promise<void> {
   if (!ws) return;
@@ -1107,8 +1144,10 @@ async function retryEnrichFromUi(ws: string | null, slotLang?: Lang): Promise<vo
     // (구현검증 2차 blocker①: 옛 실패 플래그가 남아 '다시 시도'가 곧바로 같은 보류로 되돌아왔다).
     // 재개 사건(kind manual)도 같은 갱신 안에 남긴다(묶음 1 — 작업 장부가 재시도 이력의 권위). 구 브릿지(헬퍼 없음)는 종전 형태.
     ME9.updateEnrichJob(repo9, (jj: any) => { if (!jj || jj.phase !== "parked") return null; if (typeof ME9.reopenForRetry === "function") return ME9.reopenForRetry(jj, "manual"); const nx = { ...jj, phase: "open", retryFrom: Array.isArray(jj.attempts) ? jj.attempts.length : 0 }; delete nx.finishedAt; delete nx.parkedReason; return nx; });
-    enrichSpawnLastAt = 0;
-    maybeSpawnEnrichExt(ws, "retry", lang);
+    // 지금 갈래에 확인 대기가 있으면 그 판정이 먼저다(실행기와 같은 순서) — 진행과 결과를 화면이 말한다. 없으면(또는 옛 브릿지) 종전 그대로
+    const waiting9 = typeof ME9.verdictView === "function" ? verdictHereExt(ME9, repo9) : 0;
+    if (waiting9 > 0) pressVerdict(ws, lang, repo9, ME9, waiting9);
+    else { enrichSpawnLastAt = 0; maybeSpawnEnrichExt(ws, "retry", lang); }
   } catch { /* 무해 — 상태 행 유지 */ }
   vscode.commands.executeCommand("codexBridge.refresh");
 }
@@ -4775,7 +4814,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
             finishedAt: job9.phase === "done" && typeof job9.finishedAt === "string" ? job9.finishedAt : null, // [AUTO-LIVENESS §3-5] '마지막 반영' 줄 재료(끝난 작업만)
             // 묶음 4(설계 §5): 보류 화면 3줄 재료 — 다음 자동 계기·지금 하실 일·같은 결과 연속 수·마지막 실패 뒤 입력 변화(실행기 규칙과 동형 판정 · 표시 전용)
             ...(job9.phase === "parked" ? (() => { const cons9 = { st: c9.st, grant: gJob0 }; const na9 = enrichNextAuto(job9, rvSnap, cons9, pv9); const in9 = enrichInputSince(job9); return { nextAuto: na9, todo: enrichTodoKind(job9, na9, enrichHumanActionNeeded(job9, rvSnap, cons9, pv9), in9), streak: enrichSameFailureStreak(job9), inputSince: in9, inputSeenAt: (in9 !== "unknown" && job9.parkSeen && typeof job9.parkSeen.at === "string") ? job9.parkSeen.at : null }; })() : {}),
-            applied: applied9, rejected: rejected9, investigation: investigation9, dropped: (counts9 && counts9.dropped) || 0,
+            applied: applied9, rejected: rejected9, undecided: counts9.undecided || 0, investigation: investigation9, dropped: (counts9 && counts9.dropped) || 0,
             // 묶음 1(관찰 전용): 호출 횟수·재시도 이력·인용 측정 — 작업 장부만 재료(순수 계산, 구 설치본이면 없음)
             calls: (() => { try { const EC9: any = require(path.join(BRIDGE_DIR, "enrich-calls.js")); const sum9 = EC9.enrichCallSummary(job9, { callReopen: enrichCallReopen(job9, pv9) }); /* [2026-12-20 ⑤] 담당 호출 실패의 자동 한 번(카드의 다음 자동 계기와 같은 판정) */ return { line: EC9.callSummaryText(sum9, lang9), citation: EC9.citationText(sum9, lang9) }; } catch { return null; } })(),
             // 옛 기록에 위험한 파일 표기가 이미 저장돼 있을 수 있으므로, 화면으로 내보낼 때 한 번 더 거른다
@@ -4793,6 +4832,12 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
           previousRunAwaiting: counts9.otherAwaiting || 0,
           unattributedDeferred: counts9.unattributed || 0,
           deferredSt: ds9.st,
+          // [D-2026-12-23-verdict-retry] 확인 대기 — 지금 갈래에서 판정할 수 있는 수 · 다른 갈래 것 · 진행 · 마지막으로 한 일(글은 알림과 한 출처). 옛 브릿지면 null → 화면은 위 두 수로
+          verdict: (() => { try {
+            if (typeof ME9.verdictView !== "function" || ds9.st !== "ok") return null;
+            const EC9: any = require(path.join(BRIDGE_DIR, "enrich-calls.js")), vv9 = ME9.verdictView(repo9);
+            return EC9.verdictCard({ places: ME9.awaitingPlaces(repo9, job9 && job9.mapId ? job9.mapId : undefined, ds9), total: ds9.awaiting, asking: vv9.asking, last: vv9.last, press: verdictPress.get(repo9) || null, now: Date.now() }, lang9);
+          } catch { return null; } })(),
           // [PERF-UI-RULES-FIXES §5 (다)] 실행기가 남긴 '지금 멈춤 상태'(작업 기록을 바꾸지 않는 시작 단계 멈춤 포함) — 경보와 같은 사실을 카드가 보인다
           stop: (() => { try { const st9 = typeof ME9.readEnrichStop === "function" ? ME9.readEnrichStop(repo9, ws) : null; return st9 && st9.reason ? { reason: String(st9.reason).slice(0, 120), since: String(st9.since || ""), ...(st9.waiting === true ? { waiting: true, runs: Number(st9.runs) || 1, issued: st9.issued === true, ...(st9.due === true && st9.issued !== true ? { due: true } : {}), openWaitMs: Number(st9.openWaitMs) || 0, prep: enrichWaitPrepView(repo9, String(st9.since || "")) } : {}) } : null; } catch { return null; } })(),
           // [묶음 C §8-2·8-3] 실행 멈춤 감시(ㄱ 시작했는데 안 끝남 · ㄴ 끝나지 못한 실행 2번 연속 · ㄷ 기다리는 중인데 실행이 끊김) — 띄웠거나 쉬는 중이라 미룬 항목만 · 이 작업 폴더 것만
@@ -11795,6 +11840,9 @@ class Dashboard {
             const modeNow=(mmCur===null?"self":mmCur);
             const consented=modeNow==="self"?en9.selfAuto:(en9.paidMode===modeNow);
             const jp=en9.job&&en9.job.phase;
+            // [D-2026-12-23-verdict-retry] 확인 대기: 수=지금 갈래에서 판정할 수 있는 것 · vq9.other/busy/said=확장이 만든 글(다른 갈래 안내 · 진행 · 결과). 자료에 새 칸이 없으면(옛 브릿지) 두 수의 합만
+            const vq9=en9.verdict||null, here9=vq9?(vq9.here||0):(en9.awaitingVerification||0)+(en9.previousRunAwaiting||0);
+            let told9=false; // 완료 줄이면 0건이어도 수를 말한다
             let msg;
             let pl9=null; // 묶음 4(설계 §5-1): 보류 세 줄 — 자료에 새 칸이 있을 때만(없으면 종전 한 줄)
             let wl9=null; // [AUTO-LIVENESS §3-5 목업 대조] 기다림 — 제목 아래 흐린 설명 줄들 · warn=1시간 넘음(노란 경고 상자)
@@ -11852,12 +11900,12 @@ class Dashboard {
               msg=T("자동 보강: 시작하지 못함 — ","Auto-enrich: could not start — ")+parkReasonText(en9.stop.reason, d.mapReadiness)+(sinceT9?T(" ("+sinceT9+"부터 · 원인이 풀리면 이 줄과 경보가 함께 사라져요)"," (since "+sinceT9+" · this line and the alert clear together once the cause is gone)"):"")
                 +(jp==="done"?T(" · 지난 실행: 완료(적용 "," · last run: done (applied ")+String(en9.job.applied||0)+T("건)",")"):"");
             }
-            else if(jp==="done") msg=T("자동 보강: 완료 — 적용 ","Auto-enrich: done — applied ")+String(en9.job.applied||0)+T("건 · 확인 대기 "," · awaiting verification ")+String(en9.awaitingVerification||0)+T("건 · 기각 "," · rejected ")+String(en9.job.rejected||0)+T("건 · 조사 대기 "," · investigation ")+String(en9.job.investigation||0)+T("건"," items");
+            else if(jp==="done"){ told9=true; msg=T("자동 보강: 완료 — 적용 ","Auto-enrich: done — applied ")+String(en9.job.applied||0)+T("건 · 기각 "," · rejected ")+String(en9.job.rejected||0)+((en9.job.undecided||0)>0?T("건 · 판단할 수 없어 넣지 않음 "," · left out (could not be judged) ")+String(en9.job.undecided):"")+T("건 · 조사 대기 "," · investigation ")+String(en9.job.investigation||0)+T("건"," items"); }
             else if(jp==="open") msg=T("자동 보강: 진행 중","Auto-enrich: in progress");
             else msg=en9.queuePending?T("자동 보강: 대기 중(다음 관측 때 실행)","Auto-enrich: pending (runs on next observation)"):T("자동 보강: 대기 없음","Auto-enrich: nothing queued");
-            let rec9=""; // 기록(호출 횟수·인용 측정·밀린 파일·버린 항목 등) — 보류 세 줄일 때는 그 아래 흐린 '기록' 줄로 뺀다(묶음 4 설계 §5-1)
+            let wait9=(told9||here9>0?T(" · 확인 대기 "," · awaiting verification ")+String(here9)+T("건"," items"):"")+(vq9&&vq9.other?" · "+vq9.other:""); // 지금 갈래의 수와 다른 갈래 안내는 붙여서 말한다(승인된 글)
+            let rec9=pl9?"":wait9; if(!pl9) wait9=""; // 보류면 접힌 '기록'에 숨기지 않고 아래 자기 줄에 · rec9=기록(호출 횟수·인용 측정·밀린 파일·버린 항목 등) — 보류 세 줄일 때는 그 아래 흐린 '기록' 줄로 뺀다(묶음 4 설계 §5-1)
             if(en9.job&&(en9.job.dropped||0)>0) rec9+=T(" · 답 중 결함 항목 "," · defective items dropped ")+String(en9.job.dropped)+T("건은 사유와 함께 버리고 나머지만 썼어요"," (the rest were used)");
-            if((en9.previousRunAwaiting||0)>0) rec9+=T(" · 이전 실행 확인 대기 "," · previous-run awaiting ")+String(en9.previousRunAwaiting)+T("건"," items");
             if((en9.unattributedDeferred||0)>0) rec9+=T(" · 구형 기록 귀속 확인 필요 "," · legacy records need attribution ")+String(en9.unattributedDeferred)+T("건"," items");
             // 묶음 2(설계 §3-6): 칸이 모자라 아직 못 보낸 파일
             if(en9.carry&&(en9.carry.pending||0)>0){
@@ -11895,7 +11943,7 @@ class Dashboard {
             } else st9.textContent=msg+rec9;
             const reTitle9=(jp==="parked"&&en9.job&&en9.job.lastFailure&&["response","validation","conversion"].includes(String(en9.job.lastFailure.stage||"")))
               ? T("지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 파일 내용이나 답의 문장은 다시 보내지 않아요.","Re-asks with the machine classification of what was dropped from the previous answer — no file contents or answer sentences are re-sent.") : ""; // 묶음 4(사용자 결정 D4-2 ㄱ)
-            const awaitQ9=(en9.awaitingVerification||0)>0||(en9.previousRunAwaiting||0)>0;
+            const awaitQ9=here9>0&&consented&&!(vq9&&vq9.busy); // 판정 중이면 단추 대신 진행 한 줄 · 자동 실행 동의가 없으면 눌러도 실행이 뜨지 않으므로 두지 않음
             if(pl9){
               // [§4 (나)(다)(라) · D-3 · §6] 단계 버튼을 실제 이름 순서로 제목 아래 버튼 줄에 둔다. 첫 단계만 기본(강조) 모양 · 개요에서 오면 첫 단계 버튼이 반짝임.
               // 단계에 없는 '다시 시도'는 그리지 않는다(스스로 다시 시작 · 점검만 · 동의만이면 눌러도 같은 이유로 다시 멈추거나 필요 없음).
@@ -11908,7 +11956,7 @@ class Dashboard {
                 else if(k9==="consent") sb.addEventListener("click", function(){ sb.disabled=true; if(modeNow==="self") vscode.postMessage({type:"grantEnrichSelf", ws:cardWs9, lang:cardSlot9}); else vscode.postMessage({type:"setMapMode", mode:modeNow, lang:cardSlot9, ws:cardWs9}); }); // 유료 담당=같은 담당 다시 고르기와 같은 확인 창·동의 기록(이미 고른 담당 버튼은 '이미 선택돼 있어요'로 끝나 동의할 길이 없었다)
                 actLn9.appendChild(sb);
               });
-              // 확인 대기 항목은 '다시 시도'로만 새 확인을 부른다(정기 실행은 저장된 답만 마무리) — 단계에 다시 시도가 있으면 그 버튼이 같은 일을 하므로 하나만
+              // 확인 대기 항목은 '다시 시도'로 바로 판정을 부른다(정기 실행은 이미 답을 받았던 것만 스스로 다시 물음) — 단계에 다시 시도가 있으면 그 버튼이 같은 일을 하므로 하나만
               if(awaitQ9&&pl9.steps.indexOf("retry")<0){
                 const qb=document.createElement("button"); qb.type="button"; qb.className="secondary"; qb.style.cssText="font-size:13px;font-weight:600;padding:5px 14px";
                 qb.textContent=T("확인 대기 다시 시도","Retry verification queue");
@@ -11943,6 +11991,7 @@ class Dashboard {
               st9.appendChild(rb);
             }
             }
+            [wait9.replace(/^ · /,""),vq9?vq9.busy||vq9.said:""].forEach(function(t9){ if(!t9) return; const vl9=document.createElement("div"); vl9.style.marginTop="3px"; if(vq9&&t9===vq9.busy) vl9.style.color="var(--vscode-foreground)"; vl9.textContent=t9; st9.appendChild(vl9); });
             // [묶음 C §8-2] 실행 멈춤 감시 — 띄웠거나 쉬는 중이라 미룬 항목을 같은 노란 상자로(장애 확정이 아니라 점검이 필요한 비정상 가능성 · C-6)
             if(en9.stall && consented) enrichStallBoxes(en9.stall).forEach(function(b9){ st9.appendChild(b9); });
             row.appendChild(st9);

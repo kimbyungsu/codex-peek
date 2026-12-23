@@ -168,16 +168,27 @@ console.log("[5] verifier 해소 경로 — 확인 대기는 독립 항목을 �
     ok(decs.some((d) => d.classification === "verifier-resolved" && d.actor.kind === "verifier"), "decision에 verifier 삼중 결속 실기록");
   }
   {
+    // [D-2026-12-23-verdict-retry] 판단할 수 없음 = 지도에 넣지 않고 닫음(기각과 구분) — 사람 대기로 쌓지 않는다
     const { ws, topo, nodeId } = setup("rl-inc");
     const lbl = topo.nodes[0].label;
     ME.grantEnrichConsent(ws, { ws, slot: "ko", selfAuto: true, paidMode: null });
     let calls = 0;
     const r1 = ME.runEnrich(ws, base(ws, { adapters: { self: mkRl(ws, nodeId, lbl) }, askVerifier: () => { calls++; return { verdict: "inconclusive" }; } }));
-    ok(r1.outcome === "settled" && r1.awaitingVerification === 1 && calls === 1, "판단 불가는 적용 없이 별도 확인 대기로 종결");
+    ok(r1.outcome === "settled" && r1.awaitingVerification === 0 && r1.undecided === 1 && r1.investigationPending === 0 && calls === 1 && MR.readTopoExFor(ws).topo.nodes.find((n) => n.id === nodeId).label === lbl, "판단 불가는 지도에 넣지 않고 닫힘(확인 대기 0 · 조사 대기 0)");
     ME.runEnrich(ws, base(ws, { trigger: "link:g1", askVerifier: () => { calls++; return { verdict: "support", claims: [] }; } }));
-    ok(calls === 1, "새 연결은 '검증 없음'만 한 번 깨우며 판단 불가를 자동 재질문하지 않음");
+    ME.runEnrich(ws, base(ws, { trigger: "retry", askVerifier: () => { calls++; return { verdict: "reject" }; } }));
+    ok(calls === 1, "닫힌 판단 불가는 새 연결 · 다시 시도에서도 다시 묻지 않음(그 파일이 다시 바뀌면 보강이 새로 살펴봄)");
+    const counts = ME.enrichOutcomeSummary(ME.readEnrichJob(ws).job, ME.deferredSummary(ws));
+    ok(counts.applied === 0 && counts.rejected === 0 && counts.undecided === 1 && counts.awaiting === 0 && counts.investigation === 0, "판단 불가는 기각과 나눠 '넣지 않음 1'로 집계");
+  }
+  {
+    const { ws, topo, nodeId } = setup("rl-late-reject");
+    const lbl = topo.nodes[0].label;
+    ME.grantEnrichConsent(ws, { ws, slot: "ko", selfAuto: true, paidMode: null });
+    let calls = 0;
+    ME.runEnrich(ws, base(ws, { adapters: { self: mkRl(ws, nodeId, lbl) }, askVerifier: () => { calls++; return null; } }));
     const r2 = ME.runEnrich(ws, base(ws, { trigger: "retry", askVerifier: () => { calls++; return { verdict: "reject" }; } }));
-    ok(r2.reason === "deferred-retry" && calls === 2 && ME.deferredSummary(ws).awaiting === 0, "판단 불가는 사용자의 명시 재시도에서만 다음 세대로 진행");
+    ok(r2.reason === "deferred-retry" && calls === 2 && ME.deferredSummary(ws).awaiting === 0, "답을 못 받은 항목은 사용자의 다시 시도에서 다음 세대로 진행");
     const counts = ME.enrichOutcomeSummary(ME.readEnrichJob(ws).job, ME.deferredSummary(ws));
     ok(counts.applied === 0 && counts.rejected === 1 && counts.awaiting === 0 && counts.investigation === 0, "지연 reject도 기각 1·나머지 0으로 집계");
   }
@@ -1720,7 +1731,7 @@ console.log("[10] 진행 장부 자기치유 — 깨진 작업·동의·확인 �
     const rl = () => ({ ok: true, result: { schema: "enrich-result-v1", items: [
       { op: "rewrite_label", targetId: nodeId, payload: { to: { label: lbl + "-q" }, expect: { label: lbl } }, evidence: [{ file: "src/a.js", quote: "// a" }], claims: [{ file: "src/a.js", quote: "// a", stance: "support" }] },
     ] } });
-    const r0 = ME.runEnrich(ws, base(ws, { adapters: { self: rl }, askVerifier: () => ({ verdict: "inconclusive" }) }));
+    const r0 = ME.runEnrich(ws, base(ws, { adapters: { self: rl }, askVerifier: () => null }));
     ok(r0.outcome === "settled" && r0.awaitingVerification === 1, "(전제) 검증자 확인 대기 1건");
     const pendDir = MP.dirsFor(ws, topo.mapId).pending;
     const pendBefore = fs.readdirSync(pendDir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(pendDir, f), "utf8")));

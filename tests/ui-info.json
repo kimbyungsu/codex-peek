@@ -4828,10 +4828,6 @@
     "Auto-enrich: done — applied "
    ],
    [
-    "건 · 확인 대기 ",
-    " · awaiting verification "
-   ],
-   [
     "건 · 기각 ",
     " · rejected "
    ],
@@ -4864,8 +4860,12 @@
     " (the rest were used)"
    ],
    [
-    " · 이전 실행 확인 대기 ",
-    " · previous-run awaiting "
+    "건 · 판단할 수 없어 넣지 않음 ",
+    " · left out (could not be judged) "
+   ],
+   [
+    " · 확인 대기 ",
+    " · awaiting verification "
    ],
    [
     "건",
