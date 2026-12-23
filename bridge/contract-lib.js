@@ -68,6 +68,7 @@ function cleanupOldState(now) {
   // 약속 발화 포착 영수증 서랍(1건=1파일) — 유일한 삭제 경로(mtime 90일 TTL·경위 영수증 관용). append 쪽에
   // 삭제·정리 로직이 없어야 '성공 반환된 영수증 소멸 불가'가 구조로 성립한다(f-162099b0 4연속 계보).
   sweep(path.join(STATS_DIR, "constraint-usage"), PROOF_TTL_MS);
+  sweep(path.join(BRIDGE_DIR, "evidence-seen"), PROOF_TTL_MS); // [D-2026-12-23-recheck-thrift] Codex 대화마다 읽었음이 확인된 파일의 경로 · 내용 지문
   sweep(path.join(STATS_DIR, "selector-usage"), PROOF_TTL_MS); // 선별 영수증 — 같은 무유실 계보(v7 §3)
   sweep(path.join(BRIDGE_DIR, "user-requests"), USER_REQUEST_TTL_MS); // [D-2026-12-16-user-request] 말 1건 = 파일 1개 — 읽을 때도 기록 안의 시각으로 다시 본다(user-request.js)
   // 약속 발화 포착 턴 스냅샷(.txt) — 턴 단명 사용자 프롬프트 원문(설계 §1: TTL 청소 대상). 공용 sweep은

@@ -199,6 +199,34 @@ function fileView(file, maxBytes) {
   return view;
 }
 
+// [D-2026-12-23-recheck-thrift · 사용자 결정 2026-12-23 '셋 다 고쳐'] 인용한 줄이 이번 검증의 명령 결과에 그대로 나왔는가 — 읽은 것으로 치는 둘째 길(의심을 줄이는 데만 쓰고, 지도 결합의 승격에는 쓰지 않는다).
+// 명령을 어떤 모양으로 적었는지는 보지 않는다: 검증 담당은 스스로 만든 읽기 도우미로 읽는 일이 많아, 모양만 보면 읽은 파일도 못 읽은 것으로 남는다.
+// 어느 파일의 줄인지 가릴 수 없는 줄은 뺀다 — 짧은 줄(ECHO_LINE_MIN 글자 미만) · 함께 인용한 다른 파일에도 있는 줄 · 검증 담당이 명령 안에 직접 적은 줄(찾는 말 · 찍어 낼 글).
+// detail = 정규 경로 → { snippets: 인용한 줄들, lines: 파일 전체 줄 }. 쓰는 법: 명령마다 typed(명령 글자) → 결과마다 found(결과 글자) = 그 결과로 확인된 파일들.
+// 결과 글을 처음부터 끝까지 한 번만 훑으므로(줄 앞 ECHO_LINE_MIN 글자로 찾음) 넓은 범위를 인용해도 인용한 줄을 모두 본다.
+const ECHO_LINE_MIN = 16;
+function citedEchoFinder(detail) {
+  const owners = new Map(); // 인용한 줄 → 그 줄이 든 인용 파일 수
+  for (const d of detail.values()) for (const s of d.snippets || []) if (s.length >= ECHO_LINE_MIN) owners.set(s, 0);
+  for (const d of detail.values()) for (const s of new Set((d.lines || []).map((x) => String(x).trim()))) if (owners.has(s)) owners.set(s, owners.get(s) + 1);
+  const heads = new Map(), first = new Uint8Array(65536), typedLines = new Set();
+  for (const [file, d] of detail) for (const line of new Set(d.snippets || [])) {
+    if (owners.get(line) !== 1) continue;
+    for (const form of new Set([line, JSON.stringify(line).slice(1, -1)])) { // 둘째 = 결과나 명령이 따옴표 안의 글로 실렸을 때의 꼴
+      const h = form.slice(0, ECHO_LINE_MIN); if (!heads.has(h)) heads.set(h, []);
+      heads.get(h).push({ file, line, form }); first[form.charCodeAt(0)] = 1;
+    }
+  }
+  const scan = (text, hit) => {
+    const t = String(text || "");
+    for (let i = 0; i + ECHO_LINE_MIN <= t.length; i++) if (first[t.charCodeAt(i)]) for (const x of heads.get(t.slice(i, i + ECHO_LINE_MIN)) || []) if (t.startsWith(x.form, i)) hit(x);
+  };
+  return {
+    typed(text) { scan(text, (x) => typedLines.add(x.line)); },
+    found(text) { const out = new Set(); scan(text, (x) => { if (!typedLines.has(x.line)) out.add(x.file); }); return out; },
+  };
+}
+
 function realpathSafe(p) { try { return fs.realpathSync.native ? fs.realpathSync.native(p) : fs.realpathSync(p); } catch { return null; } }
 function normKey(p) { return String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase(); }
 // 루트 안 판정 — realpath 기준(심볼릭 링크·8.3 짧은 이름 표기 차이를 흡수). 루트 자체 또는 그 하위만.
@@ -347,4 +375,4 @@ function summaryLine(cc, en) {
   if (outside) parts.push(en ? `outside-root ${outside} excluded` : `루트 밖 ${outside} 제외`);
   return (en ? "[citation check] " : "[인용 대조] ") + parts.join(" · ");
 }
-module.exports = { citationCheck, resolvedByNext, tokensOf, maskStrings, hasIdentifier, scanCitations, bodyLinks, underRoots, alertDetail, summaryLine, ALERT_KINDS, DEFAULT_WINDOW, CITE_FILE_MAX_BYTES, FILE_MEMO_MAX_BYTES, readFileCapped, fileView };
+module.exports = { citationCheck, resolvedByNext, tokensOf, maskStrings, hasIdentifier, scanCitations, bodyLinks, citedEchoFinder, underRoots, alertDetail, summaryLine, ALERT_KINDS, DEFAULT_WINDOW, CITE_FILE_MAX_BYTES, FILE_MEMO_MAX_BYTES, readFileCapped, fileView };

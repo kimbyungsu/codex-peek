@@ -1751,7 +1751,7 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
   const citedEvidence = new Map([...citedDetail].map(([k, v]) => [k, v.snippets]));
   const remaining = new Set(citedEvidence.keys());
   const remainingWeak = new Set(citedEvidence.keys());
-  if (!remaining.size) return { checked: true, unseen: [], unseenWeak: [], unverifiable };
+  if (!remaining.size) return { checked: true, unseen: [], unseenWeak: [], traced: [], unverifiable };
   const lines = rolloutTailLines(file);
   if (!lines) return unknown;
   // 턴 경계: 마지막 '사용자 메시지'(response_item message user) 줄 — 그 이후만 이번 ask의 활동.
@@ -1765,6 +1765,8 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
   if (lastUser < 0) return unknown; // 경계 미발견 — 세션 전체를 근거로 쓰지 않는다(판단 보류)
   let hadTool = false;
   const pending = new Map();
+  let echo = null; // [D-2026-12-23-recheck-thrift] 인용한 줄이 명령 결과에 그대로 나왔는가 — 명령의 모양과 상관없이 의심만 줄인다(승격 축 remaining 은 건드리지 않음)
+  try { echo = require("./citation-check.js").citedEchoFinder(citedDetail); } catch { /* 그 부품이 빠진 낡은 배포 — 정해진 모양의 읽기만 본다 */ }
   for (let i = lastUser + 1; i < lines.length; i++) {
     const ln = lines[i];
     if (!ln) continue;
@@ -1774,6 +1776,7 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
     const t = p.type;
     if (t === "function_call" || t === "custom_tool_call") {
       hadTool = true;
+      if (echo) echo.typed(typeof p.input === "string" ? p.input : typeof p.arguments === "string" ? p.arguments : JSON.stringify(p.arguments || p.input || ""));
       // 두 축을 **독립적으로** 본다: 약한 증거가 먼저 와서 경보 집합이 비어도, 승격 집합에 남은 파일은
       // 뒤에 오는 직접 도구 판독으로 여전히 확인될 수 있다(5차 blocker — 순서에 따라 강한 증거를 잃던 회귀).
       const files = [];
@@ -1785,6 +1788,7 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
       continue;
     }
     if (t === "function_call_output" || t === "custom_tool_call_output") {
+      if (echo && remainingWeak.size) for (const fp of echo.found(typeof p.output === "string" ? p.output : Array.isArray(p.output) ? p.output.map((x) => (x && typeof x.text === "string" ? x.text : "")).join("\n") : JSON.stringify(p.output || ""))) remainingWeak.delete(fp);
       const id = toolCallId(p);
       if (!id) continue;
       const rec = pending.get(id);
@@ -1818,7 +1822,12 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
     }
   }
   if (!hadTool) return unknown; // 이번 턴 도구활동 없음 → 이전 턴 맥락 등으로 답했을 수 있음 → 판단 보류
-  return { checked: true, unseen: [...remaining], unseenWeak: [...remainingWeak], unverifiable };
+  // 앞 검증에서 이미 확인했고 내용이 그대로인 파일은 이번에 흔적이 없어도 의심하지 않는다. traced = 이번 검증에서 읽은 흔적이 보인 파일 — 검증하는 사이에 바뀐 것은 어느 내용을 읽었는지 모르므로 뺀다.
+  let known = [], since = NaN;
+  try { since = Date.parse(JSON.parse(lines[lastUser]).timestamp); } catch { /* 시각을 모르면 기억할 것 없음 */ }
+  const kept = (p) => { try { return fs.statSync(p).mtimeMs <= since; } catch { return false; } };
+  try { known = require("./evidence-challenge.js").seenUnchanged(sessionId, [...remainingWeak]); } catch { /* 기억을 못 읽으면 처음 보는 파일로 둔다 */ }
+  return { checked: true, unseen: [...remaining], unseenWeak: [...remainingWeak].filter((p) => !known.includes(p)), traced: [...citedEvidence.keys()].filter((k) => !remainingWeak.has(k) && kept(k)), unverifiable };
 }
 // 경보용 — '아무 흔적도 못 찾은 것'만 알린다. 스크립트 글자로라도 판독이 보이면 경보하지 않는다
 // (정직하게 읽은 회차가 매번 의심으로 남던 실보고 해소 — 승격은 아래 strong 축에서 따로 잠근다).
@@ -1957,6 +1966,7 @@ function flagEvidence(answer, ws, sessionId, execCwd, chCtx) {
     } catch { /* best-effort — 대조 실패가 검증 흐름을 막지 않음 */ }
     const exact = citedFilesUnseenExact(answer, citeRoots, sessionId);
     const unseenPaths = exact.checked ? exact.unseenWeak : [], unseen = unseenPaths.map((p) => path.basename(p)); // 판단 보류(checked=false)는 경보 안 함 — 종전과 동일한 보수성
+    if (exact.checked && exact.traced.length) { try { require("./evidence-challenge.js").noteSeen(sessionId, exact.traced.map((p) => ({ path: p }))); } catch { /* 못 적으면 다음에 다시 확인한다 */ } }
     // [반복 억제 2026-08-21 사용자 실보고] 같은 세션에서 아직 확인 안 된(미ack) 같은 파일 집합의 근거의심이
     // 이미 열려 있으면 새 경보를 또 만들지 않는다(같은 사유 경보 재발행 금지 관용구 — 08-04 계보).
     // 첫 발생은 그대로 경보·재확인이 돌고, 후속 회차의 동일 사유 반복만 조용해진다(ack되면 재발생 시 새 경보).
@@ -1965,9 +1975,11 @@ function flagEvidence(answer, ws, sessionId, execCwd, chCtx) {
     // [D-2026-12-23-citation-scan] 되묻지 못하고 끝난 의심(호출 실패 · 도중에 꺼짐)은 막는 근거가 아니다 — 확인된 적이 없는데도 열려 있다는 이유로 같은 파일의 다음 되묻기를 계속 막았다.
     // 같은 파일인지는 되묻기 기록에 적힌 전체 경로로 본다 — 의심에는 파일 이름만 적혀 있어, 폴더가 다른 같은 이름의 파일을 같은 것으로 여긴다.
     const pathKey = (p) => { const s = normSepWin(String(p || "")); return process.platform === "win32" ? s.toLowerCase() : s; };
-    const asks = new Map(), nowPaths = new Set(unseenPaths.map(pathKey));
-    if (unseen.length) { try { for (const rc of require("./evidence-challenge.js").listChallenges(ws)) if (rc && rc.eventId) asks.set(rc.eventId, { unasked: rc.state === "outcome-unknown", paths: (rc.files || []).map((f) => pathKey(f.path)) }); } catch { /* 못 읽으면 이름으로 본다 */ } }
-    const blocks = (e) => { const a = e && asks.get(e.id); return !a || (!a.unasked && [...nowPaths].every((p) => a.paths.includes(p))); };
+    // 막는 것은 같은 내용으로 이미 물은 파일뿐이다 — 물은 뒤 내용이 바뀐 파일은 다시 묻는다(여럿 가운데 하나를 못 맞혀 열린 의심이, 맞힌 파일의 바뀐 내용까지 막던 것 · 내용 지문이 없는 기록은 경로로만 본다).
+    const asks = new Map(), nowSha = new Map();
+    if (unseen.length) { try { const ech9 = require("./evidence-challenge.js"); for (const p of unseenPaths) nowSha.set(pathKey(p), ech9.shaNow(p)); for (const rc of ech9.listChallenges(ws)) if (rc && rc.eventId) asks.set(rc.eventId, { unasked: rc.state === "outcome-unknown", files: new Map((rc.files || []).map((f) => [pathKey(f.path), f.fileSha || ""])) }); } catch { /* 못 읽으면 이름으로 본다 */ } }
+    const asked = (a, p) => a.files.has(p) && (!a.files.get(p) || a.files.get(p) === nowSha.get(p));
+    const blocks = (e) => { const a = e && asks.get(e.id); return !a || (!a.unasked && [...nowSha.keys()].every((p) => asked(a, p))); };
     if (unseen.length && shouldSuppressUnseenRepeat(readIntegrityEvents().filter(blocks), implNow, ws, unseen)) {
       return { eventId: null, challengeId: null, suppressed: true }; // 호출자 계약(eventId/challengeId) 유지 — 억제는 부작용 0
     }
@@ -2042,8 +2054,8 @@ function flagEvidence(answer, ws, sessionId, execCwd, chCtx) {
         detailKo: detKo,
         detailEn: detEn,
       });
-      // 되묻지 못한 옛 의심 가운데 이번 의심이 같은 파일을 모두 담은 것은 이번 것이 대신한다(열린 채 쌓이지 않게)
-      const covered = new Set([...asks].filter(([, a]) => a.unasked && a.paths.length && a.paths.every((p) => nowPaths.has(p))).map(([id]) => id));
+      // 되묻지 못했거나 물은 뒤 내용이 바뀐 옛 의심 가운데 이번 의심이 같은 파일을 모두 담은 것은 이번 것이 대신한다(열린 채 쌓이지 않게)
+      const covered = new Set([...asks].filter(([, a]) => a.files.size && [...a.files.keys()].every((p) => nowSha.has(p)) && (a.unasked || ![...a.files.keys()].every((p) => asked(a, p)))).map(([id]) => id));
       const taken = covered.size ? readIntegrityEvents() : [];
       if (taken.some((e) => e.id === evId)) {
         const old = taken.filter((e) => e && !e.ack && e.kind === "evidence-unseen" && covered.has(e.id) && String(e.workspace || "") === String(ws));
@@ -2080,6 +2092,8 @@ function projectResolvedAcks(ws, ech) {
     } catch { /* 실패=경보 유지(안전) — 다음 진입에서 재시도 */ }
   }
 }
+// 되묻기 한 번의 시간 제한 [D-2026-12-23-recheck-thrift] — 검증 답은 이미 받았고 이 호출이 끝나야 답이 전달되므로, 검증 시간 제한(기본 8분 · 길게는 60분)을 그대로 쓰지 않는다. 지난 768번 가운데 95%가 3분 안에 끝났다. 넘으면 '묻지 못함'이라 다음 검증이 다시 물을 수 있다.
+const RECHECK_MAX_MS = 180_000;
 function maybeDispatchChallenge(opts) {
   try {
     const { ws, codexSession, challengeId, lang, runCodexFn } = opts || {};
@@ -2095,9 +2109,9 @@ function maybeDispatchChallenge(opts) {
     if (!rec || rec.state !== "pending") return { skipped: "not-pending" }; // 동결은 flagEvidence가 수행(경보 시점)
     if (minimumCallerTimeoutMs() < 60_000) return { skipped: "no-time" };   // 마감 임박 — 발송 포기(경보 유지=안전·stale 수렴이 정리)
     if (!ech.markDispatched(ws, challengeId).ok) return { skipped: "dispatch-refused" }; // 호출 전 원자 선기록·시도 1
-    const run = runCodexFn || ((args, p) => runCodex(args, p));
+    const run = runCodexFn || runCodex;
     // 읽기 전용은 본 검증처럼 직접 말한다(D-2026-12-22-verify-readonly-explicit) — 바로 앞이 통신을 허용한 검증(--net)이면 그 상태가 이 차례로 이어진다.
-    const r = run([...readOnlyArgs(), "resume", codexSession, ...modelArgs9], ech.buildChallengePrompt(rec, lang || rec.lang));
+    const r = run([...readOnlyArgs(), "resume", codexSession, ...modelArgs9], ech.buildChallengePrompt(rec, lang || rec.lang), RECHECK_MAX_MS);
     if (!r || r.error || !r.answer || (typeof r.status === "number" && r.status !== 0)) {
       ech.markOutcomeUnknown(ws, challengeId); // 호출 실패=판정 대상 아님(태만 기록 금지 — §4)
       return { challengeId, outcome: "outcome-unknown" };
@@ -2993,8 +3007,10 @@ function noteCodexProvider(inv, feature, startedAt, res) {
     CLp.recordProviderCall(CLp.codexProviderKey(inv), feature, { ok: !!x.ok, launched: !!x.launched, spawnErrorCode: x.errorCode || "", cliMissing: cliMissing || cliGone, detail: x.detail || "", startedAt });
   } catch { /* 담당 상태 기록 실패=호출 결과 무영향 */ }
 }
-function runCodex(extraArgs, prompt) {
+// maxMs = 이 호출에만 두는 더 짧은 시간 제한. 우리가 정한 제한에 걸린 것은 Codex 의 고장이 아니므로 담당 상태에 실패로 남기지 않고, 혼자 남은 Codex 가 같은 대화에 계속 적지 않게 함께 끈다(셸 · node 로 띄우는 설치는 바로 아래 프로그램만 꺼진다).
+function runCodex(extraArgs, prompt, maxMs) {
   const inv = resolveCodex();
+  const callerMs = minimumCallerTimeoutMs(), limitMs = maxMs > 0 ? Math.min(callerMs, maxMs) : callerMs;
   const outFile = path.join(os.tmpdir(), `codex_bridge_${process.pid}_${Date.now()}.txt`);
   // 프롬프트는 인자가 아니라 stdin으로 전달 → 따옴표/줄바꿈/셸(.cmd) 무관하게 안전(범용).
   const codexArgs = [...inv.args, "exec", "--skip-git-repo-check", "-o", outFile, ...extraArgs];
@@ -3002,7 +3018,7 @@ function runCodex(extraArgs, prompt) {
   const r = spawnSync(inv.file, codexArgs, {
     input: prompt,
     stdio: ["pipe", "ignore", "pipe"],
-    timeout: minimumCallerTimeoutMs(),
+    timeout: limitMs,
     windowsHide: true,
     encoding: "utf8",
     shell: !!inv.shell,
@@ -3010,6 +3026,8 @@ function runCodex(extraArgs, prompt) {
     // spawn을 죽여 검증이 결과 없이 실패한다 → 천장을 크게 올려 출력량 때문에 검증이 깨지지 않게 한다.
     maxBuffer: 1024 * 1024 * 256,
   });
+  const cutShort = limitMs < callerMs && !!(r.error && r.error.code === "ETIMEDOUT");
+  if (cutShort) { try { for (const pid of queryVerifyProcs([]).codexOf.get(process.pid) || []) require("./claude-helper.js").killTree(pid); } catch { /* 목록을 못 읽음 — 남은 Codex 는 다음 검증이 순서를 지켜 기다린다 */ } }
   let answer = "";
   try {
     answer = fs.readFileSync(outFile, "utf8").trim();
@@ -3033,7 +3051,7 @@ function runCodex(extraArgs, prompt) {
       tB(`\n  (자세한 점검: node "${__filename}" doctor)`, `\n  (details: node "${__filename}" doctor)`);
   }
   const ok9 = !r.error && !!answer && !badExit;
-  noteCodexProvider(inv, "verify", startedAt9, { ok: ok9, launched: Number.isSafeInteger(r.pid) && r.pid > 0, errorCode: r.error && r.error.code, detail: ok9 ? "" : ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200) });
+  if (!cutShort) noteCodexProvider(inv, "verify", startedAt9, { ok: ok9, launched: Number.isSafeInteger(r.pid) && r.pid > 0, errorCode: r.error && r.error.code, detail: ok9 ? "" : ((r.error && (r.error.code || r.error.message)) || `exit=${r.status}`) + " " + String(r.stderr || "").slice(-200) });
   return { answer, error: r.error, status: r.status, stderr: (r.stderr || "").toString() + diag };
 }
 
@@ -6072,7 +6090,7 @@ function main() {
 }
 
 // saveLinks는 export하지 않는다 — links 기록은 updateLinks(CAS+P-1 손상 거부) 단일 관문만(검증 지적: 우회 통로 봉인).
-module.exports = { resolveClaudeVerifier, modelArgs, evidenceInfoLine, resolveCitedPath, rejudgeTailFor, HOLD_EXIT_CODE, v2StaticDirective, v2DynamicData, recordDeliveryBeforeCall, postflightDelivery, applyPostflightHold, postflightHeld, implementerRebuttalsFor, latestAskJobIdFor, armScopeDemotedJudge, cmdRoundJudge, cmdDecisions, readCanonicalEnvJob, corruptAskJobFiles, withContract, assertContractInjectionFits, checkCitedEvidence, resolveCitedPath, flagEvidence, flagVerdict, flagLedgerConfirms, updateLinks, loadLinks, recordLink, clearStaleVerifier, verifierLinkForMode, resolveLink, modelPrefFor, threadIdFromJsonLine, LINKS_FILE, ASK_JOBS_DIR, verifyTimeoutMin, minimumCallerTimeoutMs, askRequest, askJobFile, readAskJob, activeAskJob, citedResolvedBasenames, citedFilesUnseen, citedFilesUnseenExact, citedUnverifiable, citedScan, citedFileView, CITED_FILE_MAX_BYTES, psLiteralForeachVariants, templateScriptCommands, maskNonCode, toolReadParts, scriptOwnerScan, outputContainsFileLine, callMentionedFiles, scriptLiteralLines, shouldSuppressUnseenRepeat, shouldSuppressUnseenAcked, maybeDispatchChallenge, newestRolloutSinceForWs, readFirstJsonLine, parseLastTurn, readOnlyArgs, netArgs, netNote, writeProof, unretrievedSameTurnJob, linksFileState, reserveVerifyBudgetGate, budgetNoticeLines, patchAskJobFile, beginVerifyAttempt, mapAttachSurface, machineFindingsLayer, findingDispositionGate, cmdFindingJudge, campaignSnapFor, v2DirectiveFor, projectResolvedAcks, currentCampaignIdFor, breakdownNoticeFor, computeEnvelopeCandidatesFor, candidatesGenOptsFor, judgeGenFor, envelopeSliceFor, integrityReviewLine, resolveCodex, parseConstraintHandling, memReceiptLine, acquireAskJobLock, releaseAskJobLock, askJobCancelIntentFile };
+module.exports = { resolveClaudeVerifier, modelArgs, evidenceInfoLine, resolveCitedPath, rejudgeTailFor, HOLD_EXIT_CODE, v2StaticDirective, v2DynamicData, recordDeliveryBeforeCall, postflightDelivery, applyPostflightHold, postflightHeld, implementerRebuttalsFor, latestAskJobIdFor, armScopeDemotedJudge, cmdRoundJudge, cmdDecisions, readCanonicalEnvJob, corruptAskJobFiles, withContract, assertContractInjectionFits, checkCitedEvidence, resolveCitedPath, flagEvidence, flagVerdict, flagLedgerConfirms, updateLinks, loadLinks, recordLink, clearStaleVerifier, verifierLinkForMode, resolveLink, modelPrefFor, threadIdFromJsonLine, LINKS_FILE, ASK_JOBS_DIR, verifyTimeoutMin, minimumCallerTimeoutMs, askRequest, askJobFile, readAskJob, activeAskJob, citedResolvedBasenames, citedFilesUnseen, citedFilesUnseenExact, citedUnverifiable, citedScan, citedFileView, CITED_FILE_MAX_BYTES, psLiteralForeachVariants, templateScriptCommands, maskNonCode, toolReadParts, scriptOwnerScan, outputContainsFileLine, callMentionedFiles, scriptLiteralLines, shouldSuppressUnseenRepeat, shouldSuppressUnseenAcked, maybeDispatchChallenge, runCodex, RECHECK_MAX_MS, newestRolloutSinceForWs, readFirstJsonLine, parseLastTurn, readOnlyArgs, netArgs, netNote, writeProof, unretrievedSameTurnJob, linksFileState, reserveVerifyBudgetGate, budgetNoticeLines, patchAskJobFile, beginVerifyAttempt, mapAttachSurface, machineFindingsLayer, findingDispositionGate, cmdFindingJudge, campaignSnapFor, v2DirectiveFor, projectResolvedAcks, currentCampaignIdFor, breakdownNoticeFor, computeEnvelopeCandidatesFor, candidatesGenOptsFor, judgeGenFor, envelopeSliceFor, integrityReviewLine, resolveCodex, parseConstraintHandling, memReceiptLine, acquireAskJobLock, releaseAskJobLock, askJobCancelIntentFile };
 // [2026-10-09 실사고] 내보내기를 실행보다 먼저 채운다 — 실행 도중 이 파일을 다시 불러오는 모듈(선별 실행기의 Codex 팔 resolveCodex 등)이
 // 빈 내보내기를 받아 '선별 실패'로 끝나던 순서 결함(Codex↔Codex 에서 selector-preview 가 늘 실패) 봉합. 개별 명령의 setImmediate 대기는 이중 안전망으로 남긴다.
 if (require.main === module) main(); // CLI로 직접 실행할 때만. require 시엔 테스트용 export만.

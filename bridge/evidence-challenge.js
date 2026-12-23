@@ -146,6 +146,35 @@ function freezeChallenge(opts) {
   };
 }
 
+// ── 확인한 파일 기억 [D-2026-12-23-recheck-thrift] ──────────────────────────────────────
+// 이 Codex 대화가 어느 파일을 어떤 내용일 때 읽었음이 확인됐는지 적어 두어, 내용이 그대로인 동안 그 파일은 다시 되묻지 않는다(파일마다 — 처음 보는 파일과 섞여 있어도).
+// 적는 때는 둘: 되묻기에 맞는 내용을 돌려줬을 때(settleChallenge) · 이번 검증에서 읽은 흔적이 보였을 때(flagEvidence). 내용이 바뀌거나 Codex 대화가 바뀌면 다시 확인한다.
+// 남기는 것은 경로와 내용 지문뿐이다(내용은 남기지 않음). 파일은 Codex 대화마다 하나 — 쓰는 동안은 그 대화를 한 검증만 쓰므로(§7) 서로 덮어쓰지 않는다. 90일 동안 쓰지 않으면 지운다(cleanupOldState).
+const SEEN_DIR = path.join(BRIDGE_DIR, "evidence-seen");
+const SEEN_MAX_FILES = 400;
+const SEEN_MAX_BYTES = 4 * 1024 * 1024; // 인용한 줄을 확인할 수 있는 파일 크기와 같다(citation-check.js CITE_FILE_MAX_BYTES)
+function seenFileFor(session) { return path.join(SEEN_DIR, sha256(Buffer.from(String(session), "utf8")).slice(0, 32) + ".json"); }
+function seenKey(p) { const r = realOf(p) || String(p || ""); return process.platform === "win32" ? r.replace(/\\/g, "/").toLowerCase() : r; }
+function shaNow(p) { try { return fs.statSync(p).size > SEEN_MAX_BYTES ? "" : sha256(fs.readFileSync(p)); } catch { return ""; } }
+function readSeen(session) {
+  try { const o = JSON.parse(fs.readFileSync(seenFileFor(session), "utf8")); return o && o.v === 1 && o.files && typeof o.files === "object" && !Array.isArray(o.files) ? o.files : {}; } catch { return {}; }
+}
+// items = [{ path, sha? }] — sha 를 주지 않으면 지금 내용으로 적는다.
+function noteSeen(session, items) {
+  if (!String(session || "").trim() || !(items || []).length) return false;
+  const files = readSeen(session);
+  for (const it of items) { const k = seenKey(it.path), sha = it.sha || shaNow(it.path); if (sha) { delete files[k]; files[k] = sha; } } // 다시 적어 뒤로 보낸다(버릴 때는 오래된 것부터)
+  const keys = Object.keys(files);
+  for (const k of keys.slice(0, Math.max(0, keys.length - SEEN_MAX_FILES))) delete files[k];
+  try { fs.mkdirSync(SEEN_DIR, { recursive: true }); return atomicWrite(seenFileFor(session), JSON.stringify({ v: 1, session: String(session), files })) !== false; } catch { return false; }
+}
+// 이미 확인했고 내용이 그대로인 것만 골라 준다(준 글자 그대로).
+function seenUnchanged(session, paths) {
+  if (!String(session || "").trim() || !(paths || []).length) return [];
+  const files = readSeen(session);
+  return paths.filter((p) => { const was = files[seenKey(p)]; return !!was && was === shaNow(p); });
+}
+
 // §5 권위 장부: ws 결속 디렉터리에 challenge 1건=파일 1개(비절단·50건 절단 이벤트와 별도).
 function challengeDirFor(ws) { return path.join(CHALLENGES_DIR, wsKeyFor(ws)); }
 function challengeFileFor(ws, challengeId) { return path.join(challengeDirFor(ws), String(challengeId) + ".json"); }
@@ -199,13 +228,15 @@ function markDispatched(ws, challengeId) {
   });
 }
 function settleChallenge(ws, challengeId, judged) {
-  return transitionChallenge(ws, challengeId, (rec) => {
+  const st = transitionChallenge(ws, challengeId, (rec) => {
     if (rec.state !== "dispatched") return { ok: false, reason: "not-dispatched" };
     if (!SETTLED.has(judged.overall)) return { ok: false, reason: "bad-state" };
     const byId = new Map((judged.files || []).map((f) => [f.pathId, f.status]));
     const files = rec.files.map((f) => f.status === "pending" && byId.has(f.pathId) ? { ...f, status: byId.get(f.pathId) } : f);
     return { ok: true, rec: { ...rec, state: judged.overall, files, settledAt: nowIso() } };
   });
+  if (st.ok) noteSeen(st.rec.verifierSession, st.rec.files.filter((f) => f.status === "resolved" && f.fileSha).map((f) => ({ path: f.path, sha: f.fileSha }))); // 여럿 가운데 일부만 맞았어도 맞은 파일은 확인된 것이다
+  return st;
 }
 // 강제 종료 복구(§5): dispatched(발송 중 사망)·pending(발송 전 사망/포기) 레코드를 재발송 없이
 // outcome-unknown으로 수렴(시도 1회 계약 유지 — 이 전이 뒤에는 어떤 발송도 불가).
@@ -456,7 +487,7 @@ module.exports = {
   CH_SPAN_MIN, CH_SPAN_MAX, CH_MIN_ELIGIBLE, CH_RETENTION_DAYS, CHALLENGES_DIR,
   underRoot, spanIneligible, pickSpan, pickSpanGrid, freezeChallenge,
   challengeDirFor, challengeFileFor, writeChallenge, readChallenge, listChallenges,
-  markDispatched, settleChallenge, markOutcomeUnknown, cleanupSettled,
+  markDispatched, settleChallenge, markOutcomeUnknown, cleanupSettled, noteSeen, seenUnchanged, shaNow,
   parseChallengeResponse, judgeChallenge, eventFullyResolved,
   buildChallengePrompt, convergeStaleChallenges, CH_DISPATCH_STALE_MS,
   CKPT_SCHEMA, checkpointFileFor, writePrimaryComplete, readPrimaryCheckpoint, primaryCheckpointValid,
