@@ -310,13 +310,14 @@ function buildChallengePrompt(rec, lang) {
 // 강제 종료 복구(§5): dispatched(발송 중 사망)뿐 아니라 pending(동결만 하고 발송 전 사망·checkpoint
 // 실패로 발송 포기)도 수명이 다하면 outcome-unknown으로 수렴한다(재발송 없음 — 시도 1회 계약 유지).
 // 발송자가 살아있는 최근 레코드는 건드리지 않는다 — 수명 기준은 검증 대기 상한과 같은 90분.
+// abandoned=true 는 이 프로젝트의 '검증 중' 표시를 방금 잡은 새 검증이 부른다 — 되묻기는 그 표시를 쥔 채로만 돌므로, 이때 남은 것은 모두 도중에 꺼진 것이라 나이를 보지 않는다.
 const CH_DISPATCH_STALE_MS = 90 * 60 * 1000;
-function convergeStaleChallenges(ws) {
+function convergeStaleChallenges(ws, abandoned) {
   let n = 0;
   for (const rec of listChallenges(ws)) {
     if (rec.state !== "dispatched" && rec.state !== "pending") continue;
     const t = Date.parse(rec.dispatchedAt || rec.createdAt || "");
-    if (Number.isFinite(t) && Date.now() - t > CH_DISPATCH_STALE_MS) { if (markOutcomeUnknown(ws, rec.challengeId).ok) n++; }
+    if (abandoned === true || (Number.isFinite(t) && Date.now() - t > CH_DISPATCH_STALE_MS)) { if (markOutcomeUnknown(ws, rec.challengeId).ok) n++; }
   }
   return n;
 }
@@ -338,9 +339,9 @@ function proofBasenameOk(name) { return typeof name === "string" && /^[A-Za-z0-9
 //  공통: 성공 proof만(exit=0·status=success·answerChars>0), proof.codexSession == checkpoint의
 //        verifierSession(다른 검증자의 proof로 승인 불가), workspace 일치.
 //  v2(C-C): jobId·turnId·implementerRevision이 이 job과 정확히 일치.
-//  v1(CL-C): 실제 생산 형식에 jobId가 없다 — job.implementerTurnId=null(CL-C 형태)일 때만 인정하고,
+//  v1(CL-C): job.implementerTurnId=null(CL-C 형태)일 때만 인정하고, 작업 번호(askJobId)가 이 job 이며,
 //        proof.ts >= job.createdAt 시간 결속으로 '이 job 시작 이후에 기록된 proof'만 인정(옛 proof
-//        stale 재사용 차단). C-C job은 v1 proof로 절대 승인되지 않는다.
+//        stale 재사용 차단 — 번호 칸이 없던 옛 형식은 시간 결속만). C-C job은 v1 proof로 절대 승인되지 않는다.
 // workspace 비교는 플랫폼 분기(확인 검증 blocker — normSepWin 계보와 동일 원칙): POSIX에서 \는
 // 파일명 문자·대소문자 구별이므로 접으면 다른 프로젝트가 동일시된다. win만 구분자·대소문자 접기.
 function wsEqSimple(a, b) {
@@ -350,15 +351,22 @@ function wsEqSimple(a, b) {
     : (s) => { const t = String(s || "").replace(/\/+$/, ""); return t || (String(s || "").startsWith("/") ? "/" : ""); };
   return !!n(a) && n(a) === n(b);
 }
-// v1 proof '실형식' 정확 키 집합(codex-bridge.js writeProof 산출물 그대로 — 부분 필드 의사 proof 거부)
+// v1 proof '실형식' 키 집합(codex-bridge.js openProof 산출물 그대로 — 부분 필드 의사 proof 거부): 아홉 칸은 반드시, 시작 정보 두 칸은 있을 수 있음, 그 밖의 칸은 거부.
+// [D-2026-12-23-citation-scan] 2026-11-09 에 증명에 시작 정보 두 칸(startedAt · askJobId)이 늘었는데 이 규칙은 아홉 칸과 똑같을 때만 받아,
+// 그 뒤로 Claude 가 구현하는 방식의 checkpoint 가 한 번도 만들어지지 않았고 재확인이 시작되지 못했다(장부: 11-10 부터 풀림 0건). 증명에 칸을 더하면 여기와 ask-job-worker.js 를 함께 고친다
+// (tests/evidence-checkpoint.test.js 가 진짜 증명을 만들어 두 곳을 함께 확인한다).
 const PROOF_V1_KEYS = ["v", "claudeSession", "implementerSession", "workspace", "ts", "codexSession", "exit", "status", "answerChars"];
+const PROOF_V1_MAY = ["startedAt", "askJobId"];
 function exactKeysLocal(o, keys) {
   if (!o || typeof o !== "object" || Array.isArray(o)) return false;
   const k = Object.keys(o);
   return k.length === keys.length && keys.every((x) => Object.prototype.hasOwnProperty.call(o, x));
 }
 function strictProofV1(p) {
-  if (!exactKeysLocal(p, PROOF_V1_KEYS)) return false;
+  if (!p || typeof p !== "object" || Array.isArray(p)) return false;
+  if (!exactKeysLocal(Object.fromEntries(Object.entries(p).filter(([k]) => !PROOF_V1_MAY.includes(k))), PROOF_V1_KEYS)) return false;
+  if ("startedAt" in p && !(typeof p.startedAt === "string" && Number.isFinite(Date.parse(p.startedAt)))) return false;
+  if ("askJobId" in p && !(typeof p.askJobId === "string" && p.askJobId)) return false;
   if (p.v !== 1) return false;
   if (typeof p.claudeSession !== "string" || !p.claudeSession) return false;
   if (p.implementerSession !== "") return false; // v1은 구현자 세션이 항상 빈 문자열(생산 코드 고정값)
@@ -386,8 +394,9 @@ function proofMatches(proofFile, proofFp, job, verifierSession) {
     return p.jobId === job.id && String(p.turnId || "") === String(job.implementerTurnId || "")
       && Number(p.implementerRevision) === Number(job.implementerRevision);
   }
-  // v1(CL-C): jobId가 없으므로 [CL-C 형태 한정+시간 결속]으로 이 job에 결속
+  // v1(CL-C): [CL-C 형태 한정+시간 결속]으로 이 job에 결속. 작업 번호가 적혀 있으면 이 job 의 번호여야 하고, 번호 없이 시작 시각만 있으면 작업이 아니라 직접 ask 의 증명이다.
   if (job.implementerTurnId !== null && job.implementerTurnId !== undefined) return false; // C-C에 v1 금지
+  if ("askJobId" in p ? p.askJobId !== job.id : "startedAt" in p) return false;
   const pt = Date.parse(p.ts || ""), jt = Date.parse(job.createdAt || "");
   return Number.isFinite(pt) && Number.isFinite(jt) && pt >= jt;
 }

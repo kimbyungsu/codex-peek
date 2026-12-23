@@ -1132,3 +1132,13 @@
 - 정직한 한계: 답 없이 꺼진 검증이 쓴 회차는 되돌리지 않는다. 작업 기록이 정리된 뒤(7일)에는 증명만 보고 종전처럼 인정한다. 판정 장부 한 줄 적기가 실패한 것은 종전대로 검증을 막지 않는다.
 - 정본: bridge/contract-lib.js `function queryVerifyProcs` · `function verifyOwnerState` · `function reclaimAskActive` · `function acquireSessionLease`(endedToken) · bridge/codex-bridge.js `function openProof` · `function settleEndedAskJobs` · `function sweepAskActive` · `function verifyBusyText` · bridge/verify-guard.js `function checkProof` · tests/verify-interrupted.test.js
 - 찾는말: 검증 도중 멈춤, 검증 중 표시 남음, ask-active clear, session-lease clear, 검증이 시작 안 됨, 이미 검증이 진행 중, 고아 Codex, 번호 재사용, 판정 없이 검증 받음, 증명, proof
+
+## D-2026-12-23-citation-scan — Codex 답의 인용은 적는 꼴이 아니라 '파일:줄' 자리로 읽고, 근거 재확인을 되살린다
+- 날짜: 2026-12-23 · 종류: 사용자 결정(15:23 '진행해, 되묻기 기능부터 고쳐') + 결함 수리 · 상태: 유효 · 설계: docs/EVIDENCE-RECONFIRM-DESIGN.md §1 개정
+- 상황: 검증 답이 인용한 파일을 실제로 읽었는지 되묻는 재확인이 여러 원인으로 멈춰 있었고 아무 경고도 없었다. ① 11-09 에 증명에 시작 정보 두 칸이 늘었는데 checkpoint 규칙은 옛 아홉 칸과 똑같을 때만 받아, 작업(ask-start)으로 받은 검증에서 재확인이 시작되지 않았다(장부: 11-10 부터 풀림 0건). ② 12-12 에 검증 모델이 바뀌며 인용을 `(경로:줄-줄)` 대신 역따옴표 안의 `경로:줄~줄` 로 적자, 한 가지 꼴만 읽던 다섯 곳(없는 줄 점검 · 읽은 흔적 점검 · 본문 인용 개수 · 지도 결합의 공동 인용 · 정찰 대상 관측)이 인용을 0건으로 보았다. ③ 검증 담당이 검토 저장소 기준으로 적은 경로를 실행 폴더에서만 찾아, 두 폴더가 다른 프로젝트에서는 풀리지 않았다. ④ 답 끝의 '[읽기 흔적]' 줄은 만든 날부터 나온 적이 없었다(묶음을 배열로 잘못 셈). ⑤ 되묻지 못하고 끝난 의심이 열린 채 남아 같은 파일의 다음 재확인을 막을 자리였다.
+- 결정: 인용 읽기는 `scanCitations` 한 곳이 맡고 감싸는 기호 · 이음표 · 쉼표 이음과 무관하게 자리 자체를 읽는다. 경로는 실행 폴더 · 연 폴더 · 검토 대상 저장소에서 찾되 서로 다른 파일이 둘 이상 맞으면 풀지 않고, 폴더까지 적은 인용은 끝부분이 맞는 파일만 후보로 본다. 증명 규칙은 새 두 칸을 받고 작업 번호로 묶는다(다른 작업 · 직접 ask 의 증명은 거부). 재확인도 읽기 전용을 직접 말한다. 되묻는 도중 모두 꺼져도 이미 받은 검증은 성공으로 남는다. 되묻지 못하고 끝난 의심은 다음 재확인을 막지 않는다 — 되묻는 도중 꺼진 기록은 다음 검증이 '검증 중' 표시를 잡을 때 바로 닫고, 같은 파일인지는 전체 경로로 본다. 웹 주소는 괄호가 들어 있어도 주소 전체를 덜어내고 읽는다.
+- 버린 안: Codex 에게 인용 꼴을 지시하는 문장 추가(모델이 바뀌면 또 어긋나고, 지시문만 는다) · 새 꼴을 정규식 목록에 더하기(같은 사고의 되풀이).
+- 바꾸지 않은 것: 무엇을 '읽은 흔적'으로 인정하는가(사용자 결정 73edb5984bc045e8 — 정해진 모양의 읽기 명령만). 지금의 검증 모델은 스스로 만든 읽기 도우미로 파일을 읽어 이 모양에 들지 않으므로, 실측한 지난 답에서는 인용한 파일이 모두 의심으로 잡혀 검증마다 재확인이 한 번씩 돈다(멈추기 전 재확인 한 번의 가운데값 38초).
+- 교훈: 부품 시험은 모두 통과했다 — 증명을 손으로 흉내 내 만들었기 때문이다. 진짜 ask-start 로 의심에서 풀림까지 도는 시험을 둔다.
+- 정본: bridge/citation-check.js `function scanCitations` · bridge/codex-bridge.js `function resolveCitedPath` · `function citedScan` · `function flagEvidence` · `function maybeDispatchChallenge` · `function settleEndedAskJob` · bridge/evidence-challenge.js `function strictProofV1` · bridge/ask-job-worker.js `function primaryCheckpoint` · tests/evidence-loop.test.js
+- 찾는말: 되묻기, 근거 재확인 안 됨, 근거 의심이 안 뜸, 읽기 흔적 줄, 인용 꼴, 물결표, 역따옴표, 모델이 바뀐 뒤 멈춤, checkpoint, outcome-unknown

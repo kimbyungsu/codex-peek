@@ -546,28 +546,45 @@ function openProof(codexSession, answer, ws) {
 // 경로를 '자신 있게' 한 실제 파일로 해석할 수 있을 때만(절대존재 / ws 상대존재 / ws내 basename 유일) 평가하고,
 // 라인이 파일 줄수를 '명백히 초과'할 때만 불일치로 본다. 해석 불가·모호·범위 내는 건너뜀(안 띄움). '코덱스가
 // 실제로 안 열었나'(rollout 대조)는 fuzzy라 보류. → 불일치가 있으면 노랑(warning) 무결성 이벤트.
-function findByBasename(root, base, maxDepth, maxFiles) {
-  const hits = [];
+// 폴더를 한 번 훑어 만든 '파일 이름 → 경로들'. 인용마다 다시 훑지 않게, 같은 뿌리 목록(배열 하나)을 쓰는 동안은 한 번만 만든다(citeNameIndexFor).
+function citeNameIndex(root, maxDepth, maxFiles) {
+  const byName = new Map();
   let count = 0;
   const walk = (d, depth) => {
-    if (depth > maxDepth || count > maxFiles || hits.length > 1) return;
+    if (depth > maxDepth || count > maxFiles) return;
     let items;
     try { items = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const it of items) {
-      if (hits.length > 1) return;
       const n = it.name;
       if (it.isDirectory()) {
         if (n === "node_modules" || n === ".git" || n === "out" || n.startsWith(".")) continue;
         walk(path.join(d, n), depth + 1);
       } else if (it.isFile()) {
         count++;
-        if (n === base) hits.push(path.join(d, n));
+        const cur = byName.get(n);
+        if (cur) cur.push(path.join(d, n)); else byName.set(n, [path.join(d, n)]);
       }
     }
   };
   walk(root, 0);
-  return hits;
+  return byName;
 }
+const _citeNameIdx = new WeakMap(); // 뿌리 목록(배열) → { 폴더: 이름표 } — 검증 한 번이 배열 하나를 끝까지 넘겨 쓴다(폴더 이름 하나만 넘긴 호출은 그때그때 새로 훑음)
+function citeNameIndexFor(roots, root) {
+  let m = _citeNameIdx.get(roots);
+  if (!m) { m = new Map(); _citeNameIdx.set(roots, m); }
+  if (!m.has(root)) m.set(root, citeNameIndex(root, 6, 5000));
+  return m.get(root);
+}
+// 인용 경로의 기준 폴더들 — 폴더 이름 하나 또는 목록(첫째=검증이 실제로 돈 폴더 · 그다음=연 폴더와 검토 대상 저장소).
+function citeRootList(ws) { return Array.isArray(ws) ? ws : [ws || process.cwd()]; }
+function citeBaseDir(ws) { return citeRootList(ws)[0] || process.cwd(); }
+// 답 본문의 인용 자리 — 읽는 규칙은 citation-check.js 의 scanCitations 한 곳. 그 부품이 빠진 낡은 배포에서는 인용 없음으로 둔다(다른 형제 파일과 같은 규칙).
+function citeSpots(answer) {
+  try { const CC9 = require("./citation-check.js"); return typeof CC9.scanCitations === "function" ? CC9.scanCitations(answer) : []; } catch { return []; }
+}
+// [D-2026-12-23-citation-scan] 기준 폴더가 여럿일 때 — 검증 담당은 실행 폴더가 아니라 검토하는 저장소 기준으로 경로를 적기도 한다(실행 폴더와 저장소가 다른 프로젝트).
+// 서로 다른 파일이 둘 이상 맞으면 어느 것인지 모르므로 풀지 않는다(엉뚱한 파일과 대조하는 거짓 경보 방지).
 function resolveCitedPath(raw, ws) {
   let p = normSepWin(String(raw)); // 인용측도 같은 플랫폼 규칙(POSIX=\ 보존 — 백슬래시 파일명이 타 경로로 둔갑 금지)
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(p)) return null; // URL(https:// 등)은 로컬 파일 아님 → 건너뜀(cry-wolf 방지)
@@ -578,10 +595,23 @@ function resolveCitedPath(raw, ws) {
   // 실사고: 정확한 인용 docs/HANDOFF.md:116을 대화 폴더의 79줄짜리 옛 HANDOFF.md와 대조해 불일치 2건 오보.)
   const drv = p.match(/^\/([a-zA-Z]):\/(.*)$/);
   if (drv) p = drv[1] + ":/" + drv[2];
-  try { if (path.isAbsolute(p) && fs.existsSync(p) && fs.statSync(p).isFile()) return p; } catch { /* */ }
-  try { const c = path.join(ws, p); if (fs.existsSync(c) && fs.statSync(c).isFile()) return c; } catch { /* */ }
-  const hits = findByBasename(ws, path.basename(p), 6, 5000);
-  return hits.length === 1 ? hits[0] : null; // 유일할 때만(모호하면 skip — cry-wolf 방지)
+  const isFile = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
+  if (path.isAbsolute(p) && isFile(p)) return p;
+  const roots = citeRootList(ws);
+  const only = (files) => { // 같은 파일을 달리 적은 것은 하나로 센다
+    const byKey = new Map();
+    for (const f of files) { const k = canonicalFileKey(f) || f; if (!byKey.has(k)) byKey.set(k, f); }
+    return byKey.size === 1 ? [...byKey.values()][0] : null;
+  };
+  const direct = roots.map((r) => { try { return path.join(r, p); } catch { return ""; } }).filter((f) => f && isFile(f));
+  if (direct.length) return only(direct);
+  if (path.isAbsolute(p)) return null; // 적힌 자리에 없는 절대 경로 — 이름만 같은 파일로 풀지 않는다
+  // 이름으로 찾기 — 폴더까지 적힌 인용(a/b.js)은 끝부분(…/a/b.js)이 맞는 파일만 후보다(이름만 같은 다른 폴더의 파일로 풀지 않는다).
+  const tail = "/" + p.replace(/^(?:\.{0,2}\/)+/, "");
+  const fold = (x) => (process.platform === "win32" ? x.toLowerCase() : x);
+  const hits = [];
+  for (const r of roots) for (const f of citeNameIndexFor(roots, r).get(path.basename(p)) || []) if (fold(normSepWin(f)).endsWith(fold(tail))) hits.push(f);
+  return hits.length ? only(hits) : null; // 유일할 때만(모호하면 skip — cry-wolf 방지)
 }
 // [2026-12-01 · 검증 답 유실 사고의 뿌리] 인용 파일 판독의 한 출처.
 // 사고: 검증 답이 구현 대화 기록(약 290MB)을 10·13번 인용하자 아래 두 함수가 인용 하나마다 그 파일을 통째로 다시 읽어, 답을 받아 적던
@@ -604,25 +634,20 @@ function citedFileView(file) {
 // 인용했지만 너무 커서 줄을 확인하지 못한 실재 파일 — [{ file: 정규 경로, size }] (파일마다 한 줄 · 인용 수와 무관).
 function citedUnverifiable(answer, ws) { return citedScan(answer, ws).unverifiable; }
 function checkCitedEvidence(answer, ws) {
-  const text = String(answer || "");
-  // 마크다운 링크 (경로.확장자:라인[-라인]). 경로엔 드라이브 콜론(D:/...)·유니코드도 허용해야 하므로 괄호/공백만 제외.
-  // '.확장자:숫자)'로 끝을 고정해 (3:00)·(텍스트:5) 같은 비-파일 인용은 거른다.
-  const re = /\(([^()\s]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?\)/g;
   const seen = new Set();
   const mism = [];
   // allChecked=인용이 하나 이상 있고 그 전부(범위는 끝 줄까지)를 실제 파일의 줄 수와 맞대어 확인했는가 — 앞 경고를 닫는 근거. '불일치 없음'만으로는 확인했다는 뜻이 아니다
   // (파일을 못 찾음 · 너무 커서 못 읽음 · 범위의 끝이 파일을 넘음이 섞일 수 있음 — 이런 것은 지금처럼 경고로 올리지는 않는다).
   let checked = 0, unsure = 0;
-  let m;
-  while ((m = re.exec(text))) {
-    const rawPath = m[1];
-    const line = parseInt(m[2], 10), end = m[3] ? parseInt(m[3], 10) : line;
+  const roots = citeRootList(ws);
+  for (const c of citeSpots(answer)) {
+    const rawPath = c.file, line = c.line, end = c.end;
     if (!line) { unsure++; continue; }
     const k = rawPath + ":" + line + "-" + end;
     if (seen.has(k)) continue;
     seen.add(k);
-    const file = resolveCitedPath(rawPath, ws || process.cwd());
-    if (!file) { if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawPath)) unsure++; continue; } // 해석 불가/모호 → 건너뜀(웹 주소는 파일 인용이 아님)
+    const file = resolveCitedPath(rawPath, roots);
+    if (!file) { unsure++; continue; } // 해석 불가/모호 → 건너뜀(웹 주소는 citeSpots 가 이미 거른다)
     const view = citedFileView(file);
     if (view.st !== "ok") { unsure++; continue; } // 못 읽음·큰 파일=줄 수를 모름 → 틀렸다고 하지 않는다(큰 파일은 citedUnverifiable 이 따로 알림)
     const count = view.lines.length;
@@ -647,13 +672,11 @@ function citedResolvedDetail(answer, ws) { return citedScan(answer, ws).detail; 
 // 따로 두 번 훑으면 그 사이에 파일이 상한을 넘을 때 어느 쪽에도 안 들어가 사라진다(같은 판독 결과로 두 목록을 정해야 한다).
 // 같은 파일이 이 훑기 안에서 한 번이라도 '너무 큼'으로 판정되면 큰 쪽으로 친다(앞 인용에서 읽혔더라도 유효 인용에서 뺀다 — 확인된 것이 아니다).
 function citedScan(answer, ws) {
-  const text = String(answer || "");
-  const re = /\(([^()\s]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?\)/g;
+  const roots = citeRootList(ws);
   const detail = new Map(); // 결과 키(정규 경로) → { snippets, lines, id(파일 신원), ver(신원+판) }
   const big = new Map();    // 파일 신원 → { file(풀린 경로 그대로), size }
-  let m;
-  while ((m = re.exec(text))) {
-    const file = resolveCitedPath(m[1], ws || process.cwd());
+  for (const c of citeSpots(answer)) {
+    const file = resolveCitedPath(c.file, roots);
     if (!file) continue;
     const view = citedFileView(file);
     if (view.st === "too-large") {
@@ -671,7 +694,7 @@ function citedScan(answer, ws) {
     const prev = detail.get(key);
     if (prev && prev.id === view.id && prev.ver !== view.ver) detail.delete(key);
     const lines = view.lines;
-    const start = parseInt(m[2], 10), end = m[3] ? parseInt(m[3], 10) : start;
+    const start = c.line, end = c.end;
     if (start < 1 || end < start || end > lines.length) continue;
     const snippets = lines.slice(start - 1, end).map((s) => s.trim()).filter(Boolean);
     if (!snippets.length) continue; // 빈 줄 인용은 실제 내용 반환 증거와 결속할 수 없음
@@ -1715,6 +1738,7 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
   // 너무 커서 줄을 확인하지 못한 인용 파일 — 흔적 검사 대상(remaining)이 아니라 '확인 못 함'으로 따로 전달한다. 파일 크기만으로 정해지므로
   // 읽기 흔적을 조회할 수 있는지(검증 세션·기록 유무)와 무관하게 모든 반환에 싣는다(빈 미확인 목록·판단 불가가 '큰 파일 없음'으로 읽히지 않게).
   // 두 목록(유효 인용 · 확인 못 함)은 여기서 **한 번** 훑어 함께 정한다 — 아래에서 다시 훑지 않는다(그 사이 파일이 커져 양쪽에서 빠지는 일 방지).
+  const baseDir = citeBaseDir(ws); // 검증 담당의 명령이 폴더를 밝히지 않았을 때의 기준 — 인용 경로의 기준 폴더들(ws 목록)과 달리 하나다
   let scan;
   try { scan = citedScan(answer, ws); } catch { scan = { detail: new Map(), unverifiable: [] }; }
   const unverifiable = scan.unverifiable.map((u) => u.file);
@@ -1753,7 +1777,7 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
       // 두 축을 **독립적으로** 본다: 약한 증거가 먼저 와서 경보 집합이 비어도, 승격 집합에 남은 파일은
       // 뒤에 오는 직접 도구 판독으로 여전히 확인될 수 있다(5차 blocker — 순서에 따라 강한 증거를 잃던 회귀).
       const files = [];
-      for (const fp of new Set([...remaining, ...remainingWeak])) { const st = toolCallNamesExactFile(p, fp, ws); if (st) files.push({ fp, st }); }
+      for (const fp of new Set([...remaining, ...remainingWeak])) { const st = toolCallNamesExactFile(p, fp, baseDir); if (st) files.push({ fp, st }); }
       if (!files.length) continue;
       const id = toolCallId(p);
       if (!id) continue; // 강한 승격 증명은 호출-결과 동일 id가 필수 — 구형/불완전 사건의 순서 추측 금지
@@ -1769,7 +1793,7 @@ function citedFilesUnseenExact(answer, ws, sessionId) {
       const proof = toolResultEvidence(rec.call, p);
       if (!proof.ok || !proof.text) continue;
       // [10판] 출력 소유권 — 같은 호출이 지목한 다른 파일들의 줄은 이 파일의 흔적이 아니다(outputContainsFileLine 주석)
-      const mentioned = callMentionedFiles(rec.call, ws);
+      const mentioned = callMentionedFiles(rec.call, baseDir);
       const scriptLits = scriptLiteralLines(rec.call); // 스크립트가 타이핑한 줄(text("…")) — 명령 출력의 근거가 아님(11판 D)
       const ownershipOpts = (fp) => {
         const exclude = new Set(scriptLits); const others = [];
@@ -1846,16 +1870,17 @@ function shouldSuppressUnseenAcked(events, implVal, wsVal, fpMap, resolvedEventI
 function evidenceInfoLine(answer, execCwd, sessionId, roots, lang) {
   const en = lang === "en";
   const parts = [];
+  const citeRoots9 = Array.isArray(roots) && roots.length ? roots : [execCwd];
   try {
-    const cited = citedResolvedBasenames(answer, execCwd);
-    const total = Array.isArray(cited) ? cited.length : 0;
+    const total = citedResolvedPaths(answer, citeRoots9).size;
     if (total > 0) {
-      const ex = citedFilesUnseenExact(answer, execCwd, sessionId);
-      if (ex && ex.checked) { const seen = Math.max(0, total - (ex.unseen || []).length); parts.push(en ? `[read trace] confirmed ${seen}/${total} (heuristic · no verdict authority)` : `[읽기 흔적] 확인 ${seen}/${total}(추정 · 판정 권위 없음)`); }
+      const ex = citedFilesUnseenExact(answer, citeRoots9, sessionId);
+      if (ex && ex.checked) { const seen = Math.max(0, total - (ex.unseenWeak || []).length); // 의심을 올리는 기준과 같은 셈(아무 흔적도 못 찾은 것만 뺀다)
+        parts.push(en ? `[read trace] confirmed ${seen}/${total} (heuristic · no verdict authority)` : `[읽기 흔적] 확인 ${seen}/${total}(추정 · 판정 권위 없음)`); }
     }
   } catch { /* 표시 생략 */ }
   try { // 큰 파일 인용 — 파일별 '확인 못 함'(읽기 흔적·줄 대조 어느 쪽에도 세지 않은 것을 그대로 알린다)
-    const big = citedUnverifiable(answer, execCwd);
+    const big = citedUnverifiable(answer, citeRoots9);
     if (big.length) {
       const mb = (n) => { const v = n / (1024 * 1024); return (v < 10 ? v.toFixed(1) : String(Math.round(v))) + "MB"; };
       const names = big.slice(0, 3).map((u) => `${path.basename(u.file)} ${mb(u.size)}`).join(" / ") + (big.length > 3 ? " …" : "");
@@ -1865,7 +1890,7 @@ function evidenceInfoLine(answer, execCwd, sessionId, roots, lang) {
   try {
     const CC9 = require("./citation-check.js");
     const parsed9 = parseFindingsBlock(answer);
-    const cc9 = CC9.citationCheck({ findings: parsed9.present && parsed9.ok ? parsed9.findings : [], bodyText: answer, roots: (Array.isArray(roots) && roots.length ? roots : [execCwd]), resolvePath: (raw) => resolveCitedPath(raw, execCwd) });
+    const cc9 = CC9.citationCheck({ findings: parsed9.present && parsed9.ok ? parsed9.findings : [], bodyText: answer, roots: citeRoots9, resolvePath: (raw) => resolveCitedPath(raw, citeRoots9) });
     const line9 = CC9.summaryLine(cc9, en);
     if (line9) parts.push(line9);
   } catch { /* 표시 생략 */ }
@@ -1877,8 +1902,10 @@ function flagEvidence(answer, ws, sessionId, execCwd, chCtx) {
   // 세대가 최초 스냅샷으로 둔갑해 file-changed 판정이 무력화된다·확인 검증 blocker). 발송은 호출자가
   // 후처리·checkpoint 뒤에 maybeDispatchChallenge로 수행한다(H — 탐지·발송 분리).
   const pathWs = execCwd || ws; // 경로 해석은 실행 폴더 기준(미지정 시 ws로 폴백=무회귀)
+  const roots9 = chCtx && Array.isArray(chCtx.citeRoots) && chCtx.citeRoots.length ? chCtx.citeRoots : (chCtx && Array.isArray(chCtx.roots) && chCtx.roots.length ? chCtx.roots : [pathWs]); // 대조를 허용하는 폴더들
+  const citeRoots = roots9[0] === pathWs ? roots9 : [pathWs, ...roots9.filter((r) => r !== pathWs)]; // 인용 경로를 푸는 기준 폴더들 — 첫째는 늘 검증이 실제로 돈 폴더
   try {
-    const mism = checkCitedEvidence(answer, pathWs);
+    const mism = checkCitedEvidence(answer, citeRoots);
     if (mism.length) {
       appendIntegrityEvent({
         ts: nowIso(),
@@ -1902,8 +1929,7 @@ function flagEvidence(answer, ws, sessionId, execCwd, chCtx) {
     try {
       const CC9 = require("./citation-check.js");
       const parsed9 = parseFindingsBlock(answer);
-      const roots9 = chCtx && Array.isArray(chCtx.citeRoots) && chCtx.citeRoots.length ? chCtx.citeRoots : (chCtx && Array.isArray(chCtx.roots) && chCtx.roots.length ? chCtx.roots : [pathWs]);
-      const cc9 = CC9.citationCheck({ findings: parsed9.present && parsed9.ok ? parsed9.findings : [], parsedOk: !!(parsed9.present && parsed9.ok), bodyText: answer, roots: roots9, resolvePath: (raw) => resolveCitedPath(raw, pathWs) });
+      const cc9 = CC9.citationCheck({ findings: parsed9.present && parsed9.ok ? parsed9.findings : [], parsedOk: !!(parsed9.present && parsed9.ok), bodyText: answer, roots: roots9, resolvePath: (raw) => resolveCitedPath(raw, citeRoots) });
       const rk9 = chCtx && typeof chCtx.repoKey === "string" ? chCtx.repoKey : "";
       // [구현 검증 1판 blocker] 이전 미확인 불일치가 이번 답으로 해소됐으면 자동 확인(같은 ws+repoKey · 계보 일치 또는 정상 파싱+불일치 0) — 갈아끼우기는 새 경보가 있을 때만 돌기 때문.
       try {
@@ -1929,20 +1955,25 @@ function flagEvidence(answer, ws, sessionId, execCwd, chCtx) {
         }, { supersedeSameKindWs: true, repoKey: rk9 });
       }
     } catch { /* best-effort — 대조 실패가 검증 흐름을 막지 않음 */ }
-    const seenChk = citedFilesUnseen(answer, pathWs, sessionId);
-    const unseen = seenChk.checked ? seenChk.unseen : []; // 판단 보류(checked=false)는 경보 안 함 — 종전과 동일한 보수성
+    const exact = citedFilesUnseenExact(answer, citeRoots, sessionId);
+    const unseenPaths = exact.checked ? exact.unseenWeak : [], unseen = unseenPaths.map((p) => path.basename(p)); // 판단 보류(checked=false)는 경보 안 함 — 종전과 동일한 보수성
     // [반복 억제 2026-08-21 사용자 실보고] 같은 세션에서 아직 확인 안 된(미ack) 같은 파일 집합의 근거의심이
     // 이미 열려 있으면 새 경보를 또 만들지 않는다(같은 사유 경보 재발행 금지 관용구 — 08-04 계보).
     // 첫 발생은 그대로 경보·재확인이 돌고, 후속 회차의 동일 사유 반복만 조용해진다(ack되면 재발생 시 새 경보).
     const sessNow = claudeId() || ((readActive() || {}).claudeSession) || ""; // legacy 표시 필드(event.session — 억제 키 아님)
     const implNow = implementerId(ws); // 억제 신원(R3): 모드 인지·stale active 폴백 없음 — C-C에서 codex 스레드가 신원
-    if (unseen.length && shouldSuppressUnseenRepeat(readIntegrityEvents(), implNow, ws, unseen)) {
+    // [D-2026-12-23-citation-scan] 되묻지 못하고 끝난 의심(호출 실패 · 도중에 꺼짐)은 막는 근거가 아니다 — 확인된 적이 없는데도 열려 있다는 이유로 같은 파일의 다음 되묻기를 계속 막았다.
+    // 같은 파일인지는 되묻기 기록에 적힌 전체 경로로 본다 — 의심에는 파일 이름만 적혀 있어, 폴더가 다른 같은 이름의 파일을 같은 것으로 여긴다.
+    const pathKey = (p) => { const s = normSepWin(String(p || "")); return process.platform === "win32" ? s.toLowerCase() : s; };
+    const asks = new Map(), nowPaths = new Set(unseenPaths.map(pathKey));
+    if (unseen.length) { try { for (const rc of require("./evidence-challenge.js").listChallenges(ws)) if (rc && rc.eventId) asks.set(rc.eventId, { unasked: rc.state === "outcome-unknown", paths: (rc.files || []).map((f) => pathKey(f.path)) }); } catch { /* 못 읽으면 이름으로 본다 */ } }
+    const blocks = (e) => { const a = e && asks.get(e.id); return !a || (!a.unasked && [...nowPaths].every((p) => a.paths.includes(p))); };
+    if (unseen.length && shouldSuppressUnseenRepeat(readIntegrityEvents().filter(blocks), implNow, ws, unseen)) {
       return { eventId: null, challengeId: null, suppressed: true }; // 호출자 계약(eventId/challengeId) 유지 — 억제는 부작용 0
     }
     if (unseen.length) {
       // 재확인 배선(증분 4): 이벤트 id를 선생성해 challenge 장부와 결속(전체 경로 목록은 exact에서)
       const evId = `${nowIso()}_${Math.random().toString(36).slice(2, 8)}`;
-      const exact = citedFilesUnseenExact(answer, pathWs, sessionId);
       // [2026-08-27 매 턴 반복 경고 봉합 — 사용자 실보고] 동결(순수 계산·쓰기 없음)을 이벤트 기록보다
       // 먼저 수행해 두 판정 재료를 얻는다: ①전량 범위 밖/판독 불능(state no-dispatch)=사용자가 할 수
       // 있는 행동이 0인 경고 → 배너 대신 '자동 확인' 기록만 남긴다 ②대기(pending) 파일별 내용 지문
@@ -1954,7 +1985,7 @@ function flagEvidence(answer, ws, sessionId, execCwd, chCtx) {
           const ech0 = require("./evidence-challenge.js");
           frozen = ech0.freezeChallenge({
             eventId: evId, ws, execCwd: pathWs, roots: (chCtx.roots || []).filter(Boolean),
-            files: exact.checked ? exact.unseenWeak : [],
+            files: unseenPaths,
             exposedTexts: [String(chCtx.promptText || ""), String(answer || "")],
             verifierSession: String(sessionId || ""), mode: chCtx.mode, lang: chCtx.lang,
             campaignId: chCtx.campaignId, askId: chCtx.askId,
@@ -2011,6 +2042,13 @@ function flagEvidence(answer, ws, sessionId, execCwd, chCtx) {
         detailKo: detKo,
         detailEn: detEn,
       });
+      // 되묻지 못한 옛 의심 가운데 이번 의심이 같은 파일을 모두 담은 것은 이번 것이 대신한다(열린 채 쌓이지 않게)
+      const covered = new Set([...asks].filter(([, a]) => a.unasked && a.paths.length && a.paths.every((p) => nowPaths.has(p))).map(([id]) => id));
+      const taken = covered.size ? readIntegrityEvents() : [];
+      if (taken.some((e) => e.id === evId)) {
+        const old = taken.filter((e) => e && !e.ack && e.kind === "evidence-unseen" && covered.has(e.id) && String(e.workspace || "") === String(ws));
+        if (old.length) { try { ackIntegrityEvents(old.map((e) => e.id), { autoAcked: "superseded", autoAckedAt: nowIso() }); } catch { /* 못 닫으면 열린 채 남는다 */ } }
+      }
       // 재확인 배선(증분 4): 이벤트 '저장 확인' 후에만 동결 기록([주의] 반영 — 경보가 실제로 남지 않았으면
       // 어떤 추가 전송 재료도 만들지 않는다). 동결 계산은 위에서 끝났고, 장부 쓰기만 저장 확인 뒤에 한다.
       let challengeId = null;
@@ -2058,7 +2096,8 @@ function maybeDispatchChallenge(opts) {
     if (minimumCallerTimeoutMs() < 60_000) return { skipped: "no-time" };   // 마감 임박 — 발송 포기(경보 유지=안전·stale 수렴이 정리)
     if (!ech.markDispatched(ws, challengeId).ok) return { skipped: "dispatch-refused" }; // 호출 전 원자 선기록·시도 1
     const run = runCodexFn || ((args, p) => runCodex(args, p));
-    const r = run(["resume", codexSession, ...modelArgs9], ech.buildChallengePrompt(rec, lang || rec.lang));
+    // 읽기 전용은 본 검증처럼 직접 말한다(D-2026-12-22-verify-readonly-explicit) — 바로 앞이 통신을 허용한 검증(--net)이면 그 상태가 이 차례로 이어진다.
+    const r = run([...readOnlyArgs(), "resume", codexSession, ...modelArgs9], ech.buildChallengePrompt(rec, lang || rec.lang));
     if (!r || r.error || !r.answer || (typeof r.status === "number" && r.status !== 0)) {
       ech.markOutcomeUnknown(ws, challengeId); // 호출 실패=판정 대상 아님(태만 기록 금지 — §4)
       return { challengeId, outcome: "outcome-unknown" };
@@ -2113,11 +2152,12 @@ function flagLedgerConfirms(answer, ws, sessionId, execCwd, extra) {
     try { target = resolveScoutRepo(ws, loadContract(ws)).repo; } catch { /* ws 유지(fail-open) */ }
     const now = nowIso();
     const pathWs = execCwd || ws;
-    const seenChk = citedFilesUnseenExact(answer, pathWs, sessionId);
+    const citeRoots9 = extra && Array.isArray(extra.citeRoots) && extra.citeRoots.length ? extra.citeRoots : [pathWs];
+    const seenChk = citedFilesUnseenExact(answer, citeRoots9, sessionId);
     const seenState = seenChk.checked ? "ok" : "unknown";
     const unseen = new Set(seenChk.checked ? seenChk.unseen : []);
     // 실존·줄번호 유효 인용의 정확 경로 집합. 같은 basename의 다른 파일과 디렉터리 목록 출력은 결합 증거가 아니다.
-    const cited = citedResolvedPaths(answer, pathWs);
+    const cited = citedResolvedPaths(answer, citeRoots9);
     const citedPairOk = (paths) => {
       const keys = exactLedgerPathKeys(paths, target);
       return [...keys].filter((p) => cited.has(p) && !unseen.has(p)).length >= 2;
@@ -2198,11 +2238,9 @@ function collectScoutTargetEvidence(answer, ws, execCwd) {
   try {
     const c = loadContract(ws);
     if (!c || c.scoutMode !== "on") return;
-    const re = /\(([^()\s]+\.[A-Za-z0-9]+):(\d+)(?:-\d+)?\)/g; // citedResolvedBasenames와 동일 파서(같은 신호원)
-    const text = String(answer || "");
     const files = new Set();
-    let m;
-    while ((m = re.exec(text)) && files.size < 40) { const f = resolveCitedPath(m[1], execCwd || ws); if (f) files.add(f); } // 파일 상한 40(비용 상수화 — Codex 보완)
+    const roots = citeRootList(execCwd || ws);
+    for (const c of citeSpots(answer)) { if (files.size >= 40) break; const f = resolveCitedPath(c.file, roots); if (f) files.add(f); } // 인용 읽기는 citedScan 과 한 곳(citeSpots) · 파일 상한 40(비용 상수화 — Codex 보완)
     if (!files.size) return;
     const topCache = new Map(); const counts = new Map();
     for (const f of files) {
@@ -3187,9 +3225,12 @@ function askJobEndedWhy(j) {
   return pid && !pidAlive(pid) ? "exited" : "";
 }
 // 끝난 작업을 실패로 적는다 — 적기 직전에 다시 읽어, 그사이 작업자가 끝 상태를 적었으면 건드리지 않는다
+// 검증은 답 · 판정 · 증명까지 끝내고 근거 재확인을 하다가 꺼졌으면 성공이다 — 작업자가 살아 있었다면 적었을 상태를 그대로 적는다(ask-job-worker.js 의 checkpoint 복구와 같은 규칙 · 답은 checkpoint 를 만들 때 이미 .out 에 적힘).
 function settleEndedAskJob(id, why) {
   const cur = readAskJob(id);
   if (!cur || !ASK_JOB_LIVE.includes(cur.state)) return;
+  let done = null; try { done = require("./evidence-challenge.js").primaryCheckpointValid(ASK_JOBS_DIR, cur); } catch { done = null; }
+  if (done) { atomicWrite(askJobFile(id), JSON.stringify({ ...cur, state: "succeeded", workerPid: askJobPid(cur) || null, exitCode: 0, challengeExitCode: 1, checkpointRecovered: true, signal: null, error: null, finishedAt: nowIso() })); return; }
   atomicWrite(askJobFile(id), JSON.stringify({ ...cur, state: "failed", workerPid: askJobPid(cur) || null, exitCode: 1, interrupted: why, error: why === "deadline" ? "verification deadline elapsed" : "durable worker exited before recording a final state", finishedAt: nowIso() }));
 }
 function askJobEndedText(why) {
@@ -5348,6 +5389,7 @@ async function cmdAsk(rest) {
   }
   const activeRec = activeClaim.rec;
   process.on("exit", () => clearAskActive(ws, activeRec && activeRec.token));
+  try { require("./evidence-challenge.js").convergeStaleChallenges(ws, true); } catch { /* 못 닫으면 90분 규칙이 닫는다 */ } // 앞 검증이 되묻는 도중 꺼지며 남긴 기록 — 여기서 닫아야 이번 검증이 같은 파일을 다시 물을 수 있다
   // 선점 직전 UI가 연결을 저장했을 수 있다. 새 세션 판단 직전에 최신 사용자 고정을 다시 우선한다.
   link = resolveLink(loadLinks()) || link;
   if (link) updateAskActive(ws, activeRec && activeRec.token, { sessionId: link.codexSession }); // 어느 Codex 대화를 이어 여는지 — 도중에 꺼지면 다음 검증이 그 기록에 답이 남았는지 본다
@@ -5415,7 +5457,7 @@ async function cmdAsk(rest) {
       repoKey: repoKeySnapE9, citeRoots: citeRootsE9, // [§B1] citation-mismatch 저장소 결속(ab-1)·대조 루트(상속 저장소 포함)
       campaignId: (durableEnv && durableEnv.ok && durableEnv.job.campaignId) || "direct", askId,
     });
-    flagLedgerConfirms(answer, ws, verifierSession, exec, { askId, attach: attCarrier });
+    flagLedgerConfirms(answer, ws, verifierSession, exec, { askId, attach: attCarrier, citeRoots: citeRootsE9 });
     collectScoutTargetEvidence(answer, ws, exec);
     // [AUTO-LIVENESS §10 묶음 E] 정찰 효과 통계 — 이 검증의 지적 파일(지적 목록 v2 file 칸 · 손상 판독이면 쓰지 않고 열린 표본 관측만)과 시작 시각.
     // 번호는 내구 작업이면 작업 번호(지난 기록 채우기가 쓰는 번호와 같게 — 두 번 세지 않음) · 3트랙만 · 실패는 판정 전달을 막지 않는다.

@@ -23,7 +23,76 @@ const fs = require("fs");
 const crypto = require("crypto");
 
 const IDENT_RE = /[A-Za-z_$][\w$]{2,}/g;
-const LINK_RE = /\(([^()\s]+\.[A-Za-z0-9]+):(\d+)(?:-\d+)?\)/g; // checkCitedEvidence 와 같은 형태(경로.확장자:줄)
+// [D-2026-12-23-citation-scan] 답 본문에서 '파일.확장자:줄' 자리를 읽는 한 곳 — 존재하지 않는 줄 점검 · 읽은 흔적 점검(근거 재확인의 시작점) · 본문 인용 개수 · 정찰 대상 관측이 모두 이 함수를 쓴다.
+// 사고: 다섯 곳이 저마다 '(경로:줄-줄)' 한 가지 꼴만 읽었는데, 2026-12-12 에 검증 모델이 바뀌며 인용을 `경로:줄~줄` 로 적기 시작하자 인용 수가 0 이 되어 점검이 조용히 모두 멈췄다.
+// 그래서 감싸는 기호(괄호 · 역따옴표 · 없음)를 보지 않고 자리 자체를 읽는다. 진짜 파일인지는 부르는 쪽이 실제 파일로 풀어 정한다(못 풀면 세지 않음).
+//  · 확장자와 줄 번호를 먼저 찾고 거기서 앞으로 걸어가 경로를 얻는다 — 긴 덩어리 글에서도 시간이 길이에 비례한다.
+//  · 줄 범위의 이음표는 - – — ~ 를 모두 받는다. 역따옴표나 괄호 안에서 쉼표로 이은 줄(경로:10~20, 35)은 같은 파일의 인용이 이어진 것으로 읽는다.
+//  · 웹 주소는 인용이 아니다 — 자리를 찾기 전에 주소 전체를 같은 길이의 빈칸으로 덮는다(blankWebAddresses). 숫자와 점뿐인 것(1.2:5 · 10.0.0.1:80)도 아니다.
+// 반환 [{ file, line, end, ranged }] — 나온 차례 그대로(중복은 부르는 쪽이 접는다) · ranged=끝 줄을 적었는가.
+const CITE_SPOT_RE = /\.([A-Za-z0-9]{1,16}):(\d{1,9})(?:\s?[-–—~]\s?(\d{1,9}))?(?![A-Za-z0-9_])/g;
+const CITE_MORE_RE = /\s*,\s*(\d{1,9})(?:\s?[-–—~]\s?(\d{1,9}))?(?![A-Za-z0-9_.])/y;
+const CITE_STOP = new Set([..."`'\"()<>{}|,;*"]);
+const CITE_PATH_MAX = 400;
+// 웹 주소(…://…)는 주소에 쓸 수 없는 글자(빈칸 · 역따옴표 · 큰따옴표 · 꺾쇠)까지가 한 덩어리다. 괄호는 몇 겹이든 짝을 세고, 짝이 없는 닫는 괄호는 주소를 감싼 괄호이므로 거기서 끝낸다(바로 뒤가 / 면 주소가 이어진 것).
+function blankWebAddresses(text) {
+  let out = "", from = 0;
+  for (let i = text.indexOf("://"); i >= 0; i = text.indexOf("://", from)) {
+    let j = i + 3, depth = 0;
+    for (; j < text.length && !/[\s`"<>]/.test(text[j]); j++) {
+      if (text[j] === "(") depth++;
+      else if (text[j] === ")") { if (depth) depth--; else if (text[j + 1] !== "/") break; }
+    }
+    out += text.slice(from, i) + " ".repeat(j - i);
+    from = j;
+  }
+  return out + text.slice(from);
+}
+function citePathStart(text, dot) {
+  let i = dot, depth = 0, paren = 0;
+  for (; i > 0 && dot - i < CITE_PATH_MAX; i--) {
+    const ch = text[i - 1];
+    if (ch === ")" && (paren || text[i] === "/" || text[i] === "\\")) { paren++; continue; } // 괄호 든 폴더 이름(app/(group)/page.tsx)
+    if (ch === "(" && paren) { paren--; continue; }
+    if (/\s/.test(ch) || CITE_STOP.has(ch)) break;
+    if (ch === "]") depth++;
+    else if (ch === "[") { if (!depth) break; depth--; } // 짝 없는 [ 는 링크 글의 머리 — 경로 안의 [id] 는 짝이 맞는다
+    else if (ch === ":") {
+      if (text[i] !== "/" && text[i] !== "\\") break; // 앞 글의 쌍점(예: 근거:경로)
+      if (/[A-Za-z]/.test(text[i - 2] || "") && !/[A-Za-z0-9_]/.test(text[i - 3] || "")) { i -= 2; if (text[i - 1] === "/") i--; } // 드라이브 글자(D:/ · /D:/)까지
+      break;
+    }
+  }
+  // 띄어쓰기가 든 폴더의 절대 경로 — 같은 줄에서 바로 앞에 열린 역따옴표나 괄호부터 절대 경로로 시작하면 거기부터가 경로다.
+  if (i > 0 && /[^\S\n]/.test(text[i - 1])) {
+    for (let k = i - 1; k >= 0 && dot - k < CITE_PATH_MAX; k--) {
+      const ch = text[k];
+      if (ch === "`" || ch === "(") { if (/^(?:\/?[A-Za-z]:[\\/]|\/)/.test(text.slice(k + 1, i))) return k + 1; break; }
+      if (ch === "\n" || CITE_STOP.has(ch)) break;
+    }
+  }
+  return i;
+}
+function scanCitations(answer) {
+  const text = blankWebAddresses(String(answer || ""));
+  const out = [];
+  const re = new RegExp(CITE_SPOT_RE.source, "g");
+  let m;
+  while ((m = re.exec(text))) {
+    const start = citePathStart(text, m.index);
+    if (start >= m.index) continue; // 이름 없이 확장자만
+    const file = text.slice(start, m.index) + "." + m[1];
+    if (/^[\d.]+$/.test(file)) continue;
+    const push = (a, b) => { const line = parseInt(a, 10); out.push({ file, line, end: b ? parseInt(b, 10) : line, ranged: !!b }); };
+    push(m[2], m[3]);
+    if (text[start - 1] !== "`" && text[start - 1] !== "(") continue;
+    const more = new RegExp(CITE_MORE_RE.source, "y");
+    more.lastIndex = re.lastIndex;
+    let n;
+    while ((n = more.exec(text))) { push(n[1], n[2]); re.lastIndex = more.lastIndex; }
+  }
+  return out;
+}
 const ALERT_KINDS = ["file-missing", "line-out-of-range", "token-not-near-line"];
 const DEFAULT_WINDOW = 3;
 // [2026-12-01] 인용 파일을 통째로 읽는 크기 상한 — 이보다 큰 파일(대화 기록·로그 등)은 읽지 않고 '확인 못 함'으로 둔다.
@@ -174,17 +243,15 @@ function hasIdentifier(text, token) {
   const re = new RegExp("(^|[^\\w$])" + escapeRe(token) + "(?![\\w$])");
   return re.test(text);
 }
-// 본문의 마크다운 링크 (경로.확장자:줄) — 중복 제거·순서 보존
+// 본문의 인용(파일.확장자:줄) — 중복 제거·순서 보존
 function bodyLinks(text) {
   const out = [];
   const seen = new Set();
-  let m;
-  const re = new RegExp(LINK_RE.source, "g");
-  while ((m = re.exec(String(text || "")))) {
-    const k = m[1] + ":" + m[2];
+  for (const c of scanCitations(text)) {
+    const k = c.file + ":" + c.line;
     if (seen.has(k)) continue;
     seen.add(k);
-    out.push({ file: m[1], line: parseInt(m[2], 10) });
+    out.push({ file: c.file, line: c.line });
   }
   return out;
 }
@@ -280,4 +347,4 @@ function summaryLine(cc, en) {
   if (outside) parts.push(en ? `outside-root ${outside} excluded` : `루트 밖 ${outside} 제외`);
   return (en ? "[citation check] " : "[인용 대조] ") + parts.join(" · ");
 }
-module.exports = { citationCheck, resolvedByNext, tokensOf, maskStrings, hasIdentifier, bodyLinks, underRoots, alertDetail, summaryLine, ALERT_KINDS, DEFAULT_WINDOW, CITE_FILE_MAX_BYTES, FILE_MEMO_MAX_BYTES, readFileCapped, fileView };
+module.exports = { citationCheck, resolvedByNext, tokensOf, maskStrings, hasIdentifier, scanCitations, bodyLinks, underRoots, alertDetail, summaryLine, ALERT_KINDS, DEFAULT_WINDOW, CITE_FILE_MAX_BYTES, FILE_MEMO_MAX_BYTES, readFileCapped, fileView };

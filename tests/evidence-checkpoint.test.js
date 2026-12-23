@@ -38,6 +38,7 @@ function proofV1(job, codexSession, over) {
   return putProof(Object.assign({
     v: 1, claudeSession: "cl-1", implementerSession: "", workspace: job.workspace,
     ts: new Date().toISOString(), codexSession, exit: 0, status: "success", answerChars: 120,
+    askJobId: job.id, startedAt: job.createdAt, // 2026-11-09 부터 진짜 증명에 있는 두 칸(진짜 증명으로 끝까지 도는 확인 = tests/evidence-loop.test.js)
   }, over || {}));
 }
 
@@ -77,6 +78,9 @@ console.log("[1] API 단위 — proof 실형식 결속(v2)·read-back·유효성
     const partial = putProof({ v: 1, workspace: j.workspace, ts: new Date().toISOString(), codexSession: "vs1", exit: 0, status: "success", answerChars: 99 });
     ck("v1 필수 키 삭제(claudeSession 등)=거부", ch.writePrimaryComplete(jobs, j, "x답변", { verifierSession: "vs1", ...partial }) === null);
     const extra = putProof({ v: 1, claudeSession: "cl-1", implementerSession: "", workspace: j.workspace, ts: new Date().toISOString(), codexSession: "vs1", exit: 0, status: "success", answerChars: 99, 몰래추가: 1 });
+    const v1At = (id, over) => { const j9 = { ...j, id }; return ch.writePrimaryComplete(jobs, j9, "x답변", { verifierSession: "vs1", ...proofV1(j9, "vs1", over) }); };
+    ck("v1 시작 정보: 이 작업의 번호=인정 · 두 칸이 없던 옛 증명=인정(시간 결속)", !!v1At("ask-p3-aaaaaaaaaa") && !!v1At("ask-p4-aaaaaaaaaa", { askJobId: undefined, startedAt: undefined }));
+    ck("v1 시작 정보: 다른 작업의 번호 · 번호 없이 시작 시각만(직접 ask 의 증명) · 읽을 수 없는 시각=거부", !v1At("ask-p5-aaaaaaaaaa", { askJobId: "ask-xx-aaaaaaaaaa" }) && !v1At("ask-p6-aaaaaaaaaa", { askJobId: undefined }) && !v1At("ask-p7-aaaaaaaaaa", { startedAt: "언젠가" }));
     ck("v1 여분 키 추가=거부(정확 집합)", ch.writePrimaryComplete(jobs, { ...j, id: "ask-p2-aaaaaaaaaa" }, "x답변", { verifierSession: "vs1", ...extra }) === null);
     const j2 = { id: "ask-p3-aaaaaaaaaa", workspace: "D:/w", implementerTurnId: "t1", implementerRevision: 2, createdAt: j.createdAt };
     const v2partial = putProof({ v: 2, implementerSession: "impl-1", workspace: j2.workspace, ts: new Date().toISOString(), codexSession: "vs1", exit: 0, status: "success", answerChars: 99, jobId: j2.id, turnId: "t1", implementerRevision: 2 });

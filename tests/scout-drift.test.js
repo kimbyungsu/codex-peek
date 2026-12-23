@@ -136,7 +136,7 @@ console.log("[6] 수집 배선·동형·문서 — 소스 계약");
 const bridgeSrc = fs.readFileSync(path.join(__dirname, "..", "bridge", "codex-bridge.js"), "utf8");
 ok(/function collectScoutTargetEvidence/.test(bridgeSrc) && (bridgeSrc.match(/collectScoutTargetEvidence\(answer, ws, exec\)/g) || []).length === 2 && (bridgeSrc.match(/finishVerifyRun\(/g) || []).length === 3, "증거 수집=공유 꼬리 1곳(성공 세 분기 호출 경유)+id 미식별 분기 직접 1곳");
 ok(/scoutMode !== "on"\) return;/.test(bridgeSrc.slice(bridgeSrc.indexOf("function collectScoutTargetEvidence"), bridgeSrc.indexOf("function collectScoutTargetEvidence") + 800)), "2트랙은 수집 0(무회귀)");
-ok(/resolveCitedPath\(m\[1\], execCwd \|\| ws\)/.test(bridgeSrc), "인용 해석은 execCwd 기준(세션 폴더 기준이면 어긋난 상황에서 증거가 빈 값 — Codex 반례 잠금)");
+ok(/const roots = citeRootList\(execCwd \|\| ws\);\s*for \(const c of citeSpots\(answer\)\)/.test(bridgeSrc), "인용 해석은 execCwd 기준(세션 폴더 기준이면 어긋난 상황에서 증거가 빈 값 — Codex 반례 잠금)");
 ok(/rev-parse", "--show-toplevel"/.test(bridgeSrc), "git root 귀속(레포 단위 증거)");
 const extSrc = fs.readFileSync(path.join(__dirname, "..", "src", "extension.ts"), "utf8");
 ok(/function detectScoutTargetDriftExt/.test(extSrc) && /DRIFT_MIN_OBS = 3, DRIFT_SHARE = 0\.7/.test(extSrc), "확장 동형 판정(상수 동일 — 3카피 규약)");

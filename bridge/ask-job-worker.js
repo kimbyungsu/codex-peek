@@ -45,7 +45,7 @@ function primaryCheckpoint(dir, job, outFile) {
   let praw; try { praw = fs.readFileSync(path.join(bridgeDir, "proofs", c.proofFile)); } catch { return null; }
   if (sha256Hex(praw) !== c.proofFp) return null;
   // proof '실형식' 결속(evidence-challenge.js proofMatches와 같은 규칙): v2=strictProofV2 전체 규칙,
-  // v1=정확 키 9종(부분 필드 의사 proof 거부). 그 위에 검증자 세션·workspace(플랫폼 분기)·job 결속.
+  // v1=정확 키 9종+있을 수 있는 시작 정보 두 칸(startedAt·askJobId · 그 밖의 칸 거부). 그 위에 검증자 세션·workspace(플랫폼 분기)·job 결속.
   try {
     const p = JSON.parse(praw.toString("utf8"));
     if (!p || typeof p !== "object" || Array.isArray(p)) return null;
@@ -62,7 +62,9 @@ function primaryCheckpoint(dir, job, outFile) {
       if (!["git", "non-git", "no-head"].includes(p.headState)) return null;
       if (p.headState === "git" ? !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(String(p.headOid || "")) : p.headOid !== null) return null;
     } else if (p.v === 1) {
-      if (!exact(p, ["v", "claudeSession", "implementerSession", "workspace", "ts", "codexSession", "exit", "status", "answerChars"])) return null;
+      if (!exact(Object.fromEntries(Object.entries(p).filter(([k]) => k !== "startedAt" && k !== "askJobId")), ["v", "claudeSession", "implementerSession", "workspace", "ts", "codexSession", "exit", "status", "answerChars"])) return null;
+      if ("startedAt" in p && !(typeof p.startedAt === "string" && Number.isFinite(Date.parse(p.startedAt)))) return null;
+      if ("askJobId" in p && !(typeof p.askJobId === "string" && p.askJobId)) return null;
       if (typeof p.claudeSession !== "string" || !p.claudeSession) return null;
       if (p.implementerSession !== "") return null;
       if (typeof p.workspace !== "string" || !p.workspace) return null;
@@ -81,6 +83,7 @@ function primaryCheckpoint(dir, job, outFile) {
         || Number(p.implementerRevision) !== Number(job.implementerRevision)) return null;
     } else {
       if (job.implementerTurnId !== null && job.implementerTurnId !== undefined) return null; // C-C에 v1 금지
+      if ("askJobId" in p ? p.askJobId !== job.id : "startedAt" in p) return null; // 다른 작업의 증명 · 직접 ask 의 증명
       const pt = Date.parse(p.ts || ""), jt = Date.parse(job.createdAt || "");
       if (!Number.isFinite(pt) || !Number.isFinite(jt) || pt < jt) return null;
     }

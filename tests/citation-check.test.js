@@ -80,7 +80,7 @@ console.log("[7] 저장소 결속 갈아끼우기(ab-1) — 같은 종류·같�
 
 console.log("[8] 배선 — flagEvidence 대조 위치·정보 줄 조립·evidence-unseen 등급 info·대시보드 repoKey 필터");
 const src = fs.readFileSync(path.join(__dirname, "..", "bridge", "codex-bridge.js"), "utf8");
-const iC = src.indexOf('kind: "citation-mismatch"'), iU = src.indexOf("const seenChk = citedFilesUnseen(answer, pathWs, sessionId);");
+const iC = src.indexOf('kind: "citation-mismatch"'), iU = src.indexOf("const exact = citedFilesUnseenExact(answer, citeRoots, sessionId);\n    const unseenPaths");
 ok(iC > 0 && iU > 0 && iC < iU, "citation-mismatch 는 읽기 추정보다 앞(독립 검사)");
 ok(src.includes("{ supersedeSameKindWs: true, repoKey: rk9 }"), "같은 종류 갈아끼우기가 repoKey 결속");
 ok(src.includes("+ evidenceInfoLine(answer, exec, verifierSession, citeRootsE9, langSnap)"), "답 하단 정보 줄 조립(대조 루트)");
