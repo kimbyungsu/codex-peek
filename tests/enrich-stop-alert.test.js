@@ -203,7 +203,7 @@ console.log("[4] (다) 카드·'0회인 이유'가 같은 사실(산출물 실�
   const mkEl = (tag) => ({ tag, children: [], textContent: "", style: {}, className: "", title: "", disabled: false, appendChild(c) { this.children.push(c); return c; }, addEventListener() {} });
   const doc = { createElement: mkEl, createTextNode: (t) => ({ tag: "#text", textContent: t, children: [] }) };
   const textOf = (n) => (n.textContent || "") + (n.children || []).map(textOf).join("");
-  const runCard = (enrich) => { const row = mkEl("row"); new Function("T", "d", "mmCur", "row", "document", "vscode", webSrc + "\n" + seg)((ko) => ko, { enrich, mapReadiness: {} }, null, row, doc, { postMessage() {} }); return textOf(row); };
+  const runCard = (enrich, T9) => { const row = mkEl("row"); new Function("T", "d", "mmCur", "row", "document", "vscode", webSrc + "\n" + seg)(T9 || ((ko) => ko), { enrich, mapReadiness: {} }, null, row, doc, { postMessage() {} }); return textOf(row); };
   const done = { phase: "done", applied: 3, rejected: 0, investigation: 0, dropped: 0, provider: "self", calls: null, lastFailure: null };
   const base = { consentSt: "ok", selfAuto: true, paidMode: null, humanAction: null, job: done, awaitingVerification: 0, previousRunAwaiting: 0, unattributedDeferred: 0, deferredSt: "ok", queuePending: false, carry: null };
   const tStop = runCard({ ...base, stop: { reason: "map-lock", since: "2026-10-30T11:36:04.000Z" } });
@@ -214,10 +214,20 @@ console.log("[4] (다) 카드·'0회인 이유'가 같은 사실(산출물 실�
   ok(tPark.includes("자동 보강: 보류됨") && !tPark.includes("시작하지 못함"), "작업이 보류면 종전 보류 화면 그대로(멈춤 상태와 겹쳐 두 번 말하지 않음)");
   const tOpen = runCard({ ...base, job: { ...done, phase: "open" }, stop: { reason: "map-lock", since: "" } });
   ok(tOpen.includes("자동 보강: 진행 중") && !tOpen.includes("시작하지 못함"), "진행 중이면 진행 중(실행이 끝나면 멈춤 상태가 정리됨)");
+  // [4-가-2 ⑥] 작업이 열린 채 멈춤 기록이 남았고 도는 실행이 없음 → '진행 중'이 아니라 까닭을 계속 보인다(경보를 '확인함' 해도 카드에 남음)
+  const openStop = (stop) => ({ ...base, job: { ...done, phase: "open" }, stop: { since: "2026-12-23T09:00:00.000Z", idle: true, ...stop } });
+  const tHeld = runCard(openStop({ reason: "pipeline-wal" })), tHeldE = runCard(openStop({ reason: "pipeline-wal" }), (ko, en) => en);
+  ok(tHeld.includes("자동 보강: 이어 가지 못함 — 중간에 끊긴 지도 수정을") && !tHeld.includes("진행 중") && tHeldE.includes("could not continue — it tried to clean up an interrupted map change") && !/[가-힣]/.test(tHeldE), "열린 작업 + 멈춤 기록 + 도는 실행 없음 → 까닭을 보임(한 · 영): " + tHeld.slice(0, 80));
+  ok(runCard(openStop({ reason: "queue-stale", waiting: true, runs: 2 })).includes("자동 보강: 대기표 기다림"), "열린 작업이 대기표를 기다리는 것도 '진행 중'으로 가리지 않음");
+  const tBoth = runCard({ ...base, job: { ...done, phase: "parked", parkedReason: "retry-exhausted" }, stop: { reason: "pipeline-wal", since: "" } });
+  ok(tBoth.includes("자동 보강: 보류됨") && tBoth.split("지금은 실행이 시작도 하지 못해요: 중간에 끊긴 지도 수정을").length === 2, "보류된 작업 + 다른 까닭으로 시작도 못 함 → 보류 화면에 그 까닭도 한 번: " + tBoth.slice(0, 120));
+  const exK = W.parkReasonText("retry-exhausted:apply(write-failed): claim 기록 실패", {}), exE = WE.parkReasonText("retry-exhausted:apply(write-failed): claim 기록 실패", {});
+  ok(exK.includes("지도에 넣기: 기록을 쓰지 못함 · 기록 원문: claim 기록 실패") && exE === "retries were exhausted (last failure — applying to the map: a record could not be written)" && WE.parkReasonText("retry-exhausted", {}) === "retries were exhausted", "재시도 소진의 마지막 실패를 화면 언어로: " + exK + " / " + exE);
   const zr = pick(outSrc, "var zeroReason=function(prefix){");
   const mkZ = (d) => new Function("T", "d", webSrc + "\n" + zr + "\nreturn zeroReason;")((ko) => ko, d);
   const z1 = mkZ({ enrich: { ...base, stop: { reason: "map-lock", since: "" } }, mapReadiness: {} })("map-enrich");
   ok(z1.startsWith("자동 보강이 다음 실행을 시작하지 못했어요: 다른 작업이 지도를 쓰는 중이라"), "'0회인 이유'도 같은 사실: " + z1.slice(0, 80));
+  ok(mkZ({ enrich: openStop({ reason: "pipeline-wal" }), mapReadiness: {} })("map-enrich").startsWith("자동 보강이 하던 작업을 이어 가지 못했어요: 중간에 끊긴 지도 수정을"), "'0회인 이유'도 열린 작업의 멈춤 까닭을 말함");
   const z2 = mkZ({ enrich: { ...base, stop: null }, mapReadiness: {} })("map-enrich");
   ok(z2.includes("이미 끝난 뒤로 새로 실행할 일이 없었어요"), "멈춤 상태가 없으면 종전 문구");
   const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");

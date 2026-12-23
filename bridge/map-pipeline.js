@@ -696,7 +696,7 @@ function markLegacyReclassMark(repo, mapId, patchId, rebasedFrom) {
   return w.ok && w.result && w.result.ok ? { ok: true } : { ok: false, reason: (w.result && w.result.reason) || w.reason || "lock" };
 }
 function sweepReclassifyNonPolicyIntentChoice(repo, mapId) {
-  const out = { scanned: 0, reclassified: 0, errors: 0, resolveIds: [] };
+  const out = { scanned: 0, reclassified: 0, errors: 0, resolveIds: [], claimedIds: [] }; // claimedIds: 선점된 채인 제안 — 어차피 전부 읽는 이 자리에서 모아 실행 시작이 남은 선점을 거둔다([4-가-2 ③])
   let names = [];
   try { names = fs.readdirSync(dirsFor(repo, mapId).pending).filter((n) => n.endsWith(".json")); } catch { return out; }
   const rebasedFromSet = new Set(); // 신본이 가리키는 구 유물 — 재소비 제외+만료 재시도(중복 재기반 차단)
@@ -717,6 +717,7 @@ function sweepReclassifyNonPolicyIntentChoice(repo, mapId) {
       if (op0 && !PM.isPolicyOpV2(op0)) out.resolveIds.push(pid);
       continue;
     }
+    if (rec.lifecycle === "claimed" && pid) out.claimedIds.push(pid);
     if (rec.lifecycle !== "classified") continue;
     if (pid && rebasedFromSet.has(pid)) { // 신본이 이미 존재하는 구 유물=재소비 금지·만료만 재시도(expire 실패 잔존 회수)
       try { expirePendingPatch(repo, mapId, pid, PM.opHashV2Of ? PM.opHashV2Of(rec.patch) : PM.opHashOf(rec.patch)); } catch { /* 다음 실행 재시도 */ }
@@ -827,6 +828,77 @@ function baselineUpdatesFor(patch, decisionId, affectedIds, outTopo) {
   return up;
 }
 
+// ── [4-가-2 ③] 남은 선점 거두기 ──────────────────────────────────────────────
+// 선점의 주인이 끝났는가 — 번호 이형 · 자기 프로그램(같은 프로그램의 적용은 이름공간 잠금으로 한 줄이라 겹치지 않음) · 그 번호의 프로그램 없음.
+const claimOwnerGone = (pid) => !Number.isInteger(pid) || pid === process.pid || (() => { try { process.kill(pid, 0); return false; } catch (e) { return !!(e && e.code === "ESRCH"); } })();
+// 완료 영수증 없이 남은 산출물(결정 파일 · 표식 · 정책 파일) — "none" | "present" | "unreadable"(지금 못 읽음 — 있음/없음 모름)
+function claimLeftovers(repo, d, rec, cid) {
+  if (!cid) return "none";
+  let policyFile = { st: "absent" }; // 정책 파일 이름은 patch 에서 결정론으로(20차 #2)
+  if (PM.isPolicyOpV2(rec.patch.operation)) {
+    const pl = rec.patch.payload || {};
+    const name = rec.patch.operation === "revoke_intent_policy" ? ((pl.revocation || {}).revocationId + ".revoke.json") : ((pl.policy || {}).policyId + ".json");
+    policyFile = fileSha3(path.join(repo, "project-map", "policies", name));
+  }
+  const all = [fileSha3(path.join(repo, "project-map", "decisions", cid + ".json")), readJson3(path.join(d.markers, cid + ".json")), policyFile];
+  return all.some((x) => x.st === "unreadable") ? "unreadable" : all.some((x) => x.st !== "absent") ? "present" : "none";
+}
+// 적용하다 끊긴 제안은 '선점됨'으로 남는다. 이 함수는 판정과 쓰기를 적용 함수의 선점과 같은 이름공간 잠금 안에서 한 번에 한다(그 사이 다른 적용이 새 선점을 잡을 수 없음).
+// 순서가 핵심이다: 주인이 끝났는지를 맨 먼저 본다 — 끝난 주인은 더 쓰지 못하므로 그 뒤에 읽은 '없음'이 뒤집히지 않는다(거꾸로면 원래 적용이 그 틈에 완료 영수증을 쓰고 끝난 선점을 풀 수 있음).
+// 되돌리기는 선점만 풀어 '분류됨'으로 쓰는 한 번의 쓰기다(만료 아님 · 다른 칸 그대로) — 그래서 누가 낸 제안인지 가리지 않아도 안전하고, 쓰기 전에 끊겨도 다음에 다시 찾는다.
+// 완료 영수증이 있으면 여기서는 손대지 않고 적용 함수에 보낸다 — 그 선점 갈래가 영수증 · 결정 파일 · 표식을 대조해 종결만 채운다(다시 적용하지 않음).
+// 반환 st: "none"(선점됨 아님) · "released"(풀었음 → 분류됨) · "applied"(적용은 끝나 있었음 — 종결 채움) · "wal-active"(활성 수정 기록 — settleActiveWal 몫)
+//          "busy"(주인이 살아 있음) · "transient"(지금 못 읽음·못 씀·잠금 — code) · "conflict"(영수증 손상·불일치 · 산출물만 남음 · 선점 기록 손상 — code)
+function settleClaim(repo, mapId, patchId) { return withNsPinned(repo, () => settleClaimPinned(repo, mapId, patchId)); }
+function settleClaimPinned(repo, mapId, patchId) {
+  const d = ensureDirs(repo, mapId), f = pendingFileFor(repo, mapId, patchId);
+  const later = (reason, code) => ({ st: "transient", code: code || "read-uncertain", reason });
+  const clash = (reason, code) => ({ st: "conflict", code: code || "claim-conflict", reason });
+  const judge = () => {
+    const pr = readJson3(f);
+    if (pr.st === "absent") return { st: "none", lifecycle: null };
+    if (pr.st === "unreadable") return later("대기 항목을 지금 못 읽음");
+    if (pr.st !== "ok") return clash("대기 항목 손상");
+    const rec = pr.data;
+    if (rec.lifecycle !== "claimed") return { st: "none", lifecycle: rec.lifecycle };
+    const gone = claimOwnerGone(rec.claim && rec.claim.pid); // 맨 먼저
+    if (!rec.patch || typeof rec.classification !== "string") return clash("선점 기록에 제안이나 분류 칸이 없음");
+    const cid = (rec.claim && rec.claim.decisionId) || null;
+    let aborted = false;
+    if (cid) {
+      const wal = readJson3(path.join(d.wal, cid + ".json"));
+      if (wal.st === "unreadable") return later("활성 수정 기록을 지금 못 읽음");
+      if (wal.st !== "absent") return { st: "wal-active", reason: "활성 수정 기록 " + cid };
+      const receipt = readJson3(path.join(d.walComplete, cid + ".json"));
+      if (receipt.st === "unreadable") return later("완료 영수증을 지금 못 읽음");
+      if (receipt.st === "invalid") return clash("완료 영수증 손상(" + cid + ")");
+      if (receipt.st === "ok") return { st: "receipt" };
+      aborted = readJson3(path.join(d.walAborted, cid + ".json")).st === "ok"; // 취소된 수정 = 그 적용은 끝난 것(주인 번호를 다른 프로그램이 다시 쓰고 있어도)
+    }
+    if (!gone && !aborted) return { st: "busy", reason: "다른 실행이 이 제안을 적용하는 중(프로그램 " + rec.claim.pid + ")" };
+    const left = claimLeftovers(repo, d, rec, cid);
+    if (left === "unreadable") return later("선점 판정에 쓸 산출물을 지금 못 읽음");
+    if (left === "present") return clash("완료 영수증 없이 산출물만 남음(" + cid + ")");
+    const back = { ...rec, lifecycle: "classified" }; delete back.claim;
+    return CL.atomicWrite(f, JSON.stringify(back, null, 1)) ? { st: "released" } : later("선점을 푸는 쓰기 실패", "job-write");
+  };
+  for (let i = 0; i < 10; i++) { // 이름공간 잠금은 짧은 쓰기 하나 동안만 잡힌다 — ~0.5초까지 다시
+    const w = withNsLock(repo, mapId, judge);
+    if (w.ok) {
+      if (w.result.st !== "receipt") return w.result;
+      const ap = applyPatchPinned(repo, mapId, patchId, { preCutover: true });
+      if (ap.reasonCode === "already-applied") return { st: "applied" };
+      if (ap.reasonCode === "wal-active") return { st: "wal-active", reason: ap.error };
+      if (ap.reasonCode === "lock") return later(ap.error, "map-lock");
+      if (ap.reasonCode === "write-failed") return later(ap.error, "job-write");
+      if (ap.reasonCode === "probe-uncertain") return later(ap.error);
+      return clash(ap.error, ap.reasonCode);
+    }
+    try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); } catch { /* 바로 다시 */ }
+  }
+  return later("지도 작업 기록 잠금이 풀리지 않음", "map-lock");
+}
+
 // ── apply(§B 클레임+§F 트랜잭션) ────────────────────────────────────────────────
 function applyPatch(repo, mapId, patchId, opts) { return withNsPinned(repo, () => applyPatchPinned(repo, mapId, patchId, opts)); } // [4-가-1] 저장소 키 고정
 function applyPatchPinned(repo, mapId, patchId, opts) {
@@ -866,6 +938,7 @@ function applyPatchPinned(repo, mapId, patchId, opts) {
     if (rec.lifecycle === "resolved" || rec.lifecycle === "resolved-noop") return { ok: false, reasonCode: "already-applied", error: "이미 종결(" + rec.lifecycle + ")" };
     if (rec.lifecycle === "expired") return { ok: false, error: "이미 종결(expired)" }; // 코드 미부여 — 소비자는 pending의 영속 expireCode로 분기(P8 상태표 ⑦)
     if (rec.lifecycle === "claimed") {
+      const dead = claimOwnerGone(rec.claim && rec.claim.pid); // [4-가-2 ③] 아래 '없음' 판독보다 먼저 — 그 틈에 원래 적용이 완료 영수증을 쓰고 끝나도 다시 적용하지 않게
       const cid = rec.claim && rec.claim.decisionId;
       if (cid && fs.existsSync(path.join(d.wal, cid + ".json"))) return { ok: false, reasonCode: "wal-active", error: "진행 중(활성 WAL) — recoverWal" }; // ⓐ
       const cw = cid ? readJson3(path.join(d.walComplete, cid + ".json")) : { st: "absent" };
@@ -898,29 +971,21 @@ function applyPatchPinned(repo, mapId, patchId, opts) {
         if (!wrote) return { ok: false, reasonCode: "write-failed", error: "영수증 확인·pending 종결 쓰기 실패 — 재시도 필요(supplemented 아님·18차 #2)" };
         return { ok: false, reasonCode: "already-applied", error: "이미 적용 완료 — 검증 후 보충 종결(재적용 금지)", supplemented: true };
       }
+      // [2026-09-17 실사고] 그 claim 의 WAL 이 명시 abort 로 wal-aborted 에 남아 있으면 그 트랜잭션은 끝난 것이다 — pid 가 살아 있어도
+      // (실사고에서는 그 pid 가 다른 프로그램에 붙어 있었다 — PID 재사용 가능성) 재선점을 허용한다(아래 내구 산출물 부재 검사를 통과해야).
+      // [4-가-2 ③] 살아 있는 주인은 산출물 검사보다 먼저 물러난다 — 지금 쓰고 있는 적용의 결정 파일을 '영수증 없는 산출물'(충돌)로 읽지 않게(거두기 함수와 같은 순서).
+      const abortedWal = !!(cid && fs.existsSync(path.join(d.walAborted, cid + ".json")));
+      if (!dead && !abortedWal) return { ok: false, reasonCode: "claim-busy", error: "타 프로세스 claim 보유 중" };
       { // 영수증 소실 혼합 상태(19차 #1): wal·wal-complete 모두 부재인데 durable 산출물이 하나라도 있으면
         // pre-WAL 사망이 아니다 — 자동 재선점 금지(topology는 새 decisionId로 재적용 왜곡·정책은 영구 claimed).
-        const D3m = cid ? fileSha3(path.join(repo, "project-map", "decisions", cid + ".json")) : { st: "absent" };
-        const mk3m = cid ? readJson3(path.join(d.markers, cid + ".json")) : { st: "absent" };
-        let Pf3m = { st: "absent" }; // 정책 artifact 잔존(20차 #2 — patch에서 결정론 유도)
-        if (cid && PM.isPolicyOpV2(rec.patch.operation)) {
-          const pl2 = rec.patch.payload || {};
-          const pfName = rec.patch.operation === "revoke_intent_policy" ? ((pl2.revocation || {}).revocationId + ".revoke.json") : ((pl2.policy || {}).policyId + ".json");
-          Pf3m = fileSha3(path.join(repo, "project-map", "policies", pfName));
-        }
-        if ([D3m, mk3m, Pf3m].some((x) => x.st === "unreadable")) return { ok: false, reasonCode: "probe-uncertain", error: "선점 판정 산출물 지금 못 읽음 — 다음에 다시(재선점 안 함)" }; // [4-가-1] 혼합 판정 전 — 못 읽음은 있음/없음 모름
-        if (D3m.st !== "absent" || mk3m.st !== "absent" || Pf3m.st !== "absent") return { ok: false, error: "영수증 소실·산출물 잔존 혼합 상태 — conflict(수동 확인: decisions/" + cid + ")" };
+        const left = claimLeftovers(repo, d, rec, cid);
+        if (left === "unreadable") return { ok: false, reasonCode: "probe-uncertain", error: "선점 판정 산출물 지금 못 읽음 — 다음에 다시(재선점 안 함)" }; // [4-가-1] 혼합 판정 전 — 못 읽음은 있음/없음 모름
+        if (left === "present") return { ok: false, error: "영수증 소실·산출물 잔존 혼합 상태 — conflict(수동 확인: decisions/" + cid + ")" };
       }
-      // ⓒ pre-WAL 사망 회수
-      const pid = rec.claim && rec.claim.pid;
+      // ⓒ pre-WAL 사망 회수(dead 는 맨 위에서 판정)
       // P8(3차 재검증 — terminal 기록 실패 후 claimed 잔존의 자연 회수): 자기 프로세스 소유 claim은 사망과
       // 동일하게 재선점 허용 — 같은 프로세스의 동시 apply는 이 nsLock으로 직렬화되므로 활성 진행과의 경합이
       // 없고, 위의 WAL·완료 영수증·durable 잔존 검사를 이미 통과한 상태(pre-WAL)라 안전.
-      const dead = !Number.isInteger(pid) || pid === process.pid || (() => { try { process.kill(pid, 0); return false; } catch (e) { return !!(e && e.code === "ESRCH"); } })();
-      // [2026-09-17 실사고] 그 claim 의 WAL 이 명시 abort 로 wal-aborted 에 남아 있으면 그 트랜잭션은 끝난 것이다 — pid 가 살아 있어도
-      // (실사고에서는 그 pid 가 다른 프로그램에 붙어 있었다 — PID 재사용 가능성) 재선점을 허용한다. 위 내구 산출물 부재 검사를 이미 통과한 상태라 안전.
-      const abortedWal = !!(cid && fs.existsSync(path.join(d.walAborted, cid + ".json")));
-      if (!dead && !abortedWal) return { ok: false, reasonCode: "claim-busy", error: "타 프로세스 claim 보유 중" };
     }
     const prevOp = rec.patch ? rec.patch.operation : null;
     const prevPl = rec.patch ? (rec.patch.payload || {}) : {};
@@ -1866,6 +1931,7 @@ const G_APPLY = guardGitUncertain(applyPatch, (m) => ({ ok: false, reasonCode: "
 const G_RECOVER = guardGitUncertain(recoverWal, (m) => [{ decisionId: "-", verdict: "conflict", kind: "transient", code: "git-uncertain", reason: m }]);
 const G_ABORT = guardGitUncertain(abortWal, (m) => ({ ok: false, transient: true, code: "git-uncertain", error: m }));
 const G_SETTLE = guardGitUncertain(settleActiveWal, (m) => ({ st: "transient", code: "git-uncertain", reason: m, actions: [] }));
+const G_CLAIM = guardGitUncertain(settleClaim, (m) => ({ st: "transient", code: "git-uncertain", reason: m }));
 const G_GC = guardGitUncertain(pipelineGc, (m) => ({ ok: false, error: m }));
 const G_EXPIRE = guardGitUncertain(expirePendingPatch, (m) => ({ ok: false, reason: "lock", uncertain: true, error: m })); // 소비자 모두 'lock'=일시로 받음
 const G_UNIQUE = guardGitUncertain(proposeUnique, (m) => ({ st: "error", reason: m }));
@@ -1881,6 +1947,6 @@ module.exports = {
   activePipelineWalFor, decisionIndexFor, policyStateFor, authorityOf,
   buildReadSetFor, readSetIntact, casCheck, entityHashOf,
   policyAppliesToPatch,
-  proposePatch: G_PROPOSE, classifyPatch: G_CLASSIFY, applyPatch: G_APPLY, recoverWal: G_RECOVER, abortWal: G_ABORT, settleActiveWal: G_SETTLE, recoverCorruption, pipelineGc: G_GC, validateWalV2,
+  proposePatch: G_PROPOSE, classifyPatch: G_CLASSIFY, applyPatch: G_APPLY, recoverWal: G_RECOVER, abortWal: G_ABORT, settleActiveWal: G_SETTLE, settleClaim: G_CLAIM, recoverCorruption, pipelineGc: G_GC, validateWalV2,
   DEFAULT_CLASSIFICATION,
 };

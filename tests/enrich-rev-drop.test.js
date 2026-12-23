@@ -466,7 +466,7 @@ function main() {
     const outs9 = []; for (let k = 0; k < 3 && ME.readEnrichJob(m9.ws).job.phase !== "done"; k++) outs9.push(withStaleFirst(m9.ws, () => ME.runEnrich(m9.ws, baseOpts(m9.ws, adapterOf(m9.nid)))).r.outcome);
     const j9 = ME.readEnrichJob(m9.ws).job, a9 = j9.attempts[j9.attempts.length - 1];
     ok(j9.phase === "done" && a9.cursor.appliedPatchIds.includes(idI) && rowA(m9).phase === "stale" && awaitingOf(m9) === 0, "다른 번호 적용 + 아는 번호의 행 열림 → 그 행도 닫음 · 확인 대기 0(" + outs9.join(",") + " · 아는 번호 행 " + rowA(m9).phase + " · 확인 대기 " + awaitingOf(m9) + ")");
-    // (차) 안전: 적용 전에 끊긴 선점(완료 기록 없음)이고 답 없이도 적용되는 분류(자동)인 다른 번호 제안 → '적용 완료였는지' 묻지 않는다(물으면 실제로 적용돼 버림) · 그 항목은 빠지고 지도는 그대로
+    // (차) 안전: 적용 전에 끊긴 선점(완료 기록 없음)이고 답 없이도 적용되는 분류(자동)인 다른 번호 제안 → 거두기가 적용 함수에 묻지 않는다(물으면 실제로 적용돼 버림) · 선점만 풀고 만료(4-가-2 ③) · 그 항목은 빠지고 지도는 그대로
     const m10 = cut("own-claimed-auto", 3);
     const old10 = JSON.parse(fs.readFileSync(path.join(m10.pend, m10.sup.fromPatchId + ".json"), "utf8"));
     const idJ = crypto.randomUUID(), np10 = { ...old10.patch, patchId: idJ };
@@ -475,7 +475,7 @@ function main() {
       fs.writeFileSync(ME.deferredFileFor(m10.ws), JSON.stringify({ schema: "enrich-deferred-v1", records: [...cur.records, { mapId: m10.j.mapId, patchId: idJ, opHash: PM.opHashOf(np10), jobKey: m10.j.jobKey, jobRunId: ME.jobRunIdOf(m10.j), attemptId: m10.a.attemptId, itemIndex: m10.a.cursor.nextIndex, framing: "resolution", phase: "waiting", reason: "cas-stale", retryGeneration: 0, history: [], createdAt: now, updatedAt: now }] }, null, 1)); }
     const outs10 = runPlain(m10);
     const j10 = ME.readEnrichJob(m10.ws).job, a10 = j10.attempts[j10.attempts.length - 1];
-    ok(old10.classification === "auto" && j10.phase === "done" && !evNotes(m10.ws, m10.nid).includes("stale") && (a10.droppedItems || []).length === 1 && lc(m10, idJ) === "claimed", "적용 전 선점(자동 분류)에는 묻지 않음 — 지도 그대로 · 그 항목 제외(" + outs10.join(",") + " · 분류 " + old10.classification + " · 지도에 반영 " + evNotes(m10.ws, m10.nid).includes("stale") + " · 제안 " + lc(m10, idJ) + ")");
+    ok(old10.classification === "auto" && j10.phase === "done" && !evNotes(m10.ws, m10.nid).includes("stale") && (a10.droppedItems || []).length === 1 && lc(m10, idJ) === "expired", "적용 전 선점(자동 분류)은 적용하지 않고 거둬서 만료 — 지도 그대로 · 그 항목 제외(" + outs10.join(",") + " · 분류 " + old10.classification + " · 지도에 반영 " + evNotes(m10.ws, m10.nid).includes("stale") + " · 제안 " + lc(m10, idJ) + ")");
   }
 
   console.log("[12] 모르면 정하지 않는다 — 지금 못 읽는 것을 '적용 안 됨·없음'으로 읽어 그 항목을 끝내지 않음(구현 검증 8회차)");
@@ -517,11 +517,12 @@ function main() {
     const idB = crypto.randomUUID(), np2 = { ...old2.patch, patchId: idB };
     fs.writeFileSync(path.join(m2.pend, idB + ".json"), JSON.stringify({ ...old2, patch: np2 }, null, 1));
     applyButCut(m2, idB); addRow(m2, idB, PM.opHashOf(np2));
-    const origAp2 = MP.applyPatch; let unc2 = 0;
-    MP.applyPatch = function (repo, mapId, patchId) { if (patchId === idB && unc2 === 0) { unc2++; return { ok: false, reasonCode: "probe-uncertain", error: "시험: 완료 영수증 지금 못 읽음" }; } return origAp2.apply(this, arguments); };
-    let first2; try { first2 = run1(m2); } finally { MP.applyPatch = origAp2; }
+    const receipt2 = path.join(MP.dirsFor(m2.ws, m2.j.mapId).walComplete, JSON.parse(fs.readFileSync(path.join(m2.pend, idB + ".json"), "utf8")).claim.decisionId + ".json");
+    const origRead2 = fs.readFileSync; let unc2 = 0; // 첫 실행 내내 그 완료 기록만 '사용 중'으로 못 읽음
+    fs.readFileSync = function (p) { if (String(p) === receipt2) { unc2++; const e = new Error("EBUSY: 시험"); e.code = "EBUSY"; throw e; } return origRead2.apply(this, arguments); };
+    let first2; try { first2 = run1(m2); } finally { fs.readFileSync = origRead2; }
     const j2a = ME.readEnrichJob(m2.ws).job, a2a = j2a.attempts[j2a.attempts.length - 1];
-    ok(unc2 === 1 && /read-uncertain/.test(first2) && j2a.phase === "open" && !(a2a.droppedItems || []).length, "확인이 지금 안 됨 → 빼지 않고 이번 실행만 멈춤(" + first2 + " · " + j2a.phase + " · 제외 " + (a2a.droppedItems || []).length + ")");
+    ok(unc2 >= 1 && /read-uncertain/.test(first2) && j2a.phase === "open" && !(a2a.droppedItems || []).length, "확인이 지금 안 됨 → 빼지 않고 이번 실행만 멈춤(" + first2 + " · " + j2a.phase + " · 제외 " + (a2a.droppedItems || []).length + ")");
     const outs2 = runMore(m2);
     const j2 = ME.readEnrichJob(m2.ws).job, a2 = j2.attempts[j2.attempts.length - 1];
     ok(j2.phase === "done" && a2.cursor.appliedPatchIds.includes(idB) && !(a2.droppedItems || []).length, "다음 실행이 적용으로 채움(" + outs2.join(",") + ")");

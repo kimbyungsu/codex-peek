@@ -284,8 +284,8 @@ function main() {
   {
     const en = fs.readFileSync(path.join(ROOT, "bridge", "map-enrich.js"), "utf8");
     const it = fs.readFileSync(path.join(ROOT, "bridge", "map-intent.js"), "utf8");
-    ok(en.includes('["lock", "write-failed", "claim-busy", "probe-uncertain"].includes(rc)) return { retry: true };'), "보강 적용 — probe-uncertain=재시도");
-    ok(en.includes('if (!pr.ok && pr.stage === "uncertain") return { retry: true };'), "보강 적용 — 제안 기록 조회 불가=재시도(보류 아님)");
+    ok(en.includes('["lock", "write-failed", "claim-busy", "probe-uncertain"].includes(rc)) return { retry: true, why };'), "보강 적용 — probe-uncertain=재시도");
+    ok(en.includes('if (!pr.ok && pr.stage === "uncertain") return { retry: true, why:'), "보강 적용 — 제안 기록 조회 불가=재시도(보류 아님)");
     ok(en.includes('else if (rb.reason !== "uncertain") settleDeferred('), "확인 대기 재기반 — 조회 불가면 낡음으로 닫지 않음");
     ok(/applied\.reasonCode === "write-failed" \|\| applied\.reasonCode === "probe-uncertain"\)/.test(it), "의도 충돌 선택 — probe-uncertain=재시도");
     ok(it.includes('["wal-active", "claim-busy", "lock", "write-failed", "probe-uncertain"].includes(applied.reasonCode)'), "의도 위임 — probe-uncertain=재시도");

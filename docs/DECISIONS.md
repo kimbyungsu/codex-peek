@@ -1163,3 +1163,13 @@
 - 정직한 한계: 이력은 이 기능이 설치된 뒤부터 쌓인다(그 전에 사라진 경고는 되살릴 수 없다). VS Code 가 닫혀 있는 사이에 까닭이 없어진 경고는 다시 연 때가 사라진 때로 적힌다. 설치 전부터 떠 있던 경고는 뜬 때는 맞지만 '확인함'을 누른 때는 모르므로 비워 둔다.
 - 정본: src/drift-log.ts `function noteDrifts` · `function ackDrift` · `function driftBlind` · `function driftLogView` · src/extension.ts `function syncBrainDrift` · `function logBrainDrift` · `function ackIntegrity` · src/ui-verify.ts `function vDriftLog` · tests/brain-drift.test.js · tests/cc-warn-flow.test.js
 - 찾는말: 모델 경고 이력, 강도 경고 이력, 그때 경고가 떴었나, 뜬 때, 풀린 때, 사라진 때, 두뇌 설정 어긋남 기록, brain-drift-log
+
+## D-2026-12-23-claim-settle — 지도에 넣다가 끊긴 제안은 하네스가 스스로 풀고, 다시 해 보다 멈추면 까닭을 남긴다
+- 날짜: 2026-12-23 · 종류: 사용자 결정(06:30 순서 확정 · 18:16 '다음 할 일 진행해') · 상태: 유효 · 설계: docs/AUTO-NEED-STATE-2026-11-21.md §5 4-가-2 ② 나머지 · ③~⑥ · §14
+- 상황: 자동 보강이 제안을 지도에 넣는 도중에 꺼지면 그 제안에 '적용 중' 표시만 남는다. 표시를 치우는 곳이 없어 그 제안은 다시 쓰이지 않았고, 다시 만들기를 예약해 둔 항목이면 실행할 때마다 같은 자리에서 멈췄다. 이 PC 의 기록에서 표시가 남은 제안 4건을 확인했다(주인 프로그램은 모두 끝나 있었다). 또 재시도를 다 쓰고 멈춘 작업에는 '재시도 횟수를 다 썼어요'만 남아 무엇이 실패했는지 알 수 없었다(2026-11-24).
+- 결정: ① 표시를 남긴 프로그램이 끝났으면 표시만 지워 넣기 전 상태로 되돌린다(제안을 버리지 않는다). 지도에 넣는 일은 끝나 있었으면 다시 넣지 않고 '끝남'으로만 채운다. 프로그램이 살아 있거나 지금 알 수 없으면 손대지 않고 다음에 다시 본다. 기록끼리 어긋난 경우만 사람에게 맡긴다. ② 주인이 끝났는지를 가장 먼저 본다 — 나중에 보면, 막 끝난 적용의 표시를 '하다 만 것'으로 잘못 풀 수 있다. ③ 넣는 도중에 끊긴 지도 수정이 새로 보이면 그 자리에서 정리하고 같은 실행이 이어 간다. ④ 낡은 제안을 닫는 기록이 저장되지 않았으면 새 제안을 만들지 않는다. ⑤ 재시도를 다 쓰고 멈추면 마지막 실패 문구를 함께 남긴다(비밀값 꼴은 가리고 120자까지).
+- 화면: 자동 보강이 잠깐의 까닭(잠금 · 잠깐 못 읽음 · git 이 답하지 않음 · 기록을 못 씀 · 다른 실행이 넣는 중)으로 한 번 멈추면, 처음 1시간은 노란 경고 대신 '다음 실행에서 스스로 다시 해요 — 지금 하실 일 없음' 안내를 같은 자리에 보인다. 1시간이 지나도 남아 있으면 노란 경고로 바뀐다. 근거 = 사용자 결정 2026-11-01 '할 일 있을 때만 경고' · 11-02 '경고 자리에 안내' · 기존 1시간 유예. 실제 충돌 · 손상처럼 스스로 풀지 못하는 멈춤은 처음부터 노란 경고다. 경고를 '확인함' 해도 까닭은 자동 보강 줄에 풀릴 때까지 남는다 — 작업이 열린 채 멈춘 것을 '진행 중'으로 보이지 않고, 지금 도는 실행이 있을 때만 '진행 중'이다. 마지막 실패는 단계와 코드를 부호로 적고 화면이 한글 · 영문으로 옮긴다.
+- 버린 안: 끊긴 제안을 만료시키기(사람이 낸 제안까지 사라진다) · 실패 문구를 담을 새 칸 만들기(다시 불러오지 않은 창의 옛 판이 작업 기록을 손상으로 읽는다 — 그래서 멈춘 사유 뒤에 붙인다).
+- 정직한 한계: 표시에 적힌 프로그램 번호를 다른 프로그램이 다시 쓰고 있으면 살아 있는 것으로 보아 기다린다(취소된 기록이 남아 있으면 풀린다). 자동 보강이 돌지 않는 프로젝트에서는 풀 계기가 없다(지도 쓰기를 막지는 않는다).
+- 정본: bridge/map-pipeline.js `function settleClaim` · `function claimLeftovers` · `function applyPatchPinned` · bridge/map-enrich.js `function settleClaimNow` · `function settleWalNow` · `function applyItems` · `function applyOnePatch` · `function retryDeferredResolutions` · src/extension.ts `function gateEnrichStartAlert` · `function enrichRunIdle` · `function parkReasonText` · tests/map-claim-settle.test.js
+- 찾는말: 선점됨, 끊긴 적용, expire-busy, 재시도 횟수를 다 썼어요, 실패 사유, 시작 단계 경보, 자동 보강 멈춤, claimed, claim-conflict
