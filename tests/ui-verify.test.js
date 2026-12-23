@@ -197,6 +197,13 @@ const base = (o) => Object.assign({ contract: { harnessMode: "claude-codex", ver
 
 console.log("[4] 맨 위 상태·단계 표시 — 지금 일이 도는 단계만 진행으로");
 {
+  { // 모델 · 강도 경고 이력(D-2026-12-23-drift-log) — 확장이 만든 글을 그대로 붙이고, 폴더 없는 창에서는 숨김
+    const g = stage("ko"), rec = g.byId.vRecSec; for (const id of ["driftSec", "dlSummary", "dlList"]) { const e = mkEl("div"); e.id = id; g.byId[id] = e; rec.appendChild(e); }
+    UV.renderVerifyV2(base({ driftLog: { readError: false, total: 1, summary: "지금 1건 떠 있음", items: [{ live: true, when: "오늘 09:12 뜸 → 아직 떠 있음", note: "확인함 오늘 09:15", text: "Claude: 글" }] } }));
+    const shown = g.byId.driftSec.style.display === "" && rec.style.display === "" && txt(g.byId.dlSummary) === "지금 1건 떠 있음" && txt(g.byId.dlList) === "오늘 09:12 뜸 → 아직 떠 있음 · 확인함 오늘 09:15Claude: 글";
+    UV.renderVerifyV2(base({ driftLog: null }));
+    ok(shown && g.byId.driftSec.style.display === "none" && rec.style.display === "none", "모델 · 강도 경고 이력 줄: 요약과 목록을 붙이고, 자료가 없으면 줄과 '기록' 제목을 숨김");
+  }
   let s = stage("ko");
   UV.renderVerifyV2(base());
   ok(txt(s.byId.vHeadline) === "Codex가 검증하고 있어요" && s.byId.vDot.className === "vdot prog pulse", "검증 중=파란 점(깜빡임) · 문구");
@@ -344,12 +351,12 @@ console.log("[8] 화면 배치 — 목업 순서 · 옛 칸 이름 유지");
 {
   const a = src.indexOf('<div id="tab-verify" class="tab-panel">'), b = src.indexOf("</div><!-- /tab-verify -->", a);
   const v = src.slice(a, b);
-  const order = ["vHeadline", "lsStage", "liveStrip", "lsClaude", "vStepSel", "lsCodex", "lsArrow", "implName", "ccActualRo", "ccPinRo", "cxActualRo", "linkState", "heroScout", "status", "vRoundsSec", "vRounds", "vRoundSum", "vConvBtn", "vTechBtn", "conv", "vTech", "vRecSec", "chSec", "ruleCheckSec", "closeoutSec", "decisionsSec", "backlogSec"];
+  const order = ["vHeadline", "lsStage", "liveStrip", "lsClaude", "vStepSel", "lsCodex", "lsArrow", "implName", "ccActualRo", "ccPinRo", "cxActualRo", "linkState", "heroScout", "status", "vRoundsSec", "vRounds", "vRoundSum", "vConvBtn", "vTechBtn", "conv", "vTech", "vRecSec", "chSec", "ruleCheckSec", "closeoutSec", "decisionsSec", "driftSec", "backlogSec"];
   const pos = order.map((id) => v.indexOf('id="' + id + '"'));
   ok(pos.every((p) => p > 0) && pos.every((p, i) => i === 0 || p > pos[i - 1]), "순서=지금 상태 → 단계 → 담당 → 회차별 결과 → 전체 대화·기술 정보 → 기록 " + order.filter((id, i) => pos[i] < 0).join(","));
   ok(/<details id="vConvBox">[\s\S]*<div id="conv"><\/div>[\s\S]*<\/details>/.test(v), "전체 대화는 누르면 펼침(원문 그대로 · 잘리지 않음)");
-  ok(/<div class="vreclist">[\s\S]*id="chSec"[\s\S]*id="backlogSec"[\s\S]*<\/div><!-- \/vreclist -->/.test(v), "기록 다섯 줄은 한 목록 안");
-  for (const [id, t] of [["chSummary", "근거 재확인"], ["rcSummary", "규칙 자가점검"], ["coSummary", "상한 마감 기록"], ["dcSummary", "결정 장부"], ["blSummary", "보관함"]]) ok(new RegExp('<summary><span class="vrt9">\\$\\{t\\("' + t + '"[^}]*\\}</span><span class="sub2" id="' + id + '">').test(v), "기록 줄 '" + t + "'=짧은 이름+요약 칸");
+  ok(/<div class="vreclist">[\s\S]*id="chSec"[\s\S]*id="backlogSec"[\s\S]*<\/div><!-- \/vreclist -->/.test(v), "기록 여섯 줄은 한 목록 안");
+  for (const [id, t] of [["chSummary", "근거 재확인"], ["rcSummary", "규칙 자가점검"], ["coSummary", "상한 마감 기록"], ["dcSummary", "결정 장부"], ["dlSummary", "모델 · 강도 경고"], ["blSummary", "보관함"]]) ok(new RegExp('<summary><span class="vrt9">\\$\\{t\\("' + t + '"[^}]*\\}</span><span class="sub2" id="' + id + '">').test(v), "기록 줄 '" + t + "'=짧은 이름+요약 칸");
   ok(v.includes('${t("인용 판독 되묻기"') && v.includes('${t("검증 확장 제안·판단 대기 — 핵심 프로필 전용"'), "옛 긴 제목은 펼친 안 첫 줄로(정보 보존)");
 }
 

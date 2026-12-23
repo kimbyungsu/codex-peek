@@ -222,4 +222,19 @@ ok(/if \(ok\) this\.onChange\?\.\(\)/.test(ext), "확장 배선: 검증 두뇌 �
 ok(/const settingsPoll = setInterval[\s\S]*maybeAttributeSettingsChange\(\)[\s\S]*750/.test(ext), "확장 배선: Claude 설정 watch 누락을 포커스 폴링으로 보완");
 ok(/implementerActualAge/.test(ext) && /d\.implementerActualAge\?/.test(ext), "구현 Codex 실제 답에도 경과시간 데이터·UI 표시 배선");
 
+// 경고 이력(src/drift-log.ts · D-2026-12-23-drift-log) — 목록과 맞대어 한 경고를 한 줄로
+{
+  const { noteDrifts, ackDrift, driftBlind, DRIFT_LOG_KEEP, DRIFT_LOG_MS, DRIFT_REJOIN_MS } = require(path.join(__dirname, "..", "out", "drift-log.js"));
+  const T0 = Date.parse("2026-12-01T00:00:00Z"), L = (sig, ack) => ({ sig, ko: sig, en: sig, at: T0, ack: !!ack }), no = () => false;
+  const up = noteDrifts([], [L("A")], no, T0), gone = noteDrifts(up, [], no, T0 + 1000);
+  const back = noteDrifts(gone, [L("A")], no, T0 + 2000), late = noteDrifts(gone, [{ ...L("A"), at: T0 + 1000 + DRIFT_REJOIN_MS + 1 }], no, T0 + 1000 + DRIFT_REJOIN_MS + 1);
+  ok(gone.length === 1 && gone[0].until === T0 + 1000 && back.length === 1 && back[0].until === undefined && back[0].again === 1 && back[0].at === T0 && late.length === 2 && late[1].until === undefined, "이력: 사라졌다가 곧 다시 뜨면 그 줄을 잇고(다시 뜬 횟수), 시간이 지나 다시 뜨면 새 줄");
+  const acked = noteDrifts(ackDrift(up, "A", T0 + 5), [L("A", true)], no, T0 + 8), raised = noteDrifts(acked, [L("A")], no, T0 + 9);
+  ok(acked[0].ack === T0 + 5 && raised.length === 1 && raised[0].ack === undefined && raised[0].again === 1 && noteDrifts([], [L("B", true)], no, T0)[0].ack === 0 && noteDrifts(up, [L("A", true)], no, T0 + 8)[0].ack === 0 && ackDrift(gone, "A", T0 + 5) === gone, "이력: 확인한 때는 누른 자리에서만 적고(뒤늦게 본 것은 때를 비움), 확인한 경고가 새로 올라오면 다시 뜸으로 세며, 이력이 생기기 전에 확인한 것은 때를 지어내지 않음");
+  const many = Array.from({ length: DRIFT_LOG_KEEP + 5 }, (_, i) => ({ sig: "s" + i, ko: "", en: "", at: T0 + i, ...(i ? { until: T0 + i } : {}) })), cut = noteDrifts(many, [L("s0")], no, T0 + 100);
+  ok(cut.length === DRIFT_LOG_KEEP + 1 && cut[0].sig === "s0" && noteDrifts(gone, [], no, T0 + 1000 + DRIFT_LOG_MS + 1).length === 0 && noteDrifts(up, [L("A")], no, T0 + 7) === up, "이력: 줄 수와 기간을 넘으면 지난 줄부터 지우되 아직 떠 있는 줄은 남기고, 바뀐 것이 없으면 받은 그대로(다시 쓰지 않음)");
+  const have = { ccAnswer: true, ccEffort: true, ccSaved: true, ccPick: false, cxModel: false, cxEffort: true, ciModel: true, ciEffort: true };
+  ok(driftBlind("cc-model:fable!opus@1", have) && !driftBlind("cc-effort-max:x", have) && driftBlind("cc-effort-diff:x", { ...have, ccSaved: false }) && driftBlind("cc-effort-change:x", { ...have, ccEffort: false }) && !driftBlind("cc-effort-pick:x", { ...have, ccEffort: false }) && driftBlind("cx-model:a!b", have) && !driftBlind("cx-effort:a!b", have) && driftBlind("cc-model-pick:a>b@1", { ...have, ccAnswer: false }), "이력: 그 경고의 두 값 가운데 모르는 것이 있을 때만 '견줄 값을 알 수 없어서'");
+}
+
 console.log("brain-drift: " + n + " assertions passed");

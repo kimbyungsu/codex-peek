@@ -1152,3 +1152,14 @@
 - 정직한 한계: 읽지 않은 줄을 계산해서 찍어 내는 속임수는 걸러 내지 못한다(직접 적은 줄만 뺀다). 이 장치는 통과 판정에 쓰이지 않는다. 새 Codex 대화로 바꾸면 처음부터 다시 확인한다.
 - 정본: bridge/citation-check.js `function citedEchoFinder` · bridge/evidence-challenge.js `function noteSeen` · `function seenUnchanged` · bridge/codex-bridge.js `function citedFilesUnseenExact` · `function flagEvidence` · `function maybeDispatchChallenge` · `function runCodex`(maxMs) · tests/evidence-loop.test.js
 - 찾는말: 되묻기 너무 많음, 과하게 되물음, 근거 재확인 횟수, 재확인 시간 제한, 확인한 파일 기억, evidence-seen, 읽기 도우미, 명령 결과에 나온 줄, 검증 답이 늦음
+
+## D-2026-12-23-drift-log — 모델 · 강도 경고가 뜬 때와 사라진 때를 프로젝트마다 한 줄씩 남긴다
+- 날짜: 2026-12-23 · 종류: 사용자 결정(06:30 순서 확정 · 17:36 '다음 할 일 진행해') · 상태: 유효 · 설계: docs/AUTO-NEED-STATE-2026-11-21.md 5순위 ③ · §13
+- 상황: 사용자가 11-29 에 경고가 떴었는지 되짚으려 했으나 볼 곳이 없었다. 경고 목록(integrity.json)은 '지금 떠 있는 것'이라 까닭이 없어지면 그 줄이 지워진다.
+- 결정: 경고 목록을 맞추는 바로 그 자리(syncBrainDrift · 목록 잠금 안)에서 목록과 이력을 맞대어 적는다. 새로 계산한 값이 아니라 목록에 실제로 있는 것을 재료로 삼으므로, 어느 창이 올리고 내렸든 경고 하나는 줄 하나다. 줄에는 뜬 때 · '확인함'을 누른 때 · 사라진 때 · 다시 뜬 횟수를 적는다. 확인한 때는 누른 그 자리에서 적는다(다음 계산까지 미루면 창을 닫았다 다시 연 때가 적힌다). 경고 목록을 읽지 못했거나 저장하지 못한 차례에는 적지 않는다(화면의 경고는 그대로인데 이력만 달라진다). 파일은 프로젝트마다 따로 둔다 — 경고 목록의 잠금은 주인이 죽으면 잠그지 않고 지나가므로, 한 파일을 여럿이 고쳐 쓰면 다른 프로젝트의 이력이 지워질 수 있다. 보이는 곳은 실시간 검증 화면 '기록'의 '모델 · 강도 경고'다. 사라진 뒤 30일 · 프로젝트마다 40건까지 남기고, 넘치면 지난 줄부터 지운다(떠 있는 줄은 지우지 않음).
+- '풀림'이 아니라 '사라짐'이라고 적는다 — 값이 맞아서 사라진 것만이 아니기 때문이다(견줄 값을 알 수 없게 됨 · 그 차례에만 알리고 거두는 안내). 최근 답이 없거나, 답에 강도가 적히지 않았거나, 고른 값 · 저장된 값을 알 수 없어 사라진 것은 '견줄 값을 알 수 없어서'라고 함께 적는다.
+- 버린 안: 지난 이력을 상태 표시줄에 더하기(지금 할 일과 지난 일이 섞인다) · 경고 목록에 지난 것을 남겨 두기(최근 50건 제한에서 살아 있는 경고를 밀어낸다) · 사라졌다 곧 다시 뜬 것을 새 줄로 적기(깜빡임이 옛 줄을 밀어낸다 — 10분 안이면 같은 줄에 횟수로 적는다).
+- 바꾸지 않은 것: 언제 경고를 띄우고 내리는가, 상태 표시줄과 경보 띠의 글, 검증 판정.
+- 정직한 한계: 이력은 이 기능이 설치된 뒤부터 쌓인다(그 전에 사라진 경고는 되살릴 수 없다). VS Code 가 닫혀 있는 사이에 까닭이 없어진 경고는 다시 연 때가 사라진 때로 적힌다. 설치 전부터 떠 있던 경고는 뜬 때는 맞지만 '확인함'을 누른 때는 모르므로 비워 둔다.
+- 정본: src/drift-log.ts `function noteDrifts` · `function ackDrift` · `function driftBlind` · `function driftLogView` · src/extension.ts `function syncBrainDrift` · `function logBrainDrift` · `function ackIntegrity` · src/ui-verify.ts `function vDriftLog` · tests/brain-drift.test.js · tests/cc-warn-flow.test.js
+- 찾는말: 모델 경고 이력, 강도 경고 이력, 그때 경고가 떴었나, 뜬 때, 풀린 때, 사라진 때, 두뇌 설정 어긋남 기록, brain-drift-log

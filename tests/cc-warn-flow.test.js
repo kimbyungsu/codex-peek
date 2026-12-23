@@ -47,7 +47,7 @@ const openWindow = (ws) => {
   try {
     const file = path.join(ROOT, "out", "extension.js");
     const m = new Module(file, module); m.filename = file; m.paths = Module._nodeModulePaths(path.dirname(file));
-    m._compile(fs.readFileSync(file, "utf8") + "\nmodule.exports.__t = { sync: (w) => { lastDriftSync = 0; syncBrainDriftFor(w); }, normWs, watchLog: (f) => { ccLogFile = f; refreshSeenClaudeChoices(); ccByLines(); }, tick: () => tickCcChange(), saw: () => seeCcShared(), leave: (t) => { focusStartMs = 1; noteCcLeft(t); }, back: () => { focusStartMs = Date.now(); focusEndMs = null; } };", file);
+    m._compile(fs.readFileSync(file, "utf8") + "\nmodule.exports.__t = { driftLog: (w) => readDriftLogView(w), ack: () => ackIntegrity('all'), sync: (w) => { lastDriftSync = 0; syncBrainDriftFor(w); }, normWs, watchLog: (f) => { ccLogFile = f; refreshSeenClaudeChoices(); ccByLines(); }, tick: () => tickCcChange(), saw: () => seeCcShared(), leave: (t) => { focusStartMs = 1; noteCcLeft(t); }, back: () => { focusStartMs = Date.now(); focusEndMs = null; } };", file);
     return m.exports.__t;
   } finally { Module._load = origLoad; }
 };
@@ -354,6 +354,33 @@ console.log("[7] max 가 아닌 강도도 '한 창에 한 번'(저장된 값을 
   const ev = driftEvents(ws, w.normWs);
   ok(open.length === 1 && popped === 1 && /이 창이 'high'로 열렸을 수 있으니/.test(open[0].detailKo) && ev.length === 1 && ev[0].id === open[0].id && ev[0].ack && /다시 열면 'high'로 바뀔 수 있어요/.test(ev[0].detailKo) && popups.length === 1, "★열 때 한 번 — 확인한 뒤 첫 답이 나와도 같은 경고의 글만 바뀌고 다시 뜨지 않음(종전에는 첫 답 뒤 다른 경고로 또 떴다)");
   pinOn = true;
+}
+
+console.log("[이력] 경고가 뜬 때 · 확인한 때 · 사라진 때가 프로젝트마다 한 줄로 남음(D-2026-12-23-drift-log)");
+{
+  const ws = mkProj("log-a"), other = mkProj("log-b"), SID = "flow-log", DIR = path.join(BR, "brain-drift-log"), logs = () => fs.readdirSync(DIR).sort().map((f) => fs.readFileSync(path.join(DIR, f), "utf8")).join("\n");
+  conversation(ws, SID, [human(ws, Date.now() - 30 * MIN), answer(ws, Date.now() - 29 * MIN, "max")]);
+  const w = openWindow(ws); w.sync(ws);
+  const a = w.driftLog(ws).items; shift += 2 * MIN; w.ack(); const at = w.driftLog(ws).items[0].note; shift += 3 * 60 * MIN; w.sync(ws); // 누른 뒤 세 시간 동안 다시 계산하지 않음(창을 닫아 둠)
+  const b = w.driftLog(ws).items, before = logs(); w.sync(ws); const still = logs() === before;
+  ok(a.length === 1 && a[0].live && /뜸 → 아직 떠 있음$/.test(a[0].when) && a[0].note === "" && /max/.test(a[0].text) && b.length === 1 && b[0].live && /^확인함 (오늘|어제) /.test(b[0].note) && b[0].note.slice(-5) === at.slice(-5) && still, "★뜨면 한 줄 · '확인함'을 누르면 누른 그 때가 붙고(세 시간 뒤에 다시 계산해도 그대로) 아직 떠 있음 · 달라진 것이 없으면 파일을 다시 쓰지 않음 " + JSON.stringify(b));
+  shift += 3 * MIN; append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 1, "xhigh")); shift += 1000; w.sync(ws); // 저장된 값으로 다시 답함
+  const c = w.driftLog(ws), c0 = c.items.find((x) => x.text === b[0].text);
+  ok(!driftEvents(ws, w.normWs).some((e) => e.sig.startsWith("cc-effort-max:")) && c0 && !c0.live && / 사라짐$/.test(c0.when) && /^확인함 /.test(c0.note), "★경고 목록에서 지워진 뒤에도 뜬 때 · 사라진 때 · 확인한 때가 남음 " + JSON.stringify(c.items));
+  const keep = logs(), rename = fs.renameSync; // 목록을 저장하지 못한 차례(다른 프로그램이 잡고 있음) — 화면의 경고가 그대로이므로 이력도 그대로여야 한다
+  shift += MIN; append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 1, "max")); shift += 1000;
+  fs.renameSync = (from, to) => { if (/integrity\.json$/.test(String(to))) throw Object.assign(new Error("busy"), { code: "EPERM" }); return rename(from, to); };
+  try { w.sync(ws); } finally { fs.renameSync = rename; }
+  const held = logs() === keep && !driftEvents(ws, w.normWs).some((e) => e.sig.startsWith("cc-effort-max:")); w.sync(ws);
+  ok(held && w.driftLog(ws).items.some((x) => x.live && /max/.test(x.text)), "★경고 목록을 저장하지 못한 차례에는 이력도 적지 않고, 저장된 차례에 적음");
+  append(SID, human(ws, Date.now())); append(SID, answer(ws, Date.now() + 1)); shift += 1000; w.sync(ws); // 새 답은 있으나 강도가 적히지 않음
+  const e = w.driftLog(ws).items, max = e.filter((x) => /다시 뜸/.test(x.note)); // max 로 다시 답해 같은 경고가 이어진 줄
+  ok(max.length === 1 && !max[0].live && /사라짐\(견줄 값을 알 수 없어서\)$/.test(max[0].when), "★새 답에 강도가 적히지 않아 내려간 것도 까닭을 적음 " + JSON.stringify(e.map((x) => x.when + " · " + x.note)));
+  const total = w.driftLog(ws).total;
+  conversation(other, "flow-log-b", [human(other, Date.now() - 5 * MIN), answer(other, Date.now() - 4 * MIN, "max")]);
+  const w2 = openWindow(other); w2.sync(other); shift += 8 * DAY; w2.sync(other); // 여드레 동안 답이 없어 견줄 답이 사라짐
+  const d = w2.driftLog(other).items.filter((x) => /max/.test(x.text));
+  ok(d.length === 1 && /사라짐\(견줄 값을 알 수 없어서\)$/.test(d[0].when) && w2.driftLog(ws).total === total && fs.readdirSync(DIR).filter((f) => !/\.json$/.test(f)).length === 0 && !/log-a/.test(logs()), "★값이 맞아서가 아니라 견줄 답이 없어 내려간 것은 그렇게 적고, 다른 프로젝트의 줄은 섞이지 않음(프로젝트마다 다른 파일 · 폴더 이름은 적지 않음) " + JSON.stringify(d));
 }
 
 console.log("cc-warn-flow: " + n + " passed");

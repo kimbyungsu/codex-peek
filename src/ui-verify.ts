@@ -1,5 +1,5 @@
 // ── 실시간 검증 화면 — 설계 docs/UI-REDESIGN-2026-11-07.md §4 묶음 4, 목업 Verify ──
-// 맨 위 상태 → 단계 표시 → 담당 칸 → 회차별 결과(회차를 누르면 그 회차 지적) → 전체 대화·기술 정보 → 기록 5줄.
+// 맨 위 상태 → 단계 표시 → 담당 칸 → 회차별 결과(회차를 누르면 그 회차 지적) → 전체 대화·기술 정보 → 기록 6줄.
 // 아래 함수들은 웹뷰 안에서 돈다: extension.ts 가 함수 원문(verifyScript)을 웹뷰 스크립트에 그대로 넣는다.
 // 그래서 웹뷰 전역(T·el·$·document·vscode)과 개요 함수(uiAgo·uiGoTab·uiVerdictChip·liveRunning)와 서로만 부른다.
 // 이 파일의 다른 값(상수·가져온 값)은 참조하지 않는다. 시험은 같은 전역을 흉내 내 직접 부른다.
@@ -245,11 +245,27 @@ export function vGoInstr(camp: string | null, isNow: boolean): void {
   uiGoTab("verify", "#vRoundsSec");
 }
 
-// 기록 5줄 — 줄마다 내용이 있을 때만 나온다(각 줄은 제 그리기에서 보이고 숨는다). 다 숨으면 '기록' 제목도 숨긴다
+// 기록 6줄 — 줄마다 내용이 있을 때만 나온다(각 줄은 제 그리기에서 보이고 숨는다). 다 숨으면 '기록' 제목도 숨긴다
 export function vSyncRec(): void {
   const sec = $("vRecSec"); if (!sec) return;
-  const any = ["chSec", "ruleCheckSec", "closeoutSec", "decisionsSec", "backlogSec"].some((id) => { const e = $(id); return !!e && e.style.display !== "none"; });
+  const any = ["chSec", "ruleCheckSec", "closeoutSec", "decisionsSec", "driftSec", "backlogSec"].some((id) => { const e = $(id); return !!e && e.style.display !== "none"; });
   sec.style.display = any ? "" : "none";
+}
+
+// 모델 · 강도 경고가 뜬 때와 사라진 때 — 글은 확장이 다 만들어 보낸다(src/drift-log.ts driftLogView)
+export function vDriftLog(d: any): void {
+  const sec = $("driftSec"), sum = $("dlSummary"), list = $("dlList"), v = d.driftLog; if (!sec || !sum || !list) return;
+  sec.style.display = v ? "" : "none";
+  if (!v) return;
+  sum.textContent = v.summary;
+  list.replaceChildren();
+  v.items.forEach((it: any) => {
+    const row = el("div", "vdl"), head = el("div");
+    head.appendChild(el("span", "vdlw" + (it.live ? " on" : ""), it.when));
+    if (it.note) head.appendChild(el("span", "muted", " · " + it.note));
+    row.appendChild(head); row.appendChild(el("div", "muted", it.text));
+    list.appendChild(row);
+  });
 }
 
 export function renderVerifyV2(d: any): void {
@@ -258,6 +274,7 @@ export function renderVerifyV2(d: any): void {
   vHeadline(d, live, lr);
   vSteps(d, live, lr);
   vRounds(d, lr);
+  vDriftLog(d);
   vSyncRec();
 }
 
@@ -273,20 +290,21 @@ export function bindVerifyOnce(): void {
   const sec = $("vRecSec");
   if (sec && !sec.__mo && typeof MutationObserver === "function") {
     sec.__mo = new MutationObserver(vSyncRec);
-    ["chSec", "ruleCheckSec", "closeoutSec", "decisionsSec", "backlogSec"].forEach((id) => { const e = $(id); if (e) sec.__mo.observe(e, { attributes: true, attributeFilter: ["style"] }); });
+    ["chSec", "ruleCheckSec", "closeoutSec", "decisionsSec", "driftSec", "backlogSec"].forEach((id) => { const e = $(id); if (e) sec.__mo.observe(e, { attributes: true, attributeFilter: ["style"] }); });
   }
   const s = $("lsStage");
   if (s && !s.__tick) s.__tick = setInterval(() => { if (!document.hidden) vTick(); }, 1000);
   vSyncRec();
 }
 
-const WEBVIEW_FNS = [vDur, vCapOf, vHeadline, vTick, vSteps, vStatusLine, vRoundLabel, vTagLabel, vStateLabel, vBasisText, vRounds, vRoundDetail, vGoInstr, vSyncRec, renderVerifyV2, bindVerifyOnce];
+const WEBVIEW_FNS = [vDur, vCapOf, vHeadline, vTick, vSteps, vStatusLine, vRoundLabel, vTagLabel, vStateLabel, vBasisText, vRounds, vRoundDetail, vGoInstr, vSyncRec, vDriftLog, renderVerifyV2, bindVerifyOnce];
 export function verifyScript(): string { return WEBVIEW_FNS.map((f) => f.toString()).join("\n"); }
 
 // ── 실시간 검증 CSS(테마 규칙 뒤에 붙어 앞 규칙을 덮는다) ──
 export function uiVerifyCss(): string {
   return `
   /* ── 실시간 검증(src/ui-verify.ts) ── */
+  .vdl{margin:0 0 10px;font-size:12px;line-height:1.5} .vdlw{font-weight:600} .vdlw.on{color:var(--u-act)}
   #tab-verify .vnow{margin:4px 0 18px}
   #tab-verify .vh1{display:flex;align-items:center;gap:12px;margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em;color:var(--u-fg)}
   .vdot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--u-fg3)}

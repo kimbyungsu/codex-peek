@@ -51,6 +51,7 @@ import { newTail, readNewLines, ccLogLineOf, settleDue, sharedBefore, ownWriteUn
 import { ownCodeFiles, takeOwnCodeSnapshot, initOwnCodeWatch, stepOwnCodeWatch, newerInstallView, ownCodeTexts, probeSig, bridgePromptPlan, OWN_CODE_ENTRY_REL, type Probe, type OwnCodeIo, type OwnCodeSnapshot, type OwnCodeWatch } from "./own-code-stale";
 import { EXT_STAGE_DIR, EXT_STAGE_FILES, EXT_STAGE_MANIFEST, parseStageManifest, planScreenComplete, overlayFromStage, stageDiffers, TRANSIENT_WHY, VSIX_SAME_REL, type OverlayIo, type CompletePlan, type StageManifest } from "./ext-complete";
 import { deployLockTexts, type DeployLockCase, type DeployLockView } from "./deploy-lock-view";
+import { noteDrifts, ackDrift, driftBlind, driftLogView, type DriftRow, type DriftHave, type DriftLogView } from "./drift-log";
 
 const HOME = os.homedir();
 // 자체 namespace 폴더. CODEX_BRIDGE_HOME으로 override(확장 호스트≠훅 home 환경 대비 — 브릿지·훅과 동일 규칙).
@@ -83,6 +84,7 @@ const INTEGRITY_FILE = path.join(BRIDGE_DIR, "integrity.json"); // 무결성 신
 // integrity 동시 쓰기 잠금 — bridge/contract-lib.js withIntegrityLock과 동형(P1-②, 감사 2026-07-10: 3주체
 // read-modify-write가 겹치면 먼저 추가된 경고가 통째로 유실). 잠금 실패=무잠금 진행(fail-open — 악화 아님).
 const INTEGRITY_LOCK = INTEGRITY_FILE + ".lock";
+const DRIFT_LOG_DIR = path.join(BRIDGE_DIR, "brain-drift-log"); // 모델 · 강도 경고가 뜬 때와 사라진 때 — 프로젝트마다 파일 하나(판단은 src/drift-log.ts)
 const ROLE_LOCK = LINKS_FILE + ".role.lock";
 // v2 — bridge withIntegrityLock과 동형: stale 자동 삭제 없음(이중 진입 TOCTOU — Codex 반례)·토큰 소유권 해제·
 // 잔존 시: 보유 pid 사망=즉시, 생존/판독불가=최대 ~600ms 후 무잠금 진행(정상 경합에서의 유실 방지가 목적이지 완전 해결 아님 — 정직 주장 하향).
@@ -307,6 +309,7 @@ interface BridgeState {
   mapLedger: MapLedgerView | null; // MAP 장부(stable 2층) — 대기 제안·승인/기각 이력·확정층 요약(3트랙에서만). null=2트랙
   // 두뇌설정(Claude settings.json·Codex pref) drift는 state로 노출하지 않는다 — syncBrainDriftFor가 integrity로 직접 동기화(상태바/배너).
   ccProjectPin: { enabled: boolean; items: string[]; error: string; note: string };
+  driftLog: DriftLogView | null; // 모델 · 강도 경고가 뜬 때와 사라진 때(실시간 검증 '기록') — 폴더 없는 창=null
   brainActual: { cc: string; cx: string; scout: string }; // 두뇌 '실제 답'(대화 기록 실측) 표시 문구 — 경고 아닌 평시 정보(피커 표시 결함 실사고 2026-07-08). 기록 없으면 '기록 없음' 문구. scout=마지막 정찰 실행(비용 장부 lastTs — 감사 일치 2026-07-10)
   hasTestsDir: boolean; // 표준 테스트 폴더(tests|test) '감지' 여부 — 성격 프로필용(미감지≠없음, 관행 밖은 못 봄)
   envelope: { label: string; btn: string | null; btn2: string | null; btn3?: string; repo: string; tone: string; lang: Lang; proposal?: string; gen?: string; axes?: Record<string, string[]>; wsKey?: string; arc?: { state: string; count: number; max: number }; cands?: Array<{ id: string; kind: string; n: number; title: string; status: string; gen: string; wsKey: string }>; rules?: Array<{ target: string; targetHash: string; axis: string; index: number; itemFp: string; text: string; tag: string; emph?: { n: number; last: string } }>; signals?: Array<{ kind: string; n: number; title: string }>; ride?: string; gen0?: boolean } | null; // gen0=[RULE-SUPPLY 묶음 1] 수칙서 0세대(파일·승인 모두 없음) 카드 · 거버넌스 증분 1(2차 배치 정정) — 검증 경계(수칙서). 최상위=2트랙 기본 프로젝트 포함·lang=렌더 슬롯 결속. null=부재/ws 없음. arc=[4a] 서고(2층) 현황
@@ -3586,18 +3589,22 @@ function ackIntegrity(ids: string[] | "all"): boolean {
   return withIntegrityLockExt(() => {
   const events = readIntegrity();
   const set = ids === "all" ? null : new Set(ids);
-  for (const e of events) { if (!set || set.has(e.id)) e.ack = true; }
-  return atomicWrite(INTEGRITY_FILE, JSON.stringify({ events }));
+  const drift: IntegrityEvent[] = [];
+  for (const e of events) { if (!set || set.has(e.id)) { if (!e.ack && e.kind === "brain-drift" && e.workspace) drift.push(e); e.ack = true; } }
+  const ok = atomicWrite(INTEGRITY_FILE, JSON.stringify({ events }));
+  if (ok) for (const e of drift) { try { const rows = readDriftRows(e.workspace!); if (rows) writeDriftRows(e.workspace!, rows, ackDrift(rows, String(e.sig || ""), Date.now())); } catch { /* 이력을 못 적어도 확인은 그대로 */ } }
+  return ok;
   });
 }
 // 모델 '계열' 판정(modelFamily)은 brain-intent.ts로 이동 — 확장·intent 격자·테스트가 같은 정본을 import(사본 드리프트 방지).
 // 두뇌 drift(모델 계열/추론 어긋남)를 integrity 채널에 reconcile → 기존 상태바·배너·확인(ack) 파이프라인 재사용.
 // 안정 sig로 같은 drift는 재발행 안 함(확인 후 sig 안 바뀌면 안 다시 뜸), 해소된 미확인 신호는 제거. kind="brain-drift".
-function syncBrainDrift(ws: string | null, drifts: { sig: string; detail: string; detailKo?: string; detailEn?: string }[]): void {
+// have = 이번 계산이 견줄 수 있던 것 — 경고가 내려간 까닭을 이력에 사실대로 적는 데만 쓴다(D-2026-12-23-drift-log)
+function syncBrainDrift(ws: string | null, drifts: { sig: string; detail: string; detailKo?: string; detailEn?: string }[], have: DriftHave): void {
   withIntegrityLockExt(() => { // P1-② — read~write 한 임계(브릿지·훅과 겹칠 때 경고 유실 방지)
   if (!ws) return;
   const KIND = "brain-drift";
-  const events = readIntegrity() as any[];
+  const read = readIntegrityStrict(), events = (read || []) as any[];
   const wsMatch = (e: any) => !e.workspace || normWs(e.workspace) === normWs(ws);
   const curSigs = new Set(drifts.map((d) => d.sig));
   // 이 ws의 brain-drift 중 '현재도 유효한 sig'만 보존(ack·id 유지) → 해소/구식 제거. 타 kind·타 ws는 보존.
@@ -3612,8 +3619,28 @@ function syncBrainDrift(ws: string | null, drifts: { sig: string; detail: string
     }
     kept.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, ack: false, ts: new Date().toISOString(), session: "", workspace: ws, kind: KIND, severity: "warning", detail: d.detail, detailKo: d.detailKo, detailEn: d.detailEn, sig: d.sig });
   }
-  if (textChanged || kept.length !== events.length || kept.some((e, i) => e !== events[i])) atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: kept.slice(-50) }));
+  const list = kept.slice(-50), same = !textChanged && kept.length === events.length && kept.every((e, i) => e === events[i]);
+  if (!same && !atomicWrite(INTEGRITY_FILE, JSON.stringify({ events: list })) || !read) return; // 목록을 읽지 못했거나 저장하지 못한 차례에는 이력을 적지 않는다 — 화면의 경고는 그대로인데 이력만 달라진다(다음 계산에서 다시)
+  try { logBrainDrift(ws, (same ? kept : list).filter((e) => e.kind === KIND && wsMatch(e)), have); } catch { /* 이력을 못 적어도 경고는 그대로 — 다음 계산에서 목록과 다시 맞댄다 */ }
   });
+}
+// 경고 이력(D-2026-12-23-drift-log) — 부르는 쪽이 경고 목록 잠금을 잡고 있다. 그 잠금은 주인이 죽으면 잠그지 않고 지나가므로, 한 파일을 함께 고쳐 쓰지 않게 프로젝트마다 파일을 따로 둔다(다른 프로젝트의 이력을 지울 길이 없다).
+// 없음([])과 읽지 못함(null)을 가른다: 읽지 못한 차례에는 쓰지 않고, 화면에도 '없음'으로 보이지 않는다
+function driftLogFile(ws: string): string { return path.join(DRIFT_LOG_DIR, crypto.createHash("sha1").update(normWs(ws)).digest("hex").slice(0, 16) + ".json"); }
+function readDriftRows(ws: string): DriftRow[] | null {
+  let raw: string;
+  try { raw = fs.readFileSync(driftLogFile(ws), "utf8"); } catch (e: any) { return e && e.code === "ENOENT" ? [] : null; }
+  try { const j = JSON.parse(raw); return Array.isArray(j.rows) ? j.rows.filter((x: any) => x && typeof x.sig === "string" && typeof x.at === "number") : []; } catch { return []; }
+}
+function writeDriftRows(ws: string, before: DriftRow[], rows: DriftRow[]): void { if (rows !== before) atomicWrite(driftLogFile(ws), JSON.stringify({ rows })); }
+function logBrainDrift(ws: string, events: any[], have: DriftHave): void {
+  const rows = readDriftRows(ws), now = Date.now();
+  if (!rows) return;
+  const live = events.map((e) => ({ sig: String(e.sig || ""), ko: String(e.detailKo || e.detail || ""), en: String(e.detailEn || e.detail || ""), at: Date.parse(e.ts) || now, ack: e.ack === true }));
+  writeDriftRows(ws, rows, noteDrifts(rows, live, (sig) => driftBlind(sig, have), now));
+}
+function readDriftLogView(ws: string | null): DriftLogView | null {
+  return ws ? driftLogView(readDriftRows(ws), tE, Date.now()) : null;
 }
 let lastDriftSync = 0;
 // 두뇌 drift 계산 + integrity 동기화 — computeState(대시보드)·상태바 render() 양쪽에서 호출(대시보드를 안 열어도 상태바에 뜨게).
@@ -3634,6 +3661,8 @@ function syncBrainDriftFor(ws: string | null): void {
     // ★워크스페이스 격리(cwd 필터): intent·actual 모두 '이 폴더의 같은 대화'에서 읽는다(형제 폴더의 답/선택이 새지 않게).
     const ccT = ws ? currentTranscriptForWs(ws) : null;      // 이 폴더의 현재(또는 최근) 대화 transcript
     let claudeCur = "", cbModel = "";                        // 실제 답 모델 / 이 폴더 기준 '의도한' 모델
+    let ccPickKnown = false;                                 // 고른 모델을 알고 있었는가 — 아래에서 일부러 비운 것(방금 고친 값 · 고른 뒤 답을 기다림)과 처음부터 모르는 것을 가른다(경고 이력의 까닭)
+    let ccKnown = { effort: false, saved: false };           // 최근 답의 강도 · 다시 열 때 값을 알고 있었는가(경고 이력의 까닭)
     let ccIntentTs = 0;                                      // 그 의도를 '언제 골랐나'(선택 사건 시각 — 경고 신원에 포함)
     let ccDrifts: EffortDrift[] = [];                        // 강도·모델 경고(다시 열 때 값과의 어긋남 · 이 창에서 바꾼 것 · 바꾸지 않았는데 달라진 답)
     let ccOpenFixed: ReturnType<typeof ccOpenFixedNoteFor> = null; // 다시 연 직후 저장된 값을 지난 답에 맞춰 고쳤다는 글(이 창에서 첫 답이 나오기 전까지)
@@ -3662,6 +3691,7 @@ function syncBrainDriftFor(ws: string | null): void {
         startModel ? startModel.model : readClaudeSettingsModel(), settingsMtime, sessionStart,
       );
       cbModel = intent ? intent.model : "";                  // 의도 산출 불가 → 빈값 → 아래 cf&&cfc 가드로 비교 skip
+      ccPickKnown = !!modelFamily(cbModel);
       // 선택 사건 시각 = 이긴 후보의 ts(settings 폴백은 파일 mtime — 재선택 없이는 불변이라 안정).
       // ⚠ 원천 값을 절대 가공하지 않는다(정수화 금지 — 검증 blocker): sig는 문자열 전문 비교라, 반올림
       // 등으로 값이 1이라도 달라지면 업데이트 전 확인(ack)한 같은 선택의 경고가 새 사건으로 재발행된다.
@@ -3679,7 +3709,7 @@ function syncBrainDriftFor(ws: string | null): void {
       try { ccOpenFixed = ccOpenFixedNoteFor(ws, scan); } catch { /* 무해 */ }
       try { noteCcTalkModel(ws, scan); } catch { /* 기록 실패 — 고른 뒤의 답은 아래 판정이 그대로 본다 */ }
       const cd = ccDriftsFor(ws, scan);
-      ccDrifts = cd.drifts;
+      ccDrifts = cd.drifts; ccKnown = cd.known;
       if (cd.pickPending) cbModel = ""; // 고른 뒤에 보낸 말의 답이 아직 없다 — '고른 모델이 아직 안 먹었을 수 있어요'라고 말하지 않는다
     }
     const links = loadLinks();
@@ -3749,20 +3779,21 @@ function syncBrainDriftFor(ws: string | null): void {
     const ir = String(rawLink?.implementerEffort || "").trim().toLowerCase(), ira = String(iEffort || "").trim().toLowerCase();
     if (mode === "codex-codex" && ie && ia && ie !== ia) bothD(`ci-model:${ie}!${ia}`, `구현 코덱스: 자동 고정 당시 모델은 '${rawLink.implementerModel}'인데 현재 세션 선택은 '${iModel}'이에요. 사용자가 의도한 변경인지 확인하세요.`, `Implementer Codex: the model at automatic pinning was '${rawLink.implementerModel}', but the current session selection is '${iModel}'. Confirm that the user intended this model change.`);
     if (mode === "codex-codex" && ir && ira && ir !== ira) bothD(`ci-effort:${ir}!${ira}`, `구현 코덱스: 자동 고정 당시 생각강도는 '${rawLink.implementerEffort}'인데 현재 세션 선택은 '${iEffort}'예요. 사용자가 의도한 변경인지 확인하세요.`, `Implementer Codex: reasoning at automatic pinning was '${rawLink.implementerEffort}', but the current session selection is '${iEffort}'. Confirm that the user intended this reasoning change.`);
-    syncBrainDrift(ws, bd);
+    syncBrainDrift(ws, bd, { ccAnswer: !!claudeCur, ccEffort: ccKnown.effort, ccSaved: ccKnown.saved, ccPick: ccPickKnown, cxModel: !!xmc, cxEffort: !!mEffort, ciModel: !!ia, ciEffort: !!ira });
   } catch { /* best-effort */ }
 }
 // [D-2026-12-21-cc-change-notice] Claude 강도·모델 경고의 재료를 모아 계산한다(판단은 src/cc-effort.ts · src/cc-change.ts) —
 //  다시 열 때 값과의 어긋남(S-A) · 이 창에서 바꾼 강도·설정(S-B · S-C) · 이 창에서 바꾼 모델(S-D) · 바꾸지 않았는데 달라졌거나 바꾼 값과 다르게 나간 답(S-E).
 // 재료는 모두 프로젝트 단위 파일(대화 기록 · 설정 파일 · 바꿈 기록)이다 — 경고 목록이 프로젝트 단위라, 같은 폴더를 연 두 창이 다르게 계산하면 서로 지우고 올리기를 되풀이한다.
-// pickPending = 방금 고른 모델로 보낸 말의 답이 아직 없음
-function ccDriftsFor(ws: string, scan: CcScan | null): { drifts: EffortDrift[]; pickPending: boolean } {
+// pickPending = 방금 고른 모델로 보낸 말의 답이 아직 없음 · known = 최근 답의 강도와 다시 열 때 값을 알고 있었는가(경고 이력이 내려간 까닭을 적는 데 쓴다)
+function ccDriftsFor(ws: string, scan: CcScan | null): { drifts: EffortDrift[]; pickPending: boolean; known: { effort: boolean; saved: boolean } } {
   const reopenOf = ccReopenOf(ws), nowMs = Date.now(), freshMs = DRIFT_FRESH_MS;
   const trail = scan && scan.trail.last && trailMatchesActual(scan.trail, scan.actual) ? scan.trail : null; // 강도 기록이 바로 그 최신 답의 것일 때만(옛 값으로 말하지 않음)
   const changes = finishCcChanges(ws, readCcChangesFor(ws), scan ? scan.trail : null);
-  const drifts: EffortDrift[] = [];
+  const drifts: EffortDrift[] = [], known = { effort: false, saved: false };
   if (trail && trail.last) {
     const ro = reopenOf(trail.last.model), p = pendingEffortPick(changes, trail);
+    known.effort = nowMs - trail.last.ts < freshMs; known.saved = ro.state !== "unknown";
     const pendingPick = p && p.model && p.effort ? { model: p.model, effort: p.effort, ts: p.ts } : null;
     const listed = readIntegrity().filter((e) => e.kind === "brain-drift" && normWs(e.workspace || "") === normWs(ws)).map((e) => String(e.sig || "")); // 이 프로젝트에 이미 올라 있는 경고(확인한 것도)
     const quietMax = maxFromHere(trail, changes, CC_OPENED_AT), waiting = pendingCcChange(changes, trail, modelFamily), told = !!waiting && waiting.kind === "setting";
@@ -3772,7 +3803,7 @@ function ccDriftsFor(ws: string, scan: CcScan | null): { drifts: EffortDrift[]; 
     if (sm) drifts.push(sm);
   }
   const m = ccMomentDrifts(ws, changes, scan, scan, reopenOf);
-  return { drifts: [...drifts, ...m.drifts], pickPending: m.pickPending };
+  return { drifts: [...drifts, ...m.drifts], pickPending: m.pickPending, known };
 }
 // 이 모델을 다시 열면 고를 강도 — 아는 값 · 저장된 값이 어디에도 없음(max 안내만) · 알 수 없음(말하지 않음)
 function ccReopenOf(ws: string): (model: string) => ReopenEffort {
@@ -4896,6 +4927,7 @@ function computeState(turnsN: number, upIn?: StateUpkeep): BridgeState {
       deepseek: dsView.model,
     },
     ccProjectPin: ccProjectPinView(ws),
+    driftLog: readDriftLogView(ws),
     brainActual: (({ cc, cx }) => ({ cc, cx, scout: scoutActualText(ws) }))(brainActualTexts(ws)), // 두뇌 '실제 답' 정보 문구(히어로) — sig는 상태바 전용이라 제외
     // 표준 테스트 폴더 '감지' 여부(성격 프로필용) — 외부 전송·LLM 없는 가벼운 로컬 판독. '테스트 없음' 단정이 아니라
     // '표준 폴더 미감지'(src/tests·언어별 관행은 못 볼 수 있음 — scope-package 비재귀 한계 고지와 같은 축).
@@ -8865,6 +8897,15 @@ class Dashboard {
       <div class="hint"><b>${t("사용자가 정할 것", "For you to decide")}</b></div>
       <div class="hint">${t("구현자가 스스로 정할 수 없는 것만 여기 올라와요(제품 방향·위험 감수·범위). 각 항목의 <b>답하기</b> 줄 명령으로 고르거나 '네가 정해라'로 넘기면 다음 검증부터 반영돼요 — 이 카드는 읽기 전용(이 PC 로컬 장부).", "Only what the implementer cannot decide alone lands here (product direction, accepted risk, scope). Answer with the <b>answer</b> command in each item (choose, or delegate); it applies from the next verification — this card is read-only (local ledger).")}</div>
       <div id="dcList" style="margin-top:6px"></div>
+    </div>
+  </details>
+
+  <details id="driftSec" class="backlog-fold" style="display:none">
+    <summary><span class="vrt9">${t("모델 · 강도 경고", "Model & effort warnings")}</span><span class="sub2" id="dlSummary"></span><span class="chev">${UI_ICONS.chev}</span></summary>
+    <div class="card">
+      <div class="hint"><b>${t("모델이나 생각 강도 경고가 언제 떴고 언제 사라졌는지", "When a model or effort warning appeared and went away")}</b></div>
+      <div class="hint">${t("경고는 까닭이 없어지면 화면에서 스스로 사라져요. 나중에 '그때 경고가 떴었나?'를 볼 수 있게 이 프로젝트의 경고를 한 줄씩 남겨요(최근 30일 · 40건까지). VS Code를 닫아 둔 사이에 까닭이 없어진 경고는, 다시 연 때가 사라진 때로 적혀요. '견줄 값을 알 수 없어서'는 최근 7일 안에 답이 없거나, 답에 강도가 적히지 않았거나, 고른 값이나 저장된 값을 알 수 없게 된 경우예요.", "A warning goes away by itself once its cause is gone. Each one is kept here as a line for this project, so you can check later whether it was showing (last 30 days, up to 40). If the cause went away while VS Code was closed, the time you reopened it is recorded. 'A value to compare is unknown' means there was no answer in the last 7 days, the answer did not record its effort, or the picked or saved value could no longer be told.")}</div>
+      <div id="dlList" style="margin-top:6px"></div>
     </div>
   </details>
 
