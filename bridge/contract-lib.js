@@ -1389,7 +1389,7 @@ function activeAskJobFor(ws) {
   } catch { /* 디렉터리 부재 = 활성 없음 */ }
   // 직접 ask(ask-active) — 동결 조건 ⑶은 내구 job만이 아니라 ask-active도 요구(구현검증 1차 지적 1).
   // 부모/자식 프로세스가 '살아 있는' 실행만 활성으로 본다: abandoned(둘 다 사망)는 전환으로 무효화될 실행이
-  // 없고, 그 상태의 재전송 차단은 askActiveGuard 자신의 몫(명시 clear 전 보수 차단)이라 전환까지 막지 않는다.
+  // 없고, 그 상태의 표시는 다음 검증이 치우므로(reclaimAskActive) 전환까지 막지 않는다.
   try {
     const rec = readAskActive(ws);
     if (rec) {
@@ -2880,8 +2880,9 @@ const ASKS_INFLIGHT_DIR = path.join(BRIDGE_DIR, "asks-inflight");
 // 워크스페이스 전체 직렬화(2026-07-12 실사고): 요청 지문별 가드만으로는 A가 진행 중일 때 문구를 조금 바꾼 B가
 // 통과한다. 특히 호출 창의 외부 timeout이 브릿지의 사용자 설정 timeout보다 짧으면, A가 실제로는 계속 실행 중인데
 // 호출자가 실패로 오판해 B를 새 세션으로 보내는 고아 세션 폭증 경로가 된다. 따라서 hash별 가드보다 먼저 ws당
-// 정확히 1개의 active 표식을 선점한다. 비정상 종료 잔재는 자동 회수하지 않는다 — 답이 rollout/대시보드에 이미
-// 도착했을 수 있으므로, 사용자가 확인한 뒤 명시 clear해야 한다(재전송보다 보수적인 방향).
+// 정확히 1개의 active 표식을 선점한다. 비정상 종료 잔재는 다음 검증을 시작할 때
+// 그 검증을 부른 프로그램과 그 Codex 가 모두 없음을 프로그램 목록으로 확인한 경우에만 스스로 치운다(reclaimAskActive —
+// D-2026-12-23-interrupted-verify). Codex 기록에 답이 이미 도착해 있으면 치우면서 어디 있는지 알린다. 확인하지 못하면 종전대로 막는다.
 const ASK_ACTIVE_DIR = path.join(BRIDGE_DIR, "ask-active");
 
 // ── verifier 세션 전역 lease(재확인 설계 §7 · 증분 3) ──────────────────────────────────
@@ -2896,15 +2897,68 @@ function leasePidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return !(e && e.code === "ESRCH"); } // EPERM 등=존재로 간주(보수)
 }
+// ── 도중에 꺼진 검증이 남긴 표시의 주인 판정 [D-2026-12-23-interrupted-verify] ─────────────────────
+// 표시(ask-active · session-lease)에는 검증을 부른 프로그램의 번호와 시각만 있다. 그 번호가 없다는 것만으로는 치울 수 없다 — 그 프로그램이 띄운 Codex 가 혼자 남아
+// 같은 검증 대화에 계속 적고 있을 수 있다(고아). 브릿지가 띄운 Codex 의 명령줄에는 늘 `codex_bridge_<브릿지 번호>_` 가 든 답 파일 이름(-o)이 있어, 목록 한 번으로 둘을 함께 본다.
+// 반환 { ok, starts: 물은 번호 → 시작 시각(ms · 모르면 null), codexOf: 브릿지 번호 → 아직 도는 Codex 번호들, hidden: 명령줄을 읽지 못한 codex 프로그램의 시작 시각들 }. 묻지 못했으면 { ok:false }.
+const CODEX_OUT_MARK = /codex_bridge_(\d+)_/;
+function queryVerifyProcs(pids) {
+  const want = new Set((pids || []).filter((p) => Number.isSafeInteger(p) && p > 0));
+  const out = { ok: true, starts: new Map(), codexOf: new Map(), hidden: [] };
+  const add = (pid, startMs, owner, hidden) => {
+    if (want.has(pid)) out.starts.set(pid, startMs);
+    if (owner) out.codexOf.set(owner, [...(out.codexOf.get(owner) || []), pid]);
+    if (hidden) out.hidden.push(startMs);
+  };
+  try {
+    if (process.platform === "win32") {
+      const script = `$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$ids=@(${[...want].join(",")});foreach($p in (Get-CimInstance Win32_Process -Property ProcessId,Name,CommandLine,CreationDate)){$i=[int]$p.ProcessId;$c=[string]$p.CommandLine;$m='0';if($c -match 'codex_bridge_(\\d+)_'){$m=$Matches[1]};$h='0';if((-not $c) -and ($p.Name -like '*codex*')){$h='1'};if(($ids -contains $i) -or ($m -ne '0') -or ($h -ne '0')){$t='?';if($p.CreationDate){$t=$p.CreationDate.ToFileTimeUtc()};"$i $t $m $h"}};'END'`;
+      const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      const r = require("child_process").spawnSync(ps, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+      const lines = String((r && r.stdout) || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+      if (lines[lines.length - 1] !== "END") return { ok: false }; // 끝까지 훑지 못한 목록으로는 '없음'을 말할 수 없다
+      for (const ln of lines) {
+        const m = /^(\d+) (\d+|\?) (\d+) ([01])$/.exec(ln); if (!m) continue;
+        add(Number(m[1]), m[2] === "?" ? null : Number(BigInt(m[2]) / 10000n) - 11644473600000, Number(m[3]), m[4] === "1"); // FILETIME(1601년부터 100ns) → ms
+      }
+    } else {
+      const r = require("child_process").spawnSync("ps", ["-axww", "-o", "pid=,lstart=,command="], { encoding: "utf8", timeout: 20000, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, LC_ALL: "C" } });
+      if (!r || r.status !== 0) return { ok: false };
+      for (const ln of String(r.stdout || "").split("\n")) {
+        const m = /^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(ln); if (!m) continue;
+        const o = CODEX_OUT_MARK.exec(m[3]), st = Date.parse(m[2]);
+        add(Number(m[1]), Number.isFinite(st) ? st : null, o ? Number(o[1]) : 0, false);
+      }
+    }
+  } catch { return { ok: false }; }
+  return out;
+}
+// 그 표시를 남긴 검증이 끝났는가 — "ended"(부른 프로그램도 그 Codex 도 없음) · "running"(아직 돎 — codex 칸이 있으면 부른 프로그램은 꺼지고 Codex 만 남음) · "unknown"(확인 못 함).
+// 번호가 살아 있어도 그 프로그램이 표시를 만든 때 + 5초보다 늦게 시작했으면 번호를 다시 받은 다른 프로그램이다(설치 잠금 · 남은 Claude 기록과 같은 규칙).
+const VERIFY_OWNER_SLACK_MS = 5000;
+function verifyOwnerState(ownerPid, sinceIso, procs) {
+  const since = Date.parse(String(sinceIso || "")), pid = Number(ownerPid);
+  if (!Number.isInteger(pid) || pid <= 0 || !Number.isFinite(since)) return { st: "unknown" };
+  const alive = leasePidAlive(pid);
+  if (!procs || !procs.ok) return { st: alive ? "running" : "unknown" };
+  if (alive) {
+    const started = procs.starts.get(pid);
+    if (started === undefined || started === null || started <= since + VERIFY_OWNER_SLACK_MS) return { st: "running" };
+  }
+  const codex = procs.codexOf.get(pid) || [];
+  if (codex.length) return { st: "running", codex };
+  if (procs.hidden.some((x) => x === null || x >= since - VERIFY_OWNER_SLACK_MS)) return { st: "unknown" }; // 명령줄을 못 읽은 Codex 가 그 뒤에 시작했다 — 우리 것이 아니라고 말할 수 없다
+  return { st: "ended" };
+}
 // 잠금은 withFileLockStrict 그대로(확인 검증 TOCTOU blocker 계보 — 죽은 잠금 '자동 파기'는 관측→삭제
 // 사이에 경쟁자의 신선 잠금을 지울 수 있어 평면 파일시스템에선 결정론적으로 못 닫는다. 이 저장소의
 // 교리대로 자동으로는 부수지 않는다). 강제 종료 잔재(죽은 잠금·죽은 lease)의 유일한 해소점은 사람
 // 확인 경로인 clearSessionLease(CLI session-lease clear --confirm) — 자동 경로는 그동안 busy(안전 방향).
 // 획득: create-only 원자 생성(tmp+linkSync — 있으면 EEXIST). 실패 시 자동 회수는 'childPid가 기록돼
 // 있고 owner·child 모두 확정 사망'일 때만(비동기 challenge runner 경로 — 증분 4). childPid 미기록
-// (동기 resume) lease는 자동 회수하지 않는다 — 고아 codex가 살아 있을 수 있고 그와의 동시 resume은
-// 기록을 섞는다(확인 검증 blocker). 이 경우 ask-active와 같은 철학으로 수동 정리만 허용:
-// `session-lease clear <session> --confirm` (busy 응답에 staleOwner 힌트를 실어 안내).
+// (동기 resume) lease는 이 함수 혼자서는 회수하지 않는다 — 고아 codex가 살아 있을 수 있고 그와의 동시 resume은
+// 기록을 섞는다(확인 검증 blocker). 부른 쪽이 프로그램 목록으로 고아까지 없음을 확인했을 때만(meta.endedToken — verifyOwnerState "ended")
+// 회수한다[D-2026-12-23-interrupted-verify]. 확인하지 못하면 종전대로 수동 정리: `session-lease clear <session> --confirm`.
 function acquireSessionLease(sid, meta) {
   const s = String(sid || "").trim();
   if (!s) return { ok: false, reason: "no-session" };
@@ -2931,7 +2985,8 @@ function acquireSessionLease(sid, meta) {
     // childPid 미기록=자동 회수 금지(고아 codex 생존 가능 — 수동 clear만). 기록됨=owner·child 모두
     // 확정 사망일 때만 회수.
     const childGone = cur.childPid === null || cur.childPid === undefined ? false : !leasePidAlive(Number(cur.childPid));
-    if (ownerDead && childGone) {
+    const confirmedEnded = !!(meta && meta.endedToken) && cur.token === meta.endedToken; // [D-2026-12-23-interrupted-verify] 부른 쪽이 프로그램 목록으로 끝을 확인한 바로 그 표시
+    if ((ownerDead && childGone) || confirmedEnded) {
       try { fs.unlinkSync(file); } catch { return { ok: false, reason: "busy", holder: cur }; }
       if (tryCreate()) return { ok: true, token, session: s, reclaimedFrom: cur };
     }
@@ -2995,8 +3050,8 @@ function askActiveGuard(rec, pidAlive) {
   const alive = (pid) => Number.isInteger(pid) && pid > 0 && typeof pidAlive === "function" && !!pidAlive(pid);
   if (alive(rec.pid)) return { block: true, reason: "parent-alive", rec };
   if (alive(rec.childPid)) return { block: true, reason: "child-alive", rec };
-  // 부모·자식이 모두 끝났어도 자동 재전송 금지. 부모가 결과를 수거하기 전에 죽었지만 Codex rollout에는 답이
-  // 완료된 경우와 진짜 실패를 기계적으로 구분할 수 없다. 명시 clear 전까지 abandoned로 보수 차단한다.
+  // 부모·자식 번호가 모두 끝났다는 것만으로는 치우지 않는다(번호를 적지 않는 이어 열기의 고아 Codex 가 있을 수 있다) — 이 함수는 막기만 하고,
+  // 끝난 것이 확인된 표시를 치우는 일은 reclaimAskActive 가 한다(D-2026-12-23-interrupted-verify).
   return { block: true, reason: "abandoned", rec };
 }
 function claimAskActive(ws, hash, mode) {
@@ -3019,6 +3074,22 @@ function updateAskActive(ws, token, patch) {
     if (!cur || cur.token !== token || cur.pid !== process.pid) return false;
     return atomicWrite(f, JSON.stringify(Object.assign({}, cur, patch)));
   } catch { return false; }
+}
+// [D-2026-12-23-interrupted-verify] 도중에 꺼진 검증이 남긴 '검증 중' 표시를 다음 검증이 스스로 치운다. 반환 { st: "none"|"cleared"|"running"|"unknown", rec, codex? }.
+// 지우기는 잠금 안에서 같은 표시(token)인지 다시 보고 한다 — 확인하는 사이 다른 검증이 치우고 새로 잡은 표시를 지우지 않는다. opts.query = 프로그램 목록 묻기(시험이 바꿔 끼운다)
+function reclaimAskActive(ws, opts) {
+  const rec = readAskActive(ws);
+  if (!rec) return { st: "none", rec: null };
+  const own = verifyOwnerState(rec.pid, rec.startedAt, ((opts && opts.query) || queryVerifyProcs)([Number(rec.pid)]));
+  if (own.st !== "ended") return { ...own, rec };
+  const f = askActiveFileFor(ws);
+  const held = withFileLockStrict(f + ".reclaim.lock", () => {
+    const cur = readAskActive(ws);
+    if (!cur) return "none"; // 같이 시작한 다른 검증이 먼저 치웠다
+    if (cur.token !== rec.token) return "running"; // 치우고 새로 잡았다
+    try { fs.unlinkSync(f); return "cleared"; } catch { return "unknown"; }
+  });
+  return { st: held.ok ? held.result : "unknown", rec };
 }
 function clearAskActive(ws, token, opts) {
   const f = askActiveFileFor(ws);
@@ -7311,7 +7382,7 @@ function formatForClaude(answer, lang, profile, machine, rejudgeSnap) {
     : `${body}\n\n---\n[Claude 처리 안내 — 색 라벨이 아니라 다음 행동]\nCodex 선언: ${verdictLine || "(표지 줄 없음)"}${machineLine}\n처리 의무: ${action}${rjBlock}`;
 }
 
-module.exports = { recordCampaignEnd, finishCampaign, settleReverified, verdictAlertReplaceable, campaignHistoryFileFor, campaignFileFor, anchoredClaudeWs, appendStatsLocked, selectorPageSchema, appendIntegrityEventOnce, clearIntegrityOnce, INTEGRITY_ONCE_FILE, openFindingsFromRows, dispositionsFromRows, undisposedOpenFindingsFromRows, JUDGE_CHOICES, judgeFileFor, readJudgeRequired, addJudgeRequired, judgeRequiredPending, resolveJudgeRequired, DECISIONS_DIR, DECISION_ORIGINS, DECISION_CREATE_ORIGINS, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, DECISION_STATUSES, DECISION_DELEGATE_KEY, decisionsFileFor, decisionIdFor, decisionIdKeyFor, readDecisions, appendDecisionRows, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, DECISION_TEMPLATE_DEFAULTS, DECISION_TEMPLATE_SLOTS, validateDecisionTemplate, loadDecisionTemplate, saveDecisionTemplate, decisionTemplateLabels, repoKeyOf, constraintRepoKeyFor, residualFileFor, readResidual, addResidual, removeResidualItems, residualJobFor, residualPending, envelopeApprovedCopyFileFor, readEnvelopeApprovedCopy, envelopeDriftView, restoreEnvelopeApproved, VERIFIER_PROVIDERS, normVerifierProvider, BASE_PROFILE_AXIS, verifierFormatDirective, verifierBaselineFor, ASK_SHAPE_SECTIONS, askShapeCheck, askShapeNotice, appendAskShape, loadContract, patchContractFields, buildInjection, buildVerifyDirective, buildScoutDirective, rankScoutItems, changedFilesFor, computeScoutHealthMini, scoutHealthLine, scoutCouplingAttach, HEALTH_MIN_SAMPLE, SCOUT_FORMAT_VERSION, scoutBaselineDefaultFor, scoutBaselineFileFor, loadScoutBaseline, saveScoutBaseline, resetScoutBaseline, buildScoutPreface, scoutPromptSignature, extractMapHighlights, extractMapPatches, buildScoutAttach, resolveScoutRepo, withFileLockStrict, withRoleLock, ledgerCouplingCandidates, ledgerItemId, miniLedgerEntries, mapLooksValid, nonGitChangedSince, ledgerSig, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, ledgerEventsFileFor, LEDGER_EVENTS_DIR, LEDGER_EVENTS_CAP, LEDGER_EVENTS_TRIM_AT, scoutMapStatus, wsKeyFor, BACKLOG_DIR, backlogFileFor, normBacklogTitle, normBacklogFile, backlogId, foldBacklogRaw, readBacklog, backlogAdd, backlogSetStatus, backlogClearDone, updateContractPatch, withContractLockV10, quarantineContractLock, parseLockToken, SCOUTS_DIR, SCOUT_ADVICE_DIR, VERIFY_MODES, HARNESS_MODES, normHarnessMode, VERIFY_PROFILES, normVerifyProfile, normCodexVerifyProfile, effectiveVerifyProfile, normVerifyBudget, normCodexVerifyBudget, effectiveVerifyBudget, readVerifyEnvelope, ARCHIVE_FILE, ARCHIVE_ITEM_MAX, readVerifyEnvelopeArchive, validEnvelopeArchiveInner, normEnvelopeTarget, envelopeTargetDef, setContractHashAllSlots, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, ENVELOPE_FILE, ENVELOPE_PROPOSED_DIR, ENVELOPE_TRANS_DIR, envelopeProposedFileFor, envelopeTransWalFileFor, envelopeTransLockFileFor, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, discardEnvelopeProposalRestoring, draftEnvelopeRevision, setEnvelopeHashAllSlots, stampEnvelopeAllSlots, envelopeTransState, applyEnvelopeTransition, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, ENVELOPE_CANDIDATES_DIR, ENVELOPE_CANDIDATE_STATUSES, envelopeCandidatesFileFor, envelopeCandidateId, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, memoryCandidatePlan, draftEnvelopeCandidate, ruleProposeCandidate, directRuleCandidate, MEMORY_CANDIDATE_PENDING_MAX, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, SELECTOR_PAGE_ITEMS, SELECTOR_PAGE_TIMEOUT_MS, SELECTOR_PARALLEL, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, selectorDeadlineMsFor, buildSelectorPages, buildSelectorPagePrompt, parseSelectorPageOutput, selectorUnion, SELECTOR_USAGE_DIR, appendSelectorUsage, readSelectorUsage, selectorUsageNames, readSelectorReceipt, SELECTOR_DIFF_MAX, selectorScopeMaterial, implementerEnvelopeInject, previewGateDecision, envelopeDraftDiff, CONSTRAINT_TURNS_DIR, CONSTRAINT_USAGE_DIR, readConstraintUsage, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, turnAnchorOf, constraintTurnFileFor, writeConstraintTurnSnapshot, appendConstraintUsage, constraintTurnContext, constraintAdd, effectiveSubmittedRow, effectiveCandidateAxis, candidateNeedsRewrite, ucKeepFields, FINDINGS_MARKERS_V2, FINDING_ORIGINS, VERIFY_FINDINGS_DIR, findingsLedgerFileFor, readFindingsLedger, appendFindingsLedger, deriveRoundType, openFindingsFor, newFindingId, FINDING_DISPOSITIONS, dispositionsFor, relabelApplies, relabelLanded, dispositionSeqKey, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, envelopeFreezeFileFor, judgeAdmission, CAMPAIGN_DIR, CAMPAIGN_CORRUPT_DIR, CAMPAIGN_HISTORY_DAYS, campaignFileFor, campaignHistoryFileFor, claudeCampaignAnchor, reserveVerifyCampaign, findCampaignInHistory, verifyCampaignProgress, BASE_CORE, BASE_CORE_EN, FINDINGS_MARKERS, normFindingTag, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, SCOUT_MODES, SCOUT_GATES, SCOUT_ARMS, normScoutGate, normScoutMode, normScoutArm, scoutArmView, deepseekKeyPresent, SCOUT_CODEX_FILE, readScoutCodexPrefs, saveScoutCodexPrefs, scoutCodexArgs, MAP_MODES, normMapMode, mapModeView, codexScoutExecArgs, codexScoutExecEnv, TOOL_EXEC_ENV, CODEX_SCOUT_ADAPTER_VER, MAP_READINESS_FILE, MAP_READINESS_VER, MAP_PROBE_VER, readMapReadinessRaw, writeMapReadinessGuarded, economyConfigFp, economyConfigFpFrom, readEconomySnapshot, DS_SNAPSHOT_ENV, selfAdapterSha, selfExecFp, precisionExecFp, precisionExecFpFrom, readPrecisionConfigSnapshot, codexScoutExecArgsFromSnapshot, claimAutoReprobe, completeAutoReprobe, settleAutoReprobeTransient, markAutoReprobeRecheck, AUTO_REPROBE_RECHECK_MS, noteReadinessFromCall, readinessFailKind, autoReprobeState, AUTO_REPROBE_FILE, AUTO_REPROBE_TTL_MS, AUTO_REPROBE_MAX_TRIES, mapReadinessView, readScoutTargetEvidence, appendScoutTargetEvidence, detectScoutTargetDrift, gitTopLevelFor, changedEntriesFor, scoutEvidenceFileFor, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, ASKS_INFLIGHT_DIR, INFLIGHT_TTL_MS, askActiveFileFor, readAskActive, SESSION_LEASES_DIR, sessionLeaseFileFor, readSessionLease, acquireSessionLease, releaseSessionLease, setSessionLeaseChild, clearSessionLease, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, ASK_ACTIVE_DIR, SCOUT_TARGET_EVIDENCE_DIR, EVIDENCE_KEEP, CONTRACT_FILE, CONTRACTS_DIR, contractFileFor, normWs, currentWs, configWs, codexActiveFileFor, writeCodexActive, readCodexActive, registerCodexImplementer, CODEX_ACTIVE_DIR, CODEX_ACTIVE_FILE, BRIDGE, BRIDGE_DIR, BASE_DEFAULTS, BASE_DEFAULTS_EN, baseDefaultsFor, baseDirectiveFileFor, BASE_DIRECTIVE_FILE, loadBaseDirective, saveBaseDirective, resetBaseDirective, LANG_FILE, LANGS, loadLang, saveLang, verifyTimeoutMin, atomicWrite, readUtf8Memo, utf8MemoStats, INTEGRITY_FILE, readIntegrityEvents, appendIntegrityEvent, ackIntegrityEvents, supersedeIntegrity, withIntegrityLock, PHASE_FILE, phaseFileFor, noticeTurnPhase, verifyRunningFor, verifyJobState, readPhase, writePhase, PROOFS_DIR, ATTEMPTS_DIR, ACTIVE_DIR, PROOF_TTL_MS, ATTEMPTS_TTL_MS, ACTIVE_TTL_MS, cleanupOldState, maybeCleanupState, extractVerdict, authoritativeVerdict, findingsBlockRange, formatForClaude, normRejudgeSnap, safeLoadRejudge, REJUDGE_SNAP_MAX, appendVerdict, trimVerdicts, appendAttachUsage, trimAttachUsage, ATTACH_USAGE_FILE, appendScoutUsage, trimScoutUsage, SCOUT_USAGE_FILE, STATS_DIR, VERDICTS_FILE };
+module.exports = { recordCampaignEnd, finishCampaign, settleReverified, verdictAlertReplaceable, campaignHistoryFileFor, campaignFileFor, anchoredClaudeWs, appendStatsLocked, selectorPageSchema, appendIntegrityEventOnce, clearIntegrityOnce, INTEGRITY_ONCE_FILE, openFindingsFromRows, dispositionsFromRows, undisposedOpenFindingsFromRows, JUDGE_CHOICES, judgeFileFor, readJudgeRequired, addJudgeRequired, judgeRequiredPending, resolveJudgeRequired, DECISIONS_DIR, DECISION_ORIGINS, DECISION_CREATE_ORIGINS, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, DECISION_STATUSES, DECISION_DELEGATE_KEY, decisionsFileFor, decisionIdFor, decisionIdKeyFor, readDecisions, appendDecisionRows, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, DECISION_TEMPLATE_DEFAULTS, DECISION_TEMPLATE_SLOTS, validateDecisionTemplate, loadDecisionTemplate, saveDecisionTemplate, decisionTemplateLabels, repoKeyOf, constraintRepoKeyFor, residualFileFor, readResidual, addResidual, removeResidualItems, residualJobFor, residualPending, envelopeApprovedCopyFileFor, readEnvelopeApprovedCopy, envelopeDriftView, restoreEnvelopeApproved, VERIFIER_PROVIDERS, normVerifierProvider, BASE_PROFILE_AXIS, verifierFormatDirective, verifierBaselineFor, ASK_SHAPE_SECTIONS, askShapeCheck, askShapeNotice, appendAskShape, loadContract, patchContractFields, buildInjection, buildVerifyDirective, buildScoutDirective, rankScoutItems, changedFilesFor, computeScoutHealthMini, scoutHealthLine, scoutCouplingAttach, HEALTH_MIN_SAMPLE, SCOUT_FORMAT_VERSION, scoutBaselineDefaultFor, scoutBaselineFileFor, loadScoutBaseline, saveScoutBaseline, resetScoutBaseline, buildScoutPreface, scoutPromptSignature, extractMapHighlights, extractMapPatches, buildScoutAttach, resolveScoutRepo, withFileLockStrict, withRoleLock, ledgerCouplingCandidates, ledgerItemId, miniLedgerEntries, mapLooksValid, nonGitChangedSince, ledgerSig, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, ledgerEventsFileFor, LEDGER_EVENTS_DIR, LEDGER_EVENTS_CAP, LEDGER_EVENTS_TRIM_AT, scoutMapStatus, wsKeyFor, BACKLOG_DIR, backlogFileFor, normBacklogTitle, normBacklogFile, backlogId, foldBacklogRaw, readBacklog, backlogAdd, backlogSetStatus, backlogClearDone, updateContractPatch, withContractLockV10, quarantineContractLock, parseLockToken, SCOUTS_DIR, SCOUT_ADVICE_DIR, VERIFY_MODES, HARNESS_MODES, normHarnessMode, VERIFY_PROFILES, normVerifyProfile, normCodexVerifyProfile, effectiveVerifyProfile, normVerifyBudget, normCodexVerifyBudget, effectiveVerifyBudget, readVerifyEnvelope, ARCHIVE_FILE, ARCHIVE_ITEM_MAX, readVerifyEnvelopeArchive, validEnvelopeArchiveInner, normEnvelopeTarget, envelopeTargetDef, setContractHashAllSlots, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, ENVELOPE_FILE, ENVELOPE_PROPOSED_DIR, ENVELOPE_TRANS_DIR, envelopeProposedFileFor, envelopeTransWalFileFor, envelopeTransLockFileFor, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, discardEnvelopeProposalRestoring, draftEnvelopeRevision, setEnvelopeHashAllSlots, stampEnvelopeAllSlots, envelopeTransState, applyEnvelopeTransition, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, ENVELOPE_CANDIDATES_DIR, ENVELOPE_CANDIDATE_STATUSES, envelopeCandidatesFileFor, envelopeCandidateId, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, memoryCandidatePlan, draftEnvelopeCandidate, ruleProposeCandidate, directRuleCandidate, MEMORY_CANDIDATE_PENDING_MAX, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, SELECTOR_PAGE_ITEMS, SELECTOR_PAGE_TIMEOUT_MS, SELECTOR_PARALLEL, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, selectorDeadlineMsFor, buildSelectorPages, buildSelectorPagePrompt, parseSelectorPageOutput, selectorUnion, SELECTOR_USAGE_DIR, appendSelectorUsage, readSelectorUsage, selectorUsageNames, readSelectorReceipt, SELECTOR_DIFF_MAX, selectorScopeMaterial, implementerEnvelopeInject, previewGateDecision, envelopeDraftDiff, CONSTRAINT_TURNS_DIR, CONSTRAINT_USAGE_DIR, readConstraintUsage, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, turnAnchorOf, constraintTurnFileFor, writeConstraintTurnSnapshot, appendConstraintUsage, constraintTurnContext, constraintAdd, effectiveSubmittedRow, effectiveCandidateAxis, candidateNeedsRewrite, ucKeepFields, FINDINGS_MARKERS_V2, FINDING_ORIGINS, VERIFY_FINDINGS_DIR, findingsLedgerFileFor, readFindingsLedger, appendFindingsLedger, deriveRoundType, openFindingsFor, newFindingId, FINDING_DISPOSITIONS, dispositionsFor, relabelApplies, relabelLanded, dispositionSeqKey, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, envelopeFreezeFileFor, judgeAdmission, CAMPAIGN_DIR, CAMPAIGN_CORRUPT_DIR, CAMPAIGN_HISTORY_DAYS, campaignFileFor, campaignHistoryFileFor, claudeCampaignAnchor, reserveVerifyCampaign, findCampaignInHistory, verifyCampaignProgress, BASE_CORE, BASE_CORE_EN, FINDINGS_MARKERS, normFindingTag, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, SCOUT_MODES, SCOUT_GATES, SCOUT_ARMS, normScoutGate, normScoutMode, normScoutArm, scoutArmView, deepseekKeyPresent, SCOUT_CODEX_FILE, readScoutCodexPrefs, saveScoutCodexPrefs, scoutCodexArgs, MAP_MODES, normMapMode, mapModeView, codexScoutExecArgs, codexScoutExecEnv, TOOL_EXEC_ENV, CODEX_SCOUT_ADAPTER_VER, MAP_READINESS_FILE, MAP_READINESS_VER, MAP_PROBE_VER, readMapReadinessRaw, writeMapReadinessGuarded, economyConfigFp, economyConfigFpFrom, readEconomySnapshot, DS_SNAPSHOT_ENV, selfAdapterSha, selfExecFp, precisionExecFp, precisionExecFpFrom, readPrecisionConfigSnapshot, codexScoutExecArgsFromSnapshot, claimAutoReprobe, completeAutoReprobe, settleAutoReprobeTransient, markAutoReprobeRecheck, AUTO_REPROBE_RECHECK_MS, noteReadinessFromCall, readinessFailKind, autoReprobeState, AUTO_REPROBE_FILE, AUTO_REPROBE_TTL_MS, AUTO_REPROBE_MAX_TRIES, mapReadinessView, readScoutTargetEvidence, appendScoutTargetEvidence, detectScoutTargetDrift, gitTopLevelFor, changedEntriesFor, scoutEvidenceFileFor, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, ASKS_INFLIGHT_DIR, INFLIGHT_TTL_MS, askActiveFileFor, readAskActive, reclaimAskActive, queryVerifyProcs, verifyOwnerState, SESSION_LEASES_DIR, sessionLeaseFileFor, readSessionLease, acquireSessionLease, releaseSessionLease, setSessionLeaseChild, clearSessionLease, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, ASK_ACTIVE_DIR, SCOUT_TARGET_EVIDENCE_DIR, EVIDENCE_KEEP, CONTRACT_FILE, CONTRACTS_DIR, contractFileFor, normWs, currentWs, configWs, codexActiveFileFor, writeCodexActive, readCodexActive, registerCodexImplementer, CODEX_ACTIVE_DIR, CODEX_ACTIVE_FILE, BRIDGE, BRIDGE_DIR, BASE_DEFAULTS, BASE_DEFAULTS_EN, baseDefaultsFor, baseDirectiveFileFor, BASE_DIRECTIVE_FILE, loadBaseDirective, saveBaseDirective, resetBaseDirective, LANG_FILE, LANGS, loadLang, saveLang, verifyTimeoutMin, atomicWrite, readUtf8Memo, utf8MemoStats, INTEGRITY_FILE, readIntegrityEvents, appendIntegrityEvent, ackIntegrityEvents, supersedeIntegrity, withIntegrityLock, PHASE_FILE, phaseFileFor, noticeTurnPhase, verifyRunningFor, verifyJobState, readPhase, writePhase, PROOFS_DIR, ATTEMPTS_DIR, ACTIVE_DIR, PROOF_TTL_MS, ATTEMPTS_TTL_MS, ACTIVE_TTL_MS, cleanupOldState, maybeCleanupState, extractVerdict, authoritativeVerdict, findingsBlockRange, formatForClaude, normRejudgeSnap, safeLoadRejudge, REJUDGE_SNAP_MAX, appendVerdict, trimVerdicts, appendAttachUsage, trimAttachUsage, ATTACH_USAGE_FILE, appendScoutUsage, trimScoutUsage, SCOUT_USAGE_FILE, STATS_DIR, VERDICTS_FILE };
 module.exports.codexImplementerSession = codexImplementerSession;
 module.exports.codexImplementerSnapshot = codexImplementerSnapshot;
 // P-6 회수 영수증 계약(설계 v5.1)

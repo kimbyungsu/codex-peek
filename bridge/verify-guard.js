@@ -99,6 +99,14 @@ function checkProof(claudeSession, sinceTs) {
   if (!(Number(p.answerChars) > 0)) return false; // 실제 응답이 있었는지(빈 응답·malformed proof 거름) — V1 '응답 존재'
   const pts = Date.parse(p.ts || "");
   if (!Number.isFinite(pts)) return false;
+  // [D-2026-12-23-interrupted-verify] 작업(ask-start)으로 받은 검증은 그 작업이 성공으로 끝났을 때만 — 판정을 적고도 답을 건네기 전에 꺼졌거나 실패로 끝난 작업의 증명은 받은 검증이 아니다.
+  // 작업 기록이 이미 정리돼 없으면(7일 · clear) 종전대로 인정한다 — 다만 답을 받은 때 도는 작업임을 확인한 증명(시작 시각이 함께 적힘)만. 기록이 있는데 읽지 못하면 성공인지 모르므로 인정하지 않는다(다음 종료 때 다시 본다).
+  if (typeof p.askJobId === "string") {
+    let state = "unreadable";
+    try { state = JSON.parse(fs.readFileSync(path.join(BRIDGE_DIR, "ask-jobs", path.basename(p.askJobId) + ".json"), "utf8")).state; }
+    catch (e) { if (e && e.code === "ENOENT" && p.startedAt) state = "succeeded"; }
+    if (state !== "succeeded") return false;
+  }
   return pts >= sinceTs; // 이번 사용자 발화 + 마지막 변경 이후에 성공한 검증만 인정(이전 턴·변경 전 proof는 거름)
 }
 

@@ -22,7 +22,7 @@ const os = require("os");
 const path = require("path");
 const { undisposedOpenFindingsFromRows } = require("./contract-lib.js");
 const { GEN0_HASH, envelopeGenFor } = require("./contract-lib.js"); // [RULE-SUPPLY 묶음 1] 0세대(빈 수칙서) 파생 세대
-const { verifyOnFor, coreRulesFor, verifierRuleText, claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, verdictAlertReplaceable, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, dispositionsFor, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, askActiveGuard, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
+const { reclaimAskActive, queryVerifyProcs, verifyOwnerState, verifyOnFor, coreRulesFor, verifierRuleText, claudeAnchorFolderChange, folderChangeRefusal, clearClaudeFolderChange, contractDefaultsNotice, fitDefaultsNotice, HEAD_BUDGET, headBudgetTotal, applyReferenceBudgets, deliveryPlanFor, deliveryStatusLine, writeDirectiveDelivery, readDirectiveDelivery, rolloutCompactedAfter, readDecisions, supersedeDecision, openDecision, resolveDecision, decisionMetrics, renderDecisionBlock, loadDecisionTemplate, saveDecisionTemplate, DECISION_TEMPLATE_DEFAULTS, DECISION_DELEGATE_KEY, DECISION_KINDS, DECISION_NO_DEFAULT_MIN, JUDGE_CHOICES, readJudgeRequired, addJudgeRequired, resolveJudgeRequired, askShapeCheck, askShapeNotice, appendAskShape, appendAttachUsage, verifierBaselineFor, VERIFIER_PROVIDERS, normVerifierProvider, patchContractFields, loadContract, contractReadState, buildInjection, buildScoutAttach, loadBaseDirective, atomicWrite, readPhase, writePhase, appendIntegrityEvent, supersedeIntegrity, verdictAlertReplaceable, maybeCleanupState, extractVerdict, formatForClaude, safeLoadRejudge, REJUDGE_SNAP_MAX, parseFindingsBlock, judgeMachineVerdict, safeBacklogAutoTitle, safeBacklogAutoFile, machineReasonText, backlogAdd, configWs, appendVerdict, loadLang, appendLedgerEvent, readLedgerEventsText, ledgerPathsFromText, resolveScoutRepo, envelopeInjectionFor, envelopeCoreQualifier, envelopeIntegrityQualifier, envelopeJmQualifier, readVerifyEnvelope, readEnvelopeProposal, writeEnvelopeProposal, discardEnvelopeProposal, envelopeTransState, recoverEnvelopeTransition, acquireEnvelopeTransLock, releaseEnvelopeTransLock, envelopeTransWalFileFor, envelopeCandidateId, repoKeyOf, constraintRepoKeyFor, readEnvelopeCandidates, appendEnvelopeCandidates, reconcileMemoryCandidates, draftEnvelopeCandidate, ENVELOPE_CANDIDATE_STATUSES, freezeEnvelopeForAsk, writeEnvelopeFreeze, readFrozenEnvelope, readFrozenEnvelopeRec, judgeAdmission, deriveRoundType, openFindingsFor, newFindingId, appendFindingsLedger, readFindingsLedger, FINDING_DISPOSITIONS, dispositionsFor, undisposedOpenFindings, findingActivityRound, dispositionValid, readFindingsLedgerState, campaignFileFor, normBacklogTitle, appendScoutTargetEvidence, askInflightGuard, askInflightFileFor, claimAskInflight, reclaimAskInflight, overwriteAskInflight, clearAskInflight, readAskActive, claimAskActive, updateAskActive, clearAskActive, askActiveFileFor, acquireSessionLease, releaseSessionLease, readSessionLease, clearSessionLease, ackIntegrityEvents, readIntegrityEvents, verifyTimeoutMin, readCodexActive, withRoleLock, freezeImplementerContext, effectiveVerifyProfile, VERIFY_PROFILES, claudeCampaignAnchor, reserveVerifyCampaign, writeDurableProofV2, writeRecoveryReceipt, durableJobSnapshotOk, askJobIdOk, recoveryReceiptFileFor, receiptSettled, constraintTurnContext, constraintAdd, CONSTRAINT_QUOTE_MIN, CONSTRAINT_QUOTE_MAX, CONSTRAINT_WHY_MAX, CONSTRAINT_TURN_CAP, ENVELOPE_DRAFTABLE_KINDS, envelopeMarkGuard, buildAbManifest, boundaryGenOf, readVerifyEnvelopeArchive, SELECTOR_PAGE_ITEMS, selectorDeadlineMsFor, selectorScopeMaterial, SELECTOR_UNION_MAX, SELECTOR_UNION_BYTES_MAX, readSelectorUsage } = require("./contract-lib.js");
 
 // 사용자 요청 앞에 [검증 기본 원칙](기본 지침, 오버라이드 가능) + Codex 고정 계약을 prepend(매 ask마다).
 // 기본 지침은 contract-lib의 loadBaseDirective()에서 로드 → 대시보드에서 보기/수정/초기화 가능. 코드에 캐논 기본값 상존.
@@ -486,7 +486,11 @@ function readDurableEnvJob(ws) {
   if (job.state !== "running") return { ok: false, reason: "env-not-running" };
   return { ok: true, job };
 }
-function writeProof(codexSession, answer, ws) {
+// [D-2026-12-23-interrupted-verify] 증명 = 확인(openProof) + 쓰기(commit). Claude 가 구현하는 방식의 증명(v1)은 '검증 받음'의 유일한 재료이므로, 검증 마무리(finishVerifyRun)는
+// 판정까지 적은 뒤에 commit 한다 — 전에는 판정보다 먼저 적혀, 그 사이에 꺼진 검증이 판정 없이 '검증 받음'으로 통과했다. 모드 어긋남 거부와 시각(답을 받아들인 때)은 확인 때 정해진다.
+// Codex↔Codex 증명(v2)은 확인 때 바로 적는다 — 그 방식의 '검증 받음'은 작업이 성공으로 끝난 뒤에만 나오는 회수 영수증이 정한다(writeRecoveryReceipt).
+function writeProof(codexSession, answer, ws) { return openProof(codexSession, answer, ws).commit(); }
+function openProof(codexSession, answer, ws) {
   // claudeSession: env 우선, 없으면 active.json(contract-inject가 hook.session_id로 기록) 폴백 →
   // verify-guard의 reader 키(env‖j.session_id‖transcript)와 같은 대화 id로 수렴(환경별 env 결측 대비).
   const c = loadContract(ws);
@@ -500,7 +504,8 @@ function writeProof(codexSession, answer, ws) {
     const r = writeDurableProofV2(ws, job, answer, codexSession);
     if (!r.ok) die(tB(`⚠️ 검증 증명 기록 실패(${r.reason}) — 이 검증은 성공으로 인정되지 않습니다. 역할·턴이 바뀌었으면 구현 대화의 현재 턴에서 새 검증을 시작하세요.`, `⚠️ Failed to record the verification proof (${r.reason}) — this verification is not accepted. If the role/turn changed, start a new verification from the implementer conversation's current turn.`), 4);
     // 재확인 배선(증분 4): checkpoint 결속용 proof 실물 좌표 반환(실패해도 proof 기록 자체는 유효)
-    try { return { proofFile: path.basename(r.file || ""), proofFp: crypto.createHash("sha256").update(fs.readFileSync(r.file)).digest("hex") }; } catch { return {}; }
+    let bind = {}; try { bind = { proofFile: path.basename(r.file || ""), proofFp: crypto.createHash("sha256").update(fs.readFileSync(r.file)).digest("hex") }; } catch { bind = {}; }
+    return { commit: () => bind };
   }
   if (c.harnessMode === "codex-codex") {
     // env job이 없거나(직접 ask) 스냅샷 없는 구버전 job — C-C 성공 계약은 내구 경로 v2만 인정.
@@ -520,18 +525,21 @@ function writeProof(codexSession, answer, ws) {
     // [AUTO-LIVENESS §5-2] 검증 '시작' 정보 — 정찰 단계가 끝나기 전에 시작한 검증을 가려내는 재료(scout-auto proofPredatesStage).
     // 내구 작업=그 작업 번호(만든 시각은 작업 기록에) · 직접 ask=이 실행이 시작한 시각. 이름을 jobId 로 두지 않는다(그 이름은 서고 선별 캐시 자격 판정이 읽음).
     // 판독=모드 공통 정본 작업 판독(readCanonicalEnvJob — readDurableEnvJob 은 C-C 전용이라 Claude 작업을 거부함 · 구현 검증 2회차 f-57446eb8).
-    // 작업 환경이 주어졌는데 정본이 아니면 시작 정보를 쓰지 않는다(정찰 단계가 있었던 턴에서는 인정 안 됨 — 안전한 쪽).
+    // 작업 환경이 주어졌는데 정본이 아니면(도는 동안 작업이 끝난 것으로 정리됨 · 못 읽음) 작업 번호만 남긴다 — 번호를 빼면 직접 ask 의 증명처럼 보여, 끝까지 마치지 못한 작업이 '검증 받음'이 된다
+    // (종료 검사는 번호로 그 작업의 끝 상태를 본다 · 정찰 단계 검사도 그 번호의 작업 기록에서 시작 시각을 읽는다).
     ...(() => {
       if (!process.env.CODEX_BRIDGE_JOB_PROMPT_FILE) return { startedAt: askStartedAtIso || nowIso() }; // 직접 ask
       let cj = null; try { const r9 = readCanonicalEnvJob(ws || configWs()); cj = r9 && r9.ok ? r9.job : null; } catch { cj = null; }
-      return cj && typeof cj.id === "string" && typeof cj.createdAt === "string" ? { askJobId: cj.id, startedAt: cj.createdAt } : {};
+      return cj && typeof cj.id === "string" && typeof cj.createdAt === "string" ? { askJobId: cj.id, startedAt: cj.createdAt } : { askJobId: String(process.env.CODEX_BRIDGE_ASK_JOB_ID || "unknown") };
     })(),
   };
   const key = (cs || "_nosession").replace(/[^0-9a-zA-Z._-]/g, "_"); // 파일명 안전(UUID는 본래 안전)
   const rawProof = JSON.stringify(proof);
-  atomicWrite(path.join(PROOFS_DIR, key + ".json"), rawProof); // atomicWrite가 PROOFS_DIR 자동 생성
-  // 재확인 배선(증분 4): checkpoint 결속용 proof 실물 좌표 반환
-  return { proofFile: key + ".json", proofFp: crypto.createHash("sha256").update(Buffer.from(rawProof, "utf8")).digest("hex") };
+  return { commit: () => {
+    atomicWrite(path.join(PROOFS_DIR, key + ".json"), rawProof); // atomicWrite가 PROOFS_DIR 자동 생성
+    // 재확인 배선(증분 4): checkpoint 결속용 proof 실물 좌표 반환
+    return { proofFile: key + ".json", proofFp: crypto.createHash("sha256").update(Buffer.from(rawProof, "utf8")).digest("hex") };
+  } };
 }
 
 // 결정2-2단계: Codex 답의 인용 근거(파일:라인)를 보수적으로 점검. 거짓경보(cry-wolf) 회피 최우선 —
@@ -3169,6 +3177,72 @@ function latestAskJobIdFor(ws) {
   }
   return best ? best.id : null;
 }
+// [D-2026-12-23-interrupted-verify] 끝났는데 '도는 중'으로 남은 작업인가 — "deadline"(제한 시간 지남) · "exited"(작업자가 꺼짐) · ""(도는 중이거나 아직 모름). ask-wait 와 ask-start 가 같은 규칙을 쓴다.
+const ASK_JOB_LIVE = ["queued", "selecting", "running"];
+function askJobPid(j) { if (j.workerPid) return j.workerPid; try { return parseInt(fs.readFileSync(askJobPidFile(j.id), "utf8"), 10) || 0; } catch { return 0; } } // 작업자가 스스로 적기 전이면 부모가 적은 번호
+function askJobEndedWhy(j) {
+  const deadline = Date.parse(j.deadlineAt || "");
+  if (Number.isFinite(deadline) && Date.now() >= deadline) return "deadline";
+  const pid = askJobPid(j);
+  return pid && !pidAlive(pid) ? "exited" : "";
+}
+// 끝난 작업을 실패로 적는다 — 적기 직전에 다시 읽어, 그사이 작업자가 끝 상태를 적었으면 건드리지 않는다
+function settleEndedAskJob(id, why) {
+  const cur = readAskJob(id);
+  if (!cur || !ASK_JOB_LIVE.includes(cur.state)) return;
+  atomicWrite(askJobFile(id), JSON.stringify({ ...cur, state: "failed", workerPid: askJobPid(cur) || null, exitCode: 1, interrupted: why, error: why === "deadline" ? "verification deadline elapsed" : "durable worker exited before recording a final state", finishedAt: nowIso() }));
+}
+function askJobEndedText(why) {
+  return (why === "deadline" ? tB("검증이 제한 시간을 넘겨 끝났습니다", "The verification ended after exceeding its time limit") : tB("검증이 도중에 꺼졌습니다", "The verification was cut off midway"))
+    + tB(" — 끝까지 마치지 못했으니 '검증 받음'으로 치지 않습니다. 같은 요청을 ask-start 로 새로 시작하세요. 남은 '검증 중' 표시는 하네스가 스스로 치웁니다.\n", " — it did not finish, so it does not count as verified. Start the same request again with ask-start; the harness clears the leftover \"verifying\" markers by itself.\n");
+}
+// 새 검증을 시작하기 전에 이 프로젝트의 끝난 작업을 정리한다. 번호가 살아 있어도 작업자가 일을 시작한 때보다 늦게 시작한 프로그램이면 번호를 다시 받은 다른 프로그램이다
+function settleEndedAskJobs(ws) {
+  let names = []; try { names = fs.readdirSync(ASK_JOBS_DIR).filter((n) => n.endsWith(".json") && !n.endsWith(".checkpoint.json")); } catch { return; }
+  const key = normWs(ws), live = [];
+  for (const n of names) { try { const j = JSON.parse(fs.readFileSync(path.join(ASK_JOBS_DIR, n), "utf8")); if (j && j.id + ".json" === n && normWs(j.workspace || "") === key && ASK_JOB_LIVE.includes(j.state)) live.push(j); } catch { /* 깨진 작업은 손상 검사의 몫 */ } }
+  let procs = null;
+  for (const j of live) {
+    let why = askJobEndedWhy(j);
+    if (!why && j.workerPid && j.startedAt) { procs = procs || queryVerifyProcs(live.map((x) => Number(x.workerPid))); if (verifyOwnerState(j.workerPid, j.startedAt, procs).st === "ended") why = "exited"; }
+    if (why) settleEndedAskJob(j.id, why);
+  }
+}
+// Codex 대화 기록의 끝부분에서, 그 시각 뒤에 답을 끝낸 표시(task_complete)를 찾는다 — 있으면 그 시각, 없거나 못 읽으면 ""
+function codexAnsweredAfter(session, sinceIso) {
+  try {
+    const file = session ? findRolloutById(session) : ""; if (!file) return "";
+    const size = fs.statSync(file).size, len = Math.min(size, 1024 * 1024), buf = Buffer.alloc(len), fd = fs.openSync(file, "r");
+    try { fs.readSync(fd, buf, 0, len, size - len); } finally { fs.closeSync(fd); }
+    let at = "";
+    for (const ln of buf.toString("utf8").split("\n")) {
+      if (!ln.includes('"task_complete"')) continue;
+      try { const o = JSON.parse(ln); if (o.payload && o.payload.type === "task_complete" && Date.parse(o.timestamp) > Date.parse(sinceIso)) at = String(o.timestamp); } catch { /* 잘린 첫 줄 */ }
+    }
+    return at;
+  } catch { return ""; }
+}
+const hhmm = (iso) => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "?"; };
+// 치운 것을 알리는 글 — 읽는 쪽은 검증을 부른 구현 담당
+function interruptedNote(rec) {
+  const at = codexAnsweredAfter(rec.sessionId, rec.startedAt);
+  return tB(`[정리] ${hhmm(rec.startedAt)} 에 시작한 앞 검증이 도중에 꺼져 남긴 '검증 중' 표시를 하네스가 치웠습니다.`, `[cleanup] The harness cleared the "verifying" marker left by the previous verification (started ${hhmm(rec.startedAt)}), which was cut off midway.`)
+    + (at ? tB(` 그 검증에서 Codex 는 ${hhmm(at)} 에 답을 끝냈습니다 — 받지 못한 답이면 Codex 대화 기록에 남아 있습니다(대화 ${rec.sessionId}).`, ` In that run Codex finished an answer at ${hhmm(at)} — if you never received it, it remains in the Codex conversation log (session ${rec.sessionId}).`) : "") + "\n";
+}
+// 앞 검증이 아직 돌거나 끝났는지 묻지 못해 막을 때의 글
+function verifyBusyText(own, what) {
+  if (own.st === "running" && own.codex) return tB(`⚠️ 앞 검증을 부른 프로그램은 꺼졌지만 그 검증의 Codex(프로그램 번호 ${own.codex.join(", ")})가 아직 돌고 있어 새 검증을 시작하지 않았습니다 — 함께 돌면 한 대화에 기록이 섞입니다. 그 Codex 가 끝난 뒤 같은 명령을 다시 실행하세요. 남은 표시는 그때 하네스가 치웁니다.`, `⚠️ The program that started the previous verification has exited, but its Codex (pid ${own.codex.join(", ")}) is still running, so no new verification was started — running both would interleave one conversation. Rerun the same command after that Codex ends; the harness clears the leftover markers then.`);
+  if (own.st === "running") return tB(`⚠️ 이 프로젝트의 앞 검증이 아직 돌고 있어 새 검증을 시작하지 않았습니다. 문구가 다른 요청도 보내지 말고, 끝나면 그 결과부터 보세요.\n   상태: ${SELF_CMD} ask-active status`, `⚠️ The previous verification of this project is still running, so no new one was started. Do not send even a differently worded request; read that result first.\n   Status: ${SELF_CMD} ask-active status`);
+  return tB(`⚠️ 앞 검증이 남긴 표시가 있는데, 그 검증이 끝났는지 이 컴퓨터에 묻지 못해 치우지 않았고 새 검증도 시작하지 않았습니다. 잠시 뒤 같은 명령을 다시 실행하세요. 되풀이되면 돌고 있는 Codex 가 없는지 확인한 뒤: ${SELF_CMD} ${what}`, `⚠️ A marker from the previous verification remains, but the harness could not confirm whether that verification ended, so it neither cleared the marker nor started a new one. Rerun the same command shortly. If this repeats, confirm no Codex is running, then: ${SELF_CMD} ${what}`);
+}
+// 앞 검증이 남긴 '검증 중' 표시 정리 — 치웠거나 없으면 "", 새 검증을 막아야 하면 그 까닭 글
+function sweepAskActive(ws) {
+  const r = reclaimAskActive(ws);
+  if (r.st === "none") return "";
+  if (r.st !== "cleared") return verifyBusyText(r, "ask-active clear --confirm");
+  try { process.stderr.write(interruptedNote(r.rec)); } catch { /* 안내 실패 무해 */ }
+  return "";
+}
 function activeAskJob(ws) {
   let names = [];
   try { names = fs.readdirSync(ASK_JOBS_DIR).filter((n) => n.endsWith(".json")); } catch { return null; }
@@ -3176,9 +3250,9 @@ function activeAskJob(ws) {
   for (const n of names) {
     try {
       const j = JSON.parse(fs.readFileSync(path.join(ASK_JOBS_DIR, n), "utf8"));
-      if (normWs(j.workspace || "") !== key || !["queued", "selecting", "running"].includes(j.state)) continue;
-      // queued는 workerPid가 기록되기 전의 짧은 창도 살아있는 작업으로 본다. 죽은 worker라도 자동 재전송하지 않고
-      // 사용자가 상태를 확인해 명시 clear하도록 보수 차단(ask-active의 abandoned 정책과 동일).
+      if (normWs(j.workspace || "") !== key || !ASK_JOB_LIVE.includes(j.state)) continue;
+      // queued는 workerPid가 기록되기 전의 짧은 창도 살아있는 작업으로 본다. 이 함수는 기록만 본다 — 작업자가 꺼졌거나 제한 시간이 지난 작업은
+      // ask-start 가 이보다 먼저 settleEndedAskJobs 로 실패 처리한다(D-2026-12-23-interrupted-verify).
       return j;
     } catch { /* 깨진 타 작업은 건너뜀 */ }
   }
@@ -3334,14 +3408,14 @@ function cmdAskStart(rest) {
     if (sg9 && sg9.note) req.prompt = req.prompt + "\n\n" + sg9.note;
   }
   collectChoicesNow(ws, constraintTurnContext()); // [D-2026-12-16-user-request] 잠금 밖 — 대화 기록을 읽는 일이 다른 ask-start 를 기다리게 하지 않게
+  settleEndedAskJobs(ws); const busy9=sweepAskActive(ws); // [D-2026-12-23-interrupted-verify] 도중에 꺼진 앞 검증이 남긴 작업 기록 · 표시를 먼저 정리(프로그램 목록을 묻는 일은 잠금 밖에서)
   let id,timeoutMin,job,file,userWords=null;
   // read-active/read-job/create-queued를 한 임계구역으로 묶는다. 동시 ask-start 둘이 모두 '없음'을 보고
   // 서로 다른 worker를 만드는 검사-쓰기 경합을 원천 차단한다.
   try { withAskJobLock(ws,()=>{
-    const active=readAskActive(ws);
-    if(active)throw Object.assign(new Error(tB("⚠️ 이미 검증이 진행 중이거나 확인 대기 중입니다. 새 작업을 만들지 않았습니다. ask-active status로 확인하세요.","⚠️ A verification is already running or awaiting review. No new job was created. Check ask-active status.")),{exitCode:3});
-    const old=activeAskJob(ws);
+    const old=activeAskJob(ws); // 도는 작업이 있으면 그 작업을 기다리는 길을 먼저 알린다
     if(old)throw Object.assign(new Error(tB(`⚠️ 기존 검증 작업(${old.id})이 ${old.state} 상태입니다. 새 작업을 만들지 않았습니다. ask-wait ${old.id} 로 이어서 기다리세요.`,`⚠️ Verification job ${old.id} is ${old.state}. No new job was created. Continue with ask-wait ${old.id}.`)),{exitCode:3});
+    if(readAskActive(ws))throw Object.assign(new Error(busy9||verifyBusyText({st:"running"})),{exitCode:3});
     // P-4 fail-closed: 손상 job 파일이 있으면 '활성 없음'으로 축소하지 않고 신규 생성을 차단(중복 worker 방지).
     // 손상 파일의 workspace를 읽을 수 없어 보수적으로 전체 차단 — 확인 후 ask-job clear <id> --confirm 또는
     // 파일 정리로 해소(7일 경과분은 하루 1회 정리가 자동 삭제).
@@ -3441,7 +3515,7 @@ function cmdAskWait(rest) {
   const sliceEnv = Number(process.env.CODEX_BRIDGE_JOB_WAIT_SLICE_MS);
   const sliceMs = Number.isFinite(sliceEnv) && sliceEnv >= 0 ? Math.min(sliceEnv, 55000) : 45000;
   const until = Date.now() + sliceMs;
-  while (["queued", "selecting", "running"].includes(j.state) && Date.now() < until) {
+  while (ASK_JOB_LIVE.includes(j.state) && Date.now() < until) {
     try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); } catch { /* 즉시 재조회 */ }
     j = readAskJob(id) || j;
   }
@@ -3459,6 +3533,7 @@ function cmdAskWait(rest) {
     let out = "", err = "";
     try { out = fs.readFileSync(outFile, "utf8"); } catch { /* 빈 출력 */ }
     try { err = fs.readFileSync(errFile, "utf8"); } catch { /* 빈 오류 */ }
+    if (j.interrupted) err += askJobEndedText(j.interrupted); // [D-2026-12-23-interrupted-verify] 도중에 꺼진 작업 — 몇 번을 다시 물어도 까닭과 할 일을 말한다
     if (out) process.stdout.write(out.endsWith("\n") ? out : out + "\n");
     if (err) process.stderr.write(err.endsWith("\n") ? err : err + "\n");
     // [4a §4 라운드 2+] 선별 요약 1줄(worker 선별 결과 기반) — 수정 루프의 구현자가 이번 판에 어떤 보관
@@ -3473,10 +3548,13 @@ function cmdAskWait(rest) {
     if (j.state === "failed") process.exit(Number.isInteger(j.exitCode) && j.exitCode !== 0 ? j.exitCode : 1);
     return;
   }
-  const deadline = Date.parse(j.deadlineAt || "");
-  let spawnPid=0;try{spawnPid=parseInt(fs.readFileSync(askJobPidFile(id),"utf8"),10)||0;}catch{/* worker patch 전/옛 job */}
-  const effectivePid=j.workerPid||spawnPid,alive=pidAlive(effectivePid),remaining=Number.isFinite(deadline)?Math.max(0,deadline-Date.now()):null;
-  if((effectivePid&&!alive)||remaining===0){j={...j,state:"failed",workerPid:j.workerPid||spawnPid||null,exitCode:1,error:remaining===0?"verification deadline elapsed":"durable worker exited before recording a final state",finishedAt:new Date().toISOString()};atomicWrite(askJobFile(id),JSON.stringify(j));die(remaining===0?tB("검증 작업이 저장된 절대 deadline을 넘겨 실패했습니다.","The verification job exceeded its stored absolute deadline."):tB("검증 worker가 최종 상태 없이 종료됐습니다. 같은 작업을 재전송하지 말고 job/rollout을 확인하세요.","The verification worker exited without a final state. Do not resend; inspect the job/rollout."));}
+  const why = askJobEndedWhy(j);
+  if (why) {
+    settleEndedAskJob(id, why);
+    if (!ASK_JOB_LIVE.includes((readAskJob(id) || j).state)) return cmdAskWait(rest); // 다시 읽어 위의 끝난 작업 길로 — 그사이 작업자가 성공을 적었으면 그 답을 그대로 돌려준다
+    die(askJobEndedText(why).trimEnd());
+  }
+  const deadline = Date.parse(j.deadlineAt || ""), alive = pidAlive(askJobPid(j)), remaining = Number.isFinite(deadline) ? Math.max(0, deadline - Date.now()) : null;
   process.stdout.write(JSON.stringify({ jobId: id, state: j.state, workerAlive: alive, childPid: j.childPid || null, verifyTimeoutMin: j.timeoutMin, remainingMs: remaining, ...(j.selector ? { selectorDeadlineAt: j.selectorDeadlineAt || null, verifierDeadlineAt: j.verifierDeadlineAt || null } : {}), next: `node "${__filename}" ask-wait ${id}` }, null, 2) + "\n"); // [3b] 선별 판=두 예산 구분 표시(선별/검증 절대 시각)
 }
 
@@ -5262,20 +5340,17 @@ async function cmdAsk(rest) {
   const promptHash = crypto.createHash("sha1").update(prompt).digest("hex").slice(0, 16);
   // 요청 지문별 중복 가드보다 먼저 ws 전체를 직렬화한다. A가 진행 중일 때 문구가 다른 B를 보내거나,
   // A의 첫 세션 즉시연결 전에 B가 또 --allow-new/--force-new를 보내는 고아 세션 폭증 경로를 함께 차단한다.
-  const activeClaim = claimAskActive(ws, promptHash, link ? "resume" : "new");
-  if (!activeClaim.claimed) {
-    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-    const g = askActiveGuard(activeClaim.rec, alive);
-    const state = g.reason === "parent-alive" || g.reason === "child-alive"
-      ? tB("검증이 실제로 진행 중", "verification is still running")
-      : tB("이전 검증의 비정상 종료 표식이 남음(답이 대시보드에 도착했을 수 있음)", "a previous verification left an abnormal-exit marker (the answer may already be in the dashboard)");
-    die(tB(`⚠️ 이 워크스페이스에는 ${state}입니다. 문구가 다른 요청도 재전송하지 마세요. 대시보드 검증 대화/rollout을 먼저 확인하세요.\n   상태: ${SELF_CMD} ask-active status\n   부모·자식 종료를 확인하고 사용자가 재시도를 결정한 경우에만: ${SELF_CMD} ask-active clear --confirm`,
-             `⚠️ This workspace has ${state}. Do not resend even a differently worded request. Check the dashboard verification chat/rollout first.\n   Status: ${SELF_CMD} ask-active status\n   Only after the user decides to retry and both parent/child are gone: ${SELF_CMD} ask-active clear --confirm`), 3);
+  let activeClaim = claimAskActive(ws, promptHash, link ? "resume" : "new");
+  if (!activeClaim.claimed) { // [D-2026-12-23-interrupted-verify] 남의 표시가 있다 — 도중에 꺼진 검증이 남긴 것이면 치우고 다시 잡는다. 아직 돌거나 확인하지 못했으면 막는다
+    const busy = sweepAskActive(ws);
+    if (!busy) activeClaim = claimAskActive(ws, promptHash, link ? "resume" : "new");
+    if (!activeClaim.claimed) die(busy || verifyBusyText({ st: activeClaim.rec ? "running" : "unknown" }, "ask-active clear --confirm"), 3);
   }
   const activeRec = activeClaim.rec;
   process.on("exit", () => clearAskActive(ws, activeRec && activeRec.token));
   // 선점 직전 UI가 연결을 저장했을 수 있다. 새 세션 판단 직전에 최신 사용자 고정을 다시 우선한다.
   link = resolveLink(loadLinks()) || link;
+  if (link) updateAskActive(ws, activeRec && activeRec.token, { sessionId: link.codexSession }); // 어느 Codex 대화를 이어 여는지 — 도중에 꺼지면 다음 검증이 그 기록에 답이 남았는지 본다
   let inflightRec = null;
   if (forceResend) {
     inflightRec = overwriteAskInflight(ws, promptHash); // 의식적 강행 — 자기 소유 토큰으로 재선점
@@ -5287,13 +5362,15 @@ async function cmdAsk(rest) {
         ? `⚠️ The same verification request is already in flight. Do NOT resend — wait for it to finish and read the answer in the dashboard verification chat (or the Codex rollout). If your capture window died, the answer still arrives there. Conscious override: --force-resend`
         : `⚠️ 같은 검증 요청이 이미 진행 중입니다. 재전송하지 마세요 — 완료를 기다렸다가 대시보드 검증 대화(또는 Codex rollout)에서 답을 읽으면 됩니다. 호출 창이 죽었어도 답은 거기 도착합니다. 의식적 강행: --force-resend`, 3);
       if (!cl.rec) blockMsg(); // 표식은 있는데 판독 불가(재시도 후에도) — 보수적 '진행 중' 처리(죽은 표식처럼 덮어쓰면 동시 재시도 중복 — Codex 반례)
-      const g = askInflightGuard(cl.rec, promptHash, Date.now(), (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } });
+      // 번호가 살아 있어도 그 표식보다 늦게 시작한 프로그램이면 번호를 다시 받은 다른 프로그램이다 — '검증 중' 표시와 같은 기준으로 본다[D-2026-12-23-interrupted-verify]
+      const holds = (rec) => (pid) => pidAlive(pid) && verifyOwnerState(pid, rec.ts, queryVerifyProcs([Number(pid)])).st !== "ended";
+      const g = askInflightGuard(cl.rec, promptHash, Date.now(), holds(cl.rec));
       if (g.block) blockMsg();
       // 죽은/만료 표식 회수 — 삭제 후 wx 재선점(동시 재시도 중 하나만 승자 — 단순 덮어쓰기는 둘 다 통과, Codex 반례).
       const rc = reclaimAskInflight(ws, promptHash, cl.rec); // 관측했던 죽은 레코드를 넘겨 잠금 아래 재검증(TOCTOU 차단)
       if (rc.claimed) inflightRec = rc.rec;
       else {
-        const g2 = askInflightGuard(rc.rec, promptHash, Date.now(), (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } });
+        const g2 = askInflightGuard(rc.rec, promptHash, Date.now(), holds(rc.rec));
         if (g2.block || !rc.rec) blockMsg(); // 경쟁 승자가 진행 중(또는 판독 불가) — 차단
         inflightRec = overwriteAskInflight(ws, promptHash); // 극단(승자도 즉사) — 강행보다 좁은 창, 진행
       }
@@ -5324,8 +5401,8 @@ async function cmdAsk(rest) {
     // [§4-B ② · 확인 검증 blocker①(ab-3)] postflight 보류(검증자 기록 판독 불가 — 압축 여부 미상)면 성공 증명을 기록하지 않는다 — 종료 훅이 '이번 턴 통과 증명 없음'으로
     // 막는다(판단 마커 실패와 무관하게 fail-closed). 검증 도중 압축 자체는 보류 사유가 아니다(2026-09-11 사용자 결정 압축 무반응 — postflightHeld 주석).
     const held9 = postflightHeld(attCarrier);
-    const proofBind = held9 ? {} : (writeProof(verifierSession, answer, ws) || {}); // 저장 키=구현자 세션(불변) — 이 인자는 proof 안 검증자 메타데이터(설계 blocker③)
-    if (!held9) attempt.proofAccepted(); // 증명 실물 확정(이후 예외=postprocess-error — proof-rejected 오분류 차단·6차 blocker)
+    const proofOpen = held9 ? null : openProof(verifierSession, answer, ws); // 저장 키=구현자 세션(불변) — 이 인자는 proof 안 검증자 메타데이터(설계 blocker③) · 쓰기는 판정을 적은 뒤(아래 commit)
+    if (!held9) attempt.proofAccepted(); // 증명 거부 없음 확정(이후 예외=postprocess-error — proof-rejected 오분류 차단·6차 blocker)
     if (!held9 && providerName === "Codex" && verifierSession) { try { supersedeIntegrity(claudeId(), "session-unresolved", ws); } catch { /* best-effort */ } } // 검증 대화가 연결돼 답이 결속됨 — '세션을 못 찾음' 경고를 닫는다(D-2026-12-22-alert-close-on-success)
     const repoKeySnapE9 = (() => { try { return repoKeyOf(resolveScoutRepo(ws, contractSnap).repo); } catch { return ""; } })(); // [§B1] citation-mismatch 저장소 결속(ab-1) — 검증 시작 스냅샷(재확인 루트 계산과 무관)
     // [§B1 · 구현 검증 1판 blocker] 인용 대조 루트=repoKey 와 같은 해석(반대 언어 슬롯 상속 포함) — 재확인 루트(chRoots=동결 원시값 규칙)와 분리.
@@ -5379,6 +5456,7 @@ async function cmdAsk(rest) {
       + budgetNoticeLines(budgetGate.res, langSnap, profileSnap)
       + breakdownNoticeFor(ws, langSnap, budgetGate.res, repoKeySnap9) // [단일 규칙 · 5판 blocker②] 부가 보고 3종=시작 스냅샷 저장소 행만(결과·checkpoint에 타 저장소 신호 결합 금지)
       + integrityReviewLine(ws, langSnap, profileSnap, repoKeySnap9);
+    const proofBind = proofOpen ? proofOpen.commit() : {}; // [D-2026-12-23-interrupted-verify] 판정이 장부에 적히고 답이 조립된 뒤에만 '검증 받음'을 남긴다
     let ckptOk = !durableEnv;
     if (durableEnv && evAlert && evAlert.challengeId) {
       ckptOk = false;
@@ -5439,14 +5517,17 @@ async function cmdAsk(rest) {
     // (ask-active는 ws 단위 — 두 창이 같은 세션을 공유하면 못 막는다). 예산 게이트보다 먼저 —
     // busy 거부는 왕복을 소모하지 않는다. 해제는 exit 훅(die 포함 모든 종료 경로에서 실행,
     // 강제 종료 잔재는 acquire의 사망 회수 규칙이 수렴).
-    const lease = acquireSessionLease(link.codexSession, {
-      ws, mode: harnessModeSnap, jobId: String(process.env.CODEX_BRIDGE_ASK_JOB_ID || ""),
-      deadlineAt: new Date(Date.now() + minimumCallerTimeoutMs()).toISOString(),
-    });
+    const leaseMeta = { ws, mode: harnessModeSnap, jobId: String(process.env.CODEX_BRIDGE_ASK_JOB_ID || ""), deadlineAt: new Date(Date.now() + minimumCallerTimeoutMs()).toISOString() };
+    let lease = acquireSessionLease(link.codexSession, leaseMeta), own9 = null;
+    if (!lease.ok && lease.holder) { // [D-2026-12-23-interrupted-verify] 쓰던 검증이 도중에 꺼졌고 그 Codex 도 없음이 확인되면 그 표시를 거두고 잡는다(다른 프로젝트가 남긴 것도 같은 기준)
+      own9 = verifyOwnerState(lease.holder.ownerPid, lease.holder.createdAt, queryVerifyProcs([Number(lease.holder.ownerPid)]));
+      if (own9.st === "ended") lease = acquireSessionLease(link.codexSession, { ...leaseMeta, endedToken: lease.holder.token });
+      if (lease.ok) { try { process.stderr.write(tB("[정리] 도중에 꺼진 앞 검증이 남긴 검증 대화 사용 표시를 하네스가 치웠습니다.\n", "[cleanup] The harness cleared the verifier-conversation marker left by the previous, cut-off verification.\n")); } catch { /* 안내 실패 무해 */ } }
+    }
     if (!lease.ok) {
       const h = lease.holder || {};
-      // 보유자 프로세스가 죽어 있어도 자동 회수하지 않는다(고아 codex 생존 가능 — ask-active와 같은
-      // 수동 clear 철학). 사용자에게 확인 후 정리 명령을 안내한다.
+      if (own9 && own9.codex) die(verifyBusyText(own9), 3);
+      // 끝났는지 확인하지 못한 표시는 치우지 않는다(고아 codex 생존 가능) — 확인 후 정리 명령을 안내한다.
       const staleHint = lease.staleOwner
         ? tB(`\n(보유 프로세스는 종료된 상태입니다. 실행 중 codex가 없음을 확인했으면: node "${__filename}" session-lease clear ${link.codexSession} --confirm)`, `\n(The owning process has exited. If you confirmed no codex is still running: node "${__filename}" session-lease clear ${link.codexSession} --confirm)`)
         : "";
@@ -5673,6 +5754,9 @@ function cmdAskActive(rest) {
   if (rest[0] === "clear") {
     if (!rest.includes("--confirm")) die("사용법: ask-active clear --confirm", 2);
     if (!rec) { process.stdout.write(tB("진행 표식 없음\n", "No active marker\n")); return; }
+    const r9 = reclaimAskActive(ws); // 하네스가 끝난 것을 확인할 수 있으면 확인한 대로(번호를 다시 받은 다른 프로그램 · 남은 Codex 까지 가린다)
+    if (r9.st === "cleared" || r9.st === "none") { process.stdout.write(tB("✅ 도중에 꺼진 검증이 남긴 표시를 치웠습니다.\n", "✅ Cleared the marker left by a cut-off verification.\n")); return; }
+    if (r9.st === "running") die(verifyBusyText(r9), 3);
     if (pidAlive(rec.pid) || pidAlive(rec.childPid)) die(tB("실행 중인 부모/자식 프로세스가 있어 clear를 거부합니다.", "Refusing clear while the parent/child process is alive."), 3);
     if (!clearAskActive(ws, null, { manual: true, confirm: true })) die(tB("진행 표식 clear 실패", "Failed to clear active marker"));
     process.stdout.write(tB("✅ 사용자가 확인한 비정상 종료 표식을 해제했습니다.\n", "✅ Cleared the user-confirmed abnormal-exit marker.\n")); return;

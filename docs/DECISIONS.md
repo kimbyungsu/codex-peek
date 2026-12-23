@@ -1123,3 +1123,12 @@
 - 정직한 한계: 한 번도 답을 받지 못한 항목은 종전대로 새 연결이나 단추에서만 묻는다. 창을 다시 불러오면 '먼저 도는 자동 보강이 끝나면 이어서' 기다리던 누름은 사라진다(쌓인 것은 정기 실행이 묻는다).
 - 정본: bridge/map-enrich.js `function autoAskDue` · `function closeUndecided` · `function awaitingPlaces` · `function verdictView` · `function retryDeferredResolutions` · bridge/map-pipeline.js `function pendingStanding` · bridge/enrich-providers.js `function adjudicationBody` · bridge/enrich-calls.js `function verdictCard` · src/extension.ts `function pressVerdict` · tests/enrich-verdict-retry.test.js · tests/enrich-park-view.test.js [6b] · tests/p8-enrich-run.test.js [5]
 - 찾는말: 확인 대기, 확인 대기 다시 시도, 눌러도 반응 없음, 판단할 수 없음, inconclusive, 이전 실행 확인 대기, 다른 갈래 제안, 판정 자료, 앞 4,000자, 넣지 않음, 마지막으로 한 일
+
+## D-2026-12-23-interrupted-verify — 도중에 꺼진 검증이 남긴 표시는 다음 검증이 스스로 치우고, 끝까지 마치지 못한 검증은 '검증 받음'으로 치지 않는다
+- 날짜: 2026-12-23 · 종류: 사용자 결정(06:30 순서 확정 · 14:27 '진행해') · 상태: 유효 · 설계: docs/AUTO-NEED-STATE-2026-11-21.md §12 · 대체: '비정상 종료 표시는 사용자가 확인하고 손으로 치운다'(2026-07-12 ask-active · 2026-08 session-lease)
+- 상황: 검증 도중 대화를 멈추거나 프로그램이 꺼지면 '검증 중' 표시와 검증 대화 사용 표시가 남아 다음 검증이 막혔고, 사람이 명령으로 치워야 풀렸다. 또 증명이 판정보다 먼저 적혀, 답을 받은 뒤 판정을 적기 전에 꺼진 검증이 판정 없이 '검증 받음'으로 통과할 수 있었다.
+- 결정: ① 새 검증을 시작할 때 프로그램 목록을 물어 앞 검증을 부른 프로그램과 그 Codex(명령줄의 답 파일 이름으로 알아봄)가 모두 없음이 확인되면 표시를 치우고 이어 간다. 번호를 다시 받은 다른 프로그램은 시작 시각으로 가린다. ② 그 Codex 가 아직 돌면 치우지 않고 끝난 뒤 같은 명령을 다시 하게 한다. 묻지 못하면 치우지 않는다. ③ 꺼지기 전에 Codex 가 답을 끝냈으면 어디 남아 있는지 알린다 — 손으로 확인하게 하던 까닭(이미 도착한 답을 모르고 다시 보냄)은 이 한 줄이 맡는다. ④ 꺼졌거나 제한 시간이 지난 작업은 ask-start 도 실패로 정리한다. ⑤ 증명은 판정을 적은 뒤에 쓰고, 작업으로 받은 검증은 그 작업이 성공으로 끝났을 때만 종료 검사가 인정한다(증명은 작업 번호를 늘 남기고, 작업 기록이 있는데 읽지 못하면 인정하지 않는다).
+- 버린 안: 부른 프로그램 번호가 없다는 것만 보고 치우기(명령 창을 거쳤거나 Windows 가 아니면 Codex 가 혼자 남아 같은 대화에 계속 적을 수 있다) · 남은 Codex 를 하네스가 끄기 · Codex 기록에 남은 답을 스스로 판정으로 올리기(지적 처리 · 회차 · 인용 대조를 거치지 않은 답이 된다).
+- 정직한 한계: 답 없이 꺼진 검증이 쓴 회차는 되돌리지 않는다. 작업 기록이 정리된 뒤(7일)에는 증명만 보고 종전처럼 인정한다. 판정 장부 한 줄 적기가 실패한 것은 종전대로 검증을 막지 않는다.
+- 정본: bridge/contract-lib.js `function queryVerifyProcs` · `function verifyOwnerState` · `function reclaimAskActive` · `function acquireSessionLease`(endedToken) · bridge/codex-bridge.js `function openProof` · `function settleEndedAskJobs` · `function sweepAskActive` · `function verifyBusyText` · bridge/verify-guard.js `function checkProof` · tests/verify-interrupted.test.js
+- 찾는말: 검증 도중 멈춤, 검증 중 표시 남음, ask-active clear, session-lease clear, 검증이 시작 안 됨, 이미 검증이 진행 중, 고아 Codex, 번호 재사용, 판정 없이 검증 받음, 증명, proof

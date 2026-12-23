@@ -594,7 +594,7 @@ console.log("[7] 검증 증명 결속");
     process.env.CODEX_BRIDGE_ASK_JOB_ID = "ask-wpbad-9999999999"; // 정본 아닌 작업 환경
     BR.writeProof("codex-sess", "답변", wsP);
     const p2 = JSON.parse(fs.readFileSync(path.join(tmpHome, "proofs", "sess-wp.json"), "utf8"));
-    ok(!("askJobId" in p2) && !("startedAt" in p2), "작업 환경이 정본이 아니면 시작 정보를 쓰지 않음(정찰 단계 있는 턴에선 불인정 쪽)");
+    ok(p2.askJobId === "ask-wpbad-9999999999" && !("startedAt" in p2), "작업 환경이 정본이 아니면 시작 시각을 쓰지 않고 작업 번호만 남김(직접 ask 의 증명처럼 보이지 않게 — 정찰 단계 있는 턴과 종료 검사 모두 불인정 쪽)");
     delete process.env.CODEX_BRIDGE_JOB_PROMPT_FILE; delete process.env.CODEX_BRIDGE_ASK_JOB_ID;
     BR.writeProof("codex-sess", "답변", wsP);
     const p3 = JSON.parse(fs.readFileSync(path.join(tmpHome, "proofs", "sess-wp.json"), "utf8"));
@@ -673,8 +673,8 @@ console.log("[8b] Stop 훅 실제 실행 — 정찰 단계 마감 전에 시작�
   SA.closeStage(ctx, "skip", { reason: "시험용 건너뛰기" }); // 정찰 단계 마감 시각 = 지금
   const askEarly = "ask-vgp01-0123456789", askLate = "ask-vgp02-9876543210";
   fs.mkdirSync(path.join(tmpHome, "ask-jobs"), { recursive: true });
-  fs.writeFileSync(path.join(tmpHome, "ask-jobs", askEarly + ".json"), JSON.stringify({ id: askEarly, createdAt: new Date(Date.now() - 3000).toISOString() }));
-  fs.writeFileSync(path.join(tmpHome, "ask-jobs", askLate + ".json"), JSON.stringify({ id: askLate, createdAt: new Date(Date.now() + 30000).toISOString() }));
+  fs.writeFileSync(path.join(tmpHome, "ask-jobs", askEarly + ".json"), JSON.stringify({ id: askEarly, state: "succeeded", createdAt: new Date(Date.now() - 3000).toISOString() }));
+  fs.writeFileSync(path.join(tmpHome, "ask-jobs", askLate + ".json"), JSON.stringify({ id: askLate, state: "succeeded", createdAt: new Date(Date.now() + 30000).toISOString() }));
   const proof = (jobId) => fs.writeFileSync(path.join(tmpHome, "proofs", sid + ".json"), JSON.stringify({ v: 1, status: "success", exit: 0, answerChars: 120, ts: new Date(Date.now() + 60000).toISOString(), askJobId: jobId, startedAt: JSON.parse(fs.readFileSync(path.join(tmpHome, "ask-jobs", jobId + ".json"), "utf8")).createdAt })); // 실제 v1 증명 모양
   const env = { ...process.env, CODEX_BRIDGE_HOME: tmpHome, CLAUDE_PROJECT_DIR: r, CLAUDE_CODE_SESSION_ID: sid };
   const runVG = () => cp.spawnSync(process.execPath, [path.join(ROOT, "bridge", "verify-guard.js")], { input: JSON.stringify({ session_id: sid, transcript_path: tx, cwd: r }), encoding: "utf8", env, windowsHide: true, timeout: 60000 });

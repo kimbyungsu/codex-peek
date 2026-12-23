@@ -159,7 +159,8 @@ console.log("[7] cmdAsk 배선 순서(소스 잠금) — 경보 시점 동결→
 {
   const src = fs.readFileSync(path.resolve(__dirname, "../bridge/codex-bridge.js"), "utf8");
   // [VerifierProvider Phase1] 인라인 꼬리 2중 구조 → 공유 꼬리 1곳(finishVerifyRun) — 같은 순서 계약을 단일 지점에서 검사(더 강한 계약).
-  const iProof = src.indexOf("const proofBind = held9 ? {} : (writeProof(verifierSession"); // [§4-B ② 2026-08-31] postflight 보류=증명 미기록(조건부 줄) — 순서 계약은 동일
+  const iProof = src.indexOf("const proofOpen = held9 ? null : openProof(verifierSession"); // [§4-B ② 2026-08-31] postflight 보류=증명 미기록(조건부 줄) — 순서 계약은 동일
+  const iCommit = src.indexOf("const proofBind = proofOpen ? proofOpen.commit() : {};"); // [D-2026-12-23-interrupted-verify] '검증 받음'을 남기는 자리 = 판정을 적고 답을 조립한 뒤
   const iCtx = src.indexOf("const chRoots = [exec, ws];");
   const iAlert = src.indexOf("const evAlert = flagEvidence(answer, ws, verifierSession, exec, {");
   const iVerdict = src.indexOf("flagVerdict(answer, ws, verifierSession", iAlert);
@@ -167,8 +168,8 @@ console.log("[7] cmdAsk 배선 순서(소스 잠금) — 경보 시점 동결→
   const iGate = src.indexOf("let ckptOk = !durableEnv;", iOut);
   const iPrint = src.indexOf("process.stdout.write(outText)", iGate);
   const iDisp = src.indexOf("maybeDispatchChallenge({ ws, codexSession: verifierSession", iPrint);
-  ck("배선 실재", [iProof, iCtx, iAlert, iVerdict, iOut, iGate, iPrint, iDisp].every((i) => i > 0));
-  ck("순서 고정(A·H·§6·G)", iProof < iCtx && iCtx < iAlert && iAlert < iVerdict && iVerdict < iOut && iOut < iGate && iGate < iPrint && iPrint < iDisp);
+  ck("배선 실재", [iProof, iCtx, iAlert, iVerdict, iOut, iCommit, iGate, iPrint, iDisp].every((i) => i > 0));
+  ck("순서 고정(A·H·§6·G)", iProof < iCtx && iCtx < iAlert && iAlert < iVerdict && iVerdict < iOut && iOut < iCommit && iCommit < iGate && iGate < iPrint && iPrint < iDisp);
   ck("발송 조건에 checkpoint 게이트 결속", src.includes("if (evAlert && evAlert.challengeId && ckptOk)"));
   ck("정비(수렴·재투영)는 발송 조건과 무관하게 매 검증 실행", (() => {
     const iMaint = src.indexOf("echM.convergeStaleChallenges(ws); projectResolvedAcks(ws, echM);");
