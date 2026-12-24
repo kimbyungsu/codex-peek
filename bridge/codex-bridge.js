@@ -3643,6 +3643,8 @@ function cmdAskWait(rest) {
 // P-12 2a — 검증 백로그 장부 CLI(설계 동결 ⓚ): add/list/done/dismiss/clear. 프로젝트별·로컬 전용.
 // §7 증분 2 — 제안본 CLI: propose=초안 파일(수칙서 전문 JSON)을 검증해 하네스 로컬 제안본으로 저장(원본·주입 무변) /
 // show=현 제안본 표시 / discard=폐기(철회=원상 복귀 그 자체 — 원본은 애초에 무변). 승인은 대시보드 도장 전용.
+// [D-2026-12-23-overlap-tidy · sup-6] 수칙서 초안 쪽이 두 언어로 준 글(errorEn · noteEn)은 명령줄도 언어에 맞게 고른다
+function envText(o, key, en) { return String((en && o && o[key + "En"]) || (o && o[key]) || ""); }
 function cmdEnvelopeProposal(rest) {
   const en = loadLang() === "en";
   const ws = configWs();
@@ -3669,7 +3671,7 @@ function cmdEnvelopeProposal(rest) {
     const pr = readEnvelopeProposal(ws, repo);
     if (pr.st === "absent") { console.log(en ? "(no proposal)" : "(제안본 없음)"); return 0; }
     if (pr.st !== "ok") { console.error(en ? "proposal file is corrupt (will not be shown for approval)" : "제안본 파일 손상(승인 화면에 표시되지 않음)"); return 1; }
-    console.log((en ? "# proposal " : "# 제안본 ") + pr.newHash + (pr.note ? " — " + pr.note : "") + "\n" + pr.proposalText);
+    console.log((en ? "# proposal " : "# 제안본 ") + pr.newHash + (pr.note ? " — " + envText(pr, "note", en) : "") + "\n" + pr.proposalText);
     return 0;
   }
   if (sub === "discard") {
@@ -3795,7 +3797,7 @@ function cmdEnvelopeCandidate(rest) {
     if (!rows.length) { console.log(en ? "(no candidate records for the current approval generation)" : "(현 승인 세대의 후보 기록 없음)"); return 0; }
     const bodyOf9 = (r) => { const b = require("./contract-lib.js").candidateBodyText(rowsL9, r.candidateId, String(r.title || "")); return b === null ? (en ? "(rule text field broken)" : "(문안 칸 이상)") : b; }; // [④ 묶음 6(H)] 새 형식=수칙 문안 · 옛 형식=원문
     const rw9 = (r) => { try { return require("./contract-lib.js").candidateNeedsRewrite(rowsL9, r.candidateId); } catch { return false; } }; // [PERF-UI-RULES-FIXES §3 · D-2] 옛 형식 사용자 약속=원문 그대로 올리지 않음
-    for (const [, r] of rows) { const b9 = r.title ? bodyOf9(r) : ""; console.log(`${r.candidateId} ${r.status} ${r.ts || ""}${b9 ? " — " + String(b9).slice(0, 80) : r.note ? " — " + r.note : ""}${r.status === "proposed" && rw9(r) ? (en ? " [needs a rewritten rule text — cannot be drafted as-is]" : " [다시 쓴 수칙 문안 필요 — 그대로는 올릴 수 없음]") : ""}`); }
+    for (const [, r] of rows) { const b9 = r.title ? bodyOf9(r) : ""; console.log(`${r.candidateId} ${r.status} ${r.ts || ""}${b9 ? " — " + String(b9).slice(0, 80) : r.mergedInto ? (en ? " — cleared together: overlaps the approved rule " : " — 승인한 수칙과 겹쳐 함께 거둠 ") + r.mergedInto : r.note ? " — " + r.note : ""}${r.status === "proposed" && rw9(r) ? (en ? " [needs a rewritten rule text — cannot be drafted as-is]" : " [다시 쓴 수칙 문안 필요 — 그대로는 올릴 수 없음]") : ""}`); }
     return 0;
   }
   if (sub === "draft") { // [기억 권위 A-4] 후보 1건 → 현행 수칙서 병합 proposalText 초안(승인은 기존 도장 경로)
@@ -3812,14 +3814,14 @@ function cmdEnvelopeCandidate(rest) {
     if (gen0v) {
       const always9 = rest.includes("--always") || destD9 === "core";
       const r0 = CLd.draftEnvelopeInitial(ws, repo, always9 ? { addCandidateIds: [id] } : { addCandidateIds: [], allowEmpty: true });
-      if (!r0.ok) { console.error((en ? "draft failed: " : "draft 실패: ") + r0.error); return 1; }
+      if (!r0.ok) { console.error((en ? "draft failed: " : "draft 실패: ") + envText(r0, "error", en)); return 1; }
       console.log(always9
         ? (en ? "first rulebook draft saved with this candidate in 'always applied' (approve via the dashboard stamp): " : "첫 수칙서 초안 저장됨 — 이 후보는 '항상 적용' 칸(승인은 대시보드 도장): ") + r0.newHash
         : (en ? "step 1 of 2: an empty first-rulebook draft was saved (the candidate stays waiting). After the user approves it in the dashboard, run this command again to draft the candidate into 'applied when relevant'. Use --always to put it in 'always applied' instead: " : "1/2단계: 빈 첫 수칙서 초안을 저장했어요(후보는 대기 유지). 사용자가 대시보드에서 승인한 뒤 같은 명령을 다시 실행하면 '관련될 때 적용' 초안이 만들어져요. 항상 적용으로 두려면 --always: ") + r0.newHash);
       return 0;
     }
     const r = CLd.draftEnvelopeRevision(ws, repo, { addCandidateIds: [id], removeItems: [], approvedHash: gen, target: destD9 === "core" ? "core" : "archive" });
-    if (!r.ok) { console.error((en ? "draft failed: " : "draft 실패: ") + r.error); return 1; }
+    if (!r.ok) { console.error((en ? "draft failed: " : "draft 실패: ") + envText(r, "error", en)); return 1; }
     console.log((en ? "draft saved (approve via the existing dashboard stamp): " : "제안본 저장됨(승인은 기존 대시보드 도장 경로): ") + r.newHash + (r.parallelCopied ? (en ? " · parallel axes copied — user edit needed" : " · 병렬 축 복제됨 — 사용자 편집 필요") : ""));
     return 0;
   }
@@ -3899,7 +3901,7 @@ async function cmdCurate(rest) {
     let fkR = null; if (process.env.CODEX_BRIDGE_SELECTOR_RUNNER) { try { fkR = require(process.env.CODEX_BRIDGE_SELECTOR_RUNNER).runSelectorPage; } catch { fkR = null; } }
     const rR = await require("./reseat.js").runReseat(ws, { lang: loadLang(), trigger: "manual", contract: c, force: (rest || []).includes("--force"), ...(typeof fkR === "function" ? { pageRunner: fkR } : {}) });
     if (json) console.log(JSON.stringify(rR));
-    else console.log((en ? "[rulebook seat review] " : "[수칙서 칸 다시 보기] ") + rR.st + (rR.reason ? "(" + rR.reason + ")" : "") + (rR.st === "ok" ? (en ? " — seat fixes on proposals " + rR.reseated.length + " · move proposals " + rR.moved.length + " (approve on the dashboard)" : " — 판단 전 후보 칸 고침 " + rR.reseated.length + " · 칸 옮김 제안 " + rR.moved.length + "(대시보드에서 승인)") : rR.st === "seen" ? (en ? " — already reviewed (use --force to review again)" : " — 이미 봤어요(다시 보려면 --force)") : ""));
+    else console.log((en ? "[rulebook seat review] " : "[수칙서 칸 다시 보기] ") + rR.st + (rR.reason ? "(" + rR.reason + ")" : "") + (rR.st === "ok" ? (en ? " — seat fixes on proposals " + rR.reseated.length + " · move proposals " + rR.moved.length + " (approve on the dashboard)" : " — 판단 전 후보 칸 고침 " + rR.reseated.length + " · 칸 옮김 제안 " + rR.moved.length + "(대시보드에서 승인)") + (Array.isArray(rR.pairs) ? (en ? " · overlapping pairs " + rR.pairs.length : " · 겹치는 짝 " + rR.pairs.length) : rR.pairsFail ? (en ? " · overlap answer discarded (" : " · 겹침 답은 버림(") + rR.pairsFail + ")" : "") : rR.st === "seen" ? (en ? " — already reviewed (use --force to review again)" : " — 이미 봤어요(다시 보려면 --force)") : ""));
     if (!["ok", "seen", "no-items"].includes(rR.st)) process.exitCode = 2;
     return;
   }
@@ -4964,7 +4966,7 @@ function computeEnvelopeCandidatesFor(ws, opts) {
       if (!rec || !ENVELOPE_DRAFTABLE_KINDS.includes(k5) || String(rec.envelopeHash || "") !== String(gen || "")) continue;
       if (rec.status !== "proposed" && rec.status !== "adopted") continue; // declined/failed는 아래 live 필터와 동일 취급
       if (rec.status === "adopted" && !bound5.has(rec.candidateId)) continue; // 결속 초안 없는 adopted=등재 완료/고아 — 표시 안 함
-      if (rec.status === "proposed" && require("./contract-lib.js").userDeclinedCandidate(candRows9, rec.candidateId)) continue; // [묶음 2-가 검증 2회차] 사용자가 안 올린 후보=목록 제외(옛 지문 재승인으로 되살아난 proposed 행 포함)
+      if (rec.status === "proposed" && require("./contract-lib.js").endedCandidate(candRows9, rec.candidateId)) continue; // [묶음 2-가 검증 2회차 · D-2026-12-23-overlap-tidy] 사용자가 안 올렸거나 다른 수칙에 합쳐진 후보=목록 제외(옛 지문 재승인으로 되살아난 proposed 행 포함)
       { const rk5 = rec.repoKey || m5.repoKey || ""; if (!rk5) { unmarked5++; continue; } if (!repoKey5 || rk5 !== repoKey5) continue; } // [ab-1] fail-closed: 무표기(판정 불가)·현재 대상 판독 불가·다른 저장소 태생=합류 안 함
       if (seen5.has(rec.candidateId)) continue;
       seen5.add(rec.candidateId);

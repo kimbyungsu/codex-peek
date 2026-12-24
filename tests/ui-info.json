@@ -1468,10 +1468,6 @@
     "another task was using the map, so it could not start — it tries again on the next run (locks left by programs that ended are cleared automatically)"
    ],
    [
-    "지도 변경이 중간에 멈춘 흔적이 있어 그 정리를 먼저 기다려요",
-    "an interrupted map change is pending, so it waits for that to be settled first"
-   ],
-   [
     "자동 보강 대기표를 읽지 못했어요(손상 여부 확인이 필요해요)",
     "the auto-enrich queue could not be read (check for damage)"
    ],
@@ -1626,6 +1622,70 @@
    [
     "사유 기록 없음",
     "no reason recorded"
+   ],
+   [
+    "제안 등록",
+    "registering the proposal"
+   ],
+   [
+    "제안 분류",
+    "classifying the proposal"
+   ],
+   [
+    "제안 만들기",
+    "building the proposal"
+   ],
+   [
+    "제안 닫기",
+    "closing the proposal"
+   ],
+   [
+    "지도에 넣기",
+    "applying to the map"
+   ],
+   [
+    "끊긴 제안 정리",
+    "clearing an interrupted proposal"
+   ],
+   [
+    "끊긴 지도 수정 정리",
+    "cleaning up an interrupted map change"
+   ],
+   [
+    "다른 작업이 지도를 쓰는 중",
+    "another task was using the map"
+   ],
+   [
+    "기록을 쓰지 못함",
+    "a record could not be written"
+   ],
+   [
+    "기록이나 파일을 그 순간 읽지 못함",
+    "records or files could not be read at that moment"
+   ],
+   [
+    "git 을 그 순간 조회하지 못함",
+    "git could not be queried at that moment"
+   ],
+   [
+    "다른 실행이 같은 제안을 넣는 중",
+    "another run was applying the same proposal"
+   ],
+   [
+    "끊긴 지도 수정이 아직 정리되지 않음",
+    "an interrupted map change was not cleaned up yet"
+   ],
+   [
+    "실패",
+    "it failed"
+   ],
+   [
+    " (마지막 실패 — ",
+    null
+   ],
+   [
+    " · 기록 원문: ",
+    null
    ],
    [
     " (지금은 준비돼 있어요 — 다시 시도해 볼 수 있어요)",
@@ -2760,6 +2820,10 @@
     "Auto-enrichment stopped before calling any provider: "
    ],
    [
+    "자동 보강이 하던 작업을 이어 가지 못했어요: ",
+    "Auto-enrichment could not continue the job it was working on: "
+   ],
+   [
     "자동 보강이 다음 실행을 시작하지 못했어요: ",
     "Auto-enrichment could not start its next run: "
    ],
@@ -3736,6 +3800,58 @@
     "recommendation: "
    ],
    [
+    " — 까닭: ",
+    " — reason: "
+   ],
+   [
+    "이미 있는 수칙과 같은 내용이라 올리지 않아도 돼요: ",
+    "an existing rule already says this, so it need not be added: "
+   ],
+   [
+    "다른 제안이 이 내용까지 담고 있어요 — 그 제안을 승인하면 이 제안은 함께 정리돼요: ",
+    "another proposal also covers this — approving that one clears this one: "
+   ],
+   [
+    "승인하면 옛 수칙에서 겹치는 부분을 덜어 내요: ",
+    "approving takes the overlapping part out of an older rule: "
+   ],
+   [
+    "승인하면 반대되는 옛 수칙이 빠져요: ",
+    "approving removes an older rule that says the opposite: "
+   ],
+   [
+    "승인하면 같은 내용의 옛 수칙이 빠져요: ",
+    "approving removes an older rule that says the same: "
+   ],
+   [
+    "승인하면 반대되는 제안이 함께 정리돼요: ",
+    "approving clears a proposal that says the opposite: "
+   ],
+   [
+    "승인하면 같은 내용의 제안이 함께 정리돼요: ",
+    "approving clears a proposal that says the same: "
+   ],
+   [
+    "어디로: 수칙서 '항상' 목록 — 정리되는 옛 수칙이 있던 자리를 이어받아요(함께 정리를 끄면 '관련될 때' 목록).",
+    "goes to: the rulebook 'always' list — it takes the place of the older rule being tidied (the 'when relevant' list if you turn tidying off)."
+   ],
+   [
+    "다른 수칙과 겹치는지 지난번에 확인하지 못했어요 — 하네스가 스스로 다시 확인해요. 기다리지 않고 승인해도 돼요.",
+    "The last check for overlap with other rules did not work — the harness checks again by itself. You can approve without waiting."
+   ],
+   [
+    "다른 수칙과 겹치는지는 아직 확인 전이에요 — 제안이나 수칙이 다음에 바뀔 때 하네스가 스스로 확인해요. 기다리지 않고 승인해도 돼요.",
+    "Not yet checked for overlap with other rules — the harness checks by itself the next time proposals or rules change. You can approve without waiting."
+   ],
+   [
+    "승인할 때 겹치는 것까지 함께 정리(추천) — 끄면 이 제안만 올라가고 나머지는 그대로 남아요",
+    "Tidy the overlaps when approving (recommended) — if off, only this proposal is added and the rest stays"
+   ],
+   [
+    "안 올림(이미 있는 수칙과 같음)",
+    "Not this one (already covered)"
+   ],
+   [
     "승인 — 수칙서 본문(항상)",
     "Approve — main rulebook (always)"
    ],
@@ -3746,6 +3862,10 @@
    [
     "승인 — 항상 적용",
     "Approve — always"
+   ],
+   [
+    "그래도 승인",
+    "Approve anyway"
    ],
    [
     "승인",
@@ -3774,6 +3894,14 @@
    [
     "선택한 것 안 올림",
     "Decline selected"
+   ],
+   [
+    "이미 있는 수칙과 같은 제안 ",
+    null
+   ],
+   [
+    "건 안 올림",
+    "Decline "
    ],
    [
     "더 보기 (+",
@@ -7848,6 +7976,10 @@
     null
    ],
    [
+    " · ⚠ 지금은 실행이 시작도 하지 못해요: ",
+    " · ⚠ runs cannot even start right now: "
+   ],
+   [
     "지도 준비가 새 대기표를 써 주기를 기다려요",
     "Waiting for map preparation to write a fresh queue"
    ],
@@ -7882,6 +8014,10 @@
    [
     "(반영 0건)",
     "Last job finished: "
+   ],
+   [
+    "자동 보강: 이어 가지 못함 — ",
+    "Auto-enrich: could not continue — "
    ],
    [
     "정찰 시간 초과",
@@ -8978,6 +9114,18 @@
    [
     "git 조회가 잠깐 답하지 않아 이번 실행은 멈췄어요 — 다음 실행에서 다시 해요",
     "a git query did not answer for a moment, so this run stopped — the next run tries again"
+   ],
+   [
+    "중간에 끊긴 지도 수정을 스스로 정리하려 했지만, 그 사이 지도 파일이나 기록이 달라져 정리하지 못했어요 — 실행할 때마다 다시 해 봐요. 계속 남아 있으면 구현 담당에게 확인을 맡겨 주세요",
+    "it tried to clean up an interrupted map change on its own, but the map files or records had changed in the meantime, so it could not — it tries again on every run. If this stays, ask your implementer to check it"
+   ],
+   [
+    "다른 실행이 같은 제안을 지도에 넣는 중이라 이번 실행은 멈췄어요 — 다음 실행에서 다시 해요",
+    "another run is applying the same proposal to the map, so this run stopped — the next run tries again"
+   ],
+   [
+    "지도에 넣는 단계가 예상하지 못한 결과로 끝나 멈췄어요 — 구현 담당에게 확인을 맡겨 주세요",
+    "applying to the map ended with an unexpected result, so it stopped — ask your implementer to check it"
    ],
    [
     "다음 확인 때 한 번 스스로 다시 물어요(담당 호출이 실패한 뒤 하네스가 하는 한 번 — 그것도 실패하면 '다시 시도'를 기다려요)",

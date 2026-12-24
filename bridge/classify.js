@@ -482,7 +482,7 @@ function classifyInput(ws, repo, opts) {
         if (!sameCo(firstOf.get(r.candidateId))) continue;
         seen.add(r.candidateId);
         if (CL.userDeclinedCandidate(cst.rows, r.candidateId)) declined.push({ t: r.title, m: { type: "declined-candidate", candidateId: r.candidateId } });
-        else { const cur = cst.latest.get(r.candidateId + "@" + g.gen); if (cur && cur.status === "proposed") pending.push({ t: r.title, m: { type: "candidate", candidateId: r.candidateId } }); }
+        else { const cur = cst.latest.get(r.candidateId + "@" + g.gen); if (cur && cur.status === "proposed" && !CL.mergedCandidate(cst.rows, r.candidateId)) pending.push({ t: r.title, m: { type: "candidate", candidateId: r.candidateId } }); }
       }
     }
   } catch { /* 없음 */ }

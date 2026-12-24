@@ -8,6 +8,8 @@
  * 대상: ① 승인 본문의 지원 환경·결함 아님 줄 ② 판단 전(proposed) 사용자 약속 후보(칸 무관 · 한 후보=한 번). 언제나 결함 줄(본문·서고)은 1판 제외(설계 3-7·열린 항목 6-1).
  * 결과: 후보=같은 후보 번호에 칸 고침 행(reseat{from,to,why,at,runId} + 자동 전이 행과 같은 표시용 필드 · submitted 없음 — effectiveCandidateAxis 가 칸 권위로 반영)
  *       승인 줄='칸 옮김' 후보(kind reseat · 승인 1번=초안에서 원래 칸에서 지문으로 찾아 빼고 새 칸 끝에 넣음 · 문안 그대로). 수칙서는 사용자 도장 전에는 바뀌지 않는다.
+ * 겹침(D-2026-12-23-overlap-tidy): 이 호출에 '겹치거나 부딪히는 짝' 질문을 함께 싣는다(bridge/overlap.js 가 질문·판독·계산 — 따로 부르지 않음). 처음 보는 줄·제안이 있을 때만 싣고,
+ *       받은 짝은 후보 장부가 아니라 겹침 기록에만 적는다. 호출 시점·횟수는 겹침 때문에 바뀌지 않는다(묶음 지문은 칸을 다시 볼 줄로만 센다).
  * 언제: (칸 정의 판 · 수칙서 세대 · 대상 지문) 묶음마다 1회 자동 — `curate tick` 자식이 정리 제안을 부르지 않는 차례(기준 미달·같은 신호)에. 실패=10분 간격 뒤 재시도. 수동 `curate reseat [--force]`.
  */
 const fs = require("fs");
@@ -15,6 +17,7 @@ const path = require("path");
 const crypto = require("crypto");
 const CL = require("./contract-lib.js");
 const CU = require("./curation.js");
+const OV = require("./overlap.js");
 
 const SEAT_SET_VERSION = "seats-v2";      // 칸 정의가 바뀌면 올린다(같은 수칙서도 새 정의로 한 번 다시 본다)
 const RESEAT_MAX_PER_RUN = 5;             // 실행 1회당 칸 바꾸기 상한(소수 원칙 — 약한 결과보다 무결과)
@@ -61,7 +64,7 @@ function reseatInput(ws, repo, opts) {
   if (cst.readError) return { ok: false, reason: "candidates-unreadable" };
   for (const [k, rec] of cst.latest) {
     if (!rec || !k.endsWith("@" + g.gen) || rec.status !== "proposed" || rec.kind !== "user-constraint" || rec.repoKey !== repoKey) continue;
-    if (CL.userDeclinedCandidate(cst.rows, rec.candidateId)) continue;
+    if (CL.endedCandidate(cst.rows, rec.candidateId)) continue;
     if (cst.rows.some((r) => r && r.candidateId === rec.candidateId && r.reseat)) continue; // 한 후보=한 번(칸이 오가지 않게)
     const body = CL.candidateBodyText(cst.rows, rec.candidateId, typeof rec.title === "string" ? rec.title : "");
     if (typeof body !== "string" || !body) continue;
@@ -75,25 +78,33 @@ function reseatInput(ws, repo, opts) {
   const fp = itemsFp(g.gen, take);
   return { ok: true, wsKey: CL.wsKeyFor(ws), repoKey, gen: g.gen, virtual: !!g.virtual, items: take, more: items.length > take.length, arm, inputFp: fp };
 }
-function buildReseatPrompt(input, lang) {
+function buildReseatPrompt(input, lang, ov) {
   const en = lang === "en";
   const L = [];
+  const both = !!(ov && ov.ask); // 겹침 질문을 함께 싣는 호출
+  if (both) L.push(en ? "There are two tasks on the same lines; answer both in one JSON object.\n[Task 1 — seats] Only lines without the overlap-only mark." : "같은 줄들을 두고 할 일이 두 가지입니다. 둘을 JSON 객체 하나로 답합니다.\n[할 일 1 — 칸] overlap-only 표시가 없는 줄만 봅니다.");
   L.push(en ? "You are an independent reviewer of where each line of a project's verification rulebook sits. Each line below sits in one seat. Decide, by what the line DOES to a verdict, whether it sits in the wrong seat. Output only lines whose seat should change — no result is better than a weak one. At most " + RESEAT_MAX_PER_RUN + "."
     : "당신은 프로젝트 검증 수칙서의 각 줄이 어느 칸에 앉아야 하는지 보는 독립 담당입니다. 아래 줄은 지금 각자 한 칸에 앉아 있습니다. 줄이 판정에 무엇을 하는지를 기준으로, 칸이 틀린 줄만 고릅니다 — 약한 결과보다 무결과가 낫습니다. 최대 " + RESEAT_MAX_PER_RUN + "건.");
   L.push(en ? "Seats:" : "칸:");
   for (const d of seatDefinitionLines(en)) L.push("- " + d);
   L.push(en ? "Rules: judge by the line's effect on a verdict, not by a single phrase in it. A line that both excludes one criterion and sets another belongs to judgingMethod. why = one line (8–120 chars). No secrets/personal data. Do not rewrite lines." : "규칙: 줄 안의 한 구절이 아니라 줄 전체가 판정에 하는 일로 가른다. 어떤 기준을 빼면서 다른 기준을 정하는 줄은 judgingMethod 다. why=한 줄(8~120자). 비밀값·개인정보 금지. 문안은 고치지 않는다.");
-  L.push(en ? "Output exactly one JSON object and nothing else: {\"changes\":[{\"ref\":\"r1\",\"seat\":\"supportedEnv|alwaysBlocker|outOfScope|judgingMethod\",\"why\":\"…\"}]} — none: {\"changes\":[]}." : "출력은 JSON 객체 하나뿐(다른 글 금지): {\"changes\":[{\"ref\":\"r1\",\"seat\":\"supportedEnv|alwaysBlocker|outOfScope|judgingMethod\",\"why\":\"…\"}]} — 없음은 {\"changes\":[]}.");
+  if (both) L.push(...OV.overlapQuestion(lang));
+  if (both) L.push((en ? "Output exactly one JSON object and nothing else: " : "출력은 JSON 객체 하나뿐(다른 글 금지): ") + "{\"changes\":[{\"ref\":\"r1\",\"seat\":\"supportedEnv|alwaysBlocker|outOfScope|judgingMethod\",\"why\":\"…\"}]," + OV.OVERLAP_PAIR_EXAMPLE + "}" + (en ? " — nothing to report: empty arrays." : " — 없으면 빈 배열."));
+  else L.push(en ? "Output exactly one JSON object and nothing else: {\"changes\":[{\"ref\":\"r1\",\"seat\":\"supportedEnv|alwaysBlocker|outOfScope|judgingMethod\",\"why\":\"…\"}]} — none: {\"changes\":[]}." : "출력은 JSON 객체 하나뿐(다른 글 금지): {\"changes\":[{\"ref\":\"r1\",\"seat\":\"supportedEnv|alwaysBlocker|outOfScope|judgingMethod\",\"why\":\"…\"}]} — 없음은 {\"changes\":[]}.");
   L.push("");
-  for (const it of input.items) L.push("<<" + it.ref + " seat=" + it.axis + ">> " + it.text);
+  if (!both) { for (const it of input.items) L.push("<<" + it.ref + " seat=" + it.axis + ">> " + it.text); return L.join("\n"); }
+  const byRef = new Map(ov.items.map((x) => [x.ref, x]));
+  for (const it of input.items) { const x = byRef.get(it.ref); L.push("<<" + it.ref + " seat=" + it.axis + (x ? OV.itemTags(x) : "") + ">> " + it.text); }
+  for (const x of ov.items) if (x.extra) L.push("<<" + x.ref + " seat=" + x.axis + OV.itemTags(x) + ">> " + x.safe);
   return L.join("\n");
 }
-function reseatSchema(input) {
+function reseatSchema(input, ov) {
   const refs = ((input && input.items) || []).map((x) => x.ref);
-  return { type: "object", additionalProperties: false, required: ["changes"], properties: { changes: { type: "array", maxItems: RESEAT_MAX_PER_RUN, items: { type: "object", additionalProperties: false, required: ["ref", "seat", "why"], properties: { ref: refs.length ? { type: "string", enum: refs } : { type: "string" }, seat: { type: "string", enum: CL.ENVELOPE_AXES.slice() }, why: { type: "string" } } } } } };
+  const pairs = ov && ov.ask ? { pairs: OV.pairsSchema(ov.items) } : {};
+  return { type: "object", additionalProperties: false, required: ["changes", ...Object.keys(pairs)], properties: { ...pairs, changes: { type: "array", maxItems: RESEAT_MAX_PER_RUN, items: { type: "object", additionalProperties: false, required: ["ref", "seat", "why"], properties: { ref: refs.length ? { type: "string", enum: refs } : { type: "string" }, seat: { type: "string", enum: CL.ENVELOPE_AXES.slice() }, why: { type: "string" } } } } } };
 }
 // 판독 — 손상(JSON 아님·배열 아님·상한 초과·모르는 ref·칸 밖)=전량 거부(fail-closed) · 같은 칸·형식 위반 why=항목 탈락
-function parseReseatOutput(raw, input) {
+function parseReseatOutput(raw, input, ov) {
   let o = null;
   const s = String(raw || "").trim();
   try { o = JSON.parse(s); } catch { const m = /\{[\s\S]*\}/.exec(s); if (m) { try { o = JSON.parse(m[0]); } catch { o = null; } } }
@@ -101,7 +112,11 @@ function parseReseatOutput(raw, input) {
   if (o.changes.length > RESEAT_MAX_PER_RUN) return { ok: false, reason: "too-many" };
   const byRef = new Map(input.items.map((x) => [x.ref, x]));
   const items = [], dropped = [], seen = new Set();
+  const asked = !!(ov && ov.ask), extra = new Set(asked ? ov.items.filter((x) => x.extra).map((x) => x.ref) : []);
+  let pr = null;
+  if (asked) pr = OV.parsePairs(o.pairs, ov.items); // 겹침 답이 손상=겹침만 버린다 — 칸 결과까지 버리면 겹침 때문에 호출이 한 번 더 생긴다(다음에 도는 호출이 다시 묻는다)
   for (const ch of o.changes) {
+    if (ch && typeof ch === "object" && extra.has(ch.ref)) { dropped.push({ ref: ch.ref, reason: "overlap-only" }); continue; } // 겹침만 보는 줄=칸은 다루지 않음
     if (!ch || typeof ch !== "object" || typeof ch.ref !== "string" || !byRef.has(ch.ref)) return { ok: false, reason: "bad-ref" };
     if (typeof ch.seat !== "string" || !CL.ENVELOPE_AXES.includes(ch.seat)) return { ok: false, reason: "bad-seat" };
     const it = byRef.get(ch.ref);
@@ -112,7 +127,7 @@ function parseReseatOutput(raw, input) {
     if (why.length < RESEAT_WHY_MIN || why.length > RESEAT_WHY_MAX || !CU.safeText(why, RESEAT_WHY_MAX)) { dropped.push({ ref: ch.ref, reason: "bad-why" }); continue; }
     items.push({ item: it, to: ch.seat, why });
   }
-  return { ok: true, items, dropped };
+  return { ok: true, items, dropped, ...(pr ? (pr.ok ? { pairs: pr.pairs, pairsDropped: pr.dropped } : { pairsFail: pr.reason }) : {}) };
 }
 function reseatCandidateIdFor(input, it, to) { return CL.envelopeCandidateId("reseat", input.wsKey + "|" + input.repoKey + "|" + it.axis + "|" + it.itemFp + "|" + to); }
 function commitReseat(ws, input, parsed, meta) {
@@ -128,7 +143,7 @@ function commitReseat(ws, input, parsed, meta) {
       // 반영 직전 대조 — 담당이 답하는 사이 그 후보가 재상신(칸·문안 변경)·처분됐으면 옛 결과로 덮지 않는다
       const recNow = cst.latest.get(it.candidateId + "@" + input.gen);
       const bodyNow = CL.candidateBodyText(cst.rows, it.candidateId, recNow && typeof recNow.title === "string" ? recNow.title : "");
-      if (!recNow || recNow.status !== "proposed" || CL.userDeclinedCandidate(cst.rows, it.candidateId) || (CL.effectiveCandidateAxis(cst.rows, it.candidateId) || "alwaysBlocker") !== it.axis || typeof bodyNow !== "string" || sha1(bodyNow) !== it.bodyFp || cst.rows.some((r) => r && r.candidateId === it.candidateId && r.reseat)) { dropped.push({ ref: it.ref, reason: "input-changed" }); continue; }
+      if (!recNow || recNow.status !== "proposed" || CL.endedCandidate(cst.rows, it.candidateId) || (CL.effectiveCandidateAxis(cst.rows, it.candidateId) || "alwaysBlocker") !== it.axis || typeof bodyNow !== "string" || sha1(bodyNow) !== it.bodyFp || cst.rows.some((r) => r && r.candidateId === it.candidateId && r.reseat)) { dropped.push({ ref: it.ref, reason: "input-changed" }); continue; }
       // 자동 전이 행과 같은 표시용 필드(ucKeepFields — 문안 칸 포함·권위 아님)를 싣되 submitted 는 싣지 않는다 — 문안·근거·출처 권위는 상신 행 그대로(effectiveSubmittedRow)
       const rec0 = cst.latest.get(it.candidateId + "@" + input.gen) || {};
       const meta0 = cst.rows.find((r) => r && r.candidateId === it.candidateId && (r.title || r.kind)) || {};
@@ -182,31 +197,34 @@ async function runReseat(ws, opts) {
     if (!nd.need && !o.force) return { st: "seen", reason: nd.reason };
     const lang = o.lang || CL.loadLang();
     const runner = pageRunnerFor(input.arm, o.pageRunner);
-    const h = runner({ arm: input.arm, prompt: buildReseatPrompt(input, lang), timeoutMs: Number(o.timeoutMs) || CL.SELECTOR_PAGE_TIMEOUT_MS, schema: reseatSchema(input) });
+    let ov = null; try { ov = OV.overlapMaterial(ws, repo, c, input.items, { force: o.force === true }); } catch { ov = null; } // 겹침 질문 재료 — 만들지 못해도 칸 다시 보기는 종전대로
+    const h = runner({ arm: input.arm, prompt: buildReseatPrompt(input, lang, ov), timeoutMs: Number(o.timeoutMs) || CL.SELECTOR_PAGE_TIMEOUT_MS, schema: reseatSchema(input, ov) });
     const r = await h.promise;
-    const common = { runId, trigger, repoKey: input.repoKey, gen: input.gen, arm: input.arm, items: input.items.length, inputFp: input.inputFp };
+    const common = { runId, trigger, repoKey: input.repoKey, gen: input.gen, arm: input.arm, items: input.items.length, inputFp: input.inputFp, ...(ov && ov.ask ? { overlapItems: ov.items.length } : {}) };
     if (!r || !r.ok) {
       const key = (r && r.key) || "call-failed";
       appendRun(ws, Object.assign({ outcome: "failed", reason: key, durationMs: Date.now() - t0 }, common)); markReseatFailed(ws, input.repoKey, key);
       alarm(ws, input.repoKey, "수칙서 칸 다시 보기가 실패했습니다(" + key + ") — 수칙서는 그대로이고 다음 차례에 다시 봅니다(검증 무영향).", "Rulebook seat review failed (" + key + ") — the rulebook is unchanged and it is retried next time (verification unaffected).");
       return { st: "call-failed", reason: key };
     }
-    const parsed = parseReseatOutput(r.output, input);
+    const parsed = parseReseatOutput(r.output, input, ov);
     if (!parsed.ok) {
       appendRun(ws, Object.assign({ outcome: "failed", reason: "parse:" + parsed.reason, durationMs: Date.now() - t0 }, common)); markReseatFailed(ws, input.repoKey, "parse:" + parsed.reason);
       alarm(ws, input.repoKey, "수칙서 칸 다시 보기 답을 읽을 수 없어 전량 거부했습니다(" + parsed.reason + ") — 다음 차례에 다시 봅니다.", "The rulebook seat review answer was unreadable and rejected as a whole (" + parsed.reason + ") — retried next time.");
       return { st: "parse-failed", reason: parsed.reason };
     }
+    if (parsed.pairs && !OV.recordPairs(ws, ov, parsed.pairs, runId)) { delete parsed.pairs; delete parsed.pairsDropped; parsed.pairsFail = "write"; } // 저장 못 함=아직 안 본 것으로 남아 다음에 도는 호출이 다시 묻는다
+    const ovRow = parsed.pairs ? { pairs: parsed.pairs.length, pairsDropped: parsed.pairsDropped } : parsed.pairsFail ? { pairsFail: parsed.pairsFail } : {};
     const cm = commitReseat(ws, input, parsed, { runId });
     if (!cm.ok) { appendRun(ws, Object.assign({ outcome: "failed", reason: "commit:" + cm.reason, durationMs: Date.now() - t0 }, common)); markReseatFailed(ws, input.repoKey, "commit:" + cm.reason); return { st: "commit-failed", reason: cm.reason }; }
     // 본 묶음 기억=담당에게 실제로 보낸 줄 가운데 칸을 고친 후보를 뺀 나머지의 지문(검증 지적 f-ecbafc51) — 답하는 사이 새로 생긴 후보·바뀐 후보는 다음 실행 지문이 달라 다시 본다
     const doneSet9 = new Set(cm.reseated);
     const fpAfter = itemsFp(input.gen, input.items.filter((x) => !(x.src === "cand" && doneSet9.has(x.candidateId)))); // 상한(40줄) 밖 줄은 이번 묶음에서 못 봄 — 대상이 바뀌면(세대·후보 변화) 다시 본다(1판 한계)
     const nChg = cm.reseated.length + cm.moved.length;
-    writeReseatState(ws, input.repoKey, { seatSet: SEAT_SET_VERSION, gen: input.gen, inputFp: fpAfter, ranAt: new Date().toISOString(), outcome: nChg ? "changes" : "none", runId });
-    appendRun(ws, Object.assign({ outcome: nChg ? "changes" : "none", reseated: cm.reseated, moved: cm.moved, dropped: cm.dropped, durationMs: Date.now() - t0 }, common));
+    writeReseatState(ws, input.repoKey, { seatSet: SEAT_SET_VERSION, gen: input.gen, inputFp: fpAfter, ranAt: new Date().toISOString(), outcome: nChg ? "changes" : "none", runId, ...(parsed.pairsFail ? { pairsFail: parsed.pairsFail } : {}) });
+    appendRun(ws, Object.assign({ outcome: nChg ? "changes" : "none", reseated: cm.reseated, moved: cm.moved, dropped: cm.dropped, ...ovRow, durationMs: Date.now() - t0 }, common));
     CU.closeAlarm(ws, "reseat", input.repoKey, ["run"]); // 다시 보기가 끝까지 됐다(D-2026-12-22-alert-close-on-success)
-    return { st: "ok", reseated: cm.reseated, moved: cm.moved, dropped: cm.dropped, runId, items: input.items.length, arm: input.arm };
+    return { st: "ok", reseated: cm.reseated, moved: cm.moved, dropped: cm.dropped, runId, items: input.items.length, arm: input.arm, ...(parsed.pairs ? { pairs: parsed.pairs, pairsDropped: parsed.pairsDropped } : parsed.pairsFail ? { pairsFail: parsed.pairsFail } : {}) };
   } finally { CU.releaseCurateLock(ws, lk.token); }
 }
 function readReseatRuns(ws) { try { return String(fs.readFileSync(runsFileFor(ws), "utf8")).split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } }

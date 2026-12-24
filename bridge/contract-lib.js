@@ -4573,8 +4573,14 @@ function readEnvelopeProposal(ws, repo) {
   // 후보 복원·adopted 조회용(항상 core envelopeHash). legacy(두 필드 부재)=기존 baseHash 의미(core 단일 겸용).
   const tb9 = typeof o.targetBaseHash === "string" ? o.targetBaseHash : (typeof o.baseHash === "string" ? o.baseHash : null);
   const cg9 = typeof o.candidateGeneration === "string" ? o.candidateGeneration : (typeof o.baseHash === "string" ? o.baseHash : null);
-  return { st: "ok", proposalText: o.proposalText, newHash: o.newHash, draftId: typeof o.draftId === "string" && o.draftId ? o.draftId : null, baseHash: typeof o.baseHash === "string" ? o.baseHash : null, target: tgt9.target, targetBaseHash: tb9, candidateGeneration: cg9, note: typeof o.note === "string" ? o.note.slice(0, 300) : "", ts: typeof o.ts === "string" ? o.ts : null, candidateId: typeof o.candidateId === "string" && /^[0-9a-f]{16}$/.test(o.candidateId) ? o.candidateId : null,
-    candidateIds: Array.isArray(o.candidateIds) ? o.candidateIds.filter((x) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x)).slice(0, ARCHIVE_ITEM_MAX) : [] }; // [4d blocker] 상한=서고 총용량(96) — 코어 12로 자르면 13번째부터 폐기 복원이 누락돼 adopted 고아화
+  return { st: "ok", proposalText: o.proposalText, newHash: o.newHash, draftId: typeof o.draftId === "string" && o.draftId ? o.draftId : null, baseHash: typeof o.baseHash === "string" ? o.baseHash : null, target: tgt9.target, targetBaseHash: tb9, candidateGeneration: cg9, note: typeof o.note === "string" ? o.note.slice(0, 300) : "", noteEn: typeof o.noteEn === "string" ? o.noteEn.slice(0, 300) : "", ts: typeof o.ts === "string" ? o.ts : null, candidateId: typeof o.candidateId === "string" && /^[0-9a-f]{16}$/.test(o.candidateId) ? o.candidateId : null,
+    candidateIds: Array.isArray(o.candidateIds) ? o.candidateIds.filter((x) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x)).slice(0, ARCHIVE_ITEM_MAX) : [],
+    closeCandidates: cleanCloseCandidates(o.closeCandidates) }; // [4d blocker] 상한=서고 총용량(96) — 코어 12로 자르면 13번째부터 폐기 복원이 누락돼 adopted 고아화
+}
+// [D-2026-12-23-overlap-tidy] 함께 거두는 제안 [{candidateId, into}] — 같은 말을 하는 제안이 승인될 때 도장과 같은 잠금 안에서 종결된다. candidateIds 에도 들어 있어 취소·복구는 올림 후보와 같은 규칙을 탄다.
+function cleanCloseCandidates(arr) {
+  const ok = (x) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x);
+  return (Array.isArray(arr) ? arr : []).filter((x) => x && ok(x.candidateId) && ok(x.into)).slice(0, ARCHIVE_ITEM_MAX).map((x) => ({ candidateId: x.candidateId, into: x.into }));
 }
 function writeEnvelopeProposal(ws, repo, proposalText, note, meta) {
   const tgt9 = envelopeTargetDef(meta && meta.target); // [v6 §1] 대상=core(기본)|archive
@@ -4591,8 +4597,9 @@ function writeEnvelopeProposal(ws, repo, proposalText, note, meta) {
   // 판단 대기로 복원할 수 있게(고아 봉합·Constraint-Capture 설계 §3 복원 규칙의 선행 구현분).
   const cid9 = meta && typeof meta.candidateId === "string" && /^[0-9a-f]{16}$/.test(meta.candidateId) ? meta.candidateId : null;
   const cids9 = meta && Array.isArray(meta.candidateIds) ? meta.candidateIds.filter((x) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x)).slice(0, ARCHIVE_ITEM_MAX) : []; // 개정 작업대(2026-08-22) 다건 결속 — [4d blocker] 상한=서고 총용량(96): 코어 12로 자르면 13번째부터 폐기 복원 누락(adopted 고아)
+  const close9 = cleanCloseCandidates(meta && meta.closeCandidates).filter((x) => cids9.includes(x.candidateId));
   // [재편 B 2차 blocker①] draftId=이 wrapper의 신원(uuid) — newHash는 문안 지문뿐이라 같은 문안·다른 후보의 초안과 충돌.
-  const rec = { schema: "env-proposal-v1", repo: String(repo), draftId: crypto.randomUUID(), proposalText: String(proposalText), newHash: sha1Of(String(proposalText)), baseHash, ...(tgt9.target === "archive" ? { target: "archive" } : {}), targetBaseHash: baseHash, ...(candidateGeneration ? { candidateGeneration } : {}), ...(note ? { note: String(note).slice(0, 300) } : {}), ...(cid9 ? { candidateId: cid9 } : {}), ...(cids9.length ? { candidateIds: cids9 } : {}), ts: new Date().toISOString() };
+  const rec = { schema: "env-proposal-v1", repo: String(repo), draftId: crypto.randomUUID(), proposalText: String(proposalText), newHash: sha1Of(String(proposalText)), baseHash, ...(tgt9.target === "archive" ? { target: "archive" } : {}), targetBaseHash: baseHash, ...(candidateGeneration ? { candidateGeneration } : {}), ...(note ? { note: String(note).slice(0, 300) } : {}), ...(meta && typeof meta.noteEn === "string" && meta.noteEn ? { noteEn: meta.noteEn.slice(0, 300) } : {}), ...(cid9 ? { candidateId: cid9 } : {}), ...(cids9.length ? { candidateIds: cids9 } : {}), ...(close9.length ? { closeCandidates: close9 } : {}), ts: new Date().toISOString() };
   try { fs.mkdirSync(ENVELOPE_PROPOSED_DIR, { recursive: true }); } catch { /* atomicWrite가 실패 판정 */ }
   return atomicWrite(envelopeProposedFileFor(ws), JSON.stringify(rec, null, 1)) ? { ok: true, newHash: rec.newHash } : { ok: false, error: "제안본 기록 실패" };
 }
@@ -4692,19 +4699,21 @@ function setContractHashAllSlots(ws, field, hash) { // [v6 §1] 필드 매개변
   return okN;
 }
 function setEnvelopeHashAllSlots(ws, hash) { return setContractHashAllSlots(ws, "envelopeHash", hash); }
-function applyEnvelopeTransition(ws, repo, lang, wal) {
+// expectDraft=승인 창이 보여 준 초안의 신원(draftId · 옛 초안은 newHash) — newHash 는 수칙서 글의 지문이라, 글이 같고 함께 거둘 제안만 다른 초안으로 바뀐 것을 못 가른다(D-2026-12-23-overlap-tidy). 없으면 종전과 같다(복구 재개).
+function applyEnvelopeTransition(ws, repo, lang, wal, expectDraft) {
   const lk = acquireEnvelopeTransLock(ws);
   if (!lk.ok) return { ok: false, reason: lk.reason };
-  try { return applyEnvelopeTransitionLocked(ws, repo, lang, wal); } finally { releaseEnvelopeTransLock(ws, lk.token); }
+  try { return applyEnvelopeTransitionLocked(ws, repo, lang, wal, expectDraft); } finally { releaseEnvelopeTransLock(ws, lk.token); }
 }
 // 잠금 보유형 본체(확인검증 blocker f-6c81a2d4): 호출자가 전이 잠금을 이미 보유한 구간 전용 — 모듈 밖 공개 금지.
 // 도장 래퍼가 '확인→WAL→전이'를 한 잠금 아래 묶을 수 있게 분리(잠금 밖 확인=TOCTOU로 병행 초안 삭제 위험).
-function applyEnvelopeTransitionLocked(ws, repo, lang, wal) {
+function applyEnvelopeTransitionLocked(ws, repo, lang, wal, expectDraft) {
   {
     const walFile = envelopeTransWalFileFor(ws);
     if (!wal) { // 신규 전이: 제안본에서 WAL 구성(복구 재개는 기존 WAL 전달)
       const pr = readEnvelopeProposal(ws, repo);
       if (pr.st !== "ok") return { ok: false, reason: pr.st === "absent" ? "no-proposal" : "proposal-corrupt" };
+      if (expectDraft && String(pr.draftId || pr.newHash) !== String(expectDraft)) return { ok: false, reason: "draft-changed" };
       const tgtN = envelopeTargetDef(pr.target); // [v6 §1] 대상=제안본의 target(부재=core legacy)
       let oldText = null, oldHash = null;
       try { oldText = fs.readFileSync(path.join(repo, tgtN.file), "utf8"); oldHash = sha1Of(oldText); } catch (e) { if (!e || e.code !== "ENOENT") return { ok: false, reason: "old-unreadable" }; }
@@ -4712,7 +4721,7 @@ function applyEnvelopeTransitionLocked(ws, repo, lang, wal) {
       // 편집됐으면 그 편집이 '구본'으로 오인돼 덮여 사라진다. 검사 기준=targetBaseHash(v6 이중 결속 —
       // archive 초안이면 archiveHash·legacy=baseHash 겸용). 거부=WAL 미구성(아무것도 안 바꿈).
       if ((pr.targetBaseHash || null) !== (oldHash || null)) return { ok: false, reason: "base-drift" };
-      wal = { schema: "env-trans-wal-v1", target: tgtN.target, ws: String(ws), repo: String(repo), lang: lang || null, oldText, oldHash, newText: pr.proposalText, newHash: pr.newHash, ts: new Date().toISOString() };
+      wal = { schema: "env-trans-wal-v1", target: tgtN.target, ws: String(ws), repo: String(repo), lang: lang || null, oldText, oldHash, newText: pr.proposalText, newHash: pr.newHash, ...(pr.draftId ? { draftId: pr.draftId } : {}), ts: new Date().toISOString() };
       if (!atomicWrite(walFile, JSON.stringify(wal, null, 1))) return { ok: false, reason: "wal-write" };
     }
     const tgtW = envelopeTargetDef(wal.target); // WAL의 target(부재=core legacy) — 복구도 같은 행(교차 덮침 원천 차단)
@@ -4747,14 +4756,15 @@ function applyEnvelopeTransitionLocked(ws, repo, lang, wal) {
     // 후보 종결이 없고 재적용도 base-drift로 막힌다. WAL이 남아 있으면 복구 스캐너가 이 함수를 멱등 재실행해(①②는 통과) 종결·폐기를 마친다.
     if (wal.kind !== "stamp") {
       let pOwn = null; try { pOwn = readEnvelopeProposal(ws, repo); } catch { pOwn = null; }
-      if (pOwn && pOwn.st === "ok" && pOwn.newHash === wal.newHash) {
+      if (pOwn && pOwn.st === "ok" && pOwn.newHash === wal.newHash && (!wal.draftId || pOwn.draftId === wal.draftId)) { // 복구 재개 때도 이 전이가 소비한 그 초안만(글이 같은 다른 초안의 '거둘 제안'을 끝내지 않는다)
         // [CURATION v3 §3 D] 도장 시 같은 잠금 안에서 결속 후보 종결(applied) — 초안을 낳은 후보(올림·정리 제안의 remove/oos-add 포함)가
         // 미승인 수에 남거나 고아 복원으로 되살아나지 않게. 세대 축=제안본 candidateGeneration(후보 장부 키). 기록 실패=고아 규칙이 보수 처리.
         const ids9 = [...new Set([pOwn.candidateId, ...(pOwn.candidateIds || [])].filter(Boolean))];
         const cg9 = String(pOwn.candidateGeneration || wal.oldHash || "");
         if (ids9.length && cg9) {
           let okA9 = false;
-          try { okA9 = appendEnvelopeCandidates(ws, ids9.map((cid) => ({ candidateId: cid, envelopeHash: cg9, status: "adopted", applied: wal.newHash, note: "stamped " + wal.newHash, ts: new Date().toISOString() }))); } catch { okA9 = false; }
+          const into9 = new Map((pOwn.closeCandidates || []).map((x) => [x.candidateId, x.into])); // [D-2026-12-23-overlap-tidy] 함께 거둔 제안=수칙이 된 것이 아님 → declined + mergedInto(사용자 '안 올림' 기억과 구분 — by 없음)
+          try { okA9 = appendEnvelopeCandidates(ws, ids9.map((cid) => (into9.has(cid) ? { candidateId: cid, envelopeHash: cg9, status: "declined", mergedInto: into9.get(cid), note: "merged " + wal.newHash, ts: new Date().toISOString() } : { candidateId: cid, envelopeHash: cg9, status: "adopted", applied: wal.newHash, note: "stamped " + wal.newHash, ts: new Date().toISOString() }))); } catch { okA9 = false; }
           // [2회차 blocker⑤] 종결 행 쓰기 실패=전이 미완(false 반환을 성공으로 취급 금지) — WAL·제안본을 보존해 복구 스캐너(recoverEnvelopeTransition)가
           // ①②를 멱등 통과한 뒤 여기서 다시 시도한다. 규칙 파일·계약은 이미 새 값이므로 데이터 손실은 없다.
           if (!okA9) return { ok: false, reason: "applied-write" };
@@ -4909,6 +4919,18 @@ function userDeclinedCandidate(rows, candidateId) {
   }
   return declined;
 }
+// [D-2026-12-23-overlap-tidy] 승인 때 다른 수칙에 합쳐져 거둔 제안 — 옛 세대의 proposed 행이 남아 있어도 되살리지 않는다(세대 이월 · 옛 수칙서로 되돌아감). 그 뒤 새로 올라온 행이 있으면 풀린다.
+function mergedCandidate(rows, candidateId) {
+  let merged = false;
+  for (const r of rows || []) {
+    if (!r || r.candidateId !== candidateId) continue;
+    if (r.status === "declined" && typeof r.mergedInto === "string" && r.mergedInto) merged = true;
+    else if (merged && r.status === "proposed") merged = false;
+  }
+  return merged;
+}
+// 끝난 제안=사용자가 안 올림 또는 다른 수칙에 합쳐짐 — 대기 목록·초안 자격·이월·복원이 모두 이 판정을 쓴다.
+function endedCandidate(rows, candidateId) { return userDeclinedCandidate(rows, candidateId) || mergedCandidate(rows, candidateId); }
 // [RULE-SUPPLY 묶음 2-나-2] 사용자 약속 후보의 부가 필드(칸·출처) — 세대 이월·고아 복원 행이 빠뜨리면 칸이 '항상 막을 것'으로 바뀌고 출처가 사라진다.
 // 거절 기억 해제 표식(reraised)·0세대 표식(virtualGen)은 옮기지 않는다(새 행의 의미가 아님).
 // [RULE-SUPPLY-CORRECTION ④ 묶음 6(H) · D-g] 수칙 문안 칸 — 구현 담당이 쉬운 말·주어·적용 범위로 다시 쓴 문안(rule)과 판정에 미치는 영향(bounds)을 실제 상신 행에
@@ -5538,7 +5560,7 @@ function constraintAdd(ws, quote, why, scope, ctx, opts) {
   // [묶음 2-가 · 검증 2회차] 사용자 거절 기억이 먼저 — 옛 지문으로 되돌아와 되살아난 proposed 행이 있어도 거절은 거절(again=사용자 재요청만 재상신)
   const udecl9 = userDeclinedCandidate(rows, candidateId);
   if (udecl9 && !c.again) return reject("declined-suppressed"); // 사용자 거절=세대 무관 기억(재상신은 사용자가 대화로 다시 요청할 때 --again)
-  if (cur && (cur.status === "proposed" || cur.status === "adopted") && !udecl9) return reject("duplicate");
+  if (cur && (cur.status === "proposed" || cur.status === "adopted") && !udecl9 && !mergedCandidate(rows, candidateId)) return reject("duplicate");
   if (cur && (cur.status === "failed" || (cur.status === "declined" && !c.again))) return reject("declined-suppressed"); // 거부권=같은 세대 억제(§4) · 사용자 재요청(again)은 같은 세대 거절도 재상신
   // 턴당 상한(§1-⑦): 같은 turnAnchor로 등록 성공한 distinct 후보 수. (옛 검증 담당 회수 경로의 상한 예외는 통로 폐지와 함께 없앴다 — 2026-10-10)
   if (!fromRes) { // [⑤ 2단계 §3-1 4] 전달받은 분류 결과의 상신(--from)은 자체 상신 한도에 세지 않는다 — 그 수는 실행당 결과 상한으로 이미 묶여 있음
@@ -5669,6 +5691,7 @@ function reconcileMemoryCandidatesLocked(ws, repo, approvedHash, dryRun) {
       if (String(rec.envelopeHash || "") !== approvedHash) { // ── 구세대 처리
         if (rec.status !== "proposed" && rec.status !== "adopted") continue;
         if (userDeclinedCandidate(candRows, rec.candidateId)) continue; // [묶음 2-가 검증 blocker②] 사용자가 어느 세대에서든 안 올린 후보=이월 금지(옛 세대의 proposed 행이 되살리지 않게)
+        if (mergedCandidate(candRows, rec.candidateId)) continue; // [D-2026-12-23-overlap-tidy] 승인한 수칙에 합쳐져 거둔 제안
         if (latest.has(rec.candidateId + "@" + approvedHash)) continue; // 새 세대 행 이미 존재=1회 규칙
         if (issued9.has(rec.candidateId)) continue; // 이번 스캔에서 이미 발급(다중 구세대 공존 반례)
         if (kindR === "resolved-blocker") {
@@ -5743,7 +5766,7 @@ function reconcileMemoryCandidatesLocked(ws, repo, approvedHash, dryRun) {
       }
       if (rec.status !== "adopted") continue; // ── 같은 세대: adopted 고아 복원
       if (rec.applied) continue; // [CURATION v3 §3 D] 도장 시 종결 표식(applied)=고아 아님
-      if (userDeclinedCandidate(candRows, rec.candidateId)) continue; // [묶음 2-가] 사용자 거절 후보=복원 금지(빼기 제안은 문안이 사라져 아래 등재 대조로는 종결을 알 수 없음)
+      if (endedCandidate(candRows, rec.candidateId)) continue; // [묶음 2-가] 사용자 거절 후보=복원 금지(빼기 제안은 문안이 사라져 아래 등재 대조로는 종결을 알 수 없음)
       if (kindR === "reseat") { const src9 = Object.assign({}, meta, rec); const to9 = Array.isArray(envData[src9.toAxis]) ? envData[src9.toAxis] : []; if (to9.some((x) => crypto.createHash("sha1").update(normBacklogTitle(String(x)), "utf8").digest("hex") === String(src9.itemFp || ""))) continue; } // [RULEBOOK-SEATS] 칸 옮김 도장 완료=새 칸에 그 줄 있음(원래 칸에 있는 동안은 고아 → 복원)
       else if (body9 && normSet.has(normBacklogTitle(body9))) continue; // 도장 완료(문안 등재됨)=고아 아님 — [④ 묶음 6(H)] 새 형식은 rule 로 판정
       if (boundIds === null) continue; // proposal 손상=소유 판정 불가(보수 — 사용자 처리 후 다음 스캔)
@@ -5822,7 +5845,7 @@ function ruleProposeCandidate(ws, repo, opts) {
   const cur = latest.get(candidateId + "@" + gen);
   const udeclC9 = userDeclinedCandidate(rowsC9, candidateId); // [묶음 2-가] 사용자 거절 기억 우선(constraintAdd 와 동형)
   if (udeclC9 && !o.again) return reject("declined-suppressed");
-  if (cur && (cur.status === "proposed" || cur.status === "adopted") && !udeclC9) return reject("duplicate");
+  if (cur && (cur.status === "proposed" || cur.status === "adopted") && !udeclC9 && !mergedCandidate(rowsC9, candidateId)) return reject("duplicate");
   if (cur && (cur.status === "failed" || (cur.status === "declined" && !o.again))) return reject("declined-suppressed"); // 거부권=같은 세대 억제(user-constraint와 동형) · again=사용자 재요청
   const rec = {
     candidateId, envelopeHash: gen, ...(virt ? { virtualGen: true } : {}), status: "proposed", kind: "rule-manual", origin: "manual", policyVersion: 2, repoKey: repoKeyOf(repo),
@@ -5869,12 +5892,15 @@ function directRuleCandidate(ws, repo, opts) {
   const cur = latest.get(candidateId + "@" + gen);
   const udeclD9 = userDeclinedCandidate(rowsD9, candidateId); // [묶음 2-가] 사용자 거절 기억 우선(constraintAdd 와 동형)
   if (udeclD9 && !o.again) return reject("declined-suppressed");
-  if (cur && (cur.status === "proposed" || cur.status === "adopted") && !udeclD9) return reject("duplicate");
+  if (cur && (cur.status === "proposed" || cur.status === "adopted") && !udeclD9 && !mergedCandidate(rowsD9, candidateId)) return reject("duplicate");
   if (cur && (cur.status === "failed" || (cur.status === "declined" && !o.again))) return reject("declined-suppressed"); // again=사용자 재요청(같은 세대 거절도)
   const rec = { candidateId, envelopeHash: gen, ...(virt ? { virtualGen: true } : {}), ...(o.again ? { reraised: true } : {}), status: "proposed", kind: "user-direct", origin: "dashboard", policyVersion: 2, repoKey, title: q, why: "사용자가 직접 입력한 수칙", sourceHash: sha1Of(q), ts: new Date().toISOString() };
   if (!appendEnvelopeCandidates(ws, [rec])) return reject("ledger-write");
   return { ok: true, candidateId };
 }
+// 화면에 나가는 오류의 두 언어 — error=한글(종전 자리) · errorEn=영문(화면이 언어에 맞게 고름 · sup-6)
+function bi9(ko, en, extra) { return Object.assign({ ok: false, error: ko, errorEn: en }, extra); }
+const MERGED_KO = "승인한 다른 수칙에 합쳐져 이미 정리된 제안이에요", MERGED_EN = "This proposal was already merged into another approved rule";
 // [개정 작업대 2026-08-22] 개정판 초안: 추가(후보 N건 병합)+빼기(승인 항목 M건 제거)를 한 개정판으로 —
 // 도장 1번. 변경은 개별·수량 자유(1건 단독도 가능), 서명은 결과 전문(권위 모델 불변). 전이 잠금 아래
 // (draft·폐기·수동 propose·승인 전이와 직렬화). removes=[{axis, index}] — index는 '현행 파일' 기준·축별
@@ -5892,12 +5918,17 @@ function draftEnvelopeRevision(ws, repo, opts) {
   // [CURATION v3 §3 D] sourceCandidateIds=이 초안을 낳은 curator 후보(remove 등 — adds 경로가 아닌 것). 제안 파일 candidateIds와 같은 자리에 기록해
   // 도장 시 같은 잠금 안에서 종결(applied)되고, 폐기(복원형)도 같은 목록을 따른다 — 승인된 빼기가 미승인 수(상한 6)에 남지 않게(설계 2회차 blocker⑤).
   const sources9 = Array.isArray(o9.sourceCandidateIds) ? [...new Set(o9.sourceCandidateIds.filter((x) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x)))] : [];
+  // [D-2026-12-23-overlap-tidy] replaceItems=[{axis,index,itemFp,text}] 옛 줄을 제자리에서 새 문안으로 · closeCandidates=[{candidateId,into}] 겹쳐서 함께 거둘 제안 · requireAdds=올릴 문안이 이미 등재돼 있으면(중복) 나머지 변경도 하지 않음
+  const replaces = Array.isArray(o9.replaceItems) ? o9.replaceItems.filter((r) => r && okAxes9.includes(r.axis) && Number.isInteger(r.index) && r.index >= 0 && typeof r.text === "string" && r.text.trim() && r.text.trim().length <= ENVELOPE_CHAR_MAX && !/[\r\n\u2028\u2029]/.test(r.text.trim())).map((r) => Object.assign({}, r, { text: r.text.trim() })) : [];
+  if (Array.isArray(o9.replaceItems) && replaces.length !== o9.replaceItems.length) return bi9("고칠 줄 지정 형식 오류(칸·번호·새 문안 한 줄 200자 이내)", "The rule to reword is not specified correctly (section, number, and one line of new text up to 200 characters)");
+  const closes9 = cleanCloseCandidates(o9.closeCandidates);
+  if (Array.isArray(o9.closeCandidates) && closes9.length !== o9.closeCandidates.length) return bi9("함께 거둘 제안 지정 형식 오류", "The proposals to clear together are not specified correctly");
   const removes = Array.isArray(o9.removeItems) ? o9.removeItems.filter((r) => r && okAxes9.includes(r.axis) && Number.isInteger(r.index) && r.index >= 0) : [];
   // 형식 오류를 '변경 없음'보다 먼저 — 잘못된 축 지정이 필터로 사라져 다른 오류로 위장되는 것 방지(4a).
   if ((Array.isArray(o9.removeItems) && removes.length !== o9.removeItems.length)) return { ok: false, error: tgt9.target === "archive" ? "빼기 지정 형식 오류(서고는 ab축만)" : "빼기 지정 형식 오류(축·번호)" };
   // [RULE-SUPPLY 묶음 1 §2-3] 빈 첫 초안(allowEmptyInitial)=0세대 전용 — 서고를 고른 후보만 있을 때 먼저 빈 수칙서를 세우는 단계(그 후보는 결속하지 않음)
   const emptyInit9 = o9.allowEmptyInitial === true && approvedHash === GEN0_HASH && tgt9.target === "core" && !removes.length;
-  if (!adds.length && !removes.length && !emptyInit9) return { ok: false, error: "선택된 변경이 없음(올림·빼기 0건)" };
+  if (!adds.length && !removes.length && !replaces.length && !emptyInit9) return bi9("선택된 변경이 없음(올림·고침·빼기 0건)", "No change selected (0 added, reworded or removed)");
   const lk9 = acquireEnvelopeTransLock(ws);
   if (!lk9.ok) return { ok: false, error: "수칙서 작업 잠금 경합 — 잠시 후 재시도" };
   try {
@@ -5909,7 +5940,7 @@ function draftEnvelopeRevision(ws, repo, opts) {
       let g9 = null; try { g9 = envelopeGenFor(ws, repo); } catch { g9 = null; }
       if (g9 && g9.virtual) {
         if (tgt9.target !== "core") return { ok: false, error: "아직 첫 수칙서가 없어요 — '관련될 때' 목록은 첫 수칙서 승인 뒤에 올릴 수 있어요" };
-        if (removes.length) return { ok: false, error: "첫 수칙서에는 뺄 항목이 없어요" };
+        if (removes.length || replaces.length) return bi9("첫 수칙서에는 빼거나 고칠 항목이 없어요", "The first rulebook has nothing to remove or reword");
         coreRaw9 = GEN0_TEXT; coreCur9 = emptyEnvelopeCore(); initial9 = true;
       } else if (emptyInit9) return { ok: false, error: "이미 수칙서가 있어요 — 화면을 새로고침한 뒤 개정 경로로 진행해 주세요" };
       else if (!(g9 && g9.st === "approved")) return { ok: false, error: "수칙서 파일이 승인 전이에요 — 대시보드에서 먼저 승인해 주세요" }; // 빈 수칙서와 같은 바이트의 수기 파일(승인 전)을 GEN0 지문으로 개정하는 경로 차단
@@ -5934,15 +5965,16 @@ function draftEnvelopeRevision(ws, repo, opts) {
     const expTgt9 = typeof o9.expectedTargetHash === "string" && o9.expectedTargetHash ? o9.expectedTargetHash : null;
     // [재편 B 1차 blocker③ fail-closed] 빼기가 있으면 대상 판 지문과 행별 항목 지문이 '필수'다 — 선택적이면
     // index 단독 경로가 존속해 §3-2 계약이 장식이 된다(구 화면·직접 호출=거부·새로고침 유도).
-    if (removes.length) {
+    if (removes.length || replaces.length) {
       if (!expTgt9) return { ok: false, error: "빼기 결속 지문 누락(대상 판) — 화면을 새로고침한 뒤 다시 시도해 주세요" };
-      for (const r of removes) if (!(typeof r.itemFp === "string" && /^[0-9a-f]{40}$/.test(r.itemFp))) return { ok: false, error: "빼기 결속 지문 누락(항목) — 화면을 새로고침한 뒤 다시 시도해 주세요" };
+      for (const r of removes.concat(replaces)) if (!(typeof r.itemFp === "string" && /^[0-9a-f]{40}$/.test(r.itemFp))) return { ok: false, error: "빼기 결속 지문 누락(항목) — 화면을 새로고침한 뒤 다시 시도해 주세요" };
     }
     if (expTgt9) {
       const curTgtHash9 = tgt9.target === "archive" ? (arcHash9 ? arcRead9.sha1 : null) : approvedHash;
       if (!curTgtHash9 || curTgtHash9 !== expTgt9) return { ok: false, error: "목록이 갱신됐어요 — 화면 새로고침 후 다시 시도해 주세요(대상 판 불일치)" };
     }
     const next = { ...cur };
+    let dup = false; // 병렬 칸(번역·예시)을 원문 그대로 복제함 — 사용자 편집 필요 표시
     // [RULEBOOK-SEATS 3-7] 칸 옮김(reseat) 후보 — 본문 전용. 원래 칸에서 문안 지문(itemFp)이 같은 줄을 찾아 빼기 목록에 더한다(번호가 밀려도 지문으로 찾음 · 없으면 거부).
     const reseatAx9 = new Map(); // cid → toAxis
     const reseatCarry9 = new Map(); // cid → {En?, Ex?} — 옮기는 줄의 번역·예시(빼기 때 원래 칸에서 같이 빠지므로 새 칸으로 옮겨 실어야 함 — 검증 지적 f-81a8bed9 · ab-2)
@@ -5977,6 +6009,15 @@ function draftEnvelopeRevision(ws, repo, opts) {
       }
       set9.add(r.index); byAxis.set(r.axis, set9);
     }
+    // ⓪ 고침 — 빼기 전에(번호는 현행 파일 기준) 제자리에서 문안만 바꾼다. 번역·예시 칸은 옛 문안의 것이라 새 문안을 그대로 복제하고 편집 필요로 알린다.
+    for (const r of replaces) {
+      const arrP = next[r.axis];
+      const curP = Array.isArray(cur[r.axis]) && r.index < cur[r.axis].length ? String(cur[r.axis][r.index]) : null;
+      if (curP === null || crypto.createHash("sha1").update(normBacklogTitle(curP), "utf8").digest("hex") !== r.itemFp) return bi9("목록이 갱신됐어요 — 화면 새로고침 후 다시 시도해 주세요(고칠 항목 지문 불일치: " + r.axis + " #" + (r.index + 1) + ")", "The list has changed — refresh the page and try again (the rule to reword no longer matches: " + r.axis + " #" + (r.index + 1) + ")");
+      if ((byAxis.get(r.axis) || new Set()).has(r.index) || arrP[r.index] !== cur[r.axis][r.index]) return bi9("같은 항목이 두 번 지정됨(" + r.axis + " #" + (r.index + 1) + ")", "The same rule was picked twice (" + r.axis + " #" + (r.index + 1) + ")");
+      next[r.axis] = arrP.map((x, i) => (i === r.index ? r.text : x));
+      for (const sfx of ["En", "Ex"]) { const k = r.axis + sfx; if (Array.isArray(next[k]) && next[k].length === arrP.length) { next[k] = next[k].map((x, i) => (i === r.index ? r.text : x)); dup = true; } }
+    }
     const removedTitles = [];
     for (const [axis, set9] of byAxis) {
       const arr0 = next[axis];
@@ -6003,7 +6044,12 @@ function draftEnvelopeRevision(ws, repo, opts) {
     for (const cid of sources9) { // [CURATION v3] 결속 후보 자격 — 이 세대·이 저장소의 proposed curator 후보만(fail-closed)
       const sc = latest.get(cid + "@" + approvedHash);
       if (userDeclinedCandidate(candRowsAll9, cid)) return { ok: false, error: "사용자가 안 올린 제안이에요(" + cid + ") — 다시 올리려면 대화로 요청해 주세요" }; // [묶음 2-가 검증 2회차] 옛 지문으로 되살아난 행 차단
+      if (mergedCandidate(candRowsAll9, cid)) return bi9(MERGED_KO + "(" + cid + ")", MERGED_EN + " (" + cid + ")");
       if (!sc || sc.kind !== "curator" || sc.status !== "proposed" || sc.repoKey !== repoKeyOf(repo)) return { ok: false, error: "정리 제안 결속 실패(" + cid + ") — 화면을 새로고침한 뒤 다시 시도해 주세요" };
+    }
+    for (const x of closes9) { // [D-2026-12-23-overlap-tidy] 함께 거둘 제안 자격 — 이 세대·이 저장소의 판단 전 제안만 · 거두는 쪽은 이번에 올리는 제안이어야 한다
+      const sc = latest.get(x.candidateId + "@" + approvedHash);
+      if (!sc || sc.status !== "proposed" || sc.repoKey !== repoKeyOf(repo) || endedCandidate(candRowsAll9, x.candidateId) || adds.includes(x.candidateId) || sources9.includes(x.candidateId) || !adds.includes(x.into)) return bi9("함께 거둘 제안이 그사이 달라졌어요(" + x.candidateId + ") — 화면을 새로고침한 뒤 다시 시도해 주세요", "A proposal to clear together changed in the meantime (" + x.candidateId + ") — refresh the page and try again");
     }
     // [4a 1차 blocker① 봉합] '이미 등재' 판정 집합: 자기 층=대상 실물(코어=빼기 반영된 3축 전체·서고=ab) ·
     // 상대 층=코어 3축 전체∪서고 ab. 코어는 ab만이 아니라 세 축 전부와 대조 — 같은 문안이 '범위 밖(방어 안 함)'과
@@ -6017,7 +6063,11 @@ function draftEnvelopeRevision(ws, repo, opts) {
       for (const ax of ENVELOPE_AXES) for (const x of (Array.isArray(next[ax]) ? next[ax] : [])) tgtSet9.add(normBacklogTitle(String(x)));
       if (arcHash9 && arcRead9.st === "ok") for (const x of arcRead9.data.alwaysBlocker) othSet9.add(normBacklogTitle(String(x)));
     }
-    let dup = false;
+    for (const r of replaces) { // 고친 문안이 다른 줄과 같아지면 같은 수칙이 두 번 실린다
+      const n9 = normBacklogTitle(r.text); let same9 = 0;
+      for (const ax of okAxes9) for (const x of (Array.isArray(next[ax]) ? next[ax] : [])) if (normBacklogTitle(String(x)) === n9) same9++;
+      if (same9 !== 1 || othSet9.has(n9)) return bi9("고친 문안이 이미 있는 다른 수칙과 같아요(" + r.axis + " #" + (r.index + 1) + ")", "The reworded text is the same as another existing rule (" + r.axis + " #" + (r.index + 1) + ")");
+    }
     // [4e 실보고 봉합 2026-08-25] 중복=배치 실패가 아니라 '자동 제외': 이미 코어∪서고(또는 이번 초안 안)에
     // 같은 정규화 문안이 있으면 그 수칙은 이미 효력 중 — 재등재는 무의미하고, 1건 중복이 23건 배치를 죽이는
     // 것은 사용자에게 원인 추적 불가능한 벽. 제외분은 장부에 declined(중복 사유)로 자동 정리해 대기열에서
@@ -6032,6 +6082,7 @@ function draftEnvelopeRevision(ws, repo, opts) {
       const cand = latest.get(cid + "@" + approvedHash);
       if (!cand) return bail9("이 승인 세대에 없는 후보(" + cid + ") — 조정 스캔 후 재시도");
       if (userDeclinedCandidate(candRowsAll9, cid)) return bail9("사용자가 안 올린 제안이에요(" + cid + ") — 다시 올리려면 대화로 요청해 주세요"); // [묶음 2-가 검증 2회차] 사용자 거절 기억=초안 자격 없음
+      if (mergedCandidate(candRowsAll9, cid)) return Object.assign(bail9(MERGED_KO + "(" + cid + ")"), { errorEn: MERGED_EN + " (" + cid + ")" });
       if (!cand.repoKey) return bail9("저장소 표식이 없는 이전 제안이라 올릴 수 없어요 — 다시 넣어 주세요(" + cid + ")"); // [ab-1] 무표기=판정 불가=거부(fail-closed)
       if (cand.repoKey !== repoKeyOf(repo)) return bail9("다른 프로젝트에서 만들어진 제안이라 이 저장소에는 올릴 수 없어요(정찰 대상 변경: " + cid + ")"); // [ab-1] 후보가 태어난 저장소 결속
       if (cand.status !== "proposed") return bail9("후보 상태가 proposed 아님(" + cid + ": " + cand.status + ")");
@@ -6084,15 +6135,20 @@ function draftEnvelopeRevision(ws, repo, opts) {
     // [4e] 중복 제외분=초안 성패와 무관한 진실 — declined(중복 사유)로 자동 정리(대기열 정돈·재제시 스킵)
     const realAdds = adds.filter((cid) => !skippedDup.includes(cid));
     flushDup9();
-    if (!realAdds.length && !removes.length && !(initial9 && emptyInit9)) return { ok: false, skippedDup: skippedDup.length, error: "올림 표시분이 모두 이미 등재된 문안이라 새로 올릴 것이 없어요(중복 " + skippedDup.length + "건은 '이미 등재'로 자동 정리) — 초안은 만들지 않았습니다" };
+    if (o9.requireAdds === true && realAdds.length !== adds.length) return bi9("같은 문안이 이미 수칙서에 있어 새로 올릴 것이 없어요(이 제안은 '이미 등재'로 정리) — 다른 수칙도 그대로 두었습니다", "The same text is already in the rulebook, so there is nothing to add (this proposal is closed as already registered) — the other rules were left as they are", { skippedDup: skippedDup.length });
+    if (!realAdds.length && !removes.length && !replaces.length && !(initial9 && emptyInit9)) return { ok: false, skippedDup: skippedDup.length, error: "올림 표시분이 모두 이미 등재된 문안이라 새로 올릴 것이 없어요(중복 " + skippedDup.length + "건은 '이미 등재'로 자동 정리) — 초안은 만들지 않았습니다" };
     const proposalText = serializeEnvelopeCore(next); // GEN0_HASH와 같은 직렬화(빈 첫 초안의 지문=GEN0_HASH — 시험 고정)
     const note = initial9 ? ("첫 수칙서(올림 " + realAdds.length + ")" + (skippedDup.length ? " · 중복 " + skippedDup.length + "건 자동 제외" : ""))
-      : (tgt9.target === "archive" ? "서고 " : "") + "개정판(올림 " + realAdds.length + "·빼기 " + removes.length + (removedTitles.length ? " — " + removedTitles.join(",") : "") + ")" + (skippedDup.length ? " · 중복 " + skippedDup.length + "건 자동 제외" : "") + (dup ? " · 병렬 축 복제됨 — 사용자 편집 필요(번역·예시)" : "");
-    const bound9 = [...new Set([...realAdds, ...sources9])]; // [CURATION v3] 결속 목록=올림 후보∪출처 후보(remove 등) — 제안 파일 candidateIds 한 자리
-    const w = writeEnvelopeProposal(ws, repo, proposalText, note, { candidateIds: bound9, target: tgt9.target, ...(initial9 ? { candidateGeneration: GEN0_HASH } : {}) });
+      : (tgt9.target === "archive" ? "서고 " : "") + "개정판(올림 " + realAdds.length + (replaces.length ? "·고침 " + replaces.length : "") + "·빼기 " + removes.length + (removedTitles.length ? " — " + removedTitles.join(",") : "") + ")" + (skippedDup.length ? " · 중복 " + skippedDup.length + "건 자동 제외" : "") + (dup ? " · 병렬 축 복제됨 — 사용자 편집 필요(번역·예시)" : "");
+    const noteEn = (initial9 ? "First rulebook (added " + realAdds.length + ")" : (tgt9.target === "archive" ? "'When relevant' list: " : "Main rulebook: ") + "added " + realAdds.length + (replaces.length ? " · reworded " + replaces.length : "") + " · removed " + removes.length + (removedTitles.length ? " — " + removedTitles.join(", ") : "")) + (skippedDup.length ? " · " + skippedDup.length + " duplicate(s) left out" : "") + (!initial9 && dup ? " · translations/examples were copied as-is — please edit them" : "");
+    const closeR9 = closes9.filter((x) => realAdds.includes(x.into)); // 앞세운 제안이 실제로 올라갈 때만 거둔다
+    const bound9 = [...new Set([...realAdds, ...sources9, ...closeR9.map((x) => x.candidateId)])];
+    if (bound9.length > ARCHIVE_ITEM_MAX) return bi9("한 번에 묶을 수 있는 제안 수(" + ARCHIVE_ITEM_MAX + ")를 넘었어요 — 나눠서 올려 주세요", "Too many proposals for one approval (limit " + ARCHIVE_ITEM_MAX + ") — approve them in smaller groups"); // 넘는 몫은 제안본에서 잘려 취소 때 되돌아오지 못한다
+    // [CURATION v3] 결속 목록=올림 후보∪출처 후보(remove 등) — 제안 파일 candidateIds 한 자리
+    const w = writeEnvelopeProposal(ws, repo, proposalText, note, { candidateIds: bound9, closeCandidates: closeR9, noteEn, target: tgt9.target, ...(initial9 ? { candidateGeneration: GEN0_HASH } : {}) });
     if (!w.ok) return { ok: false, error: "제안본 저장 거부: " + w.error };
     if (bound9.length) { try { appendEnvelopeCandidates(ws, bound9.map((cid) => ({ candidateId: cid, envelopeHash: approvedHash, status: "adopted", note: "draft " + w.newHash, ts: new Date().toISOString() }))); } catch { /* 상태 기록 실패해도 제안본은 유효 */ } }
-    return { ok: true, newHash: w.newHash, parallelCopied: dup, adds: realAdds.length, removes: removes.length, skippedDup: skippedDup.length, target: tgt9.target, ...(initial9 ? { initial: true } : {}) };
+    return { ok: true, newHash: w.newHash, parallelCopied: dup, adds: realAdds.length, removes: removes.length, replaces: replaces.length, closes: closeR9.length, skippedDup: skippedDup.length, target: tgt9.target, ...(initial9 ? { initial: true } : {}) };
   } finally { releaseEnvelopeTransLock(ws, lk9.token); }
 }
 // [RULE-SUPPLY 묶음 2-가 · 사용자 결정 2026-10-04] 후보 '한꺼번에 올리기' 계획 — 화면이 고른 후보 id 를 지금 실후보(live) 목록과 대조해
@@ -6143,7 +6199,7 @@ function draftEnvelopeInitial(ws, repo, opts) {
   const o = opts || {};
   let g = null; try { g = envelopeGenFor(ws, repo); } catch { g = null; }
   if (!g || !g.virtual) return { ok: false, error: "첫 수칙서 단계가 아니에요(이미 수칙서 파일이나 승인이 있음) — 화면을 새로고침해 주세요" };
-  return draftEnvelopeRevision(ws, repo, { approvedHash: GEN0_HASH, target: "core", addCandidateIds: Array.isArray(o.addCandidateIds) ? o.addCandidateIds : [], removeItems: [], allowEmptyInitial: o.allowEmpty === true });
+  return draftEnvelopeRevision(ws, repo, { approvedHash: GEN0_HASH, target: "core", addCandidateIds: Array.isArray(o.addCandidateIds) ? o.addCandidateIds : [], removeItems: [], closeCandidates: Array.isArray(o.closeCandidates) ? o.closeCandidates : [], requireAdds: o.requireAdds === true, allowEmptyInitial: o.allowEmpty === true });
 }
 // [RULE-SUPPLY 묶음 1 §2-3 4] 첫 도장 확인 창 재료 — 이 저장소·현재 캠페인의 0세대(GEN0) 열린 지적과 판단 여부. 같은 id로 새 세대에 옮기지 않으므로
 // (세대가 바뀌면 새 관문에서 빠짐) 조용히 사라지지 않게 승인 전에 보여 준다. 장부 행은 그대로 남는다(덧붙이기 전용). 판독 실패=null(표시 생략).
@@ -6198,6 +6254,7 @@ function draftEnvelopeCandidateLocked(ws, repo, candidateId, approvedHash) {
   const cand = latest.get(candidateId + "@" + approvedHash);
   if (!cand) return { ok: false, error: "이 승인 세대에 해당 후보 없음(조정 스캔 후 재시도)" };
   if (cand.status !== "proposed") return { ok: false, error: "후보 상태가 proposed 아님(현재: " + cand.status + ")" };
+  if (mergedCandidate(rowsDC9, candidateId)) return bi9(MERGED_KO, MERGED_EN); // 옛 수칙서로 되돌아가 보이는 옛 행 — 실패 기록 없이 거부
   if (typeof cand.title !== "string" || !cand.title) return fail("후보에 문안(title) 없음");
   if (candidateNeedsRewrite(rowsDC9, candidateId)) return { ok: false, error: NEEDS_REWRITE_KO }; // [§3 · D-2] 옛 형식 사용자 약속=원문 그대로 올리지 않음 — 실패 기록(failed)을 남기지 않는다(후보가 목록에서 사라지지 않게)
   // [④ 묶음 6(H)] 수칙서에 넣는 글=후보 문안(새 형식=유효 rule · 옛 형식=title) — 새 형식인데 문안 칸이 깨졌으면 거부(원문 대체 없음)
@@ -8245,6 +8302,9 @@ module.exports.serializeEnvelopeCore = serializeEnvelopeCore;
 module.exports.envelopeGenFor = envelopeGenFor;
 module.exports.draftEnvelopeInitial = draftEnvelopeInitial;
 module.exports.gen0OpenFindingsInfo = gen0OpenFindingsInfo;
+module.exports.ENVELOPE_ITEM_MAX = ENVELOPE_ITEM_MAX; // [D-2026-12-23-overlap-tidy] 목적지 자리 계산(bridge/overlap.js)
+module.exports.mergedCandidate = mergedCandidate;
+module.exports.endedCandidate = endedCandidate;
 module.exports.readEnvelopeCandidatesState = readEnvelopeCandidatesState; // [RULE-SUPPLY 묶음 1] 판독 1회로 부재/오류 구분
 module.exports.userDeclinedCandidate = userDeclinedCandidate; // [RULE-SUPPLY 묶음 2-가] 사용자 거절=세대 무관 기억
 module.exports.candidateBatchPlan = candidateBatchPlan; // [RULE-SUPPLY 묶음 2-가] 한꺼번에 올리기 계획(순수)

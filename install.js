@@ -86,6 +86,7 @@ const BRIDGE_SCRIPTS = [
   "classify.js", // [RULE-SUPPLY 묶음 2-나-2] 사용자 말 분류 실행(독립·세 자리 후보) — classify 명령이 require
   "curation.js", // [CURATION v3] 독립 큐레이션(입력 집계·제안기·2단 커밋·잠금) — codex-bridge curate·확장이 require
   "reseat.js", // [RULEBOOK-SEATS 3-7] 수칙서 칸 다시 보기(정리 담당 계열 독립 실행) — codex-bridge curate tick·curate reseat 가 require
+  "overlap.js", // [D-2026-12-23-overlap-tidy] 겹치는 수칙 계산(질문·판독·승인 초안 — 모델 호출 없음) — reseat·확장이 require
   "selector-runner.js", // [Envelope Selector 3a] 선별 실행기 — worker·selector-preview가 require(3a 신설분의 배포 편입 누락을 4b에서 봉합)
   "claude-helper.js", // [AFTER-0.1.104-FIXES 설계 A-1] Claude 도우미 실행기 — selector-runner(self 팔)·contract-inject(실행 파일 위치 기록)가 require
   "preview-gate.js", // [4b 이중 배달] PreToolUse 게이트 — 서고 활성 시 preview 영수증까지 변경 도구 차단

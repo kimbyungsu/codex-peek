@@ -1758,7 +1758,7 @@ function seatTableForWebview(): { axes: string[]; prefix: Record<string, string>
 }
 // 거버넌스 증분 1(2차 배치 정정 — 구현검증 1차 blocker①②): 검증 경계는 정찰(3트랙)이 아니라 '검증' 계층이다 —
 // MAP 카드가 아닌 최상위 뷰 필드로 항상 계산(2트랙 기본 프로젝트에서도 승인 가능). lang=렌더 슬롯 결속(도장도 그 슬롯 계약에).
-function readEnvelopeView(ws: string | null): { label: string; btn: string | null; btn2: string | null; btn3?: string; act?: string; driftTarget?: string; repo: string; tone: string; lang: Lang; proposal?: string; candsView?: string; gen?: string; gen0?: boolean; axes?: Record<string, string[]>; wsKey?: string; cands?: Array<{ id: string; kind: string; n: number; title: string; status: string; gen: string; wsKey: string; ts: string; why?: string; op?: string; needsRewrite?: boolean; explain?: { happened: string; ifAdopted: string; ifNot: string; recommend: string } | null }>; candsCarry?: number; candsCarryWhy?: string } | null {
+function readEnvelopeView(ws: string | null): { label: string; btn: string | null; btn2: string | null; btn3?: string; act?: string; driftTarget?: string; repo: string; tone: string; lang: Lang; proposal?: string; candsView?: string; gen?: string; gen0?: boolean; axes?: Record<string, string[]>; wsKey?: string; cands?: Array<{ id: string; kind: string; n: number; title: string; status: string; gen: string; wsKey: string; ts: string; why?: string; op?: string; needsRewrite?: boolean; overlap?: unknown; explain?: { happened: string; ifAdopted: string; ifNot: string; recommend: string } | null }>; candsCarry?: number; candsCarryWhy?: string } | null {
   if (!ws) return null;
   try {
     const CL9: any = require(path.join(BRIDGE_DIR, "contract-lib.js"));
@@ -1791,6 +1791,7 @@ function readEnvelopeView(ws: string | null): { label: string; btn: string | nul
         const lat9 = typeof CL9.readEnvelopeCandidates === "function" ? CL9.readEnvelopeCandidates(ws).latest : new Map();
         // [기억 권위 A-5] 절단 없이 전량 전달(화면 절단은 표시 제한일 뿐)
         const out9 = (cc9.live || []).map((c: any) => ({ id: c.candidateId, kind: c.kind, n: c.n, title: (c.titles && c.titles[0]) || "", status: (lat9.get(c.candidateId + "@" + String(genC9 || "")) || {}).status || "", gen: cc9.gen || "", wsKey: typeof CL9.wsKeyFor === "function" ? String(CL9.wsKeyFor(ws)) : "", ts: String(c.ts || ""), saidAt: String(c.saidAt || ""), bornAt: String(c.bornAt || ""), why: String(c.why || ""), axis: String(c.axis || ""), ...(c.reseat && typeof c.reseat === "object" ? { reseat: { from: String(c.reseat.from || ""), to: String(c.reseat.to || ""), why: String(c.reseat.why || "") } } : {}), ...(c.kind === "reseat" ? { fromAxis: String(c.fromAxis || ""), toAxis: String(c.toAxis || ""), index: Number.isInteger(c.index) ? c.index : -1 } : {}), ...(c.fromResult ? { fromResult: true } : {}), ...(c.emph && c.emph.n ? { emph: { n: Number(c.emph.n) || 0, last: String(c.emph.last || "") } } : {}), ...(c.ruleFmt ? { ruleFmt: true, fmt: String(c.fmt || ""), quote: String(c.quote || ""), bounds: String(c.bounds || ""), ...(c.redraftOf ? { redraftOf: String(c.redraftOf) } : {}), ...(c.ruleBroken ? { ruleBroken: true } : {}) } : {}), ...(c.needsRewrite ? { needsRewrite: true } : {}), origin: String(c.origin || ""), quoteSource: String(c.quoteSource || ""), op: String(c.operation || ""), explain: c.explain && typeof c.explain === "object" ? { happened: String(c.explain.happened || ""), ifAdopted: String(c.explain.ifAdopted || ""), ifNot: String(c.explain.ifNot || ""), recommend: String(c.explain.recommend || "") } : null })); // wsKey=원본 프로젝트 내구 키(재재검증 ab-1)·why=user-constraint 상신 근거(§1 보조 줄)·op/explain=정리 제안(curator) 작업 종류·상황 설명 4칸
+        if (out9.length) { const ovs9 = overlapByIdFor(ws, repo9, genC9); for (const o9 of out9 as any[]) if (ovs9.has(o9.id)) o9.overlap = ovs9.get(o9.id); } // [D-2026-12-23-overlap-tidy] 제안마다 함께 정리될 옛 수칙·제안(저장된 짝으로 계산 — 모델 호출 없음)
         return out9.length ? out9 : undefined;
       } catch { return undefined; }
     };
@@ -1838,7 +1839,7 @@ function readEnvelopeView(ws: string | null): { label: string; btn: string | nul
         const pr9 = CL9.readEnvelopeProposal(ws, repo9);
         if (pr9 && pr9.st === "ok") {
           const cp9 = candsFor9(); // 초안 대기 중에도 남은 후보 열람(2026-08-21 실보고 — 사라진 게 아님을 표시)
-          return { label: tE("🔔 개정 초안이 승인을 기다려요 — 기존 항목은 그대로 있고, 표시하신 올림·빼기만 반영됩니다. 다음 할 일: '초안 확인·승인'을 누르면 바뀌는 것 요약(유지/올림/빼기)이 보이고, 도장 1번으로 적용돼요(그 전까지 수칙서 무변)", "🔔 A revision draft awaits approval — existing items stay; only your marked adds/removals apply. Next: press 'Review & approve' to see the at-a-glance change summary (kept/added/removed), then one stamp applies it (nothing changes before that)") + (pr9.note ? tE(" (메모: ", " (note: ") + pr9.note + ")" : ""), btn: tE("초안 확인·승인", "Review & approve draft"), btn2: tE("초안 보기", "View draft"), btn3: tE("초안 폐기(수칙서 무변)", "Discard draft (rulebook unchanged)"), repo: repo9, tone: "warn", lang: slot, proposal: "pending", candsView: "pending-draft", ...(cp9 ? { cands: cp9 } : {}), ...(carry9 ? { candsCarry: carry9, ...(carryWhy9 ? { candsCarryWhy: carryWhy9 } : {}) } : {}) }; // btn3=폐기(2026-08-21 실보고) · [4c UX] '다음 할 일'+유지 보장 문구(교체 오해 봉합 — 사용자 실보고 2026-08-25)
+          return { label: tE("🔔 개정 초안이 승인을 기다려요 — 기존 항목은 그대로 있고, 표시하신 올림·빼기만 반영됩니다. 다음 할 일: '초안 확인·승인'을 누르면 바뀌는 것 요약(유지/올림/빼기)이 보이고, 도장 1번으로 적용돼요(그 전까지 수칙서 무변)", "🔔 A revision draft awaits approval — existing items stay; only your marked adds/removals apply. Next: press 'Review & approve' to see the at-a-glance change summary (kept/added/removed), then one stamp applies it (nothing changes before that)") + (pr9.note ? tE(" (메모: " + pr9.note, " (note: " + (pr9.noteEn || pr9.note)) + ")" : ""), btn: tE("초안 확인·승인", "Review & approve draft"), btn2: tE("초안 보기", "View draft"), btn3: tE("초안 폐기(수칙서 무변)", "Discard draft (rulebook unchanged)"), repo: repo9, tone: "warn", lang: slot, proposal: "pending", candsView: "pending-draft", ...(cp9 ? { cands: cp9 } : {}), ...(carry9 ? { candsCarry: carry9, ...(carryWhy9 ? { candsCarryWhy: carryWhy9 } : {}) } : {}) }; // btn3=폐기(2026-08-21 실보고) · [4c UX] '다음 할 일'+유지 보장 문구(교체 오해 봉합 — 사용자 실보고 2026-08-25)
         }
         if (pr9 && pr9.st === "corrupt")
           return { label: tE("수칙서 개정 초안 파일이 손상돼 승인 화면에 올릴 수 없어요 — 초안을 다시 작성해 달라고 요청하세요(적용 중인 수칙서는 무사)", "The rulebook draft file is corrupt and cannot be shown for approval — ask for the draft to be rewritten (the active rulebook is intact)"), btn: null, btn2: null, repo: repo9, tone: "warn", lang: slot, proposal: "corrupt" };
@@ -1919,9 +1920,37 @@ function readEnvelopeView(ws: string | null): { label: string; btn: string | nul
     return { label: tE(`수칙은 검증마다 자동으로 적용돼요 · 사용자는 목록 변경만 승인해요 — 항상 적용되는 수칙 ${n9[0] + n9[1] + n9[2] + n9[3]}개(${seatCnt9})`, `Rules apply automatically to every verification · you only approve list changes — ${n9[0] + n9[1] + n9[2] + n9[3]} always-applied rules (${seatCnt9})`) + adm9, btn: null, btn2: tE("내용 보기", "View details"), repo: repo9, tone: "ok", lang: slot, gen: hash9 || "", axes: axes9, wsKey: (() => { try { return typeof CL9.wsKeyFor === "function" ? String(CL9.wsKeyFor(ws)) : ""; } catch { return ""; } })(), ...(arc9 ? { arc: arc9 } : {}), ...(cands9 ? { cands: cands9 } : {}), ...(carry9 ? { candsCarry: carry9, ...(carryWhy9 ? { candsCarryWhy: carryWhy9 } : {}) } : {}), ...({ rules: rules9 }), ...(envSignals9.length ? { signals: envSignals9 } : {}), ...(ride9 ? { ride: ride9 } : {}) };
   } catch { return null; }
 }
+// [D-2026-12-23-overlap-tidy] 제안별 겹침 계획 — 정본=bridge/overlap.js overlapView. 옛 설치본(파일 없음)·판독 실패·세대 불일치=빈 표(카드는 종전 모양).
+function overlapByIdFor(ws: string, repo: string, gen: string | null): Map<string, any> {
+  const out = new Map<string, any>();
+  try {
+    const OV9: any = require(path.join(BRIDGE_DIR, "overlap.js"));
+    const v9: any = OV9.overlapView(ws, repo);
+    if (!v9 || !v9.ok || !v9.col || String(v9.col.gen || "") !== String(gen || "")) return out;
+    for (const [id, p] of v9.byId as Map<string, any>) {
+      if (!p.pending && !p.covered.length && !p.by.length && !p.lines.length && !p.closes.length) continue;
+      const why9 = (x: any) => String((x && x.why) || "");
+      out.set(id, { fp: String(p.fp || ""), covered: p.covered.map((x: any) => ({ text: String(x.text), why: why9(x) })), by: p.by.map((x: any) => ({ text: String(x.text), why: why9(x) })),
+        lines: p.lines.map((x: any) => ({ action: String(x.action), rel: String(x.rel), text: String(x.text), fix: String(x.fix || ""), why: why9(x) })),
+        closes: p.closes.map((x: any) => ({ rel: String(x.rel), text: String(x.text), why: why9(x) })), inherited: p.inherited === true, rest: Number(p.rest) || 0, pending: p.pending === true, failReason: String(p.failReason || "") });
+    }
+  } catch { return new Map<string, any>(); }
+  return out;
+}
+// 초안 함수가 돌려준 오류를 화면 언어로(영문이 없는 옛 오류는 그대로)
+function draftErrText(d: any, en: boolean): string { return String((d && ((en && d.errorEn) || d.error)) || "unknown"); }
+// 승인 창 머리에 붙는 한 줄 — 이 승인으로 함께 정리되는 것(정리할 것이 없으면 빈 글)
+function overlapStepNote(pl: any, en: boolean): string {
+  if (!pl) return "";
+  const drop9 = pl.lines.filter((x: any) => x.action === "drop").length, fix9 = pl.lines.filter((x: any) => x.action === "fix").length, close9 = pl.closes.length;
+  if (!drop9 && !fix9 && !close9) return "";
+  const parts9 = [drop9 ? (en ? `${drop9} older rule(s) removed` : `옛 수칙 ${drop9}건 빼기`) : "", fix9 ? (en ? `${fix9} older rule(s) reworded (shown below as － old text and ＋ new text)` : `옛 수칙 ${fix9}건 고치기(아래에 － 옛 글과 ＋ 고친 글로 보여요)`) : "", close9 ? (en ? `${close9} overlapping proposal(s) cleared from the list` : `겹치는 제안 ${close9}건 목록에서 정리`) : ""].filter(Boolean).join(" · ");
+  return (en ? "Tidied together with the new rule: " : "새 수칙과 함께 정리되는 것: ") + parts9
+    + (pl.rest ? (en ? `. ${pl.rest} of the older rules sit in the other list, so a second approval window follows.` : `. 이 가운데 옛 수칙 ${pl.rest}건은 다른 목록('항상'과 '관련될 때' 중 나머지 쪽)에 있어서 승인 창이 한 번 더 떠요.`) : ".");
+}
 // [4c UX] 초안 승인·열람 모달의 '바뀌는 것 요약' — 전문 벽 대신 유지/올림/빼기를 먼저 보여준다(사용자 실보고
 // 2026-08-25: '교체' 문구가 기존 수칙 삭제로 오해됨). 요약 계산 실패=전문만(요약이 승인을 막지 않음).
-function draftSummaryDetail(CLA: any, repo: string, pr: any, en: boolean): string {
+function draftSummaryDetail(CLA: any, repo: string, pr: any, en: boolean, ws?: string | null): string {
   let d: any = null;
   try { d = typeof CLA.envelopeDraftDiff === "function" ? CLA.envelopeDraftDiff(repo, pr) : null; } catch { d = null; }
   const lines: string[] = [];
@@ -1934,10 +1963,18 @@ function draftSummaryDetail(CLA: any, repo: string, pr: any, en: boolean): strin
     for (const r of d.removed) lines.push("－ " + r.text);
     if (!d.removed.length && !d.firstTime) lines.push(en ? "(nothing is removed — every existing item stays)" : "(빼는 항목 없음 — 기존 항목은 전부 그대로예요)");
   }
+  try { // [D-2026-12-23-overlap-tidy] 함께 거두는 제안 — 수칙이 되지 않고 제안 목록에서 빠진다(취소하면 그대로 돌아온다)
+    const cl9: string[] = ((pr && pr.closeCandidates) || []).map((x: any) => String(x.candidateId));
+    if (cl9.length && ws) {
+      const rows9: any[] = CLA.readEnvelopeCandidates(ws).rows || [];
+      lines.push(en ? `Proposals cleared from the list with it: ${cl9.length} (they do not become rules)` : `함께 정리되는 제안 ${cl9.length}건(수칙이 되지 않고 제안 목록에서 빠져요)`);
+      for (const id of cl9) { const t9 = (rows9.find((r) => r && r.candidateId === id && r.title) || {}).title || ""; lines.push("○ " + (String(CLA.candidateBodyText(rows9, id, t9) || t9) || id)); }
+    }
+  } catch { /* 요약만 — 승인을 막지 않음 */ }
   // [1차 blocker③] 순서=요약 → note → 전문 — 개정 초안은 note가 항상 있어 note 선행이면 '한눈 요약'이 첫 구조가 못 됨
   const parts: string[] = [];
   if (lines.length) parts.push(lines.join("\n"));
-  if (pr.note) parts.push((en ? "[note] " : "[안내] ") + pr.note);
+  if (pr.note) parts.push((en ? "[note] " : "[안내] ") + (en && pr.noteEn ? pr.noteEn : pr.note));
   parts.push((en ? "──── full text (for audit) ────" : "──── 전문(감사용) ────") + "\n" + pr.proposalText);
   return parts.join("\n\n");
 }
@@ -7286,14 +7323,28 @@ class Dashboard {
               const opM = String((liveM && liveM.operation) || "");
               const destOf = (g0: boolean): string => typeof CLM.candidateSingleDest === "function" ? String(CLM.candidateSingleDest({ kind: m.kind, operation: opM, axis: axM, dest: m.dest, gen0: g0 }) || "")
                 : (m.kind === "curator" ? (opM === "oos-add" ? "core" : opM === "add" ? "archive" : "") : (g0 && m.dest === "core" ? "core" : "archive"));
+              // [D-2026-12-23-overlap-tidy] 카드의 '겹치는 것까지 함께 정리'가 켜진 승인 — 화면이 본 계획의 지문(overlapFp)과 지금 계획이 같을 때만 옛 수칙 빼기·고치기와 겹친 제안 거두기를 한 초안에 담는다.
+              const ovFpM = typeof m.overlapFp === "string" && /^[0-9a-f]{40}$/.test(m.overlapFp) ? m.overlapFp : "";
+              const ovDraftM = (gen9: string): any => { try { return require(path.join(BRIDGE_DIR, "overlap.js")).draftWithOverlap(wsM, repoM, m.id, { fp: ovFpM, approvedHash: gen9 }); } catch { return null; } };
+              const ovChainM = (d9: any): { stepNote?: string; after?: () => void } | undefined => {
+                if (!ovFpM || !d9 || !d9.plan) return undefined;
+                const note9 = overlapStepNote(d9.plan, enM);
+                if (!d9.rest) return note9 ? { stepNote: note9 } : undefined;
+                return { stepNote: note9, after: () => {
+                  let d2: any = null; try { d2 = require(path.join(BRIDGE_DIR, "overlap.js")).draftOverlapRest(wsM, repoM, d9.rest); } catch { d2 = null; }
+                  if (d2 && d2.ok) { this.runProposalApprove(scoutTargetFor(wsM).repo, m.lang, true, { stepNote: enM ? "Step 2 of 2 — the new rule is in. This tidies the older rules it replaces in the other list." : "2/2단계 — 새 수칙은 올라갔어요. 이 승인은 다른 목록에 남은, 겹치는 옛 수칙을 정리합니다.", cancelNote: enM ? "The new rule is in place and the older rules were left as they are — you can still remove them with [Remove] in the rules list." : "새 수칙은 올라갔고 옛 수칙은 그대로 두었어요 — 나중에 수칙 목록의 [빼기]로 뺄 수 있어요." }); return; }
+                  vscode.window.showWarningMessage((enM ? "The new rule is in place, but the older rules could not be tidied: " : "새 수칙은 올라갔지만 겹치는 옛 수칙은 정리하지 못했어요: ") + draftErrText(d2, enM) + (enM ? " — remove them with [Remove] in the rules list." : " — 수칙 목록의 [빼기]로 뺄 수 있어요."));
+                  this.post();
+                } };
+              };
               if (gen0M) {
                 const dest0: string = destOf(true);
                 if (!dest0 || typeof CLM.draftEnvelopeInitial !== "function") { vscode.window.showWarningMessage(enM ? "This proposal cannot be applied before the first rulebook exists." : "이 제안은 첫 수칙서가 생기기 전에는 적용할 수 없어요."); this.post(); return; }
                 let d0: any = null;
-                try { d0 = dest0 === "core" ? CLM.draftEnvelopeInitial(wsM, repoM, { addCandidateIds: [m.id] }) : CLM.draftEnvelopeInitial(wsM, repoM, { allowEmpty: true }); } catch { d0 = null; }
-                if (!d0 || !d0.ok) { vscode.window.showWarningMessage((enM ? "Draft failed: " : "초안 생성 실패: ") + ((d0 && d0.error) || "unknown")); this.post(); return; }
+                try { d0 = dest0 === "core" ? (ovFpM ? ovDraftM(genM) : CLM.draftEnvelopeInitial(wsM, repoM, { addCandidateIds: [m.id] })) : CLM.draftEnvelopeInitial(wsM, repoM, { allowEmpty: true }); } catch { d0 = null; }
+                if (!d0 || !d0.ok) { vscode.window.showWarningMessage((enM ? "Draft failed: " : "초안 생성 실패: ") + draftErrText(d0, enM)); this.post(); return; }
                 const repoA0 = scoutTargetFor(wsM).repo;
-                if (dest0 === "core") { this.runProposalApprove(repoA0, m.lang, true); return; }
+                if (dest0 === "core") { this.runProposalApprove(repoA0, m.lang, true, ovChainM(d0)); return; }
                 const idA0 = m.id, kindA0 = m.kind, langA0 = m.lang;
                 this.runProposalApprove(repoA0, m.lang, true, {
                   stepNote: enM ? "Step 1 of 2 — the first rulebook is created empty. Right after, a second window adds the proposal you picked to the 'applied when relevant' list." : "1/2단계 — 첫 수칙서를 빈 상태로 먼저 만듭니다. 이어서 고르신 제안을 '관련될 때 적용' 목록에 올리는 두 번째 승인 창이 뜹니다.",
@@ -7301,9 +7352,9 @@ class Dashboard {
                     let g1: any = null; try { g1 = CLM.envelopeGenFor(wsM); } catch { g1 = null; }
                     if (!g1 || g1.virtual || !g1.gen) { this.post(); return; }
                     let d1: any = null;
-                    try { d1 = kindA0 === "curator" ? CLM.draftCuratorCandidate(wsM, repoM, idA0, String(g1.gen)) : CLM.draftEnvelopeRevision(wsM, repoM, { addCandidateIds: [idA0], removeItems: [], approvedHash: String(g1.gen), target: "archive" }); } catch { d1 = null; }
-                    if (d1 && d1.ok) { this.runProposalApprove(scoutTargetFor(wsM).repo, langA0, true); return; }
-                    vscode.window.showWarningMessage((enM ? "The first rulebook was created, but drafting step 2 failed: " : "첫 수칙서는 만들어졌지만 2단계 초안을 만들지 못했어요: ") + ((d1 && d1.error) || "unknown") + (enM ? " — the proposal is still waiting in the list." : " — 제안은 목록에 그대로 남아 있어요."));
+                    try { d1 = ovFpM ? ovDraftM(String(g1.gen)) : kindA0 === "curator" ? CLM.draftCuratorCandidate(wsM, repoM, idA0, String(g1.gen)) : CLM.draftEnvelopeRevision(wsM, repoM, { addCandidateIds: [idA0], removeItems: [], approvedHash: String(g1.gen), target: "archive" }); } catch { d1 = null; }
+                    if (d1 && d1.ok) { this.runProposalApprove(scoutTargetFor(wsM).repo, langA0, true, ovChainM(d1)); return; }
+                    vscode.window.showWarningMessage((enM ? "The first rulebook was created, but drafting step 2 failed: " : "첫 수칙서는 만들어졌지만 2단계 초안을 만들지 못했어요: ") + draftErrText(d1, enM) + (enM ? " — the proposal is still waiting in the list." : " — 제안은 목록에 그대로 남아 있어요."));
                     this.post();
                   },
                 });
@@ -7313,10 +7364,10 @@ class Dashboard {
               // [재편 B 1차 blocker①] 목적지=서고 명시(설계 §3-2) — 코어 전용 draftEnvelopeCandidate는 12칸
               // 상한·전량 주입 코어로 오유입하던 결함. 단건 올림도 revision 경로(target archive)로 통일.
               // [CURATION v3 §3 D] 정리 제안(curator)은 후보 행의 작업 종류(add·oos-add·remove)를 읽어 변환 — 다른 kind는 종전 서고 올림 경로 그대로.
-              try { dr = m.kind === "curator" ? (typeof CLM.draftCuratorCandidate === "function" ? CLM.draftCuratorCandidate(wsM, repoM, m.id, genM) : { ok: false, error: enM ? "this runtime cannot convert curation proposals — " + runtimeRepairHint(true) : "이 설치본은 정리 제안을 변환할 수 없어요 — " + runtimeRepairHint(false) }) : CLM.draftEnvelopeRevision(wsM, repoM, { addCandidateIds: [m.id], removeItems: [], approvedHash: genM, target: destOf(false) === "core" ? "core" : "archive" }); } catch { dr = null; } // [묶음 2-나-2] 지원 환경·범위 밖 칸 후보=본문
-              if (dr && dr.ok && m.approve === true) { this.runProposalApprove(scoutTargetFor(wsM).repo, m.lang, true); return; } // [재편 B §3-2] [승인] 1클릭 — 초안 생성 직후 같은 도장 모달로(취소=복원형 폐기)
+              try { dr = ovFpM ? ovDraftM(String(genM || "")) : m.kind === "curator" ? (typeof CLM.draftCuratorCandidate === "function" ? CLM.draftCuratorCandidate(wsM, repoM, m.id, genM) : { ok: false, error: enM ? "this runtime cannot convert curation proposals — " + runtimeRepairHint(true) : "이 설치본은 정리 제안을 변환할 수 없어요 — " + runtimeRepairHint(false) }) : CLM.draftEnvelopeRevision(wsM, repoM, { addCandidateIds: [m.id], removeItems: [], approvedHash: genM, target: destOf(false) === "core" ? "core" : "archive" }); } catch { dr = null; } // [묶음 2-나-2] 지원 환경·범위 밖 칸 후보=본문
+              if (dr && dr.ok && m.approve === true) { this.runProposalApprove(scoutTargetFor(wsM).repo, m.lang, true, ovChainM(dr)); return; } // [재편 B §3-2] [승인] 1클릭 — 초안 생성 직후 같은 도장 모달로(취소=복원형 폐기)
               if (dr && dr.ok) vscode.window.showInformationMessage((enM ? "Merge draft created — review it via 'View details' and stamp to apply. Nothing changes until you stamp." : "병합 초안을 만들었어요 — '내용 보기'로 확인 후 도장을 찍어야 적용됩니다(그 전까지는 아무것도 바뀌지 않아요).") + (dr.parallelCopied ? (enM ? " Parallel axes were copied verbatim — please edit translations/examples before stamping." : " 병렬 축은 원문 그대로 복제됐어요 — 도장 전에 번역·예시를 다듬어 주세요.") : ""));
-              else vscode.window.showWarningMessage((enM ? "Draft failed: " : "초안 생성 실패: ") + ((dr && dr.error) || "unknown"));
+              else vscode.window.showWarningMessage((enM ? "Draft failed: " : "초안 생성 실패: ") + draftErrText(dr, enM));
               this.post(); return;
             }
             const okM = typeof CLM.appendEnvelopeCandidates === "function" && CLM.appendEnvelopeCandidates(wsM, [{ candidateId: m.id, envelopeHash: genM, status: m.status, ...(m.status === "declined" ? { by: "user" } : {}), ts: new Date().toISOString(), note: "dashboard-record" }]); // [묶음 2-가] 안 올림=사용자 결정(세대 무관 거절 기억 재료)
@@ -7357,20 +7408,31 @@ class Dashboard {
               this.post(); return;
             }
             const plan: any = CLB.candidateBatchPlan({ live: liveB.map((c: any) => ({ candidateId: c.candidateId, kind: c.kind, operation: c.operation, axis: c.axis, needsRewrite: c.needsRewrite === true })), ids: idsB, gen0: gen0B, dest: m.dest }); // [묶음 2-나-2] 칸(axis) 동봉 — 지원 환경·범위 밖 칸 제안은 본문 묶음에만
+            const repoB = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(wsB, loadContract(wsB)) || {}).repo : null) || wsB;
+            // [D-2026-12-23-overlap-tidy] 겹침 반영 — 이미 있는 수칙과 같은 제안·옛 수칙을 빼거나 고쳐야 하는 제안·서로 반대되는 제안은 따로 판단하고, 같은 말을 하는 제안은 함께 거둔다
+            const ovOffB = Array.isArray(m.overlapOff) ? m.overlapOff.filter((x: any) => typeof x === "string" && /^[0-9a-f]{16}$/.test(x)) : []; // 카드에서 '함께 정리'를 끈 제안
+            let ovB: { take: string[]; close: Array<{ candidateId: string; into: string; rel?: string }>; excluded: Array<{ id: string; why: string }> } = { take: plan.take, close: [], excluded: [] };
+            try { const OVB: any = require(path.join(BRIDGE_DIR, "overlap.js")); const vB: any = OVB.overlapView(wsB, repoB); if (vB && vB.ok && vB.col.gen === genB) ovB = OVB.overlapBatch(vB.byId, plan.take, ovOffB); } catch { /* 겹침 정보 없음=종전 묶음 */ }
+            const ovN = (w: string) => ovB.excluded.filter((x) => x.why === w).length;
+            const ovNoteB = [ovN("overlap-covered") ? (enB ? `${ovN("overlap-covered")} say(s) what an existing rule already says, so nothing needs to be added.` : `이미 있는 수칙과 같은 내용 ${ovN("overlap-covered")}건은 올리지 않아요.`) : "",
+              ovN("overlap-lines") ? (enB ? `${ovN("overlap-lines")} would remove or reword an older rule — approve those one by one.` : `옛 수칙을 빼거나 고쳐야 하는 ${ovN("overlap-lines")}건은 하나씩 [승인]해 주세요.`) : "",
+              ovN("overlap-conflict") ? (enB ? `${ovN("overlap-conflict")} contradict each other — pick one of them.` : `서로 반대되는 ${ovN("overlap-conflict")}건은 한쪽만 골라 [승인]해 주세요.`) : "",
+              ovN("overlap-dup") ? (enB ? `${ovN("overlap-dup")} repeat(s) another selected proposal and stay(s) in the list for now.` : `고른 다른 제안과 같은 내용 ${ovN("overlap-dup")}건은 이번에 올리지 않고 목록에 남겨요.`) : ""].filter(Boolean).join(" ");
+            plan.take = ovB.take; if (!plan.take.length) plan.mode = "none";
             const exN = (plan.excluded || []).length;
             const exRw = (plan.excluded || []).filter((x: any) => x && x.why === "needs-rewrite").length; // [PERF-UI-RULES-FIXES §3 · D-2] 옛 형식 사용자 약속(다시 쓴 문안 없음)
             const exAx = (plan.excluded || []).filter((x: any) => x && x.why === "axis-core-only").length;
             const exNote = exN ? (enB ? `${exN} selected proposal(s) were left out — curation proposals that go to a different place or remove a rule need their own approval; ones no longer current are skipped.` : `고른 것 중 ${exN}건은 이번 묶음에서 빠졌어요 — 다른 칸으로 가거나 수칙을 빼는 정리 제안은 따로 승인하고, 이미 처리된 것은 건너뜁니다.`) + (exAx ? (enB ? ` ${exAx} of them belong to the 'supported environment'/'out of scope' sections, which exist only in the main rulebook — approve those one by one (main rulebook).` : ` 그중 ${exAx}건은 '지원 환경·범위 밖' 칸 제안이라 수칙서 본문에만 들어가요 — 하나씩 [승인]해 주세요.`) : "") + (exRw ? (enB ? ` ${exRw} of them are your words as-is (no rewritten rule text) and cannot be approved like this — press 'Not this one' and ask in chat to rewrite them.` : ` 그중 ${exRw}건은 하신 말 원문 그대로라(다시 쓴 수칙 문안 없음) 이대로는 올릴 수 없어요 — '안 올림' 뒤 대화에서 다시 써 달라고 해 주세요.`) : "") : "";
-            if (plan.mode === "none") { vscode.window.showWarningMessage((enB ? "Nothing to approve in this selection. " : "이번 선택에는 올릴 제안이 없어요. ") + exNote); this.post(); return; }
-            const repoB = (((bridgeLib() as any) || {}).resolveScoutRepo ? ((bridgeLib() as any).resolveScoutRepo(wsB, loadContract(wsB)) || {}).repo : null) || wsB;
+            if (plan.mode === "none") { vscode.window.showWarningMessage((enB ? "Nothing to approve in this selection. " : "이번 선택에는 올릴 제안이 없어요. ") + [exNote, ovNoteB].filter(Boolean).join(" ")); this.post(); return; }
             const tgtB = scoutTargetFor(wsB).repo;
             const takeN = plan.take.length;
-            const headNote = (enB ? `Approving ${takeN} proposal(s) together (one approval).` : `제안 ${takeN}건을 한꺼번에 올립니다(승인 1번).`) + (exNote ? " " + exNote : "");
+            const closeOppB = ovB.close.filter((x) => x.rel === "conflict").length, closeSameB = ovB.close.length - closeOppB;
+            const headNote = (enB ? `Approving ${takeN} proposal(s) together (one approval).` : `제안 ${takeN}건을 한꺼번에 올립니다(승인 1번).`) + (closeSameB ? (enB ? ` ${closeSameB} proposal(s) that say the same are cleared with them.` : ` 같은 내용의 제안 ${closeSameB}건은 함께 정리돼요.`) : "") + (closeOppB ? (enB ? ` ${closeOppB} proposal(s) that say the opposite are cleared with them.` : ` 반대되는 제안 ${closeOppB}건은 함께 정리돼요.`) : "") + (exNote ? " " + exNote : "") + (ovNoteB ? " " + ovNoteB : "");
             let dB: any = null;
-            if (plan.mode === "archive") { try { dB = CLB.draftEnvelopeRevision(wsB, repoB, { addCandidateIds: plan.take, removeItems: [], approvedHash: genB, target: "archive" }); } catch { dB = null; } }
-            else if (plan.mode === "core-initial") { try { dB = CLB.draftEnvelopeInitial(wsB, repoB, { addCandidateIds: plan.take }); } catch { dB = null; } }
+            if (plan.mode === "archive") { try { dB = CLB.draftEnvelopeRevision(wsB, repoB, { addCandidateIds: plan.take, closeCandidates: ovB.close, removeItems: [], approvedHash: genB, target: "archive" }); } catch { dB = null; } }
+            else if (plan.mode === "core-initial") { try { dB = CLB.draftEnvelopeInitial(wsB, repoB, { addCandidateIds: plan.take, closeCandidates: ovB.close }); } catch { dB = null; } }
             else { try { dB = CLB.draftEnvelopeInitial(wsB, repoB, { allowEmpty: true }); } catch { dB = null; } }
-            if (!dB || !dB.ok) { vscode.window.showWarningMessage((enB ? "Draft failed: " : "초안 생성 실패: ") + ((dB && dB.error) || "unknown")); this.post(); return; }
+            if (!dB || !dB.ok) { vscode.window.showWarningMessage((enB ? "Draft failed: " : "초안 생성 실패: ") + draftErrText(dB, enB)); this.post(); return; }
             if (plan.mode !== "empty-then-archive") { this.runProposalApprove(tgtB, m.lang, true, { stepNote: headNote + (dB.skippedDup ? (enB ? ` ${dB.skippedDup} already-registered duplicate(s) were auto-excluded.` : ` 이미 등재된 문안과 겹친 ${dB.skippedDup}건은 자동 제외했어요.`) : "") }); return; }
             const takeB = plan.take.slice(), langB = m.lang;
             this.runProposalApprove(tgtB, m.lang, true, {
@@ -7378,9 +7440,9 @@ class Dashboard {
               after: () => {
                 let g1: any = null; try { g1 = CLB.envelopeGenFor(wsB); } catch { g1 = null; }
                 if (!g1 || g1.virtual || !g1.gen) { this.post(); return; }
-                let d1: any = null; try { d1 = CLB.draftEnvelopeRevision(wsB, repoB, { addCandidateIds: takeB, removeItems: [], approvedHash: String(g1.gen), target: "archive" }); } catch { d1 = null; }
+                let d1: any = null; try { d1 = CLB.draftEnvelopeRevision(wsB, repoB, { addCandidateIds: takeB, closeCandidates: ovB.close, removeItems: [], approvedHash: String(g1.gen), target: "archive" }); } catch { d1 = null; }
                 if (d1 && d1.ok) { this.runProposalApprove(scoutTargetFor(wsB).repo, langB, true); return; }
-                vscode.window.showWarningMessage((enB ? "The first rulebook was created, but drafting step 2 failed: " : "첫 수칙서는 만들어졌지만 2단계 초안을 만들지 못했어요: ") + ((d1 && d1.error) || "unknown") + (enB ? " — the proposals are still waiting in the list." : " — 제안은 목록에 그대로 남아 있어요."));
+                vscode.window.showWarningMessage((enB ? "The first rulebook was created, but drafting step 2 failed: " : "첫 수칙서는 만들어졌지만 2단계 초안을 만들지 못했어요: ") + draftErrText(d1, enB) + (enB ? " — the proposals are still waiting in the list." : " — 제안은 목록에 그대로 남아 있어요."));
                 this.post();
               },
             });
@@ -7492,7 +7554,7 @@ class Dashboard {
           let prP: any = null, CLP9: any = null;
           try { CLP9 = require(path.join(BRIDGE_DIR, "contract-lib.js")); prP = typeof CLP9.readEnvelopeProposal === "function" ? CLP9.readEnvelopeProposal(wsP, m.repo) : null; } catch { prP = null; }
           if (!prP || prP.st !== "ok") { vscode.window.showWarningMessage(enP ? "Cannot read the draft." : "초안을 읽을 수 없어요."); this.post(); return; }
-          vscode.window.showInformationMessage(enP ? "Rulebook revision draft (view only — the active rulebook is unchanged)" : "수칙서 개정 초안(열람 전용 — 지금 적용 중인 수칙서는 그대로예요)", { modal: true, detail: draftSummaryDetail(CLP9, m.repo, prP, enP) }, enP ? "Close" : "닫기"); // [기억 권위 A-4] note 경고 동반 · 절단 금지 · [4c UX] 요약 선행(유지/올림/빼기)
+          vscode.window.showInformationMessage(enP ? "Rulebook revision draft (view only — the active rulebook is unchanged)" : "수칙서 개정 초안(열람 전용 — 지금 적용 중인 수칙서는 그대로예요)", { modal: true, detail: draftSummaryDetail(CLP9, m.repo, prP, enP, wsP) }, enP ? "Close" : "닫기"); // [기억 권위 A-4] note 경고 동반 · 절단 금지 · [4c UX] 요약 선행(유지/올림/빼기)
           return;
         }
         if (m?.type === "proposalRecover") { // §7 증분 2 — 중단 전이 복구(승인 순간의 내용으로 수렴 — 새 도장 아님)
@@ -8184,7 +8246,7 @@ class Dashboard {
     else vscode.window.showWarningMessage(en9 ? "Failed to store the approval — please try again." : "승인 기록 저장에 실패했어요 — 잠시 후 다시 시도해 주세요.");
     this.post();
   }
-  runProposalApprove(repoMsg: string, langMsg: unknown, autoDiscardOnCancel: boolean, chain?: { stepNote?: string; after?: () => void }): void {
+  runProposalApprove(repoMsg: string, langMsg: unknown, autoDiscardOnCancel: boolean, chain?: { stepNote?: string; after?: () => void; cancelNote?: string }): void { // cancelNote=앞 단계 승인이 이미 적용된 뒤의 취소 안내('아무것도 안 바뀜'이 사실이 아님)
     const m = { repo: repoMsg, lang: langMsg } as { repo: string; lang: unknown };
 
           const wsA = dashboardWorkspace(); if (!wsA) return;
@@ -8219,14 +8281,14 @@ class Dashboard {
               }
             }
           } catch { gen0NoteA = ""; }
-          const detailA = [chain && chain.stepNote ? chain.stepNote : "", draftSummaryDetail(CLA, tgtA, prA, enA), gen0NoteA].filter(Boolean).join("\n\n");
+          const detailA = [chain && chain.stepNote ? chain.stepNote : "", draftSummaryDetail(CLA, tgtA, prA, enA, wsA), gen0NoteA].filter(Boolean).join("\n\n");
           vscode.window.showInformationMessage(msgA, { modal: true, detail: detailA }, okA).then((sel) => { // [기억 권위 A-4] note 경고 노출·절단 금지(전문은 요약 아래 감사용으로 유지 — 재검증 blocker②) · [4c UX] 요약 선행
             if (sel !== okA) {
               // [재편 B §3-4] 1클릭 체인의 취소=복원형 폐기(초안 잔존 금지 — 복원 실패 시엔 초안 보존이 계약이라 재시도 안내)
               if (autoDiscardOnCancel) {
                 if (staleWriteBlocked(enA)) { this.post(); return; } // [⑦ 묶음 4(E) · 검증 1회차] 취소 뒤 자동 정리도 쓰기 — 옛 코드면 초안을 남김(다시 불러온 뒤 정리)
                 try { const dR = typeof CLA.discardEnvelopeProposalRestoring === "function" ? CLA.discardEnvelopeProposalRestoring(wsA, draftTokA) : null; // [1차 blocker②→2차] 내가 연 초안 신원(draftId) 결속 — 다른 초안이면 무접촉
-                  if (dR && dR.ok) vscode.window.showInformationMessage(enA ? "Cancelled — nothing changed (the proposal went back to the list)." : "취소했어요 — 아무것도 바뀌지 않았고, 제안은 목록으로 돌아갔습니다.");
+                  if (dR && dR.ok) vscode.window.showInformationMessage(chain && chain.cancelNote ? chain.cancelNote : enA ? "Cancelled — nothing changed (the proposal went back to the list)." : "취소했어요 — 아무것도 바뀌지 않았고, 제안은 목록으로 돌아갔습니다.");
                   else vscode.window.showWarningMessage(enA ? "Cancel could not fully clean up (" + ((dR && dR.reason) || "unknown") + ") — the draft is kept; use the draft card to retry." : "취소 정리가 완료되지 않았어요(" + ((dR && dR.reason) || "unknown") + ") — 초안은 보존됐고, 초안 카드에서 이어서 처리할 수 있어요."); } catch { /* 보존 우선 — 초안 카드가 복구 표면 */ }
                 this.post();
               }
@@ -8238,7 +8300,7 @@ class Dashboard {
             if (!tgtNow2 || normWs(tgtNow2) !== normWs(tgtA)) { vscode.window.showWarningMessage(enA ? "The target changed during approval — not applied." : "승인하는 사이 정찰 대상이 바뀌어 적용하지 않았습니다."); this.post(); return; }
             let pr2: any = null;
             try { pr2 = CLA.readEnvelopeProposal(wsA, tgtA); } catch { pr2 = null; }
-            if (!pr2 || pr2.st !== "ok" || pr2.newHash !== hashAt) { vscode.window.showWarningMessage(enA ? "The draft changed while approving — not applied. Please review again." : "승인하는 사이 초안이 바뀌어 적용하지 않았습니다 — 다시 확인해 주세요."); this.post(); return; }
+            if (!pr2 || pr2.st !== "ok" || pr2.newHash !== hashAt || String(pr2.draftId || pr2.newHash) !== draftTokA) { /* draftTokA=이 창이 보여 준 초안 — 글이 같아도 함께 거둘 제안이 다르면 다른 초안 */ vscode.window.showWarningMessage(enA ? "The draft changed while approving — not applied. Please review again." : "승인하는 사이 초안이 바뀌어 적용하지 않았습니다 — 다시 확인해 주세요."); this.post(); return; }
             // [경위 v2] 개정 승인 경로도 사건·도장을 같은 잠금 구간에서 선기록→도장(직접 경로 동형 —
             // 선기록 실패=중단·도장 실패=사건 잔존). sourceRefs 빈 배열=후보 대기(수확기 입력 계약 무접촉).
             // [재편 A §2-2] 승인 사건에 target(core|archive)과 후보 계보 candidateRefs{candidateId,titleFp,
@@ -8251,7 +8313,8 @@ class Dashboard {
             let cRefsA: Array<{ candidateId: string; titleFp: string; whyFp?: string }> = [];
             let refsFailA: string | null = null;
             try {
-              const idsA: string[] = [...new Set([pr2.candidateId, ...((pr2.candidateIds as string[] | undefined) || [])].filter(Boolean))] as string[];
+              const closedA = new Set<string>((((pr2 as any).closeCandidates as any[] | undefined) || []).map((x: any) => String(x.candidateId))); // 함께 거둔 제안=수칙이 된 것이 아니라 승인 계보에 넣지 않음
+              const idsA: string[] = ([...new Set([pr2.candidateId, ...((pr2.candidateIds as string[] | undefined) || [])].filter(Boolean))] as string[]).filter((id) => !closedA.has(id));
               if (idsA.length) {
                 if (typeof CLA.readEnvelopeCandidates !== "function") { refsFailA = "old-runtime"; }
                 else {
@@ -8288,7 +8351,7 @@ class Dashboard {
             } catch { refsFailA = "ledger-read"; }
             if (refsFailA) { vscode.window.showWarningMessage(enA ? "Could not bind the candidate provenance (" + refsFailA + ") — stamp aborted (nothing applied). Try again." : "후보 계보 결속에 실패해(" + refsFailA + ") 도장을 중단했어요 — 아무것도 적용되지 않았습니다. 다시 시도해 주세요."); this.post(); return; }
             let bindA: any = null; let tr: any = null;
-            try { const MPVA: any = require(path.join(BRIDGE_DIR, "map-provenance.js")); bindA = MPVA.recordApprovalWithStamp(tgtNow2, { envelopeHash: hashAt, target: targetA, sourceRefs: [], ...(cRefsA.length ? { candidateRefs: cRefsA } : {}) }, () => { try { tr = CLA.applyEnvelopeTransition(wsA, tgtA, apL, null); } catch { tr = null; } return !!(tr && tr.ok); }); } catch { bindA = null; }
+            try { const MPVA: any = require(path.join(BRIDGE_DIR, "map-provenance.js")); bindA = MPVA.recordApprovalWithStamp(tgtNow2, { envelopeHash: hashAt, target: targetA, sourceRefs: [], ...(cRefsA.length ? { candidateRefs: cRefsA } : {}) }, () => { try { tr = CLA.applyEnvelopeTransition(wsA, tgtA, apL, null, draftTokA); } catch { tr = null; } return !!(tr && tr.ok); }); } catch { bindA = null; }
             if (!bindA || !bindA.recorded) { vscode.window.showWarningMessage(enA ? "Failed to record the approval event — stamp aborted (nothing applied)." : "승인 사건 기록에 실패해 도장을 중단했어요(아무것도 적용되지 않음 — 다시 시도해 주세요)."); this.post(); return; }
             if (tr && tr.ok && chain && typeof chain.after === "function") { try { chain.after(); } catch { this.post(); } return; } // [RULE-SUPPLY 묶음 1] 1/2단계 성공 → 2단계(두 번째 승인 창)
             if (tr && tr.ok) vscode.window.showInformationMessage(enA ? "Approved — the change applies from the next verification." : "승인 완료 — 다음 검증부터 적용됩니다."); // [재편 B] 어휘 4종
@@ -9451,7 +9514,7 @@ class Dashboard {
   var candsMoreOpenWeb=false; // 수칙서 후보 '더 보기' 펼침 기억 — 15초 재렌더가 2초 만에 도로 접던 실보고(2026-08-20) 봉합(expandedConv 전례·웹뷰 수명)
   // [개정 작업대 2026-08-22] 올림·빼기 선택 상태(재렌더 생존·웹뷰 수명) — 승인 세대(gen)에 결속: 세대가
   // 바뀌면 자동 초기화(구세대 선택이 신세대 개정에 오적용되는 경로 차단).
-  var wbAdds=new Set(); var wbRemoves=new Set(); var wbGen=""; // wbGen=wsKey+"|"+승인지문 복합키(R2 blocker ab-1 — 같은 지문을 쓰는 타 작업공간으로 선택 이월 차단)
+  var wbAdds=new Set(); var wbRemoves=new Set(); var ovOff=new Set(); /* [D-2026-12-23-overlap-tidy] '함께 정리'를 끈 제안 */ var wbGen=""; // wbGen=wsKey+"|"+승인지문 복합키(R2 blocker ab-1 — 같은 지문을 쓰는 타 작업공간으로 선택 이월 차단)
   // 펼친 정찰 구역 패널 키 모음(정찰 흐름·최신 지도) — 매 재렌더가 #scoutBox를 통째 재생성해 details 펼침이
   // 저절로 접히던 실버그(사용자 실측 2026-07-08 — 검증 대화에서 고친 것과 같은 부류)의 동형 해법.
   const openPanels = new Set();
@@ -9572,7 +9635,8 @@ class Dashboard {
       var RS={ propose:["제안 등록","registering the proposal"], classify:["제안 분류","classifying the proposal"], convert:["제안 만들기","building the proposal"], expire:["제안 닫기","closing the proposal"], apply:["지도에 넣기","applying to the map"], claim:["끊긴 제안 정리","clearing an interrupted proposal"], wal:["끊긴 지도 수정 정리","cleaning up an interrupted map change"] };
       var busyR=["다른 작업이 지도를 쓰는 중","another task was using the map"], writeR=["기록을 쓰지 못함","a record could not be written"], readR=["기록이나 파일을 그 순간 읽지 못함","records or files could not be read at that moment"];
       var RC={ "lock":busyR, "map-lock":busyR, "write-failed":writeR, "job-write":writeR, "read-uncertain":readR, "probe-uncertain":readR, "git-uncertain":["git 을 그 순간 조회하지 못함","git could not be queried at that moment"], "claim-busy":["다른 실행이 같은 제안을 넣는 중","another run was applying the same proposal"], "wal-active":["끊긴 지도 수정이 아직 정리되지 않음","an interrupted map change was not cleaned up yet"], "failed":["실패","it failed"] };
-      var rs=RS[rt[1]]||[rt[1],rt[1]], rc=RC[rt[2]]||[rt[2],rt[2]], raw9=String(rt[3]||"").trim(), en0=/[가-힣]/.test(raw9)?"":raw9;
+      var rs=RS[rt[1]]||[rt[1],rt[1]], rc=RC[rt[2]]||[rt[2],rt[2]], raw9=String(rt[3]||"").trim();
+      var en0=/[가-힣]/.test(raw9)?"":raw9;
       base=T(hit[0],hit[1])+T(" (마지막 실패 — "+rs[0]+": "+rc[0]+(raw9?" · 기록 원문: "+raw9:"")+")"," (last failure — "+rs[1]+": "+rc[1]+(en0?" · recorded text: "+en0:"")+")");
     }
     // 멈춘 사유는 '그때'의 사실이다. 그 사이 준비가 끝났으면 지금 상태를 함께 말한다
@@ -11370,7 +11434,7 @@ class Dashboard {
       // P-12 2b: 상속·적용 시점 안내(표시 전용 — 저장 경로 미포함). C-C 모드에서 원시 슬롯 값이 없으면 CL-C 상속임을 표기.
       safe(function(){ var ec=$("envCard"); if(!ec) return; var e9=d.envelope; ec.innerHTML=""; if(!e9){ ec.style.display="none"; return; } ec.style.display="block";
         var wbKey0=String(e9.wsKey||"")+"|"+String(e9.gen||""); // 작업공간+세대 복합 결속(R2 blocker ab-1)
-        if(e9.gen!==undefined && wbGen!==wbKey0){ wbGen=wbKey0; wbAdds.clear(); wbRemoves.clear(); } // 어느 축이 바뀌어도 초기화
+        if(e9.gen!==undefined && wbGen!==wbKey0){ wbGen=wbKey0; wbAdds.clear(); wbRemoves.clear(); ovOff.clear(); } // 어느 축이 바뀌어도 초기화
         var h9=document.createElement("div"); h9.style.fontWeight="600"; h9.textContent=(d.lang==="en"?"Rules":"수칙"); ec.appendChild(h9); // [재편 B] 어휘 4종 — 정상 흐름 헤더
         rfMarks(ec, [[T("판정","judged by"), T("🔍 검증 대화","🔍 verifier chat")], [T("바꾸기","changed by"), T("👤 사용자 도장만","👤 your stamp only")], [T("구현 대화엔","to the implementer"), T("알림으로","as a notice")]]); // [2026-10-18] 누가·어디서(긴 설명 대신 표식 — 전체 흐름은 '한눈에 보기' 수칙 줄)
         var s9=document.createElement("div"); if(e9.tone==="warn"){ s9.style.cssText="color:var(--vscode-editorWarning-foreground,#d9a441)"; } else { s9.className="muted"; } s9.textContent=e9.label; ec.appendChild(s9);
@@ -11423,30 +11487,49 @@ class Dashboard {
             if(cd.why){ var why9=document.createElement("div"); why9.className="muted"; why9.style.cssText="font-size:12px;margin-top:2px"; why9.textContent=(cd.kind==="reseat"?T("이유: ","reason: "):T("왜: ","why: "))+cd.why; row9.appendChild(why9); } // why 표면 — textContent(작문·마크업 없음)
             if(cd.kind==="reseat"){ [[T("지금 칸: ","current section: "),cd.fromAxis],[T("옮기면: ","after the move: "),cd.toAxis]].forEach(function(p9){ var sx9=document.createElement("div"); sx9.className="muted"; sx9.style.cssText="font-size:12px;margin-top:2px"; sx9.setAttribute("data-reseat-seat",p9[1]); sx9.textContent=p9[0]+seatName(p9[1])+(seatEffect(p9[1])?" — "+seatEffect(p9[1]):""); row9.appendChild(sx9); }); } // [RULEBOOK-SEATS 3-7] 칸 옮김 — 두 칸의 효과
             else if(coreOnly9 && !cd.needsRewrite){ var to9=document.createElement("div"); to9.className="muted"; to9.style.cssText="font-size:12px;margin-top:2px"; to9.setAttribute("data-seat-effect",cd.axis); to9.textContent=T("어디로: 수칙서 본문 '"+axN9+"' 칸","goes to: main rulebook, '"+axN9+"' section")+(seatEffect(cd.axis)?" — "+seatEffect(cd.axis):""); row9.appendChild(to9); } // [RULEBOOK-SEATS 3-6] 칸이 늘 갖는 효과 한 줄(후보별 영향 줄은 위에 그대로) // [§3-4] 전달처 표시
-            else if(cd.kind==="user-constraint" && !cd.needsRewrite && cd.axis==="alwaysBlocker"){ /* [RULEBOOK-SEATS 검증 지적 f-0e7b148f] 출처 무관 — 칸 효과 한 줄은 그 칸의 성질 */ var tb9=document.createElement("div"); tb9.className="muted"; tb9.style.cssText="font-size:12px;margin-top:2px"; tb9.textContent=(e9.gen0?T("어디로: 수칙서 '"+seatName("alwaysBlocker")+"' 칸 — '관련될 때'와 '항상' 중 고르신 쪽으로 들어가 검증 담당이 판정에 써요","goes to: the rulebook '"+seatName("alwaysBlocker")+"' section — into whichever you pick ('when relevant' or 'always'); the verifier judges by it"):T("어디로: 수칙서 '관련될 때' 목록('"+seatName("alwaysBlocker")+"' 칸) — 하는 작업과 관련 있을 때 검증 담당이 판정에 써요","goes to: the rulebook 'when relevant' list ('"+seatName("alwaysBlocker")+"' section) — the verifier judges by it when the task relates"))+(seatEffect("alwaysBlocker")?" — "+seatEffect("alwaysBlocker"):""); tb9.setAttribute("data-seat-effect","alwaysBlocker"); row9.appendChild(tb9); } // [검증 1회차 보완] 분류 후보 '항상 막을 것' 칸 전달처
+            else if(cd.kind==="user-constraint" && !cd.needsRewrite && cd.axis==="alwaysBlocker" && !(cd.overlap && cd.overlap.inherited)){ /* [RULEBOOK-SEATS 검증 지적 f-0e7b148f] 출처 무관 — 칸 효과 한 줄은 그 칸의 성질 */ var tb9=document.createElement("div"); tb9.className="muted"; tb9.style.cssText="font-size:12px;margin-top:2px"; tb9.textContent=(e9.gen0?T("어디로: 수칙서 '"+seatName("alwaysBlocker")+"' 칸 — '관련될 때'와 '항상' 중 고르신 쪽으로 들어가 검증 담당이 판정에 써요","goes to: the rulebook '"+seatName("alwaysBlocker")+"' section — into whichever you pick ('when relevant' or 'always'); the verifier judges by it"):T("어디로: 수칙서 '관련될 때' 목록('"+seatName("alwaysBlocker")+"' 칸) — 하는 작업과 관련 있을 때 검증 담당이 판정에 써요","goes to: the rulebook 'when relevant' list ('"+seatName("alwaysBlocker")+"' section) — the verifier judges by it when the task relates"))+(seatEffect("alwaysBlocker")?" — "+seatEffect("alwaysBlocker"):""); tb9.setAttribute("data-seat-effect","alwaysBlocker"); row9.appendChild(tb9); } // [검증 1회차 보완] 분류 후보 '항상 막을 것' 칸 전달처
             if(cd.kind==="curator" && cd.explain){ // [CURATION v3 §3 C] 사용자 표현 4요소(있었던 일·올리면·안 올리면·권장) — textContent
               [[T("있었던 일: ","what happened: "),cd.explain.happened],[T("올리면: ","if adopted: "),cd.explain.ifAdopted],[T("안 올리면: ","if not: "),cd.explain.ifNot],[T("권장: ","recommendation: "),cd.explain.recommend]].forEach(function(pr9){ if(!pr9[1]) return; var ex9=document.createElement("div"); ex9.className="muted"; ex9.style.cssText="font-size:12px;margin-top:1px"; ex9.textContent=pr9[0]+pr9[1]; row9.appendChild(ex9); });
             }
+            var ov9=undecided9?(cd.overlap||null):null, ovAct9=!!(ov9 && (ov9.lines.length||ov9.closes.length)), covered9=!!(ov9 && ov9.covered.length);
+            var ovSend9=function(){ return ovAct9 && !ovOff.has(cd.id) ? {overlapFp: ov9.fp} : {}; }; // 켜져 있으면 화면이 본 계획의 지문을 함께 보낸다
+            if(ov9){ // [D-2026-12-23-overlap-tidy] 겹치는 옛 수칙·제안 — 무엇이 어떻게 되는지와 까닭. 수칙은 화면에 번호가 없어 글로 짚는다
+              var ob9=document.createElement("div"); ob9.setAttribute("data-overlap", ov9.pending?"pending":"1"); ob9.style.cssText="font-size:12px;margin-top:5px"+(ov9.pending&&!ovAct9&&!covered9&&!ov9.by.length?"":";padding:4px 8px;border-left:3px solid var(--vscode-editorWarning-foreground,#d4a017)");
+              var cut9=function(x){ return x.length>90?x.slice(0,90)+"…":x; };
+              var ol9=function(key, head, x, tail){ var e=document.createElement("div"); e.style.cssText="margin-top:2px"; e.setAttribute("data-overlap-line", key); e.textContent=head+"‘"+cut9(x.text)+"’"+(tail||"")+(x.why?T(" — 까닭: "," — reason: ")+x.why:""); e.title=x.text+(x.fix?" → "+x.fix:""); ob9.appendChild(e); };
+              ov9.covered.forEach(function(x){ ol9("covered", T("이미 있는 수칙과 같은 내용이라 올리지 않아도 돼요: ","an existing rule already says this, so it need not be added: "), x); });
+              ov9.by.forEach(function(x){ ol9("by", T("다른 제안이 이 내용까지 담고 있어요 — 그 제안을 승인하면 이 제안은 함께 정리돼요: ","another proposal also covers this — approving that one clears this one: "), x); });
+              ov9.lines.forEach(function(x){
+                if(x.action==="fix") ol9("fix", T("승인하면 옛 수칙에서 겹치는 부분을 덜어 내요: ","approving takes the overlapping part out of an older rule: "), x, " → ‘"+x.fix+"’");
+                else ol9(x.rel==="conflict"?"conflict":"drop", x.rel==="conflict"?T("승인하면 반대되는 옛 수칙이 빠져요: ","approving removes an older rule that says the opposite: "):T("승인하면 같은 내용의 옛 수칙이 빠져요: ","approving removes an older rule that says the same: "), x);
+              });
+              ov9.closes.forEach(function(x){ ol9("close", x.rel==="conflict"?T("승인하면 반대되는 제안이 함께 정리돼요: ","approving clears a proposal that says the opposite: "):T("승인하면 같은 내용의 제안이 함께 정리돼요: ","approving clears a proposal that says the same: "), x); });
+              if(ov9.inherited){ var oi9=document.createElement("div"); oi9.className="muted"; oi9.style.cssText="margin-top:2px"; oi9.setAttribute("data-overlap-line","dest"); oi9.textContent=T("어디로: 수칙서 '항상' 목록 — 정리되는 옛 수칙이 있던 자리를 이어받아요(함께 정리를 끄면 '관련될 때' 목록).","goes to: the rulebook 'always' list — it takes the place of the older rule being tidied (the 'when relevant' list if you turn tidying off)."); ob9.appendChild(oi9); }
+              if(ov9.pending){ var op9=document.createElement("div"); op9.className="muted"; op9.style.cssText="margin-top:2px"; op9.setAttribute("data-overlap-line","pending"); op9.title=ov9.failReason||""; op9.textContent=ov9.failReason?T("다른 수칙과 겹치는지 지난번에 확인하지 못했어요 — 하네스가 스스로 다시 확인해요. 기다리지 않고 승인해도 돼요.","The last check for overlap with other rules did not work — the harness checks again by itself. You can approve without waiting."):T("다른 수칙과 겹치는지는 아직 확인 전이에요 — 제안이나 수칙이 다음에 바뀔 때 하네스가 스스로 확인해요. 기다리지 않고 승인해도 돼요.","Not yet checked for overlap with other rules — the harness checks by itself the next time proposals or rules change. You can approve without waiting."); ob9.appendChild(op9); }
+              if(ovAct9 && !viewOnly9){ var oc9=document.createElement("label"); oc9.style.cssText="display:block;margin-top:4px;cursor:pointer"; var ox9=document.createElement("input"); ox9.type="checkbox"; ox9.setAttribute("data-overlap-ck", cd.id); ox9.checked=!ovOff.has(cd.id); ox9.style.cssText="margin-right:5px;vertical-align:middle"; ox9.onchange=function(){ if(ox9.checked) ovOff.delete(cd.id); else ovOff.add(cd.id); }; oc9.appendChild(ox9); oc9.appendChild(document.createTextNode(T("승인할 때 겹치는 것까지 함께 정리(추천) — 끄면 이 제안만 올라가고 나머지는 그대로 남아요","Tidy the overlaps when approving (recommended) — if off, only this proposal is added and the rest stays"))); ob9.appendChild(oc9); }
+              row9.appendChild(ob9);
+            }
             if(undecided9 && !viewOnly9){
+              if(covered9){ var dcv9=document.createElement("button"); dcv9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px;font-weight:600"; dcv9.setAttribute("data-overlap-drop", cd.id); dcv9.textContent=T("안 올림(이미 있는 수칙과 같음)","Not this one (already covered)"); dcv9.onclick=function(){ vscode.postMessage({type:"candMark", id: cd.id, kind: cd.kind, status: "declined", gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}); }; row9.appendChild(dcv9); }
               if(cd.ruleBroken){ /* [④] 문안 칸 이상=승인 없음 */ } else if(cd.needsRewrite){ /* [§3 · D-2] 옛 형식=승인 없음(이유 줄은 위) — 안 올림만 */ } else if(coreOnly9){ // [묶음 2-나-2] 지원 환경·범위 밖 칸=본문 고정 — '관련될 때' 버튼 없음(목적지는 승인 창에도 그대로 보임)
                 var apC9=document.createElement("button"); apC9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px;font-weight:600"; apC9.textContent=cd.kind==="reseat"?T("승인 — 칸 옮기기","Approve — move section"):T("승인 — 수칙서 본문(항상)","Approve — main rulebook (always)");
-                apC9.onclick=function(){ vscode.postMessage({type:"candMark", id: cd.id, kind: cd.kind, status: "adopted", approve: true, dest: "core", gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}); };
+                apC9.onclick=function(){ vscode.postMessage(Object.assign({type:"candMark", id: cd.id, kind: cd.kind, status: "adopted", approve: true, dest: "core", gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}, ovSend9())); };
                 row9.appendChild(apC9);
               } else if(e9.gen0 && cd.kind!=="curator"){ // [RULE-SUPPLY 묶음 1 · D6] 첫 수칙서 단계 — 칸을 고른다(추천=관련될 때 · REJUDGE P5). 정리 제안은 작업 종류가 칸을 정함
                 var apR9=document.createElement("button"); apR9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px;font-weight:600"; apR9.textContent=T("승인 — 관련될 때 적용(추천)","Approve — when relevant (recommended)");
-                apR9.onclick=function(){ vscode.postMessage({type:"candMark", id: cd.id, kind: cd.kind, status: "adopted", approve: true, dest: "archive", gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}); };
+                apR9.onclick=function(){ vscode.postMessage(Object.assign({type:"candMark", id: cd.id, kind: cd.kind, status: "adopted", approve: true, dest: "archive", gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}, ovSend9())); };
                 row9.appendChild(apR9);
                 var apA9=document.createElement("button"); apA9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px"; apA9.textContent=T("승인 — 항상 적용","Approve — always");
-                apA9.onclick=function(){ vscode.postMessage({type:"candMark", id: cd.id, kind: cd.kind, status: "adopted", approve: true, dest: "core", gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}); };
+                apA9.onclick=function(){ vscode.postMessage(Object.assign({type:"candMark", id: cd.id, kind: cd.kind, status: "adopted", approve: true, dest: "core", gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}, ovSend9())); };
                 row9.appendChild(apA9);
               } else {
-              var apb9=document.createElement("button"); apb9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px;font-weight:600"; apb9.textContent=T("승인","Approve");
-              apb9.onclick=function(){ vscode.postMessage({type:"candMark", id: cd.id, kind: cd.kind, status: "adopted", approve: true, gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}); }; // [재편 B §3-2] 1클릭 — 초안 생성+도장 모달(취소=자동 정리)
+              var apb9=document.createElement("button"); apb9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px"+(covered9?"":";font-weight:600"); if(covered9) apb9.className="secondary"; apb9.textContent=covered9?T("그래도 승인","Approve anyway"):T("승인","Approve");
+              apb9.onclick=function(){ vscode.postMessage(Object.assign({type:"candMark", id: cd.id, kind: cd.kind, status: "adopted", approve: true, gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}, ovSend9())); }; // [재편 B §3-2] 1클릭 — 초안 생성+도장 모달(취소=자동 정리)
               row9.appendChild(apb9);
               }
-              var deb9=document.createElement("button"); deb9.className="secondary"; deb9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px"; deb9.textContent=T("안 올림","Not this one");
+              if(!covered9){ var deb9=document.createElement("button"); deb9.className="secondary"; deb9.style.cssText="margin-top:5px;margin-right:5px;font-size:12px"; deb9.textContent=T("안 올림","Not this one");
               deb9.onclick=function(){ vscode.postMessage({type:"candMark", id: cd.id, kind: cd.kind, status: "declined", gen: cd.gen, wsKey: cd.wsKey, lang: e9.lang}); };
-              row9.appendChild(deb9);
+              row9.appendChild(deb9); }
             } // 초안 대기 중=버튼 없음(열람만)
             if(ix9>=8 && !candsMoreOpenWeb){ row9.style.display="none"; row9.setAttribute("data-candmore","1"); more9=more9||0; more9++; }
             ec.appendChild(row9);
@@ -11458,13 +11541,15 @@ class Dashboard {
             var allL9=document.createElement("label"); allL9.style.cssText="font-size:12px;margin-right:4px;cursor:pointer"; var allCk9=document.createElement("input"); allCk9.type="checkbox"; allCk9.style.cssText="margin-right:4px;vertical-align:middle"; allL9.appendChild(allCk9); allL9.appendChild(document.createTextNode(T("전체 선택 ("+und9.length+")","Select all ("+und9.length+")"))); bb9.appendChild(allL9);
             var btns9=[];
             var mk9=function(label, primary, onClick){ var b=document.createElement("button"); b.style.cssText="font-size:12px"+(primary?";font-weight:600":""); if(!primary) b.className="secondary"; b.setAttribute("data-label", label); b.onclick=onClick; bb9.appendChild(b); btns9.push(b); return b; };
-            var send9=function(action, dest){ var ids=und9.filter(function(c9){ return wbAdds.has(c9.id); }).map(function(c9){ return c9.id; }); if(!ids.length) return; vscode.postMessage({type:"candBatch", ids: ids, action: action, dest: dest||"", gen: String(e9.gen||und9[0].gen||""), wsKey: String(e9.wsKey||und9[0].wsKey||""), lang: e9.lang}); };
+            var send9=function(action, dest){ var ids=und9.filter(function(c9){ return wbAdds.has(c9.id); }).map(function(c9){ return c9.id; }); if(!ids.length) return; vscode.postMessage({type:"candBatch", ids: ids, overlapOff: ids.filter(function(x9){ return ovOff.has(x9); }), action: action, dest: dest||"", gen: String(e9.gen||und9[0].gen||""), wsKey: String(e9.wsKey||und9[0].wsKey||""), lang: e9.lang}); };
             if(e9.gen0){ mk9(T("선택한 것 올리기 — 관련될 때 적용(추천)","Approve selected — when relevant (recommended)"), true, function(){ send9("adopt","archive"); }); mk9(T("선택한 것 올리기 — 항상 적용","Approve selected — always"), false, function(){ send9("adopt","core"); }); }
             else mk9(T("선택한 것 올리기","Approve selected"), true, function(){ send9("adopt",""); });
             mk9(T("선택한 것 안 올림","Decline selected"), false, function(){ send9("decline",""); });
             candBatchRefresh9=function(){ var n9=0; und9.forEach(function(c9){ if(wbAdds.has(c9.id)) n9++; }); btns9.forEach(function(b){ b.textContent=b.getAttribute("data-label")+" ("+n9+")"; b.disabled=!n9; }); allCk9.checked=(n9===und9.length); ec.querySelectorAll("input[data-cand-ck]").forEach(function(x){ x.checked=wbAdds.has(x.getAttribute("data-cand-ck")); }); };
             allCk9.onchange=function(){ und9.forEach(function(c9){ if(allCk9.checked) wbAdds.add(c9.id); else wbAdds.delete(c9.id); }); candBatchRefresh9(); };
             ec.appendChild(bb9); candBatchRefresh9();
+            var cov9=und9.filter(function(c9){ return c9.overlap && c9.overlap.covered.length; }); // 이미 있는 수칙과 같은 제안 — 고르지 않아도 한 번에 안 올림
+            if(cov9.length){ var cb9=document.createElement("button"); cb9.className="secondary"; cb9.style.cssText="font-size:12px"; cb9.setAttribute("data-overlap-all","1"); cb9.textContent=T("이미 있는 수칙과 같은 제안 "+cov9.length+"건 안 올림","Decline "+cov9.length+" already covered by existing rules"); cb9.title=cov9.map(function(c9){ return "· "+c9.title; }).join(String.fromCharCode(10)); cb9.onclick=function(){ vscode.postMessage({type:"candBatch", ids: cov9.map(function(c9){ return c9.id; }), action:"decline", dest:"", gen: String(e9.gen||und9[0].gen||""), wsKey: String(e9.wsKey||und9[0].wsKey||""), lang: e9.lang}); }; bb9.appendChild(cb9); }
           })();
           if(more9){ var mt9=document.createElement("button"); mt9.style.cssText="margin-top:5px;font-size:12px"; mt9.className="secondary"; mt9.textContent=T("더 보기 (+"+more9+")","Show more (+"+more9+")"); mt9.onclick=function(){ candsMoreOpenWeb=true; ec.querySelectorAll("[data-candmore]").forEach(function(el){ el.style.display=""; }); mt9.remove(); }; ec.appendChild(mt9); }
         }

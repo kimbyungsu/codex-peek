@@ -18,7 +18,7 @@ function rulesMarkPrelude(outSrc) {
   const src = outSrc || fs.readFileSync(path.join(__dirname, "..", "out", "extension.js"), "utf8");
   const a = src.indexOf("function rfMarks("), b = src.indexOf("function rfCuratorSrc(", a);
   if (a < 0 || b < a) throw new Error("rf prelude: 표식 함수 조각을 산출물에서 찾지 못함");
-  return seatPrelude(src) + src.slice(a, b) + "\n";
+  return "var ovOff=new Set();\n" + seatPrelude(src) + src.slice(a, b) + "\n"; // ovOff=수칙 카드의 '함께 정리' 끔 기억(화면에서는 같은 스크립트 범위 변수)
 }
 // [2026-11-22] 수칙서 제안 대기 한 출처(rulePendingOf·rulePendingKindName — extension.ts 웹뷰 스크립트 decideActs 바로 뒤)를 산출물에서 그대로 꺼낸다.
 // 개요(src/ui-shell.ts)·검증 설정(src/ui-setup.ts)·수칙 흐름 카드가 같은 스크립트 범위에서 부르는 실물이다.

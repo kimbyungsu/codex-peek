@@ -280,7 +280,7 @@ console.log("[10] 배선 소스 계약 — ask 상호배제·대시보드 배지
   ok(src.includes('case "envelope-proposal"') && src.includes('case "envelope-transition"') && !/cmdEnvelopeProposal[\s\S]{0,3000}approve/.test(src.slice(src.indexOf("function cmdEnvelopeProposal"))), "CLI=propose/show/discard·recover만 — approve 없음(도장=대시보드 전용)");
   const ext = fs.readFileSync(path.join(ROOT, "src", "extension.ts"), "utf8");
   ok(ext.includes("개정 초안이 승인을 기다려요 — 기존 항목은 그대로 있고") && ext.includes('proposal: "pending"'), "대기 배지(🔔·기존 유지 보장+다음 할 일 — 4c UX 사용자 실보고)");
-  ok(ext.includes('m?.type === "proposalApprove"') && ext.includes("applyEnvelopeTransition(wsA, tgtA, apL, null)") && ext.includes("pr2.newHash !== hashAt"), "도장 핸들러 — 모달 전문·도장 직전 해시 재확인·전이 실행");
+  ok(ext.includes('m?.type === "proposalApprove"') && ext.includes("applyEnvelopeTransition(wsA, tgtA, apL, null, draftTokA)") && ext.includes("pr2.newHash !== hashAt || String(pr2.draftId || pr2.newHash) !== draftTokA"), "도장 핸들러 — 모달 전문·도장 직전 해시 재확인·전이 실행");
   // [기억 권위 A-4 2026-08-14] detail이 note 접두(병렬 축 복제 경고)+전문 결합으로 확장 — 전문 절단 금지 의도는 유지.
   ok(!/proposalText\.slice\(0, 6000\)/.test(ext) && /function draftSummaryDetail[\s\S]{0,2400}\+ pr\.proposalText\)/.test(ext) && ext.includes("draftSummaryDetail(CLA, tgtA, prA") && ext.includes("draftSummaryDetail(CLP9, m.repo, prP"), "모달 전문 절단 금지+note 접두 결합 — 공용 요약 렌더러 경유(4c UX·기억 권위 A-4 계약 유지)");
   ok(ext.includes("normWs(tgtNow2) !== normWs(tgtA)"), "도장 확인 후 현재 대상 재대조(재검증 blocker④ — 직접 승인 경로 동형)");
@@ -354,7 +354,7 @@ console.log("[12] 배선 — 대시보드 후보 카드·기록 버튼(기록 �
   ok(ext.includes('data-cands-box') && /ec0\) acts9\.push\(\{n:ec0, tab:"setup", el:"\[data-cands-box\]"/.test(ext), "개요 '지금 정할 것'에 후보 대기 편입+정확 위치 딥링크(초인종)");
   // R1 blocker①(2026-08-20): 장부 유래 후보의 대기 상태='proposed' — 빈 상태와 함께 '미판단'으로 취급해야
   // 버튼·벨이 산다(빈 상태만 세면 resolved-blocker 후보 전체가 버튼 없이 [proposed] 라벨로만 렌더되는 오작동).
-  ok(ext.includes('var undecided9=!cd.status||cd.status==="proposed";') && /if\(undecided9 && !viewOnly9\)\{[\s\S]{0,800}approve: true/.test(ext) && /else if\(cd\.needsRewrite\)\{[^}]*\} else if\(coreOnly9\)/.test(ext), "proposed=판단 대기 — [승인] 1클릭 버튼 렌더 조건(재편 B) · 옛 형식(다시 쓰기 필요)=승인 버튼 없음(PERF-UI-RULES-FIXES §3 · D-2)");
+  ok(ext.includes('var undecided9=!cd.status||cd.status==="proposed";') && /if\(undecided9 && !viewOnly9\)\{[\s\S]{0,1400}approve: true/.test(ext) && /else if\(cd\.needsRewrite\)\{[^}]*\} else if\(coreOnly9\)/.test(ext), "proposed=판단 대기 — [승인] 1클릭 버튼 렌더 조건(재편 B) · 옛 형식(다시 쓰기 필요)=승인 버튼 없음(PERF-UI-RULES-FIXES §3 · D-2)");
   ok(ext.includes('return !c9.status||c9.status==="proposed";'), "proposed=판단 대기 — 개요 벨 계수 조건");
   { const sh9 = fs.readFileSync(path.join(ROOT, "src", "ui-shell.ts"), "utf8"); ok(sh9.includes("const t0 = document.querySelector(a9.el) || (a9.elAlt ? document.querySelector(a9.elAlt) : null);") && sh9.includes('if (t0) { if (t0.tagName === "DETAILS") t0.open = true; const dp0 = t0.closest ? t0.closest("details") : null; if (dp0) dp0.open = true; gotoEl(t0); if (a9.attn && t0.getAttribute && t0.getAttribute("data-attn")) markAttn(t0); else flashNode(t0); return; }') && sh9.includes("uiGoTab(a9.tab);"), "교차 패널 이동=gotoEl 경유(규칙)+접힌 상자 펼침(대상이 상자 안 묶음 제목이면 부모 상자 펼침 · 2026-09-14)+대체 위치(§4)→대상 부재 시 탭 폴백 · 첫 단계 버튼이면 반짝임(개요 렌더=src/ui-shell.ts)"); }
   // 2026-08-20 사용자 실보고 3건: 보관함 두 줄의 오착지·더보기 재렌더 접힘
