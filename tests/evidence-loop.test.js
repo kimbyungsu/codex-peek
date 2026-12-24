@@ -148,14 +148,14 @@ const t = async (name, fn) => { try { await fn(); n++; console.log(`  ✅ [${n}]
     assert.strictEqual(asked("못 맞혔던 파일이 바뀜", { FAKE_CITE: "src/half.js" }), 1);
   });
 
-  await t("되묻기는 정해 둔 시간까지만 기다린다 — 넘으면 남은 Codex 까지 끄고, Codex 의 고장으로 적지 않는다", () => {
+  await t("되묻기는 정해 둔 시간까지만 기다린다 — 넘으면 남은 Codex 까지 끄고, Codex 의 고장으로 적지 않는다", async () => {
     let limit = 0; w(path.join(REPO, "src", "gamma.js"), body("gamma", 40));
     const ch = ECH.freezeChallenge({ eventId: "ev-limit", ws: WS, execCwd: WS, roots: [REPO], files: [path.join(REPO, "src", "gamma.js")], exposedTexts: [""], verifierSession: UUID, mode: "claude-codex", lang: "ko", campaignId: "c", askId: "a" }); assert.ok(ECH.writeChallenge(ch));
     const r = CB.maybeDispatchChallenge({ ws: WS, codexSession: UUID, challengeId: ch.challengeId, runCodexFn: (a, p, ms) => { limit = ms; return { answer: "", error: Object.assign(new Error("x"), { code: "ETIMEDOUT" }) }; } });
     assert.ok(limit === CB.RECHECK_MAX_MS && r.outcome === "outcome-unknown", JSON.stringify({ limit, r }));
     const state = JSON.stringify(CL.readProviderState()); Object.assign(process.env, { CODEX_BIN: FAKE, FAKE_CODEX_MODE: "child" });
     try { const x = CB.runCodex(["resume", UUID], "[근거 재확인] 멈출 되묻기", 2500); assert.strictEqual(x.error && x.error.code, "ETIMEDOUT"); } finally { delete process.env.CODEX_BIN; delete process.env.FAKE_CODEX_MODE; }
-    const left = Number(fs.readFileSync(PID, "utf8")); assert.ok(left > 0 && !alive(left), "아래에서 돌던 프로그램도 꺼졌다");
+    const left = Number(fs.readFileSync(PID, "utf8")); assert.ok(left > 0); await until(() => !alive(left), "아래에서 돌던 프로그램도 꺼졌다"); // 리눅스는 꺼진 프로그램이 정리될 때까지 몇 ms 동안 번호가 남는다(살아남으면 끝내 실패)
     assert.strictEqual(JSON.stringify(CL.readProviderState()), state, "담당 상태 그대로");
   });
 
