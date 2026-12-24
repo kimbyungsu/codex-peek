@@ -61,6 +61,10 @@ docs/logo.png
 README.md
 docs/*.svg
 docs/feat_*.png
+# 소개글 그림은 설치 파일 안에서 쓰이지 않는다 — 마켓과 VS Code 의 소개글(docs/README.en.md)은 그림을 깃헙 주소로 읽는다. 다시 만들기: node scripts/readme-shots.js
+docs/readme-*.png
+docs/dashboard*.png
+docs/architecture*.png
 docs/_*.png
 docs/*.html
 .github/**

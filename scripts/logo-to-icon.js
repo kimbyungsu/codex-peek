@@ -2,7 +2,8 @@
  * 로고 → 확장 아이콘 변환기 — 외부 라이브러리 없이(내장 zlib) PNG를 읽어 256x256으로 박스 평균 축소해 docs/icon.png 생성.
  * 지원: 8bit RGB(colortype 2)/RGBA(colortype 6), 비인터레이스. (사용자 확정 로고 원본 = docs/logo.png)
  * '가짜 투명' 보정: 이미지 생성기가 투명 표시용 체크무늬를 실제 픽셀로 구워낸 RGB 원본이면(모서리가 무채색 밝은 체크),
- *   첫 행에서 라운드 반경을 측정해 라운드 사각 '밖'을 진짜 투명(alpha 0)으로 마스킹한다(다운샘플 평균으로 가장자리 자연스러움).
+ *   테두리에서 이어진 체크 영역을 진짜 투명(alpha 0)으로 마스킹한다(다운샘플 평균으로 가장자리 자연스러움).
+ *   배경이 그림의 일부인 로고(밝은 단색 · 부드러운 그늘)는 체크무늬가 아니므로 그대로 둔다 — 밝다는 것만으로 투명 처리하면 배경이 통째로 사라진다.
  * 사용: node scripts/logo-to-icon.js [원본경로] [출력경로]   (기본: docs/logo.png → docs/icon.png)
  */
 const fs = require("fs");
@@ -53,10 +54,17 @@ for (let y = 0; y < H; y++) {
 // 번지는 채우기(flood fill)로 바깥 체크영역을 투명 처리. 크림색 본문(R-B 노란기)·색 요소에서 멈추므로 그림 내부는 안전.
 const isChecker = (r, g, b) => Math.abs(r - g) < 10 && Math.abs(g - b) < 10 && r > 175;
 function pxAt(x, y) { const i = (y * W + x) * bpp; return [px[i], px[i + 1], px[i + 2]]; }
+// 체크무늬 = 테두리 줄을 따라가면 밝기가 두 값 사이를 여러 번 '뚝뚝' 오간다(칸 경계마다). 단색 · 그늘은 거의 없거나 서서히 변한다.
+function checkerLine(n, at) {
+  let steps = 0;
+  for (let i = 4; i < n; i++) if (Math.abs(at(i)[0] - at(i - 4)[0]) >= 6 && isChecker(...at(i)) && isChecker(...at(i - 4))) { steps++; i += 4; }
+  return steps >= 8;
+}
+const checkered = [checkerLine(W, (x) => pxAt(x, 2)), checkerLine(W, (x) => pxAt(x, H - 3)), checkerLine(H, (y) => pxAt(2, y)), checkerLine(H, (y) => pxAt(W - 3, y))].filter(Boolean).length >= 2;
 let alphaArr = null; // null=보정 없음, Uint8Array(W*H)=픽셀별 알파
 {
   const corner = isChecker(...pxAt(2, 2)) || isChecker(...pxAt(W - 3, 2)) || isChecker(...pxAt(2, H - 3)) || isChecker(...pxAt(W - 3, H - 3));
-  if (corner) {
+  if (corner && checkered) {
     alphaArr = new Uint8Array(W * H).fill(255);
     const visited = new Uint8Array(W * H);
     const stack = [];

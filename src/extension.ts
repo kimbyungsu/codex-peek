@@ -8549,10 +8549,10 @@ class Dashboard {
   .tseg{width:100%}
   .tseg.tpass{background:var(--vscode-charts-green)}
   .tseg.tfail{background:var(--vscode-charts-orange)}
-  .tbar-lbl{font-size:12px;color:var(--vscode-descriptionForeground);white-space:nowrap}
+  .tbar-lbl{height:16px;line-height:16px;font-size:12px;color:var(--vscode-descriptionForeground);white-space:nowrap}
   .heatmap{display:flex;flex-direction:column;gap:2px;margin-top:4px}
   .heat-row{display:flex;gap:2px;align-items:center}
-  .heat-day{font-size:12px;color:var(--vscode-descriptionForeground);width:18px;flex:none;text-align:center}
+  .heat-day{font-size:12px;color:var(--vscode-descriptionForeground);width:28px;flex:none;text-align:center}
   .heat-cell{flex:1;aspect-ratio:1;border-radius:2px;min-width:0;border:1px solid color-mix(in srgb,var(--vscode-panel-border) 50%,transparent)}
   .heat-legend{display:flex;align-items:center;gap:4px;margin-top:9px;font-size:12px;color:var(--vscode-descriptionForeground)}
   .heat-legend .hl{width:15px;height:15px;border-radius:3px;border:1px solid color-mix(in srgb,var(--vscode-panel-border) 50%,transparent)}

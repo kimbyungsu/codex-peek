@@ -472,16 +472,15 @@ export function uiShellCss(): string {
   .onnote{margin:10px 0 0;font-size:12px;line-height:18px;color:var(--u-fg3)}
   .onnote:first-child{margin-top:0}
   .onpasth{padding:10px 14px;font-size:12px;line-height:18px;color:var(--u-fg3)}
-  .vrow.irow{grid-template-columns:minmax(0,1fr) 110px 12px}
   .irow .ig{color:var(--u-fg3);text-align:right}
   #instrAlerts{display:flex;flex-direction:column;gap:10px}
   main > #instrAlerts{margin:4px 0 14px}
-  .vrow{display:grid;grid-template-columns:52px minmax(0,1fr) auto 64px;gap:12px;align-items:center;width:100%;min-height:44px;box-sizing:border-box;padding:6px 14px;border:0;border-top:1px solid var(--u-line);border-radius:0;background:transparent;color:var(--u-fg);text-align:left}
-  .vrow:hover{background:var(--u-hover)}
-  .vrow .vt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .vrow .vt.quiet{color:var(--u-fg2)}
-  .vrow .vm,.vrow .va{font-size:12px;color:var(--u-fg3);white-space:nowrap}
-  .vrow .va{text-align:right}
+  /* 지난 지시 줄(.vrow.irow)에만 — 통계 화면의 막대 줄도 이름이 vrow 라, 여기서 .vrow 만 쓰면 그 막대가 눌린다(D-2026-12-24-stats-bars) */
+  .vrow.irow{display:grid;grid-template-columns:minmax(0,1fr) 110px 12px;gap:12px;align-items:center;width:100%;min-height:44px;box-sizing:border-box;padding:6px 14px;border:0;border-top:1px solid var(--u-line);border-radius:0;background:transparent;color:var(--u-fg);text-align:left}
+  .vrow.irow:hover{background:var(--u-hover)}
+  .irow .vt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .irow .va{font-size:12px;color:var(--u-fg3);white-space:nowrap}
+  .irow .va{text-align:right}
   .ovchip{display:inline-flex;align-items:center;justify-content:center;height:20px;padding:0 8px;border-radius:10px;font-size:12px;font-weight:500;line-height:20px;white-space:nowrap}
   .ovchip.none{color:var(--u-fg2);box-shadow:inset 0 0 0 1px var(--u-line2)}
   ${chips}
@@ -505,9 +504,7 @@ export function uiShellCss(): string {
     .topbar{padding:6px 12px}
     #freshNote,.tb-dot,#tbChipTrack,#tbChipVm{display:none}
     .shell{padding:24px 16px 40px}
-    .vrow{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"c m" "t t"}
-    .vrow > :nth-child(1){grid-area:c}
-    /* 개요 지난 지시 줄(.irow) — 위 통계 줄의 두 줄 배치를 쓰지 않는다: 글은 접히고 시각은 둘째 줄, 오른쪽 끝에 '›' */
+    /* 개요 지난 지시 줄(.irow) — 글은 접히고 시각은 둘째 줄, 오른쪽 끝에 '›' */
     .vrow.irow{grid-template-columns:minmax(0,1fr) 12px;grid-template-areas:"t g" "w g"}
     .vrow.irow > :nth-child(1){grid-area:t}
     .vrow.irow .vt{white-space:normal}

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 834" width="1280" height="834" role="img" aria-label="Codex Bridge — from one message to a verified answer">
+<defs><marker id="a-7d7d7d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7d7d7d"/></marker><marker id="a-7fce86" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7fce86"/></marker><marker id="a-ef6a6a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ef6a6a"/></marker></defs>
+<rect width="1280" height="834" rx="16" fill="#1b1b1b"/>
+<text x="48" y="62" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="28" fill="#e4e4e4" font-weight="700">From one message to a verified answer</text>
+<text x="48" y="92" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#a8a8a8">The harness connects the implementer and the verifier — nobody copies answers back and forth.</text>
+<rect x="48" y="128" width="260" height="164" rx="12" fill="#252525" stroke="#e4e4e4"/>
+<circle cx="78" cy="162" r="13" fill="none" stroke="#e4e4e4" stroke-width="1.5"/>
+<text x="78" y="167" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#e4e4e4" font-weight="700" text-anchor="middle">1</text>
+<text x="102" y="169" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="19" fill="#e4e4e4" font-weight="700">Your message</text>
+<text x="68" y="206" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">Type in the editor</text>
+<text x="68" y="232" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">as you always do.</text>
+<text x="68" y="258" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">Rounds restart per message.</text>
+<path d="M312 210 H350" fill="none" stroke="#7d7d7d" stroke-width="2" marker-end="url(#a-7d7d7d)"/>
+<rect x="356" y="128" width="260" height="164" rx="12" fill="#252525" stroke="#f08a3c"/>
+<circle cx="386" cy="162" r="13" fill="none" stroke="#f08a3c" stroke-width="1.5"/>
+<text x="386" y="167" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#f08a3c" font-weight="700" text-anchor="middle">2</text>
+<text x="410" y="169" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="19" fill="#f08a3c" font-weight="700">Implementer</text>
+<text x="376" y="206" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">Claude Code (or Codex)</text>
+<text x="376" y="232" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">edits files, then must ask</text>
+<text x="376" y="258" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">for verification first.</text>
+<path d="M620 210 H658" fill="none" stroke="#7d7d7d" stroke-width="2" marker-end="url(#a-7d7d7d)"/>
+<rect x="664" y="128" width="260" height="164" rx="12" fill="#252525" stroke="#5aa2f2"/>
+<circle cx="694" cy="162" r="13" fill="none" stroke="#5aa2f2" stroke-width="1.5"/>
+<text x="694" y="167" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#5aa2f2" font-weight="700" text-anchor="middle">3</text>
+<text x="718" y="169" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="19" fill="#5aa2f2" font-weight="700">Verifier</text>
+<text x="684" y="206" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">Codex opens the code itself</text>
+<text x="684" y="232" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">and judges whether it does</text>
+<text x="684" y="258" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">what you asked, citing file:line.</text>
+<path d="M928 210 H966" fill="none" stroke="#7fce86" stroke-width="2" marker-end="url(#a-7fce86)"/>
+<rect x="972" y="128" width="260" height="164" rx="12" fill="#252525" stroke="#7fce86"/>
+<circle cx="1002" cy="162" r="13" fill="none" stroke="#7fce86" stroke-width="1.5"/>
+<text x="1002" y="167" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#7fce86" font-weight="700" text-anchor="middle">4</text>
+<text x="1026" y="169" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="19" fill="#7fce86" font-weight="700">Answer</text>
+<text x="992" y="206" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">You get a result that passed.</text>
+<text x="992" y="232" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">At the round cap it says</text>
+<text x="992" y="258" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="15" fill="#e4e4e4">“cap reached”, never “pass”.</text>
+<text x="948" y="198" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="13" fill="#7fce86" font-weight="600" text-anchor="middle">pass</text>
+<path d="M794 292 V332 H486 V300" fill="none" stroke="#ef6a6a" stroke-width="2" marker-end="url(#a-ef6a6a)"/>
+<text x="640" y="354" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#ef6a6a" font-weight="600" text-anchor="middle">fail · hold → fix it or rebut with evidence, then verify again (up to your cap)</text>
+<rect x="48" y="384" width="580" height="96" rx="12" fill="#252525" stroke="#dba53a"/>
+<text x="68" y="416" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="16" fill="#dba53a" font-weight="700">Sent along with every request</text>
+<text x="68" y="442" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#e4e4e4">Your own words · your rules · the rulebook you approved ·</text>
+<text x="68" y="464" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#e4e4e4">matching archived rules · with 3-track, related project-map slices</text>
+<rect x="652" y="384" width="580" height="96" rx="12" fill="#252525" stroke="#3a3a3a"/>
+<text x="672" y="416" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="16" fill="#e4e4e4" font-weight="700">Scout (only when 3-track is on)</text>
+<text x="672" y="442" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#e4e4e4">When code changes, it looks for places the change may</text>
+<text x="672" y="464" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#e4e4e4">affect and tells the implementer. It never judges.</text>
+<text x="48" y="532" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="20" fill="#e4e4e4" font-weight="700">What the harness enforces</text>
+<rect x="48" y="554" width="378.6666666666667" height="108" rx="12" fill="#252525" stroke="#3a3a3a"/>
+<text x="68" y="588" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="16" fill="#e4e4e4" font-weight="700">Skipping is blocked</text>
+<text x="68" y="616" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">Ending a turn you chose to verify without</text>
+<text x="68" y="638" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">a real verdict on record is blocked.</text>
+<rect x="450.6666666666667" y="554" width="378.6666666666667" height="108" rx="12" fill="#252525" stroke="#3a3a3a"/>
+<text x="470.6666666666667" y="588" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="16" fill="#e4e4e4" font-weight="700">Edits void the pass</text>
+<text x="470.6666666666667" y="616" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">Change a file after a pass and that pass</text>
+<text x="470.6666666666667" y="638" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">no longer counts.</text>
+<rect x="853.3333333333334" y="554" width="378.6666666666667" height="108" rx="12" fill="#252525" stroke="#3a3a3a"/>
+<text x="873.3333333333334" y="588" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="16" fill="#e4e4e4" font-weight="700">Evidence re-check</text>
+<text x="873.3333333333334" y="616" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">A cited line that does not exist is flagged;</text>
+<text x="873.3333333333334" y="638" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">one never opened is asked about once more.</text>
+<rect x="48" y="682" width="378.6666666666667" height="108" rx="12" fill="#252525" stroke="#3a3a3a"/>
+<text x="68" y="716" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="16" fill="#e4e4e4" font-weight="700">No silent failure</text>
+<text x="68" y="744" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">Unfinished verifications, changed models and</text>
+<text x="68" y="766" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">failed instructions all raise an alert.</text>
+<rect x="450.6666666666667" y="682" width="378.6666666666667" height="108" rx="12" fill="#252525" stroke="#3a3a3a"/>
+<text x="470.6666666666667" y="716" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="16" fill="#e4e4e4" font-weight="700">Self-recovery</text>
+<text x="470.6666666666667" y="744" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">Cut-off verifications are cleaned up;</text>
+<text x="470.6666666666667" y="766" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">refused helper jobs are tried again later.</text>
+<rect x="853.3333333333334" y="682" width="378.6666666666667" height="108" rx="12" fill="#252525" stroke="#3a3a3a"/>
+<text x="873.3333333333334" y="716" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="16" fill="#e4e4e4" font-weight="700">Rules stay yours</text>
+<text x="873.3333333333334" y="744" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">Lessons only come up as candidates;</text>
+<text x="873.3333333333334" y="766" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo',sans-serif" font-size="14" fill="#a8a8a8">you are always the one who approves.</text>
+</svg>

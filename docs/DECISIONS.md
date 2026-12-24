@@ -1201,3 +1201,18 @@
 - 정직한 한계: 전부터 대기하던 제안은 제안이나 수칙이 다음에 바뀔 때 함께 본다. 그 전에는 카드에 '아직 확인 전'이라고 적힌다. 정리 담당이 낸 넣기 제안만 새로 생긴 때는 그 호출이 돌지 않는다. 승인된 수칙끼리의 겹침은 종전대로 정리 담당의 빼기 제안이 맡는다.
 - 정본: bridge/overlap.js(계산만 — 모델을 부르지 않음) · bridge/reseat.js `function buildReseatPrompt` · `function parseReseatOutput` · bridge/contract-lib.js `function draftEnvelopeRevision`(replaceItems · closeCandidates) · `function mergedCandidate` · src/extension.ts `function overlapByIdFor` · `function overlapStepNote` · tests/rulebook-overlap.test.js
 - 찾는말: 겹치는 수칙, 옛 수칙 정리, 수칙 중복, 반대되는 수칙, 함께 정리, 이미 있는 수칙과 같은 제안, 수칙 병합, 아직 확인 전
+
+## D-2026-12-24-readme-shots — 소개글 그림은 진짜 대시보드 화면을 지어낸 견본으로 찍고, 소개글 앞부분은 '무엇을 해 주나 · 화면 · 시작하기'로 연다
+- 날짜: 2026-12-24 · 종류: 사용자 요청(소개글의 그림과 내용이 옛 판에 머물러 있음 · 확장 썸네일 교체) · 상태: 유효
+- 상황: 소개글 그림(docs/dashboard.png · architecture.png)은 7월 화면을 손으로 흉내 낸 것이라 11월 화면 개편 뒤로 실제와 달랐다. 본문도 7월 설명 위에 문장을 덧붙여 온 것이라, 지금은 없는 화면(현황/검증 통계 토글 · 탭바의 언어 스위치)과 '비활성'이라고 적힌 기능이 남아 있었다.
+- 결정: ① 그림은 scripts/readme-shots.js 가 빌드된 확장을 그대로 띄워 찍는다(개요 · 실시간 검증 · 검증 설정 · 정찰 · 검증 통계를 한글과 영문으로 · 구조 그림은 scripts/readme-architecture.js). 안의 자료는 견본 프로젝트 my-shop 으로 지어내고, 실제 프로젝트 이름 · 대화 · PC 경로를 넣지 않는다. ② 한글(README.md)과 영문(docs/README.en.md · 마켓 소개글)을 같은 차례로 쓴다. ③ 소개글 그림은 설치 파일에 싣지 않는다(마켓과 VS Code 는 깃헙 주소로 읽는다). ④ 화면을 흉내 내던 scripts/make-screenshot.js 는 없앤다.
+- 정직한 한계: 화면이 바뀌어도 그림이 저절로 바뀌지는 않는다. 화면을 바꾼 판을 올릴 때 `node scripts/readme-shots.js` 를 다시 돌린다.
+- 정본: scripts/readme-shots.js · scripts/readme-architecture.js · scripts/ui-preview.js · scripts/logo-to-icon.js · tests/logo-icon.test.js
+- 찾는말: 소개글, 소개글 그림, 리드미, 마켓 소개, 화면 사진, 썸네일, 로고, 아이콘
+
+## D-2026-12-24-stats-bars — 개요 '지난 지시' 줄의 모양 규칙은 그 줄에만 걸고, 통계 화면의 막대에는 걸지 않는다
+- 날짜: 2026-12-24 · 종류: 결함 고침(소개글 그림을 찍다가 찾음) · 상태: 유효
+- 상황: 개요의 '지난 지시' 줄과 통계 화면의 분포 막대 줄이 같은 이름(vrow)을 쓰는데, 개요 규칙이 이름만으로 걸려 있었다. 그래서 11월 화면 개편 뒤로 '최근 28일 검증 결과 분포' 막대가 가는 선으로 눌려 보였다. 14일 추이는 날짜를 적는 칸의 높이가 글이 있을 때와 없을 때 달라 막대가 한 칸 걸러 처졌고, 영어 화면의 활동 표는 요일 이름이 잘렸다(Mon → Mor).
+- 결정: 개요 규칙은 `.vrow.irow` 로만 적는다. 날짜 칸은 높이를 고정하고, 요일 칸은 영어 세 글자가 들어가게 넓힌다.
+- 정본: src/ui-shell.ts(.vrow.irow) · src/extension.ts(.tbar-lbl · .heat-day) · tests/ui-overview.test.js
+- 찾는말: 검증 통계 막대, 막대가 눌림, 분포 막대, 14일 추이, 요일이 잘림

@@ -422,7 +422,9 @@ console.log("[좁은 창] 지난 지시 줄 — 글이 접히고 시각은 아�
   const narrow = m >= 0 ? css.slice(m) : "";
   ok(narrow && !/\.vrow \.vm\{display:none\}/.test(narrow), "좁은 창에서 통계 줄의 지적 수 칸을 통째로 숨기지 않음");
   ok(/\.vrow\.irow\{grid-template-columns:minmax\(0,1fr\) 12px;grid-template-areas:"t g" "w g"\}/.test(narrow) && /\.vrow\.irow \.vt\{white-space:normal\}/.test(narrow), "첫 줄 = 끝 상태(길면 접힘), 둘째 줄 = 시각");
-  ok(/\n\s*\.vrow\{grid-template-columns:auto minmax\(0,1fr\);grid-template-areas:"c m" "t t"\}\n\s*\.vrow > :nth-child\(1\)\{grid-area:c\}/.test(narrow) && narrow.split("\n").filter((l) => /\.irow/.test(l)).every((l) => l.trim().startsWith(".vrow.irow") || l.trim().startsWith("/*")), "새 줄 규칙은 지난 지시 줄에만 · 다른 vrow(통계 줄)는 종전 규칙 그대로");
+  // 통계 화면의 막대 줄도 이름이 vrow 다 — 개요 규칙이 .vrow 만으로 걸리면 그 막대가 눌린다(D-2026-12-24-stats-bars)
+  const rules = css.split("\n").filter((l) => !l.trim().startsWith("/*") && /\.vrow/.test(l));
+  ok(rules.length > 0 && rules.every((l) => !/\.vrow(?!\.irow)/.test(l)), "지난 지시 줄의 규칙은 지난 지시 줄에만 — 통계 화면의 막대 줄에는 걸리지 않음 " + JSON.stringify(rules.filter((l) => /\.vrow(?!\.irow)/.test(l))));
 }
 
 
