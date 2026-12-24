@@ -12100,7 +12100,7 @@ class Dashboard {
               st9.appendChild(wb9);
             } else st9.textContent=msg+rec9;
             const reTitle9=(jp==="parked"&&en9.job&&en9.job.lastFailure&&["response","validation","conversion"].includes(String(en9.job.lastFailure.stage||"")))
-              ? T("지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 파일 내용이나 답의 문장은 다시 보내지 않아요.","Re-asks with the machine classification of what was dropped from the previous answer — no file contents or answer sentences are re-sent.") : ""; // 묶음 4(사용자 결정 D4-2 ㄱ)
+              ? T("지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 지도 초안과 소스 발췌는 처음처럼 다시 보내고, 지난 답의 문장은 이유에 넣지 않아요.","Re-asks with the machine classification of what was dropped from the previous answer — the map draft and source excerpts are sent again as in the first request, and the previous answer's sentences are not included in that classification.") : ""; // 묶음 4(사용자 결정 D4-2 ㄱ)
             const awaitQ9=here9>0&&consented&&!(vq9&&vq9.busy); // 판정 중이면 단추 대신 진행 한 줄 · 자동 실행 동의가 없으면 눌러도 실행이 뜨지 않으므로 두지 않음
             if(pl9){
               // [§4 (나)(다)(라) · D-3 · §6] 단계 버튼을 실제 이름 순서로 제목 아래 버튼 줄에 둔다. 첫 단계만 기본(강조) 모양 · 개요에서 오면 첫 단계 버튼이 반짝임.

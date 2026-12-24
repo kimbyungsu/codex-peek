@@ -95,8 +95,8 @@ function priorRejectionSection(pr) {
 // 안내 문구(ko/en) — 재호출에 무엇이 붙는지(사용자 결정 D4 B · D4-2 ㄱ: 사용자 재시도에도 같은 자료).
 function priorRejectionRuleText(lang) {
   return lang === "en"
-    ? "Every re-ask (automatic retry, unattended resume, and your Retry button) attaches only the machine classification of what was dropped from the previous answer (stage · code · item index · op · kind) — no file contents and none of the answer's own sentences are re-sent. Items dropped because of edits during the call are left out."
-    : "다시 묻는 호출(자동 재시도·무인 재개·사용자의 '다시 시도')에는 지난 답에서 제외된 항목의 기계 분류(단계·코드·항목 색인·op·종류)만 붙습니다 — 파일 내용이나 답의 문장은 다시 보내지 않습니다. 호출 중 편집 때문에 빠진 항목은 넣지 않습니다.";
+    ? "Every re-ask (automatic retry, unattended resume, and your Retry button) sends the map draft and source excerpts again as in the first request and, about the previous answer, adds only the machine classification of what was dropped (stage · code · item index · op · kind) — none of that answer's own sentences are added. Items dropped because of edits during the call are left out. Exception: when a DeepSeek answer has the wrong format, it is asked once more on the spot with that answer attached."
+    : "다시 묻는 호출(자동 재시도·무인 재개·사용자의 '다시 시도')은 지도 초안과 소스 발췌를 처음처럼 다시 보내고, 지난 답에 대해서는 제외된 항목의 기계 분류(단계·코드·항목 색인·op·종류)만 덧붙입니다 — 지난 답의 문장은 덧붙이지 않습니다. 호출 중 편집 때문에 빠진 항목은 넣지 않습니다. 다만 DeepSeek 은 답의 형식이 틀리면 그 자리에서 직전 답을 함께 보내 한 번 더 묻습니다.";
 }
 
 // job(작업 장부 판독 결과의 job 객체 · null 허용) → 요약. 옛 기록(resumes 없음)은 재시도 이력을 unknown 으로 돌려준다(0과 구분).

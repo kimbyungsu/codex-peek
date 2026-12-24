@@ -411,6 +411,7 @@
 - 왜: 사용자 결정 D4(2026-09-20) — 재호출 프롬프트가 첫 호출과 완전히 같아 같은 실수를 반복할 수 있었고, 정밀 전용 교정 호출(C안)은 비용 2배·방향 제시라 보류. 기계 분류만 넘기면 '잘못된 방향으로 재질문' 우려를 피하면서 형식/근거/발췌 밖/상한 실수의 반복을 줄일 여지가 생긴다. 지어낸 인용은 여전히 결속 검사에 걸린다(ab-3 무영향).
 - 결과: 재호출은 비용 그대로, 자료 절 하나 추가. 어느 경로로 왔든 같은 장부 사실을 보므로 분기 추가 없음. 재시도 성공률 비교는 시도 기록 priorAttached 와 경로 로그 prior 표식으로 P10 에서 산출 가능.
 - 정본: bridge/enrich-calls.js priorRejectionFor·classifyDrop·priorRejectionSection·priorRejectionRuleText·enrichCallSummary.priorAttached · bridge/map-enrich.js runAttempt(mk 잠금 안 prior9·priorAttached·어댑터 ctx.priorRejection·로그 prior)·ATTEMPT_KEYS·validateJob · bridge/enrich-providers.js buildEnrichPrompt 자료 절 · src/extension.ts 다시 시도 버튼 title·openMapModeGuide 문단 · README.md·docs/README.en.md · tests/enrich-prior.test.js
+- 정정(2026-12-24): 화면 안내 글과 소개글이 '파일 내용은 다시 보내지 않는다'고 적고 있었으나, 실제로는 다시 물을 때 지도 초안과 소스 발췌를 처음처럼 다시 보내고 기계 분류를 덧붙인다(DeepSeek 은 답의 형식이 틀리면 직전 답까지 함께 보내 한 번 더 묻는다). 동작은 그대로 두고 설명하는 글만 사실대로 고쳤다.
 - 찾는말: 되묻기, 다시 묻기, priorRejection, priorAttached, 제외 이유, 기계 분류, 자동 재시도, 사용자 재시도, D4
 
 ## D-2026-09-21-scout-wording-mode-default — 정찰 담당의 이름과 '기본'은 한 곳(브릿지 정본)에서 모드에 따라 정하고, 화면·안내문·문서는 특정 모델이 기본으로 동작한다고 단정하지 않는다

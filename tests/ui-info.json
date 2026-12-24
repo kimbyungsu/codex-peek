@@ -5048,8 +5048,8 @@
     "Records: "
    ],
    [
-    "지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 파일 내용이나 답의 문장은 다시 보내지 않아요.",
-    "Re-asks with the machine classification of what was dropped from the previous answer — no file contents or answer sentences are re-sent."
+    "지난 답에서 제외된 항목의 이유(기계 분류)를 붙여 다시 묻습니다 — 지도 초안과 소스 발췌는 처음처럼 다시 보내고, 지난 답의 문장은 이유에 넣지 않아요.",
+    "Re-asks with the machine classification of what was dropped from the previous answer — the map draft and source excerpts are sent again as in the first request, and the previous answer's sentences are not included in that classification."
    ],
    [
     "점검 중…",
